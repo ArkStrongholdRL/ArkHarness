@@ -102,6 +102,7 @@ class Live:
     _fresh_opening = False
     _prep_timer = None
     _next_prep_read = None
+    _sale_shop_view = None
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
 
     def __init__(self, a):
@@ -883,16 +884,16 @@ class Live:
         self.track = track
         return {"board": identities, "handSlot": slot, "handId": acquired["id"]}
 
-    def recover_untracked_merge(self, s, deployed):
+    def recover_untracked_merge(self, s, deployed, shop_view):
         from .screen.board_read import inspect_board_positions
         from .screen.shop import set_shop_open
 
         if ("hand" not in self.state.dirty_areas
                 or self.track.deployed_chess_count() - deployed != 1):
-            return None
+            return None, shop_view
         match, own = s["match"], s["self"]
         if any(type(own.get(field)) is not int for field in ("funds", "deployCap")):
-            return None
+            return None, shop_view
         pairs = defaultdict(list)
         for key, piece in self.track.board.items():
             if piece.kind == "chess" and not self.gd.is_golden(piece.id):
@@ -909,11 +910,12 @@ class Live:
                 continue
             candidates.append((elite, keys))
         if not candidates:
-            return None
+            return None, shop_view
         board = self.board_calibration(match["stageId"])
         hud = (match["round"], own["funds"], own["deployCap"] - deployed)
         outcome = None
-        set_shop_open(self.tasker, False)
+        if shop_view is None:
+            shop_view = set_shop_open(self.tasker, False)["after"]
         self._shop_open = False
         try:
             for elite, keys in candidates:
@@ -928,15 +930,12 @@ class Live:
                     break
         except RuntimeError:
             pass  # A full holdings scan handles an unreadable tile.
-        finally:
-            set_shop_open(self.tasker, True)
-            self._shop_open = True
         if outcome is None:
-            return None
+            return None, shop_view
         elite, occupied, empty = outcome
         self.track.board[occupied] = self.track._new("chess", elite, dir=self.track.board[occupied].dir)
         del self.track.board[empty]
-        return {"id": elite, "observed": occupied, "cleared": empty}
+        return {"id": elite, "observed": occupied, "cleared": empty}, shop_view
 
     def verify_board_merges(self, s):
         from .screen.board_read import find_board_piece, inspect_board_positions
@@ -949,7 +948,7 @@ class Live:
             raise RuntimeError("Preparation HUD could not anchor a merged board operator")
         rnd, funds, cap, count = fields
         board = self.board_calibration(match["stageId"])
-        set_shop_open(self.tasker, False)
+        shop_view = set_shop_open(self.tasker, False)["after"]
         self._shop_open = False
         for pending in self.state.pending_board_merges[:]:
             sources, chess_id = pending["sources"], pending["id"]
@@ -998,8 +997,7 @@ class Live:
             self.save()
             self.log({"screen": "preparation", "round": rnd, "decision": "board merge",
                       "result": {"id": chess_id, "predicted": old_key, "observed": key}})
-        set_shop_open(self.tasker, True)
-        self._shop_open = True
+        return shop_view
 
     def board_ledger(self, rnd):
         layout = {tuple(map(int, tile.split(","))): (self.name(piece.id), piece.dir)
@@ -1017,11 +1015,16 @@ class Live:
             self.save()
             self.log({"screen": "preparation", "round": rnd, "decision": "Doctor Projection", "result": promotions})
 
-    def refresh_holdings(self, s, board):
+    def refresh_holdings(self, s, board, *, shop_view=None):
         """Carry the ledger into prep and read only areas affected by unknown changes."""
         from .screen.holdings import reconcile_holdings, scan_holdings
 
         rnd = s["match"]["round"]
+        funds = s["self"]["funds"]
+        shop = s["self"]["shop"]
+        if (shop_view is None and self._shop_open and type(funds) is int
+                and (shop.get("slots") or shop.get("rewardPending"))):
+            shop_view = {"round": rnd, "funds": funds, "expanded": True}
         previous = self.state.holdings_round or self.state.preview_round
         deployed = s["self"].get("deployCount")
         if self._fresh_opening and rnd == 1 and deployed == 0 and previous is None:
@@ -1044,14 +1047,17 @@ class Live:
             layout = self.board_ledger(rnd) if "board" in plan else None
             known_summons = tuple(i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                 known_layout=layout, known_summons=known_summons)
+                                 known_layout=layout, known_summons=known_summons,
+                                 shop_view=shop_view, keep_shop_open=shop_view is not None)
+            if view := scan.get("shopView"):
+                self._shop_open = view["expanded"]
             if scheduled is not None:
                 observed = scan["temp"][0]
                 if observed.get("id") != scheduled[1]:
                     self.mark_holdings_dirty("temp")
                     rack_slots = None
                     plan["temp"] = "fixed equipment did not match predicted slot"
-                    rack = scan_holdings(self.tasker, self.reader, board, areas={"temp"})
+                    rack = scan_holdings(self.tasker, self.reader, board, areas={"temp"}, shop_view=view)
                     if (rack["round"], rack["funds"]) != (scan["round"], scan["funds"]):
                         self.soft_fail("holdings", "preparation round or funds changed during rack refresh")
                     scan.update(temp=rack["temp"], rackSlots=None, totalMs=scan["totalMs"] + rack["totalMs"])
@@ -1075,12 +1081,12 @@ class Live:
         return {"scanMs": scan_ms, "boardSource": "screen" if "board" in plan else "track", "facingSource": "track", "reads": plan,
                 **({"rackSlots": rack_slots} if rack_slots is not None else {})}
 
-    def prep_start(self, s):
+    def prep_start(self, s, *, shop_view=None):
         """Refresh holdings, run prep-start rules and determine the legacy focus."""
         start = time.perf_counter()
         rnd = s["match"]["round"]
         board = self.board_calibration(s["match"]["stageId"])
-        holdings = self.refresh_holdings(s, board)
+        holdings = self.refresh_holdings(s, board, shop_view=shop_view)
         self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
         self.state.blocked_board_sales.clear()
         self.state.start_uids = sorted(self._uids())
@@ -1133,6 +1139,12 @@ class Live:
         if type(rnd) is int and (self._prep_timer is None or self._prep_timer[0] != key):
             self._prep_timer = (key, entered_at)
 
+    def refresh_dirty_holdings(self, s, *, shop_view=None):
+        rnd = s["match"]["round"]
+        holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]), shop_view=shop_view)
+        self.log({"screen": "preparation", "round": rnd, "decision": "holdings refresh", "result": holdings})
+        self.save()
+
     def prep(self):
         entered_at = time.perf_counter()
         if not self.can_inspect_panels():
@@ -1140,7 +1152,16 @@ class Live:
         from .screen.shop import set_shop_open
         chained, self._prep_chain = self._prep_chain, False
         followup, self._next_prep_read = self._next_prep_read, None
+        sale_view, self._sale_shop_view = self._sale_shop_view, None
         shop_view = None
+        if (chained and sale_view and not self.state.pending_board_merges
+                and {"hand", "board"}.intersection(self.state.dirty_areas)):
+            closed = self.read()
+            own = closed["self"]
+            if (own.get("canReady") and not own["shop"].get("slots")
+                    and own.get("deployCount") == self.track.deployed_chess_count()
+                    and (closed["match"]["round"], own["funds"]) == (sale_view["round"], sale_view["funds"])):
+                self.refresh_dirty_holdings(closed, shop_view=sale_view)
         if not self._shop_open:
             if (self.acting() and self.state.round is not None and "temp" in self.state.dirty_areas
                     and {"board", "hand"}.intersection(self.state.dirty_areas)):
@@ -1186,13 +1207,11 @@ class Live:
             if not self.acting() and not self.a.once:
                 return self.wait_change("preparation", rnd)
             return
-        if self.state.pending_board_merges:
-            self.verify_board_merges(s)
-            s = self.read()
+        collapsed = self.verify_board_merges(s) if self.state.pending_board_merges else None
         deployed = s["self"].get("deployCount")
         tracked = self.track.deployed_chess_count()
         if self.state.prep_round == rnd and "board" not in self.state.dirty_areas and type(deployed) is int and deployed != tracked:
-            merge = self.recover_untracked_merge(s, deployed)
+            merge, collapsed = self.recover_untracked_merge(s, deployed, collapsed)
             if merge is None:
                 self.mark_holdings_dirty("board", "hand", "temp")
             self.save()
@@ -1207,7 +1226,7 @@ class Live:
             self.state.band_id = self.state.band_id or self.command_band()
             self.state.lp0 = self.gd.start_lp(self.state.band_id)
         if self.state.prep_round != rnd:
-            self.prep_start(s)
+            self.prep_start(s, shop_view=collapsed)
             s = self.read()
             if s["match"]["round"] != rnd:
                 self.soft_fail("round", "the preparation round changed before the policy decision")
@@ -1219,9 +1238,12 @@ class Live:
                     self.soft_fail("round", "the preparation round changed while reopening the shop")
             self._shop_open = True
         elif self.force_holdings_scan or self.state.dirty_areas:
-            holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]))
-            self.log({"screen": "preparation", "round": rnd, "decision": "holdings refresh", "result": holdings})
-            self.save()
+            self.refresh_dirty_holdings(s, shop_view=collapsed)
+        if collapsed and not self._shop_open:
+            reopened = set_shop_open(self.tasker, True)["after"]
+            if (reopened["round"], reopened["funds"]) != (rnd, s["self"]["funds"]):
+                self.soft_fail("round", "preparation changed while reopening the shop")
+            self._shop_open = True
         if self.acting() and self.equip_income_dolls(s):
             if self.state.dirty_areas:
                 return
@@ -1249,6 +1271,8 @@ class Live:
                 self.state.freezes += 1
         self.log({**row, "result": receipt})
         self._next_prep_read = self.preparation_followup(s, a, receipt)
+        if ACT["SELL"] <= a < ACT["REWARD"]:
+            self._sale_shop_view = {**receipt["after"], "expanded": False}
         self._prep_chain = True
 
     def preparation_followup(self, s, action, receipt):

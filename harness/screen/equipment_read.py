@@ -47,7 +47,7 @@ class EquipmentReadRecognition(CustomRecognition):
             centers = self.reader.slots["equipment"]["centersByView"]["shopExpanded"]
             return self.AnalyzeResult(hit, {"empty": empty_slots(argv.image, "rack", centers)})
         if kind == "before":
-            return hit
+            return None if frame.hit("Shop.DismissibleDetails") else hit
         if kind == "empty":
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
@@ -59,7 +59,7 @@ class EquipmentReadRecognition(CustomRecognition):
 
 
 def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
-                         skip_bare: bool = False) -> dict:
+                         skip_bare: bool = False, expanded_hud: tuple[int, int] | None = None) -> dict:
     """Lift and cancel at the requested screen slots, then restore the original shop view."""
     rack = reader.slots["equipment"]
     centers = rack["centersByView"]["shopExpanded"]
@@ -72,8 +72,10 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     observations = []
     view = None
     try:
-        view = set_shop_open(tasker, True)
-        current_round, funds = view["after"]["round"], view["after"]["funds"]
+        if expanded_hud is None:
+            view = set_shop_open(tasker, True)
+            expanded_hud = (view["after"]["round"], view["after"]["funds"])
+        current_round, funds = expanded_hud
         recognition = EquipmentReadRecognition(reader, (current_round, funds))
         dx, dy = rack["liftOffset"]
         with task_recognition(tasker, "ArkEquipmentRead", recognition):

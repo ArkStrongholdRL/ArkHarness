@@ -22,15 +22,21 @@ from .shop import set_shop_open
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
-                  known_summons: tuple[int, ...] = ()) -> dict:
+                  known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
+                  keep_shop_open: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
     hand = field = temp = None
-    phases = []
-    view = set_shop_open(tasker, False) if areas & {"hand", "board"} else None
+    phases = [shop_view] if shop_view else []
+    restore = keep_shop_open or bool(shop_view and shop_view["expanded"])
+    if areas & {"hand", "board"} and (shop_view is None or shop_view["expanded"]):
+        transition = set_shop_open(tasker, False)
+        restore = restore or transition["clicked"]
+        shop_view = transition["after"]
+        phases.append(shop_view)
     try:
         if "hand" in areas:
             hand = read_hand(tasker, reader, skip_bare=True, known_summons=known_summons)
@@ -39,12 +45,12 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             field = read_board_tiles(tasker, reader, board, known_layout=known_layout)
             phases.append(field)
     finally:
-        if view is not None:
-            phases.append(view["after"])
-            if view["clicked"]:
-                phases.append(set_shop_open(tasker, True)["after"])
+        if restore and (shop_view is None or not shop_view["expanded"]):
+            shop_view = set_shop_open(tasker, True)["after"]
+            phases.append(shop_view)
     if "temp" in areas:
-        temp = read_equipment_slots(tasker, reader, rack_slots, skip_bare=True)
+        hud = (shop_view["round"], shop_view["funds"]) if shop_view and shop_view["expanded"] else None
+        temp = read_equipment_slots(tasker, reader, rack_slots, skip_bare=True, expanded_hud=hud)
         phases.append(temp)
     if len({(part["round"], part["funds"]) for part in phases}) != 1:
         raise RuntimeError("Round or funds changed during the holdings scan")
@@ -54,6 +60,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "remaining": field["remaining"] if field else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
             "rackSlots": rack_slots,
+            "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
             "unreadTiles": field["unreadTiles"] if field else [], "boardSource": "screen" if field else "track",
             "totalMs": round((perf_counter() - start) * 1000)}
