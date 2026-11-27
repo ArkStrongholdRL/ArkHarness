@@ -718,10 +718,12 @@ class Reader:
 
 
 class ScreenRecognition(CustomRecognition):
-    def __init__(self, reader: Reader, known_portraits: frozenset[str] | None = None):
+    def __init__(self, reader: Reader, known_portraits: frozenset[str] | None = None, *,
+                 shop_update: tuple[dict, dict] | None = None):
         super().__init__()
         self.reader = reader
         self.known_portraits = known_portraits
+        self.shop_update = shop_update
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
@@ -729,7 +731,9 @@ class ScreenRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"error": f"Expected a 1280×720 BGR screenshot, got {argv.image.shape}"})
         try:
             frame = Frame(context, argv.image)
-            state = self.reader.read(frame)
+            state = self.read_shop_update(frame, *self.shop_update) if self.shop_update else self.reader.read(frame)
+            if state is None:
+                return self.AnalyzeResult(hit, {"error": "The refreshed shop could not be anchored to preparation"})
             result = {"state": state}
             if self.known_portraits is not None:
                 portraits = self.reader.shop_portraits(frame, state["self"]["shop"], self.known_portraits)
@@ -739,12 +743,33 @@ class ScreenRecognition(CustomRecognition):
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
 
+    def read_shop_update(self, frame: Frame, previous: dict, mode: dict) -> dict | None:
+        if not frame.hit("ArkRestText") or not frame.hit("Shop.Expanded"):
+            return None
+        rnd = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
+        if rnd != previous["match"]["round"] or funds is None:
+            return None
+        own = dict(previous["self"], funds=funds)
+        self.reader.read_deployment(frame, own, previous["match"].get("stageId"), expanded=True)
+        if own["deployCount"] != previous["self"]["deployCount"]:
+            return None
+        shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
+        incomplete = set()
+        self.reader.read_shop(frame, shop, mode, incomplete)
+        if not shop.get("slots") or shop.get("rewardPending") or shop.get("rewardOffer"):
+            return None
+        affected = ("self.shop", "self.funds")
+        unread = {key for key in previous["unread"] if not key.startswith(affected)}
+        unread.update(unread_fields(shop, "self.shop") | incomplete)
+        return {**previous, "self": own, "unread": sorted(unread)}
 
-def read_screen(tasker: Tasker, reader: Reader) -> dict:
+
+def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None) -> dict:
     known = None
     if reader.portrait_rois:
         known = frozenset(path.stem for path in SHOP_PORTRAITS.glob("*.png"))
-    recognition = ScreenRecognition(reader, known)
+    recognition = ScreenRecognition(reader, known, shop_update=shop_update)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, "ReadScreen")
     result = completed_data(job.nodes, "Screen.Read")

@@ -101,6 +101,7 @@ MATCH_START_SCREENS = ("briefing", "squadSelection", "strategySelection")
 class Live:
     _fresh_opening = False
     _prep_timer = None
+    _next_prep_read = None
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
 
     def __init__(self, a):
@@ -1138,6 +1139,7 @@ class Live:
             raise Stop("Full preparation input requires opening the holdings and enemy panels")
         from .screen.shop import set_shop_open
         chained, self._prep_chain = self._prep_chain, False
+        followup, self._next_prep_read = self._next_prep_read, None
         shop_view = None
         if not self._shop_open:
             if (self.acting() and self.state.round is not None and "temp" in self.state.dirty_areas
@@ -1148,7 +1150,7 @@ class Live:
                               "decision": "equipment replacement cancelled on recovery"})
             shop_view = set_shop_open(self.tasker, True)
             self._shop_open = True
-        s = self.read()
+        s = self.read_preparation(followup) if chained and shop_view is None and followup else self.read()
         rnd = s["match"]["round"]
         self.start_prep_timer(rnd, entered_at)
         if chained and (rnd is None or rnd != self.state.round or s["self"].get("funds") is None):
@@ -1246,7 +1248,63 @@ class Live:
             if a == ACT["FREEZE"]:
                 self.state.freezes += 1
         self.log({**row, "result": receipt})
+        self._next_prep_read = self.preparation_followup(s, a, receipt)
         self._prep_chain = True
+
+    def preparation_followup(self, s, action, receipt):
+        """Use the verified receipt only while the same expanded preparation is active."""
+        if (not self._shop_open or self.state.dirty_areas or self.state.pending_board_merges
+                or self.state.pending_equipment_reward or self.force_holdings_scan):
+            return None
+        own = s["self"]
+        shop = own["shop"]
+        slots = shop.get("slots")
+        if not slots or shop.get("rewardPending") or shop.get("rewardOffer"):
+            return None
+        rnd = s["match"]["round"]
+        if action == ACT["REFRESH"]:
+            if receipt.get("clicked") and receipt["after"]["round"] == rnd and self.gd.mode:
+                return s, True
+            return None
+        if action == ACT["FREEZE"]:
+            after = receipt["after"]
+            if after["round"] != rnd or after["funds"] != own["funds"]:
+                return None
+            return {**s, "self": {**own, "shop": {**shop, "frozen": after["frozen"]}}}, False
+        if not ACT["BUY"] <= action < ACT["SELL"] or receipt.get("sold") is not True:
+            return None
+        index = action - ACT["BUY"]
+        card = slots[index]
+        if (not card or receipt["round"] != rnd or receipt["shopLevel"] != shop["level"]
+                or receipt["fundsBefore"] != own["funds"] or receipt.get("rewardOpened")
+                or own["deployCount"] != self.track.deployed_chess_count()
+                or card["kind"] != "chess"):
+            return None
+        chess = self.gd.chess(card["id"]) or {}
+        if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_GAIN"
+               for gid in chess.get("garrisonIds") or ()):
+            return None
+        from .screen.read import unread_fields
+
+        sold = {"kind": card["kind"], "id": None, "price": None, "sold": True, "frozen": None}
+        slots = slots.copy()
+        slots[index] = sold
+        prefix = f"self.shop.slots[{index}]"
+        unread = {name for name in s["unread"] if not name.startswith(prefix)}
+        unread.update(unread_fields(sold, prefix))
+        return {**s, "unread": sorted(unread),
+                "self": {**own, "funds": receipt["fundsAfter"], "shop": {**shop, "slots": slots}}}, False
+
+    def read_preparation(self, followup):
+        previous, refreshed = followup
+        if not refreshed:
+            return previous
+        from .screen.read import read_screen
+
+        try:
+            return read_screen(self.tasker, self.reader, shop_update=(previous, self.gd.mode))
+        except RuntimeError:
+            return self.read()
 
     def verify_refreshed_shop(self, s):
         if self._refreshed_shop is None:
