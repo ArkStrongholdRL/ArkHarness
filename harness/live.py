@@ -580,9 +580,15 @@ class Live:
             if tactic:
                 grant = self.read_single_tactic_grant(st, buffs)
                 if grant is None:
+                    if ((bond := self.single_tactic_grant_bond(buffs))
+                            and not self.force_holdings_scan and "board" not in self.state.dirty_areas
+                            and self.state.holdings_round == rec["round"] - 1
+                            and not self.grant_can_merge_on_board(bond)):
+                        areas = ("hand", "temp")
                     self.mark_holdings_dirty(*areas)
                 else:
                     rec["handGrant"] = grant
+                    self.note_track_gifts()
                 for buff in buffs:
                     count = buff.get("bb", {}).get("count", 1)
                     if buff["key"] == "global_special_choice_refresh_free":
@@ -596,19 +602,23 @@ class Live:
             self.state.round = rec["round"]
         self.log({**row, "decision": "tactic draft" if tactic else row["decision"], "result": rec})
 
-    def read_single_tactic_grant(self, st, buffs):
-        """Record one direct recruitment from its predicted hand slot."""
+    @staticmethod
+    def single_tactic_grant_bond(buffs):
         if (len(buffs) != 1 or buffs[0]["key"] != "single_special_choice_gain_bond_chess"
                 or buffs[0].get("bb", {}).get("count") != 1):
             return None
+        return (buffs[0].get("bbStr") or {}).get("bond")
+
+    def read_single_tactic_grant(self, st, buffs):
+        """Record one direct recruitment from its predicted hand slot."""
         match = st["match"]
         rnd = match["round"]
-        bond = buffs[0].get("bbStr", {}).get("bond")
+        bond = self.single_tactic_grant_bond(buffs)
         if self.state.holdings_round != rnd - 1 or not bond:
             return None
         deployed = self.track.deployed_chess_count()
         plan = prep_read_plan(self.track, self.state.band_id, rnd, self.state.holdings_round, deployed)
-        if "hand" in plan or "board" in plan:
+        if "hand" in plan:
             return None
         return self.read_direct_hand_gain(st, bond=bond)
 
@@ -619,34 +629,102 @@ class Live:
         rnd, stage = st["match"]["round"], st["match"]["stageId"]
         cap = (self.gd.stage(stage) or {}).get("options", {}).get("characterLimit")
         slot = self.track._handslot("chess")
-        if self.force_holdings_scan or self.state.dirty_areas or cap is None or slot < 0:
+        if self.force_holdings_scan or {"hand", "board"}.intersection(self.state.dirty_areas) or cap is None:
             return None
         if any(piece and piece.kind != "item" for piece in self.track.temp[TEMP:]):
+            return None
+        candidates = self.grant_merge_candidates(bond)
+        if slot < 0 and not candidates:
             return None
         try:
             view = sale["after"] if sale is not None else set_shop_open(self.tasker, False)["after"]
             self._shop_open = False
-            read = read_hand(self.tasker, self.reader, [slot], skip_bare=True)
+            merge_slots = {loc["idx"] for sources in candidates.values() for loc in sources
+                           if loc["area"] == "hand"}
+            slots = [slot] if slot >= 0 else sorted(merge_slots) or [HAND - 1]
+            read = read_hand(self.tasker, self.reader, slots, skip_bare=True)
+            if (read["round"], read["stageId"], read["funds"]) != (rnd, stage, view["funds"]):
+                return None
+            remaining = max(cap, self.state.deploy_cap_floor) - self.track.deployed_chess_count()
+            observed = read["slots"][0]
+            if slot >= 0 and read["remaining"] == remaining and observed["status"] == "occupied":
+                if grant := self.record_hand_grant(st, observed["id"], slot, bond, sale is not None):
+                    return grant
+            return self.read_grant_merge(st, read, candidates, remaining, slot, sale is not None)
         except RuntimeError:
             return None
-        remaining = max(cap, self.state.deploy_cap_floor) - self.track.deployed_chess_count()
-        if (read["round"], read["stageId"], read["funds"], read["remaining"]) != (rnd, stage, view["funds"], remaining):
-            return None
-        observed = read["slots"][0]
-        cid = observed["id"]
+
+    def record_hand_grant(self, st, cid, slot, bond, sale):
         operator = self.gd.chess(cid)
-        if (observed["status"] != "occupied" or not operator or self.gd.is_golden(cid)
+        if (not operator or self.gd.is_golden(cid)
                 or bond is not None and bond not in (operator.get("bonds") or ())
                 or self.track._completes_chess_merge(cid)):
             return None
         effects = [self.gd.garrison(gid) or {} for gid in operator.get("garrisonIds") or ()]
         on_gain = [effect for effect in effects if effect.get("eventType") == "SERVER_GAIN"]
-        if any(effect.get("effectType") != "SERVER_GAIN_EQUIP" for effect in on_gain):
+        if any(effect.get("effectType") not in ITEM_GRANTS for effect in on_gain):
             return None
-        self.track._acquire_chess(cid, "sell" if sale is not None else "choice", st)
+        self.track._acquire_chess(cid, "sell" if sale else "choice", st)
         if on_gain:
             self.mark_holdings_dirty("temp")
         return {"id": cid, "handSlot": slot}
+
+    def grant_merge_candidates(self, bond):
+        candidates = {}
+        for loc in self.track._chess_locs():
+            cid = self.gd.base_id_of(loc["piece"].id)
+            operator = self.gd.chess(cid) or {}
+            if cid in candidates or bond and bond not in (operator.get("bonds") or ()):
+                continue
+            if sources := self.track.merge_chess_sources(cid):
+                candidates[cid] = sources
+        return candidates
+
+    def grant_can_merge_on_board(self, bond=None):
+        return any(loc["area"] == "board" for sources in self.grant_merge_candidates(bond).values()
+                   for loc in sources)
+
+    def read_grant_merge(self, st, read, candidates, remaining, slot, sale):
+        from .screen.board_read import inspect_board_positions
+        from .screen.hand import read_hand
+
+        hud = (read["round"], read["funds"], read["remaining"])
+        observed = {row["screenSlot"]: row for row in read["slots"]}
+        for cid, sources in candidates.items():
+            elite = self.gd.golden_id_of(cid)
+            tiles = {tuple(map(int, loc["key"].split(","))): loc["piece"].dir
+                     for loc in sources if loc["area"] == "board"}
+            if read["remaining"] != remaining + max(0, len(tiles) - 1):
+                continue
+            slots = {loc["idx"] for loc in sources if loc["area"] == "hand"}
+            if slot >= 0:
+                slots.add(slot)
+            if missing := slots - observed.keys():
+                extra = read_hand(self.tasker, self.reader, sorted(missing), skip_bare=True)
+                if (extra["round"], extra["funds"], extra["remaining"], extra["stageId"]) != (*hud, read["stageId"]):
+                    return None
+                observed.update((row["screenSlot"], row) for row in extra["slots"])
+            hand_target = None if tiles else max(slots, default=None)
+            if not tiles and hand_target is None:
+                continue
+            if any(observed[i]["id"] != elite if i == hand_target else observed[i]["status"] != "empty" for i in slots):
+                continue
+            target = None
+            if tiles:
+                board = self.board_calibration(read["stageId"])
+                visible = inspect_board_positions(self.tasker, self.reader, board, list(tiles), hud)
+                matched = [point for point, piece in visible.items() if piece and piece["id"] == elite]
+                if len(matched) != 1 or any(piece for point, piece in visible.items() if point not in matched):
+                    continue
+                target = matched[0]
+            equipped = any(loc["piece"].items for loc in sources)
+            gained = self.track._acquire_chess(cid, "sell" if sale else "choice", st)
+            if target is not None:
+                self.track.move(gained.uid, target, tiles[target])
+            if equipped:
+                self.mark_holdings_dirty("temp")
+            return {"id": elite, "handSlot": hand_target, "merged": True, "tile": target}
+        return None
 
     def supply(self):
         entered_at = time.perf_counter()
@@ -1295,11 +1373,13 @@ class Live:
             self.state.sold_bases.append(self.gd.base_id_of(p["id"]))
             if not self.track.apply(a, st):
                 r = self.uncertain_receipt(r, a, st)
-            elif self.track.unpredicted == [("sell", "SERVER_MOST_BOND", p["id"])]:
+            elif (event := ("sell", "SERVER_MOST_BOND", p["id"])) in self.track.unpredicted:
                 if grant := self.read_direct_hand_gain(st, sale=r):
-                    self.track.unpredicted.clear()
+                    self.track.unpredicted.remove(event)
                     r["handGrant"] = grant
                 else:
+                    if self.grant_can_merge_on_board():
+                        self.mark_holdings_dirty("board", "temp")
                     self.state.tracked_deploy_count_round = None
             if p.get("items"):
                 self.mark_holdings_dirty("temp")
