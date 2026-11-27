@@ -129,8 +129,15 @@
     "lower": [0, 0, 105], "upper": [179, 15, 150], "count": 220
   },
   "Shop.FreezeEnabledColor": {
+    "recognition": "Or", "any_of": ["Shop.FreezeEnabledDefault", "Shop.FreezeEnabledThemeAlt"]
+  },
+  "Shop.FreezeEnabledDefault": {
     "recognition": "ColorMatch", "roi": [1028, 445, 12, 22], "method": 40,
     "lower": [93, 65, 205], "upper": [111, 200, 255], "count": 220
+  },
+  "Shop.FreezeEnabledThemeAlt": {
+    "recognition": "ColorMatch", "roi": [1028, 445, 12, 22], "method": 40,
+    "lower": [89, 110, 80], "upper": [98, 200, 120], "count": 220
   },
   "Shop.RefreshText": {"recognition": "OCR", "roi": [1116, 434, 148, 49], "expected": "^刷新$"},
   "Shop.LevelHeading": {"recognition": "OCR", "roi": [0, 550, 443, 41], "expected": "^(LEVEL|LEVE|LEV|LV)$"},
@@ -156,7 +163,8 @@
                 "Shop.LevelBadge.4", "Shop.LevelBadge.5", "Shop.LevelBadge.6"]
   },
   "Shop.LevelBadge.1": {"recognition": "TemplateMatch", "roi": [353, 581, 68, 47],
-                        "template": ["shop-level-1-active.png", "shop-level-1-dim.png"], "threshold": 0.94},
+                        "template": ["shop-level-1-active.png", "shop-level-1-dim.png", "shop-level-1-theme-alt.png"],
+                        "threshold": 0.94},
   "Shop.LevelBadge.2": {"recognition": "TemplateMatch", "roi": [191, 581, 68, 47],
                         "template": ["shop-level-2-active.png", "shop-level-2-dim.png"], "threshold": 0.94},
   "Shop.LevelBadge.3": {"recognition": "TemplateMatch", "roi": [191, 581, 68, 47],
@@ -198,6 +206,7 @@
   },
   "Screen.ShopCardName": {
     "recognition": "OCR",
+    "roi_offset": [0, -9, 0, 9],
     "only_rec": true,
     "color_filter": "OCR.LightText",
     "replace": [["^青积$", "青枳"]]

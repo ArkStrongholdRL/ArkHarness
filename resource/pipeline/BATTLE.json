@@ -52,7 +52,8 @@
   },
   "ArkReadyOnce": {
     "recognition": "And",
-    "all_of": ["ArkReadyGraphic", "ArkRestText", "ArkReadyText", "ArkRememberRound"],
+    "all_of": ["ArkRest", "ArkReadyText", "ArkRememberRound"],
+    "box_index": 1,
     "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 200, "post_delay": 200,
     "max_hit": 1,
     "rate_limit": 650,
@@ -98,7 +99,33 @@
     ]
   },
   "ArkMatchEnded": {
-    "recognition": "And", "all_of": ["Lifecycle.Interrupted", "Interrupt.HomeText", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Result.EndPanel", "Interrupt.HomeText", "ArkSnapshot"]
+  },
+  "Result.EndPanel": {
+    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted"]
+  },
+  "Lifecycle.Completed": {
+    "recognition": "And", "all_of": ["Result.CompleteText", "Interrupt.HomeText"]
+  },
+  "Result.CompleteText": {
+    "recognition": "OCR", "roi": [148, 170, 272, 98], "expected": "^模拟完成$"
+  },
+  "Result.CompletedRounds": {
+    "recognition": "OCR", "roi": [40, 300, 116, 80], "only_rec": true, "expected": "^[0-9]+$",
+    "model": "digits"
+  },
+  "Result.Exit": {
+    "next": ["Result.ReturnedHome", "Result.ClickHome"], "timeout": 6000
+  },
+  "Result.ClickHome": {
+    "recognition": "And", "all_of": ["Result.EndPanel", "Interrupt.HomeText"], "box_index": 1,
+    "action": "Click", "max_hit": 1, "next": ["Result.ReturnedHome"], "timeout": 18000
+  },
+  "Result.ReturnedHome": {
+    "recognition": "And", "all_of": [
+      {"recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.GameHome"]},
+      "ArkSnapshot"
+    ]
   },
   "ArkDisconnected": {
     "recognition": "And", "all_of": ["Recovery.Notice", "ArkSnapshot"]

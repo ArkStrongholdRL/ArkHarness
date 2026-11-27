@@ -14,6 +14,7 @@ class GameState:
     game: int = 0
     round: int | None = None
     band_id: str | None = None
+    command_price_unknown: bool = True  # Old checkpoints may have already swapped into a discount command.
     mode_id: str | None = None
     stage_id: str | None = None
     deploy_cap_floor: int = 0

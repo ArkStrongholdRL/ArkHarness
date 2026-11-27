@@ -12,6 +12,7 @@ BRIEFING_ACTIONS = ("inspect-briefing", "select-bond-group")
 BATTLE_ACTIONS = {"start-battle", "ready-battle", "wait-battle"}
 DRAFT_SCREENS = {"bountySelection", "equipmentSelection", "tacticSelection"}
 INTERRUPT_SCREENS = {"preparation", "leaveConfirm", "entrance", "abandonConfirm", "matchInterrupted"}
+RESULT_SCREENS = {"matchInterrupted", "matchCompleted"}
 ENTRY_STATES = {
     "Recovery.Notice": "disconnect",
     "Lifecycle.Title": "title",
@@ -24,6 +25,7 @@ ENTRY_STATES = {
     "Lifecycle.LeaveConfirm": "leaveConfirm",
     "Lifecycle.AbandonConfirm": "abandonConfirm",
     "Lifecycle.Interrupted": "matchInterrupted",
+    "Lifecycle.Completed": "matchCompleted",
 }
 
 LiveScreen = Literal[
@@ -47,6 +49,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
     "battle": "battle",
     "settlement": "settlement",
     "matchInterrupted": "matchEnded",
+    "matchCompleted": "matchEnded",
     "disconnect": "disconnect",
     "title": "title",
     "gameHome": "gameHome",
@@ -59,7 +62,7 @@ def screen_snapshot(frame: Frame) -> dict:
     if ((screen == "drag" and frame.hit("Board.FacingCancel"))
             or (screen in (None, "preparation") and frame.hit("Board.FacingCancelIcon") and frame.hit("ArkRestText"))):
         screen = "directionPicker"
-    anchored = screen == "preparation" and frame.hit("ArkRestText")
+    anchored = screen == "preparation"
     if screen in {None, "preparation"}:
         if frame.hit("Screen.MatchInfoPanel"):
             screen = "matchInfo"
@@ -67,8 +70,6 @@ def screen_snapshot(frame: Frame) -> dict:
         elif anchored and frame.hit("Screen.OperatorDetailsVisible"):
             screen = "operatorDetails"
             anchored = False
-    if screen == "preparation" and not anchored:
-        screen = None
     if screen is None:
         screen = ENTRY_STATES.get(frame.first_hit("Screen.Lifecycle"))
     current_round = None
@@ -78,7 +79,7 @@ def screen_snapshot(frame: Frame) -> dict:
     snapshot = {
         "screen": screen or ("roundHud" if current_round is not None else "unknown"),
         "round": current_round,
-        "canReady": anchored and frame.hit("Screen.ReadyAvailable"),
+        "canReady": anchored,
     }
     if screen in {"battle", "settlement"} and current_round is None and frame.hit("Battle.LeaderActive"):
         snapshot["leaderBattle"] = True
@@ -86,6 +87,8 @@ def screen_snapshot(frame: Frame) -> dict:
         snapshot["savedRound"] = integer(frame.text("Entry.ResumeSoloText"), r"当前回合([0-9]+)")
     if screen == "matchInterrupted":
         snapshot["result"] = {"outcome": "interrupted", "passedRounds": integer(frame.text("Result.PassedRounds"))}
+    if screen == "matchCompleted":
+        snapshot["result"] = {"outcome": "completed", "passedRounds": integer(frame.text("Result.CompletedRounds"))}
     return snapshot
 
 
@@ -95,12 +98,14 @@ def require_action(action: str, before: dict) -> None:
         return
     if action == "open-entrance" and screen in {"gameHome", "entrance"}:
         return
+    if action == "return-home" and screen in RESULT_SCREENS | {"gameHome", "entrance"}:
+        return
     if action == "leave-match" and screen in {"preparation", "leaveConfirm", "entrance"}:
         return
     if action in {"interrupt-match", "restart-match"} and screen in INTERRUPT_SCREENS:
         return
-    if action == "wait-battle" and screen in DRAFT_SCREENS | {
-        "battle", "settlement", "preparation", "matchInterrupted", "disconnect", "roundHud", "unknown",
+    if action == "wait-battle" and screen in DRAFT_SCREENS | RESULT_SCREENS | {
+        "battle", "settlement", "preparation", "disconnect", "roundHud", "unknown",
     }:
         return
     if action in BRIEFING_ACTIONS and screen == "briefing":
@@ -127,7 +132,7 @@ def require_return(action: str, before: dict, after: dict) -> None:
     if action in BATTLE_ACTIONS:
         started = before["round"]
         current = after["round"]
-        if after["screen"] in {"matchInterrupted", "disconnect"}:
+        if after["screen"] in RESULT_SCREENS | {"disconnect"}:
             return
         if after["screen"] in DRAFT_SCREENS and current is None:
             return

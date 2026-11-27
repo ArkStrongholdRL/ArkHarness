@@ -11,8 +11,11 @@ samples/
 !resource/image/facing-cancel.png
 !resource/image/monstr-prosthesis.png
 !resource/image/ready-checkbox.png
+!resource/image/prep-slots/*.png
 !resource/image/shop-card-tier-[1-6].png
 !resource/image/shop-level-[1-6]-*.png
+!resource/image/video-shop-empty-slot.png
+!resource/image/video-shop-level-[1-4].png
 *.jpg
 __pycache__/
 .venv/

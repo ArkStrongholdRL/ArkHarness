@@ -28,7 +28,7 @@ SCENES = {
     "Supply.Screen": "equipmentSelection",
     "Tactic.Screen": "tacticSelection",
     "Screen.CommandDetails": "commandDetails",
-    "Screen.ReadyIcon": "preparation",
+    "Screen.PrepHud": "preparation",
     "Battle.Settlement": "settlement",
     "Battle.Active": "battle",
     "Battle.LeaderActive": "battle",
@@ -145,20 +145,15 @@ class Frame:
         centers = {origin + pitch * round((x - origin) / pitch) for x in rings + names}
         return [[center - 27, 64, 16, 45] for center in sorted(centers)]
 
-    def visible_bonds(self, *, leader: bool = False) -> list[tuple[str, str | None, list[int]]]:
-        prefix = "Leader" if leader else "Screen"
-        bonds = []
-        for box in self.bond_boxes(leader=leader):
-            name = self.text(f"{prefix}.BondName", roi=box, min_score=MIN_NAME_SCORE)
-            node = f"{prefix}.BondLayers"
-            rows = self.rows(node, roi=box)
-            layers = rows[0].text.strip() if rows else ""
-            if not rows or rows[0].score < 0.90:
-                checked = self.text(node, roi=[box[0] + 12, 100, 30, 15], roi_offset=[0, 0, 0, 0],
-                                    min_score=MIN_NUMBER_SCORE)
-                if checked != layers or (rows and rows[0].score < MIN_NUMBER_SCORE):
-                    LOG.warning("Unverified bond layers: name=%r x=%d first=%r second=%r",
-                                name, box[0] + 27, layers, checked)
-                    layers = None
-            bonds.append((name, layers, box))
-        return bonds
+    def bond_layers(self, prefix: str, name: str, box: list[int]) -> str | None:
+        node = f"{prefix}.BondLayers"
+        rows = self.rows(node, roi=box)
+        layers = rows[0].text.strip() if rows else ""
+        if not rows or rows[0].score < 0.90:
+            checked = self.text(node, roi=[box[0] + 12, 97, 36, 21], roi_offset=[0, 0, 0, 0],
+                                min_score=MIN_NUMBER_SCORE)
+            if checked != layers:
+                LOG.warning("Unverified bond layers: name=%r x=%d first=%r second=%r",
+                            name, box[0] + 27, layers, checked)
+                return None
+        return layers

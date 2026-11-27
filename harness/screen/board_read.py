@@ -103,6 +103,9 @@ class BoardReadRecognition(CustomRecognition):
             if kind == "scan":
                 self.scan_reason = "Operator details were still open" if details else "Stage was not recognized"
             return None
+        if kind == "mergeCandidates":
+            marked = [tile for tile in self.points if self.directions(frame, tile, partial=False)]
+            return self.AnalyzeResult(hit, {"marked": marked})
         if kind == "scan":
             if self.expected_remaining is not None and hud[2] != self.expected_remaining:
                 self.scan_reason = f"Read {hud[2]} remaining deployments, expected {self.expected_remaining}"
@@ -178,6 +181,11 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
                                        field=board.get("deployField", "normal"))
     recognition.hud = expected_hud
     with task_recognition(tasker, "ArkBoardRead", recognition):
+        job = run_task(tasker, "BoardRead.MergeCandidates")
+        hints = completed_data(job.nodes, "BoardRead.MergeMarkers")
+        if hints is not None:
+            marked = {tuple(tile) for tile in hints["marked"]}
+            tiles = sorted(tiles, key=lambda tile: tile not in marked)
         for tile in tiles:
             recognition.tile = tile
             job = run_task(tasker, "BoardRead.Inspect")

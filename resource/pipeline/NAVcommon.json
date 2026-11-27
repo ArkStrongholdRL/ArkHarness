@@ -10,8 +10,9 @@
     "on_error": ["ArkUnexpectedScreen"]
   },
   "ArkReturnedRest": {
-    "recognition": "And",
-    "all_of": ["ArkRest", "ArkSnapshot"]
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "returnedRest"
   },
   "ArkCancelFacing": {
     "recognition": "And", "all_of": [

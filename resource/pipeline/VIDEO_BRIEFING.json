@@ -1,0 +1,17 @@
+{
+  "VideoBriefing.Read": {"next": ["VideoBriefing.Detect", "VideoBriefing.Skip"]},
+  "VideoBriefing.Detect": {
+    "recognition": "Custom", "custom_recognition": "ArkVideoBriefing"
+  },
+  "VideoBriefing.Skip": {"recognition": "DirectHit"},
+  "VideoBriefing.CoreHeading": {
+    "recognition": "OCR", "roi": [119, 119, 107, 35], "expected": "^核心盟约$"
+  },
+  "VideoBriefing.AddonHeading": {
+    "recognition": "OCR", "roi": [119, 309, 107, 35], "expected": "^附加盟约$"
+  },
+  "VideoBriefing.DisabledBond": {
+    "recognition": "ColorMatch", "method": 40,
+    "lower": [0, 0, 75], "upper": [179, 80, 225], "count": 350
+  }
+}

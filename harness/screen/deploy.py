@@ -219,6 +219,9 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     recognition = DeployRecognition(stage, source, name, (x, y), normal_target, facing,
                                     from_board=from_board, expected_round=expected_round,
                                     stage_confirmed=stage_confirmed, summon=summon)
+    verify_placement = summon or not stage_confirmed
+    if verify_placement:
+        direction.update(max_hit=3, next=["Board.PlacementVerified", "Board.ChooseFacing"])
     with task_recognition(tasker, "ArkDeploy", recognition):
         job = run_task(tasker, "Board.Deploy", {
             "Board.PickHand": {"target": [source_x, source_y]},
@@ -226,10 +229,17 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
             "Board.ChooseFacing": direction,
-            "Board.PlacementWithoutSwipe": {"enabled": summon or not stage_confirmed},
+            "Board.PlacementWithoutSwipe": {"enabled": verify_placement},
         })
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
+    if not verify_placement and job.finished("Board.ChooseFacing") and swipes:
+        before = completed_data(job.nodes, "Board.DeployGuard")
+        if before is not None:
+            remaining = before["remaining"]
+            return {"name": name, "stageId": stage, "row": row, "col": col, "round": before["round"],
+                    "facing": facing, "facingSwipes": swipes, "placementVerified": False,
+                    "remainingBefore": remaining, "remainingAfter": remaining if from_board else remaining - 1}
     result = completed_data(job.nodes, *PLACEMENT_TERMINALS)
     if (job.finished(*PLACEMENT_TERMINALS)
             and result is not None and (swipes or summon or not stage_confirmed)):

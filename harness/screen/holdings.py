@@ -40,9 +40,11 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             phases.append(field)
     finally:
         if view is not None:
-            phases.extend((view["before"], set_shop_open(tasker, view["before"]["expanded"])["after"]))
+            phases.append(view["after"])
+            if view["clicked"]:
+                phases.append(set_shop_open(tasker, True)["after"])
     if "temp" in areas:
-        temp = read_equipment_slots(tasker, reader, rack_slots)
+        temp = read_equipment_slots(tasker, reader, rack_slots, skip_bare=True)
         phases.append(temp)
     if len({(part["round"], part["funds"]) for part in phases}) != 1:
         raise RuntimeError("Round or funds changed during the holdings scan")

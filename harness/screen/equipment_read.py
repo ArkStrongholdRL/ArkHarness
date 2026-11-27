@@ -14,6 +14,7 @@ from .native import Frame, completed_data
 from .read import CATALOG, Reader, catalog_identity, integer
 from .session import run as run_task, task_recognition
 from .shop import set_shop_open
+from .slot_scan import empty_slot_row, empty_slots
 
 
 def hud_status(frame: Frame) -> tuple[int, int] | None:
@@ -42,6 +43,9 @@ class EquipmentReadRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"status": "occupied", **identity})
         if hud_status(frame) != self.expected_hud or frame.hit("Equip.DragHint"):
             return None
+        if kind == "bare" and frame.hit("Shop.Expanded") and not frame.hit("Shop.DismissibleDetails"):
+            centers = self.reader.slots["equipment"]["centersByView"]["shopExpanded"]
+            return self.AnalyzeResult(hit, {"empty": empty_slots(argv.image, "rack", centers)})
         if kind == "before":
             return hit
         if kind == "empty":
@@ -54,7 +58,8 @@ class EquipmentReadRecognition(CustomRecognition):
         return None
 
 
-def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | None = None) -> dict:
+def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
+                         skip_bare: bool = False) -> dict:
     """Lift and cancel at the requested screen slots, then restore the original shop view."""
     rack = reader.slots["equipment"]
     centers = rack["centersByView"]["shopExpanded"]
@@ -72,6 +77,13 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
         recognition = EquipmentReadRecognition(reader, (current_round, funds))
         dx, dy = rack["liftOffset"]
         with task_recognition(tasker, "ArkEquipmentRead", recognition):
+            if skip_bare and indices is None:
+                job = run_task(tasker, "EquipmentRead.ScanBare")
+                scan = completed_data(job.nodes, "EquipmentRead.BareSlots")
+                if job.succeeded and scan is not None:
+                    bare = scan["empty"]
+                    observations.extend(empty_slot_row(slot) for slot in bare)
+                    selected = [slot for slot in selected if slot not in bare]
             for slot in selected:
                 x, y = centers[slot]
                 job = run_task(tasker, "EquipmentRead.ScanSlot", {
@@ -85,6 +97,7 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     finally:
         if view is not None and view["clicked"]:
             set_shop_open(tasker, False)
+    observations.sort(key=lambda row: row["screenSlot"])
     return {"round": current_round, "funds": funds, "slots": observations}
 
 

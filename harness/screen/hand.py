@@ -12,27 +12,7 @@ from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import CATALOG, Reader, chess_identity, integer, screen_integer
-
-
-# An operator standing on the bench carries a dark tier badge above its slot (collapsed-shop view). Measured on device:
-# occupied slots 0.51–0.52 dark pixels in the badge ROI, empty bench 0.00–0.04, one slot beside dark terrain 0.18.
-# Anything at or above the threshold is still clicked, so only slots that are clearly bare skip the click.
-BADGE_OFFSET = (-29, -86)
-BADGE_HALF = (18, 14)
-BADGE_DARK = 90
-BADGE_MAYBE = 0.12
-
-
-def bench_candidates(image, reader: Reader) -> list[int]:
-    """Screen slots that may hold an operator, from one frame of the collapsed-shop view (no input)."""
-    centers = reader.slots["hand"]["centersByView"]["normal"]
-    found = []
-    for slot, (x, y) in enumerate(centers):
-        cx, cy = x + BADGE_OFFSET[0], y + BADGE_OFFSET[1]
-        roi = image[cy - BADGE_HALF[1]:cy + BADGE_HALF[1], cx - BADGE_HALF[0]:cx + BADGE_HALF[0]]
-        if roi.size and float((roi.max(axis=2) < BADGE_DARK).mean()) >= BADGE_MAYBE:
-            found.append(slot)
-    return found
+from .slot_scan import empty_slot_row, empty_slots
 
 
 class HandRecognition(CustomRecognition):
@@ -74,6 +54,9 @@ class HandRecognition(CustomRecognition):
         }
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
+        if kind == "bare":
+            centers = self.reader.slots["hand"]["centersByView"]["normal"]
+            return self.AnalyzeResult(hit, {"hud": hud, "empty": empty_slots(argv.image, "hand", centers)})
         if kind == "pick":
             return self.AnalyzeResult((*self.center, 1, 1), hud)
         if completed_data(argv.task_detail.nodes, "Hand.Pick") != hud:
@@ -92,19 +75,12 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
               skip_bare: bool = False, known_summons: tuple[int, ...] = ()) -> dict:
     """Return hand slots from one preparation round and restore its anchor.
 
-    skip_bare: slots whose tier badge is clearly absent are reported empty without a click (collapsed-shop view only).
-    At least one slot is always clicked, which also reads the HUD (round, funds, remaining placements, stage).
+    skip_bare: clear slots are recognized on one settled, collapsed-shop frame, including an entirely empty bench.
     """
     centers = reader.slots["hand"]["centersByView"]["normal"]
     capacity = len(centers)
     selected = list(range(capacity)) if indices is None else indices
     bare = []
-    if skip_bare and indices is None:
-        job = tasker.controller.post_screencap().wait()
-        if not job.succeeded or job.get().shape != (720, 1280, 3):
-            raise RuntimeError("Could not capture the bench frame")
-        selected = sorted(set(bench_candidates(job.get(), reader)).union(known_summons)) or [0]
-        bare = [slot for slot in range(capacity) if slot not in selected]
     if not selected or any(type(slot) is not int or not 0 <= slot < capacity for slot in selected):
         raise ValueError("Expected valid zero-based screen hand slots")
     if len(set(selected)) != len(selected):
@@ -114,6 +90,14 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
     observations = []
     recognition = HandRecognition(reader)
     with task_recognition(tasker, "ArkHand", recognition):
+        if skip_bare:
+            job = run_task(tasker, "Hand.ScanBare")
+            scan = completed_data(job.nodes, "Hand.BareSlots")
+            if job.succeeded and scan is not None:
+                anchor = scan["hud"]
+                clear = set(scan["empty"]).difference(known_summons)
+                bare = [slot for slot in selected if slot in clear]
+                selected = [slot for slot in selected if slot not in bare]
         for position, slot in enumerate(selected):
             recognition.center, recognition.anchor = centers[slot], anchor
             job = run_task(tasker, "Hand.InspectNext" if position else "Hand.Inspect")
@@ -123,8 +107,7 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
             if not job.succeeded or result is None or anchor is None:
                 raise RuntimeError(f"Hand slot {slot} or return to preparation could not be verified")
             observations.append({"screenSlot": slot, **result})
-    observations += [{"screenSlot": slot, "status": "empty", "name": None, "id": None, "baseId": None,
-                      "candidateIds": []} for slot in bare]
+    observations.extend(empty_slot_row(slot) for slot in bare)
     observations.sort(key=lambda row: row["screenSlot"])
     return {**anchor, "slots": observations}
 

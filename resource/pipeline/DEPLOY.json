@@ -27,7 +27,7 @@
   "Board.PickHand": {
     "action": "TouchDown",
     "pre_delay": 0,
-    "post_delay": 300,
+    "post_delay": 100,
     "max_hit": 1,
     "next": ["Board.LiftHand"],
     "on_error": ["Board.CancelMove"]
@@ -35,7 +35,8 @@
   "Board.LiftHand": {
     "action": "TouchMove",
     "pre_delay": 0,
-    "post_delay": 350,
+    "post_delay": 60,
+    "rate_limit": 100,
     "max_hit": 1,
     "next": ["Board.MoveToTile"],
     "timeout": 3000,
@@ -47,14 +48,15 @@
     "custom_recognition_param": "carried",
     "action": "TouchMove",
     "pre_delay": 0,
-    "post_delay": 400,
+    "post_delay": 120,
     "max_hit": 1,
     "next": ["Board.ReleaseTarget"],
     "timeout": 3000,
     "on_error": ["Board.CancelMove"]
   },
   "Board.ReleaseTarget": {
-    "action": "TouchUp", "pre_delay": 200, "post_delay": 200,
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 55,
+    "rate_limit": 100,
     "max_hit": 1,
     "next": ["Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
     "timeout": 5000
@@ -63,10 +65,10 @@
     "recognition": "Custom",
     "custom_recognition": "ArkDeploy",
     "custom_recognition_param": "facing",
-    "action": "Swipe", "pre_delay": 200, "post_delay": 280,
-    "duration": 420,
-    "max_hit": 3,
-    "next": ["Board.PlacementVerified", "Board.ChooseFacing"],
+    "action": "Swipe", "pre_delay": 0, "post_delay": 100,
+    "duration": 160,
+    "rate_limit": 100,
+    "max_hit": 1,
     "timeout": 5000
   },
   "Board.FacingCancel": {

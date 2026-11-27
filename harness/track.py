@@ -276,14 +276,13 @@ class Track:
                      if not self.gd.is_golden(loc["piece"].id) and self.gd.base_id_of(loc["piece"].id) == base)
         return copies + 1 >= need
 
-    def merge_board_sources(self, cid: str) -> dict[str, str]:
+    def merge_chess_sources(self, cid: str) -> list[dict]:
         if not self._completes_chess_merge(cid):
-            return {}
+            return []
         base = self.gd.base_id_of(cid)
         copies = [loc for loc in self._chess_locs() if not self.gd.is_golden(loc["piece"].id)
                   and self.gd.base_id_of(loc["piece"].id) == base]
-        return {loc["key"]: loc["piece"].dir for loc in copies[:self.gd.merge_count(cid) - 1]
-                if loc["area"] == "board"}
+        return copies[:self.gd.merge_count(cid) - 1]
 
     def _merge_chess(self, base, incoming):
         need = self.gd.merge_count(base)

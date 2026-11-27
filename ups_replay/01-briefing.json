@@ -1,0 +1,29 @@
+{
+  "source": "uii7711 - 【龙哥 录播】野排仙人-20261123 p01 1-22 09 20起.mp4",
+  "scene": "multiplayerBriefing",
+  "sampleTimesSeconds": [
+    54,
+    56,
+    58,
+    60,
+    62,
+    64
+  ],
+  "match": {
+    "disabledBonds": [
+      "yanShip",
+      "kjeragShip",
+      "siracusaShip",
+      "kazimierzShip",
+      "iberiaShip",
+      "preciShip",
+      "skillfulShip",
+      "deputShip",
+      "miraShip",
+      "raidShip"
+    ],
+    "bossId": "boss_17"
+  },
+  "unresolvedSlots": [],
+  "duplicateIds": false
+}

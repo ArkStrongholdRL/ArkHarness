@@ -55,11 +55,14 @@ class ShopViewRecognition(CustomRecognition):
         kind = json.loads(argv.custom_recognition_param)
         if kind == "preparation":
             return (0, 0, 1, 1) if frame.scene() == "preparation" else None
-        if frame.scene() != "preparation" or not frame.hit("ArkRestText"):
-            return None
-        if frame.hit("Shop.DismissibleDetails"):
+        if kind not in {"switch", "verify"}:
             return None
         expanded = frame.hit("Shop.Expanded")
+        expected_view = self.expanded if kind == "verify" else not self.expanded
+        if expanded != expected_view:
+            return None
+        if not frame.hit("ArkRestText") or frame.scene() != "preparation" or frame.hit("Shop.DismissibleDetails"):
+            return None
         label = "Shop.CollapseText" if expanded else "Shop.ExpandText"
         buttons = frame.rows(label)
         current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
@@ -68,11 +71,7 @@ class ShopViewRecognition(CustomRecognition):
             return None
         state = {"round": current_round, "funds": funds, "expanded": expanded}
         if kind == "switch":
-            if expanded == self.expanded:
-                return None
             return self.AnalyzeResult(tuple(buttons[0].box), {"before": state})
-        if kind != "verify" or expanded != self.expanded:
-            return None
         switch = completed_data(argv.task_detail.nodes, "Shop.SwitchView")
         before = switch["before"] if switch is not None else state
         if (current_round, funds) != (before["round"], before["funds"]):
@@ -142,8 +141,12 @@ class BuyRecognition(CustomRecognition):
                 return reject(f"Engine slot {self.slot} already has an unrelated purchase confirmation")
             x, y = position["center"]
             box = (x, y, 1, 1)
+        catalog_price = False
         if card is None:
-            card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind)
+            paid_mode = mode if self.reward_kind is None and shop_reward_phase(frame) is False else None
+            card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind, paid_mode=paid_mode)
+            if card and card["id"] and paid_mode:
+                catalog_price = self.reader.fixed_shop_price(card["kind"], card["id"], paid_mode) is not None
         if pending and card is None:
             price = screen_integer(frame, "Screen.ShopCardPrice", roi=position["priceROI"])
             card = {"kind": position["kind"], "id": None, "price": price, "sold": False}
@@ -162,12 +165,14 @@ class BuyRecognition(CustomRecognition):
         }
         if quote:
             return receipt({**purchase, "affordable": funds >= card["price"]})
-        return self.AnalyzeResult(box, {"purchase": purchase, "position": position})
+        return self.AnalyzeResult(box, {"purchase": purchase, "position": position, "catalogPrice": catalog_price})
 
     def confirm(self, frame: Frame, current_round: int, level: int, funds: int,
                 prior: dict | None) -> CustomRecognition.AnalyzeResult | None:
         if prior is None:
-            if any(value is not None for value in (self.expected_id, self.expected_price, self.expected_round)):
+            if self.expected_id is None and (self.expected_price is not None or self.expected_round is not None):
+                return None
+            if self.expected_id is not None and shop_reward_phase(frame) is True:
                 return None
             return self.target(frame, current_round, level, funds, pending=True)
         purchase = prior["purchase"]
@@ -176,7 +181,8 @@ class BuyRecognition(CustomRecognition):
                           f"expected {purchase['round']}, {purchase['shopLevel']}, {purchase['fundsBefore']}")
         position = prior["position"]
         confirmation = shop_confirm_box(frame, position)
-        if confirmation is not None and self.expected_price is not None and self.reward_kind is None:
+        if (confirmation is not None and self.expected_price is not None and self.reward_kind is None
+                and not prior.get("catalogPrice")):
             price = screen_integer(frame, "Screen.ShopCardPrice", roi=position["priceROI"])
             if price != self.expected_price:
                 return reject(f"The confirmation price was {price}, expected {self.expected_price}")
@@ -415,8 +421,15 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
     if action not in CONTROLS or (action == "freeze" and type(frozen) is not bool):
         raise ValueError("Specify a shop action and an explicit desired freeze state for freeze")
     recognition = ShopControlRecognition(reader, action, frozen)
+    override = None
+    if action == "refresh":
+        from .flow import SHOP_CARDS_ROI
+
+        override = {"Shop.ClickControl": {"post_wait_freezes": {
+            "target": list(SHOP_CARDS_ROI), "time": 150, "rate_limit": 50, "threshold": 0.99, "timeout": 650,
+        }}}
     with task_recognition(tasker, "ArkShopControl", recognition):
-        job = run_task(tasker, "Shop.Change")
+        job = run_task(tasker, "Shop.Change", override)
     nodes = job.nodes
     result = completed_data(nodes, "Shop.AlreadySet", "Shop.ControlVerified")
     if job.succeeded and result is not None:
