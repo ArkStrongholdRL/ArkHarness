@@ -30,6 +30,7 @@ SCHEMA = {
         use_mumu=bool, stage=str | None, probe=bool, inspect_panels=bool, once=bool,
         rescan_holdings=bool, holding_ids=dict,
     ),
+    "hud": dict(enabled=bool),
     "sim": dict(
         obs=("env", "full", "info"), matches=int, seed=int, procs=int, policy=Path | None,
         zeroed=list, kc=("live", "engine"), rebuild=bool, legacy_off=bool,
@@ -45,6 +46,8 @@ def _read_config():
         data = yaml.safe_load(CONFIG.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, yaml.YAMLError) as error:
         raise SystemExit(f"{CONFIG}: {error}") from error
+    if isinstance(data, dict):
+        data.setdefault("hud", {"enabled": False})
     _check_keys(data, SCHEMA, "")
     return data
 

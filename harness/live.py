@@ -107,6 +107,7 @@ class Live:
 
     def __init__(self, a):
         self.a = a
+        self.hud = None
         self.mode = a.mode
         self.gd = load()
         self.enc = Encoder(self.gd)
@@ -470,7 +471,15 @@ class Live:
             mask = allowed
             if not mask.any():
                 raise Stop("No visible reward can be taken")
-        a = preferred if preferred is not None else int(self.policy.act(obs[None], mask[None])[0])
+        capture = [] if self.hud is not None else None
+        if preferred is not None:
+            a = preferred
+        elif capture is None:
+            a = int(self.policy.act(obs[None], mask[None])[0])
+        else:
+            a = int(self.policy.act(obs[None], mask[None], capture=capture)[0])
+        if self.hud is not None:
+            self.hud.decision(self.state.game, st, kind, self.enc, self.plan, obs, mask, capture, a)
         legal = [action_name(i) for i in np.nonzero(mask)[0]]
         row = {"screen": kind, "round": st["match"]["round"],
                "decision": kind if preferred is None else "buy income doll", "action": action_name(a),
@@ -535,6 +544,8 @@ class Live:
         self.save()
         self._fresh_opening = True
         self._match_start_owed = False
+        if self.hud is not None:
+            self.hud.phase(self.state.game, 1, "new_game", "新对局")
 
     def opening_bond_choice(self, state, highlighted):
         return self.rules.opening_bond_choice(state, highlighted)
@@ -823,7 +834,7 @@ class Live:
                 return (area, "temp") if piece.get("items") and area != "temp" else (area,)
         return ()
 
-    def apply_confirmed_gain(self, action, st, chess_id):
+    def apply_confirmed_gain(self, action, st, chess_id, *, recruitment_reward=False):
         consumed = self.track.merge_chess_sources(chess_id) if chess_id else []
         sources = {loc["key"]: loc["piece"].dir for loc in consumed if loc["area"] == "board"}
         hand_slots = [loc["idx"] for loc in consumed if loc["area"] == "hand"]
@@ -832,7 +843,8 @@ class Live:
             return False
         if before is not None or sources and hand_slots:
             self.state.pending_board_merges.append(
-                {"id": self.gd.golden_id_of(chess_id), "sources": sources, "before": before, "handSlots": hand_slots})
+                {"id": self.gd.golden_id_of(chess_id), "sources": sources, "before": before, "handSlots": hand_slots,
+                 "recruitmentReward": recruitment_reward})
         return True
 
     def apply_tactic_purchase(self, piece):
@@ -929,7 +941,7 @@ class Live:
         try:
             for elite, keys in candidates:
                 tiles = [tuple(map(int, key.split(","))) for key in keys]
-                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud, merged_id=chess_id)
+                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud)
                 if not all(tile in visible for tile in tiles):
                     continue
                 occupied = [key for key, tile in zip(keys, tiles) if (visible[tile] or {}).get("id") == elite]
@@ -981,15 +993,18 @@ class Live:
             if count != tracked_count:
                 raise RuntimeError(f"Deployment count {count} cannot be reconciled with the pending merge of {chess_id}")
             if hand_slots := pending.get("handSlots"):
-                hand = read_hand(self.tasker, self.reader, hand_slots, skip_bare=True)
-                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud)
+                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud, merged_id=chess_id)
                 tile = next((point for point in tiles if (visible.get(point) or {}).get("id") == chess_id), None)
-                expected = {slot: self.track.hand[slot].id if self.track.hand[slot] else None for slot in hand_slots}
-                actual = {slot["screenSlot"]: slot["id"] if slot["status"] == "occupied" else None
-                          for slot in hand["slots"]}
-                unresolved = any(slot["status"] == "occupied" and not slot["id"] for slot in hand["slots"])
-                if ((hand["round"], hand["funds"], hand["remaining"], hand["stageId"]) != (*hud, match["stageId"])
-                        or tile is None or actual != expected or unresolved):
+                hand_matches = True
+                if tile is not None and not pending.get("recruitmentReward"):
+                    hand = read_hand(self.tasker, self.reader, hand_slots, skip_bare=True)
+                    expected = {slot: self.track.hand[slot].id if self.track.hand[slot] else None for slot in hand_slots}
+                    actual = {slot["screenSlot"]: slot["id"] if slot["status"] == "occupied" else None
+                              for slot in hand["slots"]}
+                    unresolved = any(slot["status"] == "occupied" and not slot["id"] for slot in hand["slots"])
+                    hand_matches = ((hand["round"], hand["funds"], hand["remaining"], hand["stageId"])
+                                    == (*hud, match["stageId"]) and actual == expected and not unresolved)
+                if tile is None or not hand_matches:
                     self.mark_holdings_dirty("hand", "board", "temp")
                     self.state.pending_board_merges.remove(pending)
                     self.save()
@@ -1482,6 +1497,8 @@ class Live:
                 r = self.uncertain_receipt(r, a, st)
             if sl["kind"] == "item" and ((self.gd.item(sl["id"]) or {}).get("kind") or "").startswith("consume_on_equip"):
                 self.mark_holdings_dirty("temp")
+            if self.hud is not None:
+                self.hud.confirmed(a)
             return r
         if ACT["SELL"] <= a < ACT["REWARD"]:
             p, area, i = self.owned(a - ACT["SELL"])
@@ -1524,6 +1541,8 @@ class Live:
                 self._refreshed_shop = (self.state.game, rnd, r["after"]["funds"])
                 if r["before"]["funds"] == r["after"]["funds"]:
                     self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
+                if self.hud is not None:
+                    self.hud.confirmed(a)
             return r
         if ACT["REWARD"] <= a < ACT["PERSONAL"]:
             raise Unsupported("reward pick (read / select chain not wired)")
@@ -1738,7 +1757,9 @@ class Live:
                 self.track.destroy_chess(pending["target"])
                 self.mark_holdings_dirty(*areas)
             elif (not pending and "board" in self.state.dirty_areas
-                    or not self.apply_confirmed_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
+                    or not self.apply_confirmed_gain(
+                        action, st, offer["id"] if reward_kind == "chess" else None,
+                        recruitment_reward=not pending and receipt.get("rewardClaimed") is True)):
                 self.mark_holdings_dirty(*gain_areas)
             if reward_kind == "item":
                 self.mark_holdings_dirty("temp")
@@ -1821,6 +1842,8 @@ class Live:
             self.log(row)
             receipt = self.flow("ready-battle", **({"boss_timing": timing} if timing is not None else {}))
             self.state.prep_round = None
+        if self.hud is not None:
+            self.hud.phase(self.state.game, rnd, "battle", f"第 {rnd} 回合开战")
         if timing is not None:
             state = self.screen_state(replay_state, include_overflow=True)
             self.log({"screen": "battle", "round": rnd, "decision": "boss replay input", "state": state})
@@ -2141,15 +2164,21 @@ class Live:
                 elif screen == "equipmentSelection":
                     self.supply()
                 elif screen in ("battle", "settlement"):
+                    observed_round = getattr(self, "_observation", {}).get("round")
+                    rnd = observed_round if observed_round is not None else self.state.round
+                    if self.hud is not None and rnd is not None:
+                        label = "开战" if screen == "battle" else "结算"
+                        self.hud.phase(self.state.game, rnd, screen, f"第 {rnd} 回合{label}")
                     if self.acting():
-                        observed_round = getattr(self, "_observation", {}).get("round")
                         if observed_round is not None:
                             self.state.round = observed_round
                         in_wait = True
                         timing = self.boss_clock(self.state.round)
                         self.log({"screen": screen, "round": self.state.round, "decision": "waiting for battle result"})
-                        self.flow("wait-battle", battle_round=self.state.round,
-                                  **({"boss_timing": timing} if timing is not None else {}))
+                        receipt = self.flow("wait-battle", battle_round=self.state.round,
+                                            **({"boss_timing": timing} if timing is not None else {}))
+                        if self.hud is not None and receipt["after"]["screen"] != "disconnect":
+                            self.hud.phase(self.state.game, rnd, "settlement", f"第 {rnd} 回合结算")
                         in_wait = False
                     else:
                         self.wait_change(screen)
@@ -2266,6 +2295,10 @@ def main(live_type=None):
         if a.probe:
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
+        if settings("hud").enabled:
+            from tools.obs_hud import Hud
+
+            live.hud = Hud()
         if a.start in {"new", "restart"}:
             live.new_match(restart=a.start == "restart")
         sys.exit(live.run(a.games))
@@ -2273,6 +2306,8 @@ def main(live_type=None):
         print(f"STOP: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     finally:
+        if live.hud is not None:
+            live.hud.close()
         live.sc.close()
 
 

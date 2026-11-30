@@ -26,6 +26,9 @@ live:
   rescan_holdings: false
   holding_ids: {}       # 例如 {"hand:9": chess_char_1_19_a}
 
+hud:
+  enabled: true     # 在 harness.live 中启动实战 HUD
+
 sim:
   obs: env              # env / full / info
   matches: 200
