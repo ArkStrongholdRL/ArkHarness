@@ -507,6 +507,29 @@
   .ticker-rate { color: #a5f3fc; font-weight: 700; }
   .ticker-streak { color: var(--amber); font-weight: 700; }
   .ticker-live { color: var(--text-dim); }
+
+  /* 血量心电图（迷你 SVG 折线） */
+  .ecg {
+    padding: 4px 12px 6px;
+    border-top: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  body.bar .ecg { display: none; }
+  .ecg-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .ecg svg {
+    width: 100%;
+    height: 22px;
+    display: block;
+    overflow: visible;
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
@@ -566,6 +589,16 @@
     <div id="bounty-fill" class="bounty-fill"></div>
     <span id="bounty-name">悬赏</span>
     <strong id="chance">—</strong>
+  </section>
+
+  <section id="ecg" class="ecg" hidden>
+    <span class="ecg-label">HP脉搏</span>
+    <svg id="ecg-svg" viewBox="0 0 240 22" preserveAspectRatio="none">
+      <line id="ecg-danger" x1="0" y1="16" x2="240" y2="16" stroke="rgba(251,113,133,0.3)" stroke-width="1" stroke-dasharray="3 3" />
+      <polygon id="ecg-area" points="" fill="rgba(34,211,238,0.14)" />
+      <polyline id="ecg-line" points="" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+      <circle id="ecg-dot" cx="0" cy="0" r="2.6" fill="#22d3ee" />
+    </svg>
   </section>
 
   <footer id="stats" class="stats">
@@ -726,12 +759,47 @@
     }
   }
 
+  function renderEcg(history) {
+    const box = el("ecg");
+    if (!Array.isArray(history) || history.length < 1) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const w = 240, h = 22, pad = 2;
+    const maxHp = Math.max(12, ...history.map(p => p.hp ?? 0));
+    const dangerY = h - pad - (Math.min(5, maxHp) / maxHp) * (h - pad * 2);
+    el("ecg-danger").setAttribute("y1", dangerY.toFixed(1));
+    el("ecg-danger").setAttribute("y2", dangerY.toFixed(1));
+
+    const pts = history.map((p, i) => {
+      const x = history.length === 1 ? w : (i / (history.length - 1)) * w;
+      const y = h - pad - (Math.max(0, p.hp ?? 0) / maxHp) * (h - pad * 2);
+      return [x, y];
+    });
+    const linePts = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    const areaPts = `0,${h} ${linePts} ${pts[pts.length - 1][0].toFixed(1)},${h}`;
+    const lastHp = history[history.length - 1].hp ?? 0;
+    const color = lastHp <= 5 ? "#fb7185" : "#22d3ee";
+    const fill = lastHp <= 5 ? "rgba(251,113,133,0.18)" : "rgba(34,211,238,0.14)";
+
+    el("ecg-line").setAttribute("points", linePts);
+    el("ecg-line").setAttribute("stroke", color);
+    el("ecg-area").setAttribute("points", areaPts);
+    el("ecg-area").setAttribute("fill", fill);
+    const [lx, ly] = pts[pts.length - 1];
+    el("ecg-dot").setAttribute("cx", lx.toFixed(1));
+    el("ecg-dot").setAttribute("cy", ly.toFixed(1));
+    el("ecg-dot").setAttribute("fill", color);
+  }
+
   function updateStats(stats) {
     if (!stats) return;
     text("streak", stats.consecutiveRefreshes ?? 0);
     text("total", stats.totalRefreshes ?? 0);
     text("low-rounds", `${stats.lowHpRounds ?? 0}R`);
     el("cell-streak").classList.toggle("hot", (stats.consecutiveRefreshes ?? 0) >= 4);
+    renderEcg(stats.hpHistory);
     if (stats.session) {
       const { wins = 0, losses = 0, streak = 0 } = stats.session;
       const total = wins + losses;

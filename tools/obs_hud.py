@@ -179,6 +179,7 @@ class Hud:
         self.game = self.round = self.last_phase = None
         self.total_refreshes = self.consecutive_refreshes = self.low_hp_rounds = 0
         self.round_hp_known = False
+        self.hp_history = []
         self.wins = self.losses = self.win_streak = self.best_streak = 0
         self.thread = Thread(target=self._run, args=(port,), daemon=True, name="obs-hud")
         self.thread.start()
@@ -204,19 +205,26 @@ class Hud:
         if game != self.game:
             self.game, self.round = game, None
             self.total_refreshes = self.low_hp_rounds = 0
+            self.hp_history = []
         if rnd != self.round:
             self.round = rnd
             self.consecutive_refreshes = 0
             self.round_hp_known = False
-        if rnd and hp is not None and not self.round_hp_known:
-            self.round_hp_known = True
-            self.low_hp_rounds += int(0 < hp <= 5)
+        if rnd and hp is not None:
+            if not self.round_hp_known:
+                self.round_hp_known = True
+                self.low_hp_rounds += int(0 < hp <= 5)
+            if not self.hp_history or self.hp_history[-1]["round"] != rnd:
+                self.hp_history.append({"round": rnd, "hp": int(hp)})
+            else:
+                self.hp_history[-1]["hp"] = int(hp)
 
     def _stats(self):
         return {
             "consecutiveRefreshes": self.consecutive_refreshes,
             "totalRefreshes": self.total_refreshes,
             "lowHpRounds": self.low_hp_rounds,
+            "hpHistory": list(self.hp_history),
             "session": {
                 "wins": self.wins,
                 "losses": self.losses,
