@@ -354,10 +354,58 @@
 
   [hidden] { display: none !important; }
   @keyframes pulse { 50% { opacity: 0.62; } }
+
+  /* AI 嘴替吐槽气泡 */
+  .quip-wrap {
+    width: 340px;
+    min-height: 36px;
+    margin-bottom: 7px;
+    display: flex;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+  body.bar .quip-wrap { width: 780px; }
+  .quip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    padding: 6px 11px;
+    background: rgba(12, 16, 24, 0.92);
+    border: 1px solid rgba(34, 211, 238, 0.45);
+    border-left: 3px solid var(--cyan);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: #e2e8f0;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
+  .quip.show { opacity: 1; transform: translateY(0); }
+  .quip.warn { border-color: rgba(245, 158, 11, 0.55); border-left-color: var(--amber); color: #fef3c7; }
+  .quip.danger { border-color: rgba(251, 113, 133, 0.55); border-left-color: var(--red); color: #ffe4e6; }
+  .quip-tag {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    color: var(--cyan);
+    flex-shrink: 0;
+  }
+  .quip.warn .quip-tag { color: var(--amber); }
+  .quip.danger .quip-tag { color: var(--red); }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
+
+<div class="quip-wrap">
+  <div id="quip" class="quip">
+    <span class="quip-tag">PRTS //</span>
+    <span id="quip-text"></span>
+  </div>
+</div>
 
 <div id="hud" class="hud">
   <header class="head">
@@ -408,10 +456,111 @@
 <script>
   const params = new URLSearchParams(location.search);
   if (params.get("layout") === "bar") document.body.classList.add("bar");
+  const ttsEnabled = params.get("tts") === "1";
 
   const el = id => document.getElementById(id);
   const text = (id, value) => { el(id).textContent = value; };
   const hud = el("hud");
+
+  const quipPool = {
+    TILT_REFRESH: [
+      "发牌员针对我是吧？再 D 一次！",
+      "这商店有毒，继续 D！",
+      "不信邪，下一发必出核心！",
+    ],
+    CLOSE_CALL: [
+      "这波五五开，硬着头皮上了",
+      "算力正在冒烟，两个都想要…",
+      "犹豫就会败北，先按这个走！",
+    ],
+    HIGH_CONFIDENCE: [
+      "算力尽头的理解，这手闭眼拿",
+      "绝对自信，无需多言",
+      "最优解已锁定，执行！",
+    ],
+    LOW_HP: [
+      "极限锁血中，压力拉满！",
+      "还有一口气，问题不大",
+      "北伐才刚刚开始，稳住！",
+    ],
+    BOSS_REVEAL: [
+      "第 15 回合，最终领袖验牌！",
+    ],
+    NEW_GAME: [
+      "新对局启动，PRTS 接管中",
+    ],
+  };
+
+  let quipTimer = null;
+  let lastQuipAt = 0;
+  let lastLowHpRound = -1;
+  let lastBossRevealed = false;
+  let lastQuipKey = "";
+
+  function speakQuip(msg) {
+    if (!ttsEnabled || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(msg);
+      utter.lang = "zh-CN";
+      utter.rate = 1.15;
+      window.speechSynthesis.speak(utter);
+    } catch (_) {}
+  }
+
+  function showQuip(msg, tone = "", cooldownMs = 5500) {
+    const now = Date.now();
+    if (!msg || now - lastQuipAt < cooldownMs) return;
+    lastQuipAt = now;
+    const box = el("quip");
+    text("quip-text", msg);
+    box.className = `quip show ${tone}`.trim();
+    clearTimeout(quipTimer);
+    quipTimer = setTimeout(() => box.classList.remove("show"), 4200);
+    speakQuip(msg);
+  }
+
+  function pickQuip(key) {
+    const list = quipPool[key] || [];
+    if (!list.length) return "";
+    const idx = Math.floor(Math.random() * list.length);
+    return list[idx];
+  }
+
+  function maybeQuipFromEvent(event) {
+    if (event.quip) {
+      showQuip(event.quip, event.quipTone || "", 2000);
+      return;
+    }
+    if (event.type === "phase_change") {
+      if (event.phase === "new_game") {
+        lastLowHpRound = -1;
+        lastBossRevealed = false;
+        lastQuipKey = "";
+        showQuip(pickQuip("NEW_GAME"), "", 1000);
+      }
+      return;
+    }
+    if (event.type !== "decision") return;
+    const { game = {}, tags = [] } = event;
+    if (game.bossRevealed && !lastBossRevealed) {
+      lastBossRevealed = true;
+      showQuip(pickQuip("BOSS_REVEAL"), "warn", 1000);
+      return;
+    }
+    if (tags.includes("TILT_REFRESH")) {
+      showQuip(pickQuip("TILT_REFRESH"), "danger", 5500);
+    } else if (tags.includes("LOW_HP") && game.round !== lastLowHpRound) {
+      lastLowHpRound = game.round;
+      showQuip(pickQuip("LOW_HP"), "danger", 3000);
+    } else if (tags.includes("CLOSE_CALL") && lastQuipKey !== `CC-${game.round}`) {
+      lastQuipKey = `CC-${game.round}`;
+      showQuip(pickQuip("CLOSE_CALL"), "warn", 6500);
+    } else if (tags.includes("HIGH_CONFIDENCE") && lastQuipKey !== `HC-${game.round}`) {
+      lastQuipKey = `HC-${game.round}`;
+      showQuip(pickQuip("HIGH_CONFIDENCE"), "", 8000);
+    }
+  }
 
   const candidates = Array.from({ length: 3 }, (_, idx) => {
     const node = el("cand-tpl").content.firstElementChild.cloneNode(true);
@@ -455,6 +604,7 @@
 
   function render(event) {
     updateStats(event.stats);
+    maybeQuipFromEvent(event);
 
     if (event.type === "phase_change") {
       text("round", event.round ? `R${event.round}` : "PRTS");
