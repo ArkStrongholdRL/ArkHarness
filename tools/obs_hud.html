@@ -483,10 +483,44 @@
     transform: scaleX(1);
     transition: transform 200ms linear;
   }
+  /* 今日战绩极简挂件 (?layout=ticker) */
+  body.ticker .quip-wrap,
+  body.ticker .hud { display: none !important; }
+  .ticker-bar {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 14px;
+    background: rgba(10, 13, 19, 0.90);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--cyan);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    font-size: 13px;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+  body.ticker .ticker-bar { display: inline-flex; }
+  .ticker-brand { font-weight: 800; color: var(--cyan); letter-spacing: 0.4px; }
+  .ticker-sep { width: 1px; height: 14px; background: var(--border-dim); }
+  .ticker-rec strong { color: #ffffff; }
+  .ticker-rate { color: #a5f3fc; font-weight: 700; }
+  .ticker-streak { color: var(--amber); font-weight: 700; }
+  .ticker-live { color: var(--text-dim); }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
+
+<div id="ticker-bar" class="ticker-bar">
+  <span class="ticker-brand">P7 // ABYSS@20</span>
+  <span class="ticker-sep"></span>
+  <span class="ticker-rec">今日 <strong id="tk-wins">0</strong>胜 <strong id="tk-losses">0</strong>负 <span id="tk-rate" class="ticker-rate">(—)</span></span>
+  <span class="ticker-sep"></span>
+  <span id="tk-streak" class="ticker-streak">连胜 0</span>
+  <span class="ticker-sep"></span>
+  <span id="tk-live" class="ticker-live">待机中</span>
+</div>
 
 <div class="quip-wrap">
   <div id="quip" class="quip">
@@ -551,7 +585,9 @@
 
 <script>
   const params = new URLSearchParams(location.search);
-  if (params.get("layout") === "bar") document.body.classList.add("bar");
+  const layoutMode = params.get("layout");
+  if (layoutMode === "bar") document.body.classList.add("bar");
+  if (layoutMode === "ticker") document.body.classList.add("ticker");
   const ttsEnabled = params.get("tts") === "1";
 
   const el = id => document.getElementById(id);
@@ -696,6 +732,14 @@
     text("total", stats.totalRefreshes ?? 0);
     text("low-rounds", `${stats.lowHpRounds ?? 0}R`);
     el("cell-streak").classList.toggle("hot", (stats.consecutiveRefreshes ?? 0) >= 4);
+    if (stats.session) {
+      const { wins = 0, losses = 0, streak = 0 } = stats.session;
+      const total = wins + losses;
+      text("tk-wins", wins);
+      text("tk-losses", losses);
+      text("tk-rate", total > 0 ? `(${Math.round((wins / total) * 100)}%)` : "(—)");
+      text("tk-streak", `连胜 ${streak}`);
+    }
   }
 
   let voteState = null;
@@ -828,6 +872,7 @@
       if (event.phase === "new_game") closeVotePanel();
       text("round", event.round ? `R${event.round}` : "PRTS");
       text("phase", event.message || "状态切换");
+      text("tk-live", event.message || "状态切换");
       if (event.phase === "new_game") {
         el("candidates").hidden = true;
         el("empty-hint").hidden = false;
@@ -852,6 +897,7 @@
     const { game = {}, plan = {}, bounty = {}, topK = [], tags = [], selectedLabel } = event;
     text("round", `R${game.round ?? "?"}`);
     text("phase", game.phase === "card" ? "卡牌抉择" : "准备阶段");
+    text("tk-live", `R${game.round ?? "?"}${game.hp == null ? "" : ` · HP ${game.hp}`}`);
 
     const hasHp = game.hp != null;
     el("hp").hidden = !hasHp;

@@ -179,6 +179,7 @@ class Hud:
         self.game = self.round = self.last_phase = None
         self.total_refreshes = self.consecutive_refreshes = self.low_hp_rounds = 0
         self.round_hp_known = False
+        self.wins = self.losses = self.win_streak = self.best_streak = 0
         self.thread = Thread(target=self._run, args=(port,), daemon=True, name="obs-hud")
         self.thread.start()
 
@@ -212,8 +213,35 @@ class Hud:
             self.low_hp_rounds += int(0 < hp <= 5)
 
     def _stats(self):
-        return {"consecutiveRefreshes": self.consecutive_refreshes,
-                "totalRefreshes": self.total_refreshes, "lowHpRounds": self.low_hp_rounds}
+        return {
+            "consecutiveRefreshes": self.consecutive_refreshes,
+            "totalRefreshes": self.total_refreshes,
+            "lowHpRounds": self.low_hp_rounds,
+            "session": {
+                "wins": self.wins,
+                "losses": self.losses,
+                "streak": self.win_streak,
+                "bestStreak": self.best_streak,
+            },
+        }
+
+    def record_result(self, won):
+        if won:
+            self.wins += 1
+            self.win_streak += 1
+            self.best_streak = max(self.best_streak, self.win_streak)
+        else:
+            self.losses += 1
+            self.win_streak = 0
+        self.pending.append({
+            "type": "phase_change",
+            "gameIndex": self.game,
+            "round": self.round,
+            "phase": "game_over",
+            "won": bool(won),
+            "message": "本局通关！" if won else "本局遗憾止步",
+            "stats": self._stats(),
+        })
 
     def start_vote(self, rnd, options, ai_index, ai_prob, seconds=8.0):
         if len(options) < 2:
@@ -484,6 +512,8 @@ def mock(hud):
         hp = 4 if rnd >= 3 else 12
         if step % 32 == 1:
             hud.phase(game, 1, "new_game", "新对局")
+        elif step % 32 == 0:
+            hud.record_result(won=(game % 3 != 0))
         elif step % 8 in (0, 7):
             phase, label = ("battle", "开战") if step % 8 == 7 else ("settlement", "结算")
             hud.phase(game, rnd, phase, f"第 {rnd} 回合{label}")
