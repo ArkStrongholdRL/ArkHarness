@@ -32,6 +32,8 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { previewFromKinds } from './preview.mjs';
 import { killChance } from './bounty.mjs';
+import { chooseNormalLayout } from './normal_layout.mjs';
+import { applyLiveNormalEnemyScale } from './live_normal_enemy_scale.mjs';
 
 const NAT_ORDER = ['ursusShip', 'lethaniaShip'];
 
@@ -44,9 +46,10 @@ export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
     imp('server/match/bot.js'), imp('server/match/waves.js'), imp('server/match/bondsMeta.js'), imp('server/match/pool.js')]);
   const data = getData({ log: { warn() {}, error() {}, info() {} } });
   const { createRng } = await imp('server/sim/rng.js');
+  const { BLOCK_RADIUS_SQ } = await imp('server/sim/constants.js');
   const { GameData } = await imp('server/match/gamedata.js');
   const tables = JSON.parse(readFileSync(new URL('../data/wave_tables.json', import.meta.url)));
-  return { Match, VirtualScheduler, data, defineBotStrategy, bot, waves, tables, computeBonds, pool, createRng, GameData };
+  return { Match, VirtualScheduler, data, defineBotStrategy, bot, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ };
 }
 
 function soloMode(E, id = 'mode_single_20') {
@@ -101,6 +104,7 @@ export function buildShadow(E, s, opts = {}) {
   if (M.bondChoice) m.bondChoice = { groups: M.bondChoice.groups.map((g) => [...g]), picked: M.bondChoice.picked };
   m.sp = null;
   const boss = M.round === gd.bossRound || M.round === gd.hiddenRound;
+  const enemyCalibration = opts.applyEnemyScale?.(gd, M.round);
   let wave = opts.wave ?? null;
   if (!wave) {
     const got = previewFromKinds(E.waves, gd, { round: M.round, bossId: M.round === gd.hiddenRound ? (M.hiddenBossId || m.hiddenBossId) : M.bossId,
@@ -158,7 +162,7 @@ export function buildShadow(E, s, opts = {}) {
   installPlan(m);
   if (opts.rng) m.rngBots = opts.rng;
   ps.recompute();
-  return { m, ps };
+  return { m, ps, enemyCalibration };
 }
 
 /** Record the seat's successful mutations (the executor's operations) while `fn` runs. */
@@ -200,7 +204,7 @@ function applyOps(ps, ops) {
 }
 
 /** Run one request's legacy steps on a built shadow. */
-export function runOp(E, { m, ps }, op, req = {}) {
+export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
   if (op === 'validateSummon') {
     const { uid, ownerUid, to: [row, col], dir } = req;
     const loc = ps.find(uid);
@@ -215,6 +219,8 @@ export function runOp(E, { m, ps }, op, req = {}) {
     return { ok: true, legal: result?.ok === true, reason: result?.error ?? null };
   }
   const { bot } = E;
+  const liveBoard = req.normalLayout && new Map([...ps.board].map(([tile, piece]) =>
+    [piece.uid, { tile, dir: piece.dir ?? 'RIGHT' }]));
   const arrangeFinal = () => {
     addRearBondTraits(bot, m, ps);
     bot.runSteps(bot.arrangeSteps(m, ps, { final: true }));
@@ -240,6 +246,14 @@ export function runOp(E, { m, ps }, op, req = {}) {
   if (op === 'end' && [ps.gd.mode.bossRound, ps.gd.mode.hiddenRound].includes(m.round)) {
     result.bonds = Object.entries(E.computeBonds(ps.gd, ps))
       .map(([bondId, { count, tier, layers }]) => ({ bondId, count, tier, layers }));
+  }
+  if (op === 'end' && req.normalLayout && m.wave && !ops.some(({ op }) => op === 'sell' || op === 'destroy')) {
+    try {
+      result.normalLayout = chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ, liveBoard);
+      if (enemyCalibration) result.normalLayout.enemyCalibration = enemyCalibration;
+    } catch (error) {
+      result.normalLayout = { source: 'sidecar', reason: error.message };
+    }
   }
   return result;
 }
@@ -290,7 +304,9 @@ async function main() {
         try { sh.m.dispose(); } catch { /* */ }
         continue;
       }
-      const sh = buildShadow(E, req.state, Number.isInteger(req.rngState) ? { rng: E.createRng(req.rngState) } : {});
+      const opts = Number.isInteger(req.rngState) ? { rng: E.createRng(req.rngState) } : {};
+      if (req.op === 'end' && req.normalLayout) opts.applyEnemyScale = applyLiveNormalEnemyScale;
+      const sh = buildShadow(E, req.state, opts);
       const r = runOp(E, sh, req.op, req);
       try { sh.m.dispose(); } catch { /* */ }
       out({ id: req.id, ...r, ms: Math.round(performance.now() - t0) });

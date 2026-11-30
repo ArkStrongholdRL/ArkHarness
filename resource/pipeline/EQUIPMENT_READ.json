@@ -61,6 +61,11 @@
   "EquipChoice.ReplacementCleared": {
     "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "cleared"
   },
+  "EquipmentRead.ScanBare": {"next": ["EquipmentRead.BareSlots"], "timeout": 650, "pre_delay": 0, "post_delay": 0},
+  "EquipmentRead.BareSlots": {
+    "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bare",
+    "pre_delay": 0, "post_delay": 0
+  },
   "EquipmentRead.ScanSlot": {
     "next": ["EquipmentRead.Pick"], "timeout": 3500, "pre_delay": 0, "post_delay": 0
   },

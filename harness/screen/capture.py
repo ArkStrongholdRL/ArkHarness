@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -16,17 +15,19 @@ from maa.tasker import Tasker
 from numpy import ndarray
 from PIL import Image
 
+from ..config import settings
 from .session import SessionRecognizers
 
 if TYPE_CHECKING:
     from .read import Reader
 
 
-ADB_PATH = Path(os.environ.get("ARK_ADB", "D:/ADB/platform-tools/adb.exe"))
-ADB_ADDRESS = "127.0.0.1:16384"
+_device = settings("device")
+ADB_PATH = _device.adb
+ADB_ADDRESS = _device.address
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 OCR_RESOURCE = SAMPLES.parent / "resource"
-MUMU_PATH = Path(os.environ.get("ARK_MUMU", "D:/Program Files/Netease/MuMu"))
+MUMU_PATH = _device.mumu
 
 
 def add_session_args(parser, *, catalog=None, ocr=True):
@@ -110,8 +111,8 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
         raise RuntimeError("Digit OCR missing. Run: uv run --with onnx python tools/build_digit_ocr.py")
     resource = Resource()
     # Almost every recognition is a small ROI: the auto/DirectML provider costs ~60 ms per call regardless of size, CPU ~15 ms
-    # (full-screen OCR is the other way round: 215 ms vs 725 ms). ARK_OCR_EP=auto restores the framework default.
-    if os.environ.get("ARK_OCR_EP", "cpu") == "cpu" and not resource.use_cpu():
+    # Full-screen OCR is faster with DirectML. device.ocr_provider: default lets MaaFramework choose.
+    if _device.ocr_provider == "cpu" and not resource.use_cpu():
         raise RuntimeError("Could not select the CPU inference provider")
     if not resource.post_bundle(resource_path).wait().succeeded:
         raise RuntimeError(f"Could not load OCR resources from {resource_path}")

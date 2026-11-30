@@ -66,7 +66,7 @@ class BossTiming:
     def finish(self, snapshot: dict) -> None:
         screen = snapshot["screen"]
         outcome = None
-        if screen == "matchInterrupted":
+        if screen in {"matchInterrupted", "matchCompleted"}:
             passed = (snapshot.get("result") or {}).get("passedRounds")
             if passed is not None:
                 outcome = "cleared" if passed >= self.data["round"] else "failed"

@@ -1,0 +1,1000 @@
+{
+  "source": "uii7711 - 【龙哥 录播】野排仙人-20261123 p01 1-22 09 20起.mp4",
+  "modeId": "mode_multi_abyss",
+  "stageId": "act3autochess_m05",
+  "coverage": {
+    "videoEndSeconds": 1213.716625,
+    "sampledFromSeconds": 185,
+    "samplingFps": 10,
+    "review": "candidate_scan_and_manual_visual_verification"
+  },
+  "timestampUnit": "video_seconds",
+  "screenSlotBase": 0,
+  "boardCoordinates": "engine_row_col",
+  "sequenceIsComplete": false,
+  "counts": {
+    "buy": 14,
+    "layout": 35,
+    "refresh": 4,
+    "upgrade": 3
+  },
+  "layoutWithFacing": 30,
+  "events": [
+    {
+      "timeSeconds": 208.0,
+      "round": 1,
+      "action": "buy",
+      "name": "幽灵鲨",
+      "id": "chess_char_1_03_a",
+      "kind": "chess",
+      "shopLevel": 1,
+      "screenSlot": 2,
+      "evidence": {
+        "beforeSeconds": 207.1,
+        "actionSeconds": 208.0,
+        "afterSeconds": 208.09,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 208.4,
+      "round": 1,
+      "action": "buy",
+      "name": "陨星",
+      "id": "chess_char_1_17_a",
+      "kind": "chess",
+      "shopLevel": 1,
+      "screenSlot": 3,
+      "evidence": {
+        "beforeSeconds": 208.2,
+        "actionSeconds": 208.4,
+        "afterSeconds": 208.49,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 209.1,
+      "round": 1,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        9,
+        8
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 209.045,
+      "evidence": {
+        "beforeSeconds": 208.63,
+        "actionSeconds": 209.1,
+        "afterSeconds": 209.3,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 209.8,
+      "round": 1,
+      "action": "layout",
+      "name": "陨星",
+      "baseId": "chess_char_1_17_a",
+      "to": [
+        9,
+        7
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 209.745,
+      "evidence": {
+        "beforeSeconds": 209.43,
+        "actionSeconds": 209.8,
+        "afterSeconds": 210.0,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 285.7,
+      "round": 2,
+      "action": "buy",
+      "name": "褐果",
+      "id": "chess_char_1_15_a",
+      "kind": "chess",
+      "shopLevel": 1,
+      "screenSlot": 2,
+      "evidence": {
+        "beforeSeconds": 285.4,
+        "actionSeconds": 285.7,
+        "afterSeconds": 285.79,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 286.2,
+      "round": 2,
+      "action": "buy",
+      "name": "幽灵鲨",
+      "id": "chess_char_1_03_a",
+      "kind": "chess",
+      "shopLevel": 1,
+      "screenSlot": 1,
+      "evidence": {
+        "beforeSeconds": 285.9,
+        "actionSeconds": 286.2,
+        "afterSeconds": 286.29,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 289.0,
+      "round": 2,
+      "action": "refresh",
+      "shopLevel": 1,
+      "evidence": {
+        "beforeSeconds": 288.67,
+        "actionSeconds": 289.0,
+        "afterSeconds": 289.43,
+        "cue": "visible_reroll_in_same_shop"
+      }
+    },
+    {
+      "timeSeconds": 293.0,
+      "round": 2,
+      "action": "layout",
+      "name": "陨星",
+      "baseId": "chess_char_1_17_a",
+      "to": [
+        9,
+        5
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 292.945,
+      "evidence": {
+        "beforeSeconds": 292.23,
+        "actionSeconds": 293.0,
+        "afterSeconds": 293.2,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 293.9,
+      "round": 2,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        9,
+        7
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 293.845,
+      "evidence": {
+        "beforeSeconds": 293.33,
+        "actionSeconds": 293.9,
+        "afterSeconds": 294.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 295.3,
+      "round": 2,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        10,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 295.245,
+      "evidence": {
+        "beforeSeconds": 294.33,
+        "actionSeconds": 295.3,
+        "afterSeconds": 295.5,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 296.4,
+      "round": 2,
+      "action": "layout",
+      "name": "褐果",
+      "baseId": "chess_char_1_15_a",
+      "to": [
+        10,
+        5
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 296.345,
+      "evidence": {
+        "beforeSeconds": 295.73,
+        "actionSeconds": 296.4,
+        "afterSeconds": 296.6,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 403.1,
+      "round": 3,
+      "action": "upgrade",
+      "fromLevel": 1,
+      "toLevel": 2,
+      "evidence": {
+        "beforeSeconds": 402.55,
+        "actionSeconds": 403.1,
+        "afterSeconds": 404.0,
+        "cue": "upgrade_animation_and_level_badge_change"
+      }
+    },
+    {
+      "timeSeconds": 409.3,
+      "round": 3,
+      "action": "buy",
+      "name": "雪祀之衣",
+      "id": "chess_item_1_07_e_a",
+      "kind": "item",
+      "shopLevel": 2,
+      "screenSlot": 1,
+      "evidence": {
+        "beforeSeconds": 409.0,
+        "actionSeconds": 409.3,
+        "afterSeconds": 409.39,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 419.7,
+      "round": 3,
+      "action": "buy",
+      "name": "摆渡人",
+      "id": "chess_char_1_10_a",
+      "kind": "chess",
+      "shopLevel": 2,
+      "screenSlot": 3,
+      "evidence": {
+        "beforeSeconds": 418.9,
+        "actionSeconds": 419.7,
+        "afterSeconds": 419.79,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 421.8,
+      "round": 3,
+      "action": "layout",
+      "name": "褐果",
+      "baseId": "chess_char_1_15_a",
+      "to": [
+        11,
+        4
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 421.745,
+      "evidence": {
+        "beforeSeconds": 421.03,
+        "actionSeconds": 421.8,
+        "afterSeconds": 422.0,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 423.5,
+      "round": 3,
+      "action": "layout",
+      "name": "摆渡人",
+      "baseId": "chess_char_1_10_a",
+      "to": [
+        12,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 423.445,
+      "evidence": {
+        "beforeSeconds": 422.93,
+        "actionSeconds": 423.5,
+        "afterSeconds": 423.7,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 424.2,
+      "round": 3,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        11,
+        6
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 424.145,
+      "evidence": {
+        "beforeSeconds": 423.83,
+        "actionSeconds": 424.2,
+        "afterSeconds": 424.4,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 425.0,
+      "round": 3,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        11,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 424.945,
+      "evidence": {
+        "beforeSeconds": 424.53,
+        "actionSeconds": 425.0,
+        "afterSeconds": 425.2,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 426.9,
+      "round": 3,
+      "action": "layout",
+      "name": "陨星",
+      "baseId": "chess_char_1_17_a",
+      "to": [
+        11,
+        5
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 426.845,
+      "evidence": {
+        "beforeSeconds": 426.43,
+        "actionSeconds": 426.9,
+        "afterSeconds": 427.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 518.3,
+      "round": 4,
+      "action": "upgrade",
+      "fromLevel": 2,
+      "toLevel": 3,
+      "evidence": {
+        "beforeSeconds": 517.73,
+        "actionSeconds": 518.3,
+        "afterSeconds": 518.65,
+        "cue": "upgrade_animation_and_level_badge_change"
+      }
+    },
+    {
+      "timeSeconds": 518.9,
+      "round": 4,
+      "action": "buy",
+      "name": "盟约之币",
+      "id": "chess_item_1_03_e_a",
+      "kind": "item",
+      "shopLevel": 3,
+      "screenSlot": 0,
+      "evidence": {
+        "beforeSeconds": 518.55,
+        "actionSeconds": 518.9,
+        "afterSeconds": 518.99,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 543.8,
+      "round": 4,
+      "action": "buy",
+      "name": "幽灵鲨",
+      "id": "chess_char_1_03_a",
+      "kind": "chess",
+      "shopLevel": 3,
+      "screenSlot": 4,
+      "evidence": {
+        "beforeSeconds": 543.4,
+        "actionSeconds": 543.8,
+        "afterSeconds": 544.15,
+        "cue": "buy_confirmation_then_merge_reward"
+      }
+    },
+    {
+      "timeSeconds": 549.5,
+      "round": 4,
+      "action": "layout",
+      "name": "华法琳",
+      "baseId": "chess_char_4_26_a",
+      "to": [
+        11,
+        6
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 549.445,
+      "evidence": {
+        "beforeSeconds": 548.93,
+        "actionSeconds": 549.5,
+        "afterSeconds": 549.7,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 551.5,
+      "round": 4,
+      "action": "layout",
+      "name": "华法琳",
+      "baseId": "chess_char_4_26_a",
+      "to": [
+        11,
+        5
+      ],
+      "facing": null,
+      "reticleSeconds": 551.445,
+      "evidence": {
+        "beforeSeconds": 551.13,
+        "actionSeconds": 551.5,
+        "afterSeconds": 551.7,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 553.1,
+      "round": 4,
+      "action": "layout",
+      "name": "褐果",
+      "baseId": "chess_char_1_15_a",
+      "to": [
+        11,
+        5
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 553.045,
+      "evidence": {
+        "beforeSeconds": 552.43,
+        "actionSeconds": 553.1,
+        "afterSeconds": 553.3,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 555.1,
+      "round": 4,
+      "action": "layout",
+      "name": "摆渡人",
+      "baseId": "chess_char_1_10_a",
+      "to": [
+        11,
+        6
+      ],
+      "facing": null,
+      "reticleSeconds": 555.045,
+      "evidence": {
+        "beforeSeconds": 554.73,
+        "actionSeconds": 555.1,
+        "afterSeconds": 555.3,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 555.8,
+      "round": 4,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        12,
+        7
+      ],
+      "facing": null,
+      "reticleSeconds": 555.745,
+      "evidence": {
+        "beforeSeconds": 555.43,
+        "actionSeconds": 555.8,
+        "afterSeconds": 556.0,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 561.3,
+      "round": 4,
+      "action": "layout",
+      "name": "摆渡人",
+      "baseId": "chess_char_1_10_a",
+      "to": [
+        11,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 561.245,
+      "evidence": {
+        "beforeSeconds": 560.33,
+        "actionSeconds": 561.3,
+        "afterSeconds": 561.5,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 562.4,
+      "round": 4,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        11,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 562.345,
+      "evidence": {
+        "beforeSeconds": 561.93,
+        "actionSeconds": 562.4,
+        "afterSeconds": 562.6,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 672.6,
+      "round": 5,
+      "action": "upgrade",
+      "fromLevel": 3,
+      "toLevel": 4,
+      "evidence": {
+        "beforeSeconds": 672.2,
+        "actionSeconds": 672.6,
+        "afterSeconds": 673.1,
+        "cue": "upgrade_animation_and_level_badge_change"
+      }
+    },
+    {
+      "timeSeconds": 673.9,
+      "round": 5,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        12,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 673.845,
+      "evidence": {
+        "beforeSeconds": 673.33,
+        "actionSeconds": 673.9,
+        "afterSeconds": 674.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 712.9,
+      "round": 5,
+      "action": "layout",
+      "name": "褐果",
+      "baseId": "chess_char_1_15_a",
+      "to": [
+        11,
+        6
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 712.845,
+      "evidence": {
+        "beforeSeconds": 707.03,
+        "actionSeconds": 712.9,
+        "afterSeconds": 713.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 713.9,
+      "round": 5,
+      "action": "layout",
+      "name": "华法琳",
+      "baseId": "chess_char_4_26_a",
+      "to": [
+        12,
+        6
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 713.845,
+      "evidence": {
+        "beforeSeconds": 713.33,
+        "actionSeconds": 713.9,
+        "afterSeconds": 714.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 732.4,
+      "round": 5,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        12,
+        5
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 732.345,
+      "evidence": {
+        "beforeSeconds": 731.93,
+        "actionSeconds": 732.4,
+        "afterSeconds": 732.6,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 892.4,
+      "round": 6,
+      "action": "refresh",
+      "shopLevel": 4,
+      "evidence": {
+        "beforeSeconds": 892.07,
+        "actionSeconds": 892.4,
+        "afterSeconds": 892.83,
+        "cue": "visible_reroll_in_same_shop"
+      }
+    },
+    {
+      "timeSeconds": 901.7,
+      "round": 6,
+      "action": "buy",
+      "name": "寒檀",
+      "id": "chess_char_4_27_a",
+      "kind": "chess",
+      "shopLevel": 4,
+      "screenSlot": 1,
+      "evidence": {
+        "beforeSeconds": 901.4,
+        "actionSeconds": 901.7,
+        "afterSeconds": 901.79,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 902.9,
+      "round": 6,
+      "action": "buy",
+      "name": "寻呼模块",
+      "id": "chess_item_4_01_e_a",
+      "kind": "item",
+      "shopLevel": 4,
+      "screenSlot": 0,
+      "evidence": {
+        "beforeSeconds": 902.7,
+        "actionSeconds": 902.9,
+        "afterSeconds": 902.99,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 913.9,
+      "round": 6,
+      "action": "layout",
+      "name": "凯瑟琳",
+      "baseId": "chess_char_3_22_a",
+      "to": [
+        11,
+        6
+      ],
+      "facing": null,
+      "reticleSeconds": 913.845,
+      "evidence": {
+        "beforeSeconds": 913.33,
+        "actionSeconds": 913.9,
+        "afterSeconds": 914.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 914.9,
+      "round": 6,
+      "action": "layout",
+      "name": "寒檀",
+      "baseId": "chess_char_4_27_a",
+      "to": [
+        12,
+        4
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 914.845,
+      "evidence": {
+        "beforeSeconds": 914.23,
+        "actionSeconds": 914.9,
+        "afterSeconds": 915.1,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 919.3,
+      "round": 6,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        12,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 919.245,
+      "evidence": {
+        "beforeSeconds": 918.63,
+        "actionSeconds": 919.3,
+        "afterSeconds": 919.5,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 925.7,
+      "round": 6,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        12,
+        5
+      ],
+      "facing": null,
+      "reticleSeconds": 925.645,
+      "evidence": {
+        "beforeSeconds": 925.13,
+        "actionSeconds": 925.7,
+        "afterSeconds": 925.9,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 926.7,
+      "round": 6,
+      "action": "layout",
+      "name": "凯瑟琳",
+      "baseId": "chess_char_3_22_a",
+      "to": [
+        11,
+        5
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 926.645,
+      "evidence": {
+        "beforeSeconds": 926.03,
+        "actionSeconds": 926.7,
+        "afterSeconds": 926.9,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1041.6,
+      "round": 7,
+      "action": "buy",
+      "name": "霍尔海雅",
+      "id": "chess_char_4_18_a",
+      "kind": "chess",
+      "shopLevel": 4,
+      "screenSlot": 5,
+      "evidence": {
+        "beforeSeconds": 1041.4,
+        "actionSeconds": 1041.6,
+        "afterSeconds": 1041.69,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 1044.4,
+      "round": 7,
+      "action": "layout",
+      "name": "霍尔海雅",
+      "baseId": "chess_char_4_18_a",
+      "to": [
+        11,
+        6
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 1044.345,
+      "evidence": {
+        "beforeSeconds": 1043.73,
+        "actionSeconds": 1044.4,
+        "afterSeconds": 1044.6,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1049.2,
+      "round": 7,
+      "action": "refresh",
+      "shopLevel": 4,
+      "evidence": {
+        "beforeSeconds": 1048.87,
+        "actionSeconds": 1049.2,
+        "afterSeconds": 1049.63,
+        "cue": "visible_reroll_in_same_shop"
+      }
+    },
+    {
+      "timeSeconds": 1050.3,
+      "round": 7,
+      "action": "buy",
+      "name": "Miss.Christine",
+      "id": "chess_char_2_09_a",
+      "kind": "chess",
+      "shopLevel": 4,
+      "screenSlot": 1,
+      "evidence": {
+        "beforeSeconds": 1050.1,
+        "actionSeconds": 1050.3,
+        "afterSeconds": 1050.39,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 1052.5,
+      "round": 7,
+      "action": "layout",
+      "name": "Miss.Christine",
+      "baseId": "chess_char_2_09_a",
+      "to": [
+        10,
+        5
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 1052.445,
+      "evidence": {
+        "beforeSeconds": 1051.93,
+        "actionSeconds": 1052.5,
+        "afterSeconds": 1052.7,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1060.4,
+      "round": 7,
+      "action": "refresh",
+      "shopLevel": 4,
+      "evidence": {
+        "beforeSeconds": 1060.0,
+        "actionSeconds": 1060.4,
+        "afterSeconds": 1060.85,
+        "cue": "visible_reroll_in_same_shop"
+      }
+    },
+    {
+      "timeSeconds": 1072.5,
+      "round": 7,
+      "action": "layout",
+      "name": "幽灵鲨",
+      "baseId": "chess_char_1_03_a",
+      "to": [
+        12,
+        7
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 1072.445,
+      "evidence": {
+        "beforeSeconds": 1071.83,
+        "actionSeconds": 1072.5,
+        "afterSeconds": 1072.7,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1079.4,
+      "round": 7,
+      "action": "layout",
+      "name": "凯瑟琳",
+      "baseId": "chess_char_3_22_a",
+      "to": [
+        12,
+        6
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 1079.345,
+      "evidence": {
+        "beforeSeconds": 1078.73,
+        "actionSeconds": 1079.4,
+        "afterSeconds": 1079.6,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1086.3,
+      "round": 7,
+      "action": "buy",
+      "name": "空弦",
+      "id": "chess_char_3_16_a",
+      "kind": "chess",
+      "shopLevel": 4,
+      "screenSlot": 4,
+      "evidence": {
+        "beforeSeconds": 1086.1,
+        "actionSeconds": 1086.3,
+        "afterSeconds": 1086.39,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    },
+    {
+      "timeSeconds": 1089.1,
+      "round": 7,
+      "action": "layout",
+      "name": "空弦",
+      "baseId": "chess_char_3_16_a",
+      "to": [
+        11,
+        4
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 1089.045,
+      "evidence": {
+        "beforeSeconds": 1088.13,
+        "actionSeconds": 1089.1,
+        "afterSeconds": 1089.3,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1092.7,
+      "round": 7,
+      "action": "layout",
+      "name": "华法琳",
+      "baseId": "chess_char_4_26_a",
+      "to": [
+        11,
+        5
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 1092.645,
+      "evidence": {
+        "beforeSeconds": 1091.93,
+        "actionSeconds": 1092.7,
+        "afterSeconds": 1092.9,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1095.4,
+      "round": 7,
+      "action": "layout",
+      "name": "空弦",
+      "baseId": "chess_char_3_16_a",
+      "to": [
+        12,
+        4
+      ],
+      "facing": "RIGHT",
+      "reticleSeconds": 1095.345,
+      "evidence": {
+        "beforeSeconds": 1094.53,
+        "actionSeconds": 1095.4,
+        "afterSeconds": 1095.6,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1098.7,
+      "round": 7,
+      "action": "layout",
+      "name": "Miss.Christine",
+      "baseId": "chess_char_2_09_a",
+      "to": [
+        12,
+        6
+      ],
+      "facing": "DOWN",
+      "reticleSeconds": 1098.645,
+      "evidence": {
+        "beforeSeconds": 1098.23,
+        "actionSeconds": 1098.7,
+        "afterSeconds": 1098.9,
+        "cue": "placement_reticle_then_board_change"
+      }
+    },
+    {
+      "timeSeconds": 1210.1,
+      "round": 8,
+      "action": "buy",
+      "name": "寻呼模块",
+      "id": "chess_item_4_01_e_a",
+      "kind": "item",
+      "shopLevel": 4,
+      "screenSlot": 0,
+      "evidence": {
+        "beforeSeconds": 1209.25,
+        "actionSeconds": 1210.1,
+        "afterSeconds": 1210.25,
+        "cue": "buy_confirmation_then_sold_slot"
+      }
+    }
+  ]
+}

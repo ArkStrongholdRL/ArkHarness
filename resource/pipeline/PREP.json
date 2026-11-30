@@ -1,7 +1,12 @@
 {
   "ArkRest": {
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "preparation"
+  },
+  "Screen.PrepHud": {
     "recognition": "And",
-    "all_of": ["ArkPrepGraphic", "ArkRestText"]
+    "all_of": ["ArkRestText", "ArkReadyText"]
   },
   "ArkRestText": {
     "recognition": "OCR",
@@ -16,39 +21,15 @@
   },
   "ArkRoundNumber": {
     "recognition": "OCR",
-    "roi": [440, 19, 76, 28],
+    "roi": [400, 17, 120, 31],
     "only_rec": true,
     "expected": "^回合\\s*[0-9]+$",
-    "replace": [["^回合\\s*[?？]{2}$", "回合15"]]
+    "replace": [["^回?合\\s*[?？]{1,2}$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
   },
   "ArkExpectedRound": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "expectedRound"
-  },
-  "ArkPrepGraphic": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "preparation"
-  },
-  "ArkReadyGraphic": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "ready"
-  },
-  "Screen.ReadyIcon": {
-    "recognition": "TemplateMatch",
-    "template": "ready-checkbox.png",
-    "roi": [1129, 96, 36, 37],
-    "threshold": 0.87
-  },
-  "Screen.ReadyColor": {
-    "recognition": "ColorMatch",
-    "roi": [1118, 97, 138, 34],
-    "method": 40,
-    "lower": [72, 130, 90],
-    "upper": [105, 255, 255],
-    "count": 1600
   },
   "Screen.Mode": {
     "recognition": "OCR",
@@ -76,8 +57,8 @@
     "all_of": [
       {"recognition": "OCR", "roi": [1185, 514, 33, 27], "only_rec": true,
        "expected": "^0$", "model": "digits", "color_filter": "OCR.GoldText", "threshold": 0.50},
-      {"recognition": "OCR", "roi": [1188, 517, 27, 21], "only_rec": true,
-       "expected": "^0$", "model": "digits", "color_filter": "OCR.GoldText", "threshold": 0.75}
+      {"recognition": "OCR", "roi": [1189, 517, 20, 21], "only_rec": true,
+       "expected": "^0$", "model": "digits", "threshold": 0.80}
     ]
   }
 }

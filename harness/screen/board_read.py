@@ -20,7 +20,8 @@ from .read import CATALOG, ROOT, Reader, chess_identity, integer, screen_integer
 class BoardReadRecognition(CustomRecognition):
     def __init__(self, reader: Reader, stage: str, points: dict, expected_facings: dict | None = None,
                  verified_up: set | None = None, expected_remaining: int | None = None,
-                 deploy_cap: int | None = None, known_layout: dict | None = None, field: str = "normal"):
+                 deploy_cap: int | None = None, known_layout: dict | None = None, field: str = "normal",
+                 discover: bool = False):
         super().__init__()
         self.reader = reader
         self.stage = stage
@@ -30,7 +31,8 @@ class BoardReadRecognition(CustomRecognition):
         self.expected_remaining = expected_remaining
         self.deploy_cap = deploy_cap
         self.known_layout = known_layout
-        self.allow_missing = known_layout is not None
+        self.discover = discover
+        self.allow_missing = known_layout is not None or discover
         self.field = field
         self.leader_round = None
         self.hud = None
@@ -103,6 +105,9 @@ class BoardReadRecognition(CustomRecognition):
             if kind == "scan":
                 self.scan_reason = "Operator details were still open" if details else "Stage was not recognized"
             return None
+        if kind == "mergeCandidates":
+            marked = [tile for tile in self.points if self.directions(frame, tile, partial=False)]
+            return self.AnalyzeResult(hit, {"marked": marked})
         if kind == "scan":
             if self.expected_remaining is not None and hud[2] != self.expected_remaining:
                 self.scan_reason = f"Read {hud[2]} remaining deployments, expected {self.expected_remaining}"
@@ -117,7 +122,7 @@ class BoardReadRecognition(CustomRecognition):
                 self.markers = {tile: (facing,) for tile, (_, facing) in self.known_layout.items()}
                 return hit
             directions = {tile: self.directions(frame, tile) for tile in self.points}
-            if self.deploy_cap is not None:
+            if self.deploy_cap is not None and not self.discover:
                 # Idle animations can cover an arrow entirely for part of a cycle.
                 self.markers = {tile: tuple(sorted(set(seen).union(self.markers.get(tile, ()))))
                                 for tile, seen in directions.items()}
@@ -153,7 +158,7 @@ class BoardReadRecognition(CustomRecognition):
         if kind == "pick":
             if self.tile is None:
                 return None
-            if self.known_layout is None:
+            if not self.allow_missing:
                 visible = self.directions(frame, self.tile)
                 if visible and visible != self.markers[self.tile]:
                     return None
@@ -178,6 +183,11 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
                                        field=board.get("deployField", "normal"))
     recognition.hud = expected_hud
     with task_recognition(tasker, "ArkBoardRead", recognition):
+        job = run_task(tasker, "BoardRead.MergeCandidates")
+        hints = completed_data(job.nodes, "BoardRead.MergeMarkers")
+        if hints is not None:
+            marked = {tuple(tile) for tile in hints["marked"]}
+            tiles = sorted(tiles, key=lambda tile: tile not in marked)
         for tile in tiles:
             recognition.tile = tile
             job = run_task(tasker, "BoardRead.Inspect")
@@ -192,8 +202,9 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
 
 
 def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: list[tuple[int, int]],
-                            hud: tuple[int, int, int]) -> dict:
-    """Probe only the affected tiles while the preparation HUD matches the transaction."""
+                            hud: tuple[int, int, int], *, include_devices: bool = False,
+                            merged_id: str | None = None) -> dict:
+    """Probe affected tiles, stopping at a confirmed sole merge survivor when requested."""
     field = board.get("deployField", "normal")
     legal = deployment_tiles(reader.stages[board["stageId"]], field)
     if not set(tiles) <= legal:
@@ -203,11 +214,20 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
     recognition.hud = hud
     observed = {}
     with task_recognition(tasker, "ArkBoardRead", recognition):
+        survivor = None
+        if merged_id is not None and len(tiles) > 1:
+            job = run_task(tasker, "BoardRead.MergeCandidates")
+            hints = completed_data(job.nodes, "BoardRead.MergeMarkers")
+            if hints is not None and len(hints["marked"]) == 1:
+                survivor = tuple(hints["marked"][0])
+                tiles = [survivor, *(tile for tile in tiles if tile != survivor)]
         for tile in tiles:
             recognition.tile = tile
             job = require_terminal(tasker, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=True)
             identity = completed_data(job.nodes, job.last)
-            observed[tile] = None if identity and identity.get("kind") == "device" else identity
+            observed[tile] = None if not include_devices and identity and identity.get("kind") == "device" else identity
+            if tile == survivor and identity and identity.get("id") == merged_id:
+                break
     return observed
 
 
@@ -216,7 +236,8 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      expected_facings: dict[tuple[int, int], str] | None = None,
                      verified_up: set[tuple[int, int]] | None = None,
                      expected_remaining: int | None = None,
-                     known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None) -> dict:
+                     known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
+                     search_hints: tuple[tuple[int, int], ...] | None = None) -> dict:
     """With a live ledger, verify occupant identities and carry its facing values forward."""
     stage = board["stageId"]
     field = board.get("deployField", "normal")
@@ -232,7 +253,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     if known_layout is not None and (deploy_cap is None or not known_layout.keys() <= points.keys()):
         raise ValueError("The saved layout must use calibrated board tiles")
     recognition = BoardReadRecognition(reader, stage, points, expected_facings, verified_up, expected_remaining,
-                                       deploy_cap, known_layout, field)
+                                       deploy_cap, known_layout, field, discover=search_hints is not None)
     pieces = {}
 
     def inspect(tile):
@@ -255,13 +276,23 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
             raise RuntimeError(f"{error}: {recognition.scan_reason}") from error
         candidates = [tile for tile, directions in recognition.markers.items()
                       if directions and (inspect_tiles is None or tile in inspect_tiles)]
+        if search_hints is not None:
+            candidates = list(dict.fromkeys([*candidates, *(tile for tile in search_hints if tile in points)]))
         for tile in candidates:
             inspect(tile)
         if recognition.allow_missing:
             expected = deploy_cap - recognition.hud[2]
             missing = [tile for tile in candidates if tile not in pieces]
             chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
-            if chess_count < expected:
+            if search_hints is not None and chess_count < expected:
+                for tile in points.keys() - set(candidates):
+                    candidates.append(tile)
+                    inspect(tile)
+                    if tile in pieces and pieces[tile].get("kind", "chess") == "chess":
+                        chess_count += 1
+                        if chess_count == expected:
+                            break
+            elif chess_count < expected:
                 for tile in missing:
                     inspect(tile)
                 chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
@@ -274,7 +305,8 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                        if recognition.allow_missing else recognition.markers)
     return {"stageId": stage, "round": recognition.hud[0], "funds": recognition.hud[1],
             "remaining": recognition.hud[2], "pieces": ordered,
-            "facingSource": "track" if known_layout is not None else "markers",
+            "facingSource": "track" if known_layout is not None or any(p["facing"] is None for p in ordered)
+            else "markers",
             "markedTiles": [tile for tile, directions in scanned_markers.items() if directions],
             "facings": [{"row": row, "col": col, "facing": directions[0] if len(directions) == 1 else None}
                         for (row, col), directions in scanned_markers.items() if directions],

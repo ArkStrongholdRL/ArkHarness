@@ -22,7 +22,8 @@ from .names import match_name
 from .read import CATALOG, ROOT, Reader, clean, integer, read_json, read_screen
 from .session import run as run_task, task_recognition
 from .state import (
-    BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, LIVE_SCREENS, LiveScreen, require_action, require_return,
+    BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, LIVE_SCREENS, RESULT_SCREENS, LiveScreen,
+    require_action, require_return,
     screen_snapshot,
 )
 
@@ -38,6 +39,7 @@ ENTRIES = {
     "start-battle": ("ArkStartBattle", "ArkRestAfterBattle"),
     "ready-battle": ("ArkReadyBattle", "ArkBattleStarted"),
     "wait-battle": ("ArkWaitBattle", "ArkRestAfterBattle"),
+    "return-home": ("Result.Exit", "Result.ReturnedHome"),
     "leave-match": ("Interrupt.Leave", "Interrupt.SavedEntrance"),
     "interrupt-match": ("Interrupt.End", "Interrupt.NewEntrance"),
     "select-bounty": ("Bounty.Select", "ArkReturnedRest"),
@@ -54,6 +56,7 @@ ERRORS = {
     "ArkBattleNotVerified": "The requested battle or post-battle phase was not verified",
 }
 ENTRY_CHECKPOINTS = {"briefing": "Entry.BriefingCheckpoint", "squadSelection": "Entry.SquadCheckpoint"}
+READY_TRANSITION_MS = 8_000
 
 
 class ReadyAction(CustomAction):
@@ -218,24 +221,28 @@ class NavigationRecognition(CustomRecognition):
                 for node in argv.task_detail.nodes if node.name == "ArkScrollEnemyPreview" and node.completed
                 for data in recognition_data(node.recognition)
             )
-            if first_page_read and self.reader is not None:
+            if first_page_read and self.reader is not None and frame.scene() == "enemyPreview":
                 return self.AnalyzeResult(self.point("enemyPreview"),
                                           {"scrolledEnemies": self.reader.read_enemy_kinds(frame)})
             return None
 
         if kind == "namedBond":
             return self.named_bond(frame)
-        if kind == "snapshot":
+        if kind in ("snapshot", "returnedRest"):
+            if kind == "returnedRest" and not frame.hit("ArkRestText"):
+                return None
             snapshot = screen_snapshot(frame)
+            if kind == "returnedRest" and snapshot["screen"] != "preparation":
+                return None
             if snapshot.get("leaderBattle") and self.started_round is not None:
                 snapshot["round"] = self.started_round
-            stage = frame.stage_id() if snapshot["screen"] == "preparation" else None
+            stage = None
+            if snapshot["screen"] == "preparation":
+                stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
-        screen = frame.scene()
         if kind == "preparation":
-            return hit if screen == "preparation" else None
-        if kind == "ready":
-            return self.point("ready") if screen == "preparation" and frame.hit("Screen.ReadyColor") else None
+            return hit if frame.hit("ArkRestText") and frame.scene() == "preparation" else None
+        screen = frame.scene()
         if kind == "enemyPreview":
             return self.panel_result(frame, "inspect-enemies", self.point(kind)) if screen == kind else None
         if kind == "bondDetail":
@@ -251,9 +258,10 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         entry = "ArkInspectEnemiesScrolled"
     if recognition.action == "enter-layout" and checkpoint is not None:
         entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad"}[checkpoint]
+    ready_timeout = min(timeout_ms, READY_TRANSITION_MS) if recognition.action == "ready-battle" else timeout_ms
     override = {
-        "ArkReadyOnce": {"timeout": timeout_ms},
-        "ArkConfirmReady": {"timeout": timeout_ms},
+        "ArkReadyOnce": {"timeout": ready_timeout},
+        "ArkConfirmReady": {"timeout": ready_timeout},
         "ArkWaitBattle": {"timeout": timeout_ms},
     }
     if recognition.boss_timing is not None:
@@ -265,6 +273,10 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     recognition.collect_results(steps)
     last = job.last
     recognition.steps = job.names
+    if recognition.action == "ready-battle" and recognition.snapshot is None:
+        if recognition.started_round is not None:
+            raise RuntimeError(f"Ready click sent in round {recognition.started_round}; battle start was not detected")
+        raise RuntimeError("Ready button or preparation round could not be recognized")
     message = job.failure(ERRORS)
     if message:
         if last == "ArkReturnedRest":
@@ -286,7 +298,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
                 raise RuntimeError("Card selection did not return to the preparation anchor")
             raise RuntimeError("The card slot and ID did not match again; no input was sent")
         raise RuntimeError(f"Navigation stopped at {last or entry}")
-    if (recognition.action not in BATTLE_ACTIONS | {"observe", "open-entrance", "leave-match", "interrupt-match", "recover-match"}
+    if (recognition.action not in BATTLE_ACTIONS | {"observe", "open-entrance", "return-home",
+                                                   "leave-match", "interrupt-match", "recover-match"}
             and not opening_stop
             and recognition.snapshot["screen"] != "preparation"):
         raise RuntimeError("Navigation did not finish at the preparation anchor")
@@ -392,17 +405,23 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             battle_round: int | None = None, confirm_interrupt: bool = False,
             expected_round: int | None = None, scroll_preview: bool = False, expected_id: str | None = None,
             commander_fallbacks: tuple[str, ...] = (), expected_groups: list[list[str]] | None = None,
-            boss_timing: BossTiming | None = None) -> dict:
+            boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None) -> dict:
     buttons = slots["buttons"]
-    probe = NavigationRecognition(buttons, "observe", None, None)
-    run_navigation(tasker, probe, timeout_ms)
-    before = probe.snapshot
+    if (action == "inspect-enemies" and inspection_reader is not None
+            and inspection_reader.stage_hint and type(expected_round) is int and expected_round > 0):
+        # ArkOpenEnemyPreview validates the preparation anchor and this round before sending input.
+        before = {"screen": "preparation", "round": expected_round, "canReady": True}
+        stage_id = inspection_reader.stage_hint
+    else:
+        probe = NavigationRecognition(buttons, "observe", None, None)
+        run_navigation(tasker, probe, timeout_ms)
+        before, stage_id = probe.snapshot, probe.stage_id
     if action == "observe":
         return before
 
     require_action(action, before)
-    if action == "recover-match":
-        if type(expected_round) is not int or expected_round < 1:
+    if action in {"recover-match", "return-home"}:
+        if action == "recover-match" and (type(expected_round) is not int or expected_round < 1):
             raise ValueError("Reconnection requires the last known round")
         recognition = NavigationRecognition(buttons, action, None, None, expected_round)
         run_navigation(tasker, recognition, timeout_ms)
@@ -450,7 +469,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
     if action == "wait-battle":
         if type(battle_round) is not int or battle_round < 1:
             raise ValueError("wait-battle requires a positive battle round")
-        if before["screen"] in DRAFT_SCREENS | {"preparation", "matchInterrupted", "disconnect"}:
+        if before["screen"] in DRAFT_SCREENS | RESULT_SCREENS | {"preparation", "disconnect"}:
             require_return(action, {"round": battle_round}, before)
             if boss_timing is not None:
                 boss_timing.finish(before)
@@ -497,7 +516,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         return {"slot": slot, "cardId": card_id, "card": card, "round": after["round"],
                 "before": before, "after": after, "steps": recognition.steps}
 
-    reader = Reader(catalog, slots) if action in INSPECTIONS else None
+    reader = (inspection_reader or Reader(catalog, slots)) if action in INSPECTIONS else None
     recognition = NavigationRecognition(buttons, action, bond, reader, before["round"])
     recognition.boss_timing = boss_timing
     run_navigation(tasker, recognition, timeout_ms, scroll_preview=action == "inspect-enemies" and scroll_preview)
@@ -521,7 +540,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if action == "inspect-enemies":
             result["kinds"] = inspection.pop("enemyKinds")
             result["ambiguousEnemyNames"] = inspection.pop("ambiguousEnemyNames")
-            result["wave"] = match_preview(inspection, probe.stage_id, before["round"])
+            result["wave"] = match_preview(inspection, stage_id, before["round"])
         return result
     if action in {"start-battle", "ready-battle"}:
         return {"startedRound": recognition.started_round, "after": after}

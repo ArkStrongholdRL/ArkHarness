@@ -14,6 +14,7 @@ class GameState:
     game: int = 0
     round: int | None = None
     band_id: str | None = None
+    command_price_unknown: bool = True  # Old checkpoints may have already swapped into a discount command.
     mode_id: str | None = None
     stage_id: str | None = None
     deploy_cap_floor: int = 0
@@ -25,6 +26,7 @@ class GameState:
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     blocked_board_sales: list[list[int]] = field(default_factory=list)
+    blocked_hand_sales: list[list[int]] = field(default_factory=list)
     start_uids: list = field(default_factory=list)
     bot_self: dict | None = None
     preview: list | None = None

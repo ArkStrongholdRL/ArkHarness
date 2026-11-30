@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>准备阶段操作复核</title>
+<style>
+  :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 1200px; padding: 24px; background: #11151a; color: #edf1f5; }
+  h1 { font-size: 23px; margin: 0 0 12px; }
+  p { margin: 6px 0; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 5fr) minmax(265px, 2fr); gap: 18px; }
+  video { display: block; width: 100%; background: #080b0e; border-radius: 6px; }
+  section, aside { background: #1b2229; padding: 14px; border-radius: 6px; }
+  button, select, input { font: inherit; padding: 6px; border-radius: 4px; border: 1px solid #4b5966; }
+  button { cursor: pointer; background: #2b3b48; }
+  button.primary { background: #a7e4dd; color: #08201f; border-color: #a7e4dd; font-weight: 650; }
+  label { display: block; }
+  input:not([type=file]), select { box-sizing: border-box; width: 100%; }
+  .fields { display: grid; gap: 8px; margin: 12px 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+  .subtle { color: #b0becb; }
+  .warning { color: #ffd49c; }
+  [hidden] { display: none !important; }
+  @media (max-width: 820px) { .workspace { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>准备阶段操作复核</h1>
+<p id="source" class="subtle"></p>
+<div class="workspace">
+  <section>
+    <video id="video" controls preload="metadata" playsinline></video>
+    <div class="controls" id="playControls">
+      <button type="button" id="clip">播放证据片段</button>
+      <button type="button" id="before">之前</button>
+      <button type="button" id="observationFrame">观测帧</button>
+      <button type="button" id="during">动作</button>
+      <button type="button" id="after">之后</button>
+    </div>
+    <label>本地视频加载失败时，手动打开同一视频 <input id="videoFile" type="file" accept="video/*"></label>
+  </section>
+  <aside>
+    <label>候选动作 <select id="queue"></select></label>
+    <p id="status" class="subtle" role="status"></p>
+    <p id="proof" class="subtle"></p>
+    <p id="observationStatus" class="subtle"></p>
+    <form id="review">
+      <div class="fields">
+        <div class="pair">
+          <label>动作时间（秒） <input id="time" type="number" min="0" step="0.001" required></label>
+          <label>回合 <input id="round" type="number" min="1" step="1" required></label>
+        </div>
+        <div id="identity" class="fields">
+          <label>名称 <input id="name" list="names" autocomplete="off"></label>
+          <datalist id="names"></datalist>
+          <label>目录 ID <input id="id" autocomplete="off"></label>
+        </div>
+        <label id="buy">已核对的屏幕槽位（最左为 0） <input id="slot" type="number" readonly></label>
+        <label id="upgrade">升级前等级 <input id="level" type="number" min="1" max="5" step="1"></label>
+      </div>
+      <p class="warning" id="error" role="alert"></p>
+      <div class="controls">
+        <button class="primary" type="submit">证据充分，收录</button>
+        <button type="button" id="skip">跳过</button>
+      </div>
+    </form>
+    <div class="controls">
+      <button type="button" id="download">下载复核结果</button>
+      <label>恢复复核 <input type="file" id="upload" accept=".json,application/json"></label>
+    </div>
+  </aside>
+</div>
+<script type="application/json" id="data">__REPLAY_DATA__</script>
+<script>
+  const $ = id => document.getElementById(id);
+  const data = JSON.parse($("data").textContent);
+  const video = $("video"), queue = $("queue");
+  const labels = { buy: "购买", refresh: "刷新", upgrade: "升级" };
+  const objects = data.identities;
+  const approved = new Map();
+  const skipped = new Set();
+  const fieldNames = ["time", "round", "name", "id", "slot", "level"];
+  let stopAt = null, localVideo = null;
+  $("source").textContent = data.source;
+  if (data.videoPath) video.src = data.videoPath.split("/").map(encodeURIComponent).join("/");
+  $("videoFile").onchange = event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (localVideo) URL.revokeObjectURL(localVideo);
+    localVideo = URL.createObjectURL(file);
+    video.src = localVideo;
+  };
+  for (const name of Object.keys(objects).sort((a, b) => a.localeCompare(b, "zh"))) {
+    $("names").appendChild(new Option(name, name));
+  }
+  function number(id) {
+    const val = $(id).value.trim();
+    return val === "" ? null : Number(val);
+  }
+  function stamp(t) {
+    const seconds = (t % 60).toFixed(1).padStart(4, "0");
+    return Math.floor(t / 60) + ":" + seconds;
+  }
+  function current() {
+    return data.candidates[queue.selectedIndex];
+  }
+  function updateQueue() {
+    const selected = Math.max(0, queue.selectedIndex);
+    queue.replaceChildren(...data.candidates.map(c => new Option(
+      (approved.has(c.candidateId) ? "✓ " : skipped.has(c.candidateId) ? "– " : "") +
+      stamp(c.timeSeconds) + " " + labels[c.action] +
+      (c.action === "buy" ? ` · ${c.suggestion?.name ?? "卡名待读"} · 槽 ${c.screenSlot}` : ""),
+      c.candidateId)));
+    queue.selectedIndex = data.candidates.length ? selected : -1;
+    $("status").textContent = `已收录 ${approved.size}，已跳过 ${skipped.size}，共 ${data.candidates.length} 条候选`;
+  }
+  function fill() {
+    const c = current();
+    $("review").hidden = !c;
+    $("playControls").hidden = !c;
+    if (!c) return;
+    const saved = approved.get(c.candidateId);
+    const hint = c.suggestion ?? {};
+    const values = {
+      time: saved?.timeSeconds ?? c.timeSeconds, round: saved?.round ?? hint.round,
+      name: saved?.name ?? hint.name, id: saved?.id ?? hint.id,
+      slot: c.screenSlot, level: saved?.fromLevel
+    };
+    for (const id of fieldNames) $(id).value = values[id] ?? "";
+    $("identity").hidden = c.action !== "buy";
+    for (const kind of ["buy", "upgrade"]) $(kind).hidden = c.action !== kind;
+    const balance = c.balanceEvidence;
+    $("after").textContent = balance ? "扣款证据" : c.action === "buy" ? "空槽证据" : "之后";
+    $("proof").textContent = balance
+      ? `余额 ${balance.fundsBefore} → ${balance.fundsAfter}，卡价 ${balance.price}`
+      : c.action === "buy" ? "后帧已识别到同槽空位" : "";
+    const observation = c.observation;
+    $("observationStatus").textContent = observation
+      ? `动作前余额 ${observation.self.funds ?? "未知"} · 商店等级 ${observation.self.shop.level ?? "未知"} · ${observation.coverage.shopContextComplete ? "商店观测完整" : "商店观测有缺项"}`
+      : "动作前观测缺失";
+    $("observationFrame").hidden = !observation;
+    $("error").textContent = "";
+  }
+  function seek(t) {
+    if (!Number.isFinite(video.duration)) return false;
+    video.pause();
+    stopAt = null;
+    video.currentTime = Math.min(video.duration, Math.max(0, t));
+    return true;
+  }
+  queue.onchange = () => {
+    fill();
+    seek(current().beforeSeconds);
+  };
+  for (const key of ["before", "during", "after"]) {
+    $(key).onclick = () => seek(key === "after"
+      ? current().emptySlotSeconds ?? current().balanceEvidence?.seconds ?? current().afterSeconds
+      : current()[key + "Seconds"]);
+  }
+  $("observationFrame").onclick = () => seek(current().observation.seconds);
+  $("clip").onclick = async () => {
+    const c = current();
+    if (seek(c.beforeSeconds - 0.35)) {
+      stopAt = c.afterSeconds + 0.35;
+      await video.play();
+    }
+  };
+  video.ontimeupdate = () => {
+    if (stopAt !== null && video.currentTime >= stopAt) {
+      video.pause();
+      stopAt = null;
+    }
+  };
+  $("name").onchange = () => {
+    const candidates = objects[$("name").value.trim()] ?? [];
+    $("id").value = candidates.length === 1 ? candidates[0][1] : "";
+  };
+  function advance() {
+    updateQueue();
+    if (queue.selectedIndex + 1 < queue.options.length) {
+      queue.selectedIndex++;
+      seek(current().beforeSeconds);
+    }
+    fill();
+  }
+  $("review").onsubmit = event => {
+    event.preventDefault();
+    const c = current();
+    const result = { candidateId: c.candidateId, timeSeconds: number("time"), round: number("round") };
+    const fail = message => { $("error").textContent = message; };
+    if (result.timeSeconds === null || result.timeSeconds < c.beforeSeconds || result.timeSeconds > c.afterSeconds)
+      return fail("时间需在证据片段内。");
+    if (c.action === "buy") {
+      result.name = $("name").value.trim();
+      result.id = $("id").value.trim();
+      const exists = (objects[result.name] ?? []).some(([, id]) => id === result.id);
+      if (!exists) return fail("请选择与目录 ID 一致的名称。");
+      result.screenSlot = c.screenSlot;
+      const proofTime = c.emptySlotSeconds ?? c.balanceEvidence?.seconds;
+      if (proofTime === undefined || result.timeSeconds > proofTime)
+        return fail("需要后帧的空槽或扣款证据。");
+      if (c.balanceEvidence && result.id !== c.suggestion.id)
+        return fail("扣款证据需要与原先识别的卡牌一致。");
+    }
+    if (c.action === "upgrade") {
+      result.fromLevel = number("level");
+      if (result.fromLevel === null) return fail("请填写升级前等级。");
+    }
+    approved.set(c.candidateId, result);
+    skipped.delete(c.candidateId);
+    advance();
+  };
+  $("skip").onclick = () => {
+    const id = current().candidateId;
+    approved.delete(id);
+    skipped.add(id);
+    advance();
+  };
+  $("download").onclick = () => {
+    const manifest = { source: data.source, candidateHash: data.candidateHash,
+      approved: [...approved.values()], skipped: [...skipped] };
+    const file = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2) + "\n"], {type: "application/json"}));
+    const a = document.createElement("a");
+    a.href = file;
+    a.download = "reviewed-actions.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(file), 1000);
+  };
+  $("upload").onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const manifest = JSON.parse(await file.text());
+      if (manifest.source !== data.source || manifest.candidateHash !== data.candidateHash ||
+          !Array.isArray(manifest.approved) || !Array.isArray(manifest.skipped))
+        throw new Error("复核文件和当前视频不匹配。");
+      approved.clear();
+      skipped.clear();
+      for (const label of manifest.approved) approved.set(label.candidateId, label);
+      for (const id of manifest.skipped) skipped.add(id);
+      updateQueue();
+      fill();
+    } catch (error) {
+      $("status").textContent = error.message;
+    }
+  };
+  updateQueue();
+  fill();
+</script>
+</body>
+</html>

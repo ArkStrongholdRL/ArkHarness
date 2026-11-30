@@ -1,20 +1,19 @@
 """B6 / B7 offline loop: the engine plays solo:ABYSS@20 matches (tools/sim_server.mjs) and Python makes every decision.
 
-Observation sources (--obs):
+Observation sources (sim.obs):
   env   the env's own obs/mask (P7 as trained): W_ref
   full  Python encoder + plan block from the ScreenState, with the engine values the screen lacks filled in (spawn
         times, hidden leader, the engine's bounty kill chance) — must reproduce `env` decision for decision (B3)
   info  Python encoder as live: the fields in ZEROED stay 0 (not on screen), bounty kill chance computed live
-        (bridge/bounty.mjs from the screen): W_info; with --rebuild the preview is rebuilt from the screen's enemy kinds
---legacy-off (B7, with --obs info): legacy runs no step for the policy seat. Python decides the prep start (B4 commands,
+        (bridge/bounty.mjs from the screen): W_info; with sim.rebuild the preview is rebuilt from the screen's enemy kinds
+sim.legacy_off (B7, with sim.obs set to info): legacy runs no step for the policy seat. Python decides the prep start (B4 commands,
 pager; the sidecar's selfPlan focus) and the END flow (B4 battle-mark command, the sidecar's legacy layout + equipment,
 B4 resolveTemp); the engine executes them by position. Hand, temp and board of the prep observations come from the B5
 tracker, re-read only where the live harness re-reads (the prep start after its own start steps, after a reward pick).
 
-  .venv\\Scripts\\python -m harness.sim --obs env --matches 200 --seed 9200000 --procs 10 --out logs/sim_env.json
+Set sim options in config.yaml, then run python -m harness.sim.
 """
 
-import argparse
 import base64
 import copy
 import json
@@ -27,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from .catalog import load
+from .config import CONFIG, require_config_only, settings
 from .encode.encoder import ACT, CARDS, FC, FK, PERSONAL, Ctx, Encoder
 from .encode.plan import Plan
 from .policy import CKPT, ENGINE, Policy
@@ -328,26 +328,15 @@ class Driver:
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--obs", choices=["env", "full", "info"], default="env")
-    ap.add_argument("--matches", type=int, default=200)
-    ap.add_argument("--seed", type=int, default=9200000)
-    ap.add_argument("--procs", type=int, default=10)
-    ap.add_argument("--policy", type=Path, default=CKPT)
-    ap.add_argument("--zeroed", default=",".join(ZEROED), help="info mode: comma list of ZEROED fields kept 0")
-    ap.add_argument("--kc", choices=["live", "engine"], default="live", help="info mode: bounty kill chance source")
-    ap.add_argument("--rebuild", action="store_true", help="info mode: preview rebuilt from the screen's enemy kinds (bridge/preview.mjs)")
-    ap.add_argument("--legacy-off", action="store_true", help="B7: Python rules + sidecar + tracker replace legacy for the policy seat")
-    ap.add_argument("--b7-truth-holdings", action="store_true", help="B7 ablation: holdings read from the engine at every decision")
-    ap.add_argument("--b7-engine-rng", action="store_true", help="B7 ablation: the layout's tie-breaks from the engine's rngBots")
-    ap.add_argument("--b7-legacy-end", action="store_true", help="B7 ablation: the engine's own legacy runs the END flow")
-    ap.add_argument("--b7-legacy-start", action="store_true", help="B7 ablation: the engine's own legacy runs the start of prep")
-    ap.add_argument("--b7-end-compare", action="store_true", help="with --b7-legacy-end: the sidecar's END on the exact engine state vs legacy's")
-    ap.add_argument("--out")
-    a = ap.parse_args()
-    d = Driver(a.obs, [z for z in a.zeroed.split(",") if z], a.kc, a.rebuild, a.legacy_off, a.b7_truth_holdings, a.b7_engine_rng,
+    require_config_only()
+    a = settings("sim")
+    if a.matches < 1 or a.procs < 1:
+        raise SystemExit(f"{CONFIG}: sim.matches and sim.procs must be positive")
+    if any(not isinstance(field, str) or not field.strip() for field in a.zeroed):
+        raise SystemExit(f"{CONFIG}: sim.zeroed must contain field names")
+    d = Driver(a.obs, a.zeroed, a.kc, a.rebuild, a.legacy_off, a.b7_truth_holdings, a.b7_engine_rng,
                (["--legacy-end"] if a.b7_legacy_end else []) + (["--legacy-start"] if a.b7_legacy_start else [])
-               + (["--end-compare"] if a.b7_end_compare else []), checkpoint=a.policy)
+               + (["--end-compare"] if a.b7_end_compare else []), checkpoint=a.policy or CKPT)
     per = -(-a.matches // a.procs)
     chunks = [(a.seed + k * per, min(per, a.matches - k * per)) for k in range(a.procs) if a.matches - k * per > 0]
     t0 = time.time()
@@ -382,8 +371,8 @@ def main():
         summary["legacyOff"] = {"unmappedBy": [o["stats"]["legacyOff"].get("unmappedBy") for o in outs], "unmappedSample": outs[0]["stats"]["legacyOff"].get("unmappedSample"), "engine": agg, "byOp": by, "python": d.lo, "sidecarMs": outs[0]["stats"].get("sidecarMs")}
     print(json.dumps(summary, ensure_ascii=False))
     if a.out:
-        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps({"summary": summary, "results": results}, indent=1), encoding="utf-8")
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        a.out.write_text(json.dumps({"summary": summary, "results": results}, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

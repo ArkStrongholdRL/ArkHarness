@@ -16,7 +16,16 @@ class PendingAction(TypedDict):
     areas: list[str]
 
 
-def mask_unverified_prep_actions(mask, own: dict, blocked_sales: list[list[int]]) -> list[dict]:
+class SaleNotSent(RuntimeError):
+    """Sale preflight stopped before a sale click."""
+
+    def __init__(self, message: str, *, stale_area: str | None = None):
+        super().__init__(message)
+        self.stale_area = stale_area
+
+
+def mask_unverified_prep_actions(mask, own: dict, blocked_sales: list[list[int]],
+                                 blocked_hand_sales: list[list[int]]) -> list[dict]:
     """Restrict the policy to preparation targets the live executor can identify.
 
     Returns the legal actions it removed, each with its reason, for the decision log.
@@ -35,6 +44,9 @@ def mask_unverified_prep_actions(mask, own: dict, blocked_sales: list[list[int]]
             hide(ACT["BUY"] + index, "card unread")
         elif type(offer.get("price")) is not int:
             hide(ACT["BUY"] + index, "price unread")
+    for index, piece in enumerate(own["hand"]):
+        if piece and [piece["uid"], index] in blocked_hand_sales:
+            hide(ACT["SELL"] + index, "blocked hand sale")
     for index, piece in enumerate(own["board"]):
         if piece and [piece["uid"], piece["row"], piece["col"]] in blocked_sales:
             hide(ACT["SELL"] + HAND + TEMP + index, "blocked board sale")
@@ -63,6 +75,12 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     save()
     try:
         yield intent
+    except SaleNotSent as error:
+        state.pending_action = None
+        if error.stale_area is not None:
+            state.dirty_areas = sorted(set(state.dirty_areas) | {error.stale_area})
+        save()
+        raise
     except Exception:
         recover_action(state)
         save()

@@ -49,7 +49,7 @@
     "begin": [1110, 445],
     "end": [1110, 210],
     "duration": 320,
-    "post_delay": 350,
+    "post_wait_freezes": {"target": [746, 64, 432, 412], "time": 250, "rate_limit": 100, "threshold": 0.99, "timeout": 1800},
     "max_hit": 1,
     "next": ["ArkCloseEnemyPreviewScrolled"],
     "timeout": 6000
@@ -71,7 +71,22 @@
   },
   "Screen.EnemyPanel": {
     "recognition": "Or",
-    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelWithBounty", "Screen.EnemyPanelWithLeader"]
+    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelFrame", "Screen.EnemyPanelWithBounty", "Screen.EnemyPanelWithLeader", "Screen.EnemyPanelScrolled"]
+  },
+  "Screen.EnemyPanelFrame": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "TemplateMatch", "template": "enemy-preview-top-right.png", "roi": [1153, 63, 26, 12], "threshold": 0.88},
+      {"recognition": "TemplateMatch", "template": "enemy-preview-bottom-right.png", "roi": [1153, 467, 26, 10], "threshold": 0.88}
+    ]
+  },
+  "Screen.EnemyPanelScrolled": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "OCR", "roi": [795, 84, 55, 358], "expected": "^敌人$"}
+    ]
   },
   "Screen.EnemyPanelIcon": {
     "recognition": "TemplateMatch",

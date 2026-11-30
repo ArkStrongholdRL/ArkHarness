@@ -28,6 +28,8 @@ SCREEN_RECOGNIZERS = (
     "ArkShopBuy",
     "ArkShopControl",
     "ArkShopView",
+    "ArkVideoActions",
+    "ArkVideoBriefing",
     "ArkWithdraw",
 )
 
