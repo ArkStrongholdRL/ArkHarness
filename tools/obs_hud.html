@@ -2,160 +2,545 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ArkHarness 直播 HUD</title>
+<title>ArkHarness // PRTS 直播战术终端</title>
 <style>
   :root {
+    --bg: rgba(10, 13, 19, 0.90);
+    --bg-elevated: rgba(20, 26, 36, 0.85);
+    --border: rgba(56, 189, 248, 0.28);
+    --border-dim: rgba(148, 163, 184, 0.16);
+    --cyan: #22d3ee;
+    --cyan-soft: rgba(34, 211, 238, 0.18);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.22);
+    --red: #fb7185;
+    --red-soft: rgba(251, 113, 133, 0.20);
+    --text: #f1f5f9;
+    --text-dim: #94a3b8;
+    --text-muted: #64748b;
     color-scheme: dark;
-    font: 16px/1.45 "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    color: #f5f1ff;
-    background: transparent;
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; overflow: hidden; }
-  main { display: grid; gap: 9px; padding: 8px; }
-  section, footer {
-    padding: 12px 14px;
-    background: rgba(20, 18, 34, .88);
-    backdrop-filter: blur(8px);
-    border: 1px solid #645485;
-    border-radius: 9px;
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; overflow: hidden; color: var(--text); }
+
+  /* 紧凑悬浮便签模式（默认 340px 宽，避开顶部盟约区） */
+  .hud {
+    width: 340px;
+    background:
+      repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.015) 0 2px,
+        transparent 2px 8px
+      ),
+      var(--bg);
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(10px);
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    position: relative;
+    transition: border-color 220ms ease;
   }
+  .hud::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 14px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--cyan), rgba(34, 211, 238, 0.15));
+  }
+  .hud.attention { border-color: rgba(245, 158, 11, 0.65); }
+  .hud.attention::before { background: linear-gradient(90deg, var(--amber), rgba(245, 158, 11, 0.2)); }
+  .hud.danger { border-color: rgba(251, 113, 133, 0.65); }
+
+  /* 顶部状态区 */
+  .head {
+    padding: 9px 12px 8px;
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .head-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .round-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .round-badge {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    color: var(--cyan);
+    background: rgba(34, 211, 238, 0.12);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    padding: 1px 7px;
+    line-height: 1.25;
+  }
+  .phase-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hp-badge {
+    font-size: 13px;
+    font-weight: 700;
+    padding: 2px 7px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border-dim);
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .hp-badge.low {
+    color: #ffe4e6;
+    background: var(--red-soft);
+    border-color: rgba(251, 113, 133, 0.65);
+    animation: pulse 1.3s ease-in-out infinite;
+  }
+
+  .head-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .plan-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #bae6fd;
+    font-weight: 600;
+  }
+  .plan-pill::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: var(--cyan);
+    transform: rotate(45deg);
+    flex-shrink: 0;
+  }
+  .economy {
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  /* 核心决策区 */
+  .decision {
+    padding: 8px 12px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: opacity 220ms ease;
+  }
+  .decision.dimmed { opacity: 0.48; }
+
+  .sec-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sec-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+  .tag-list {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 2px;
+    background: var(--amber-soft);
+    color: #fde68a;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+  }
+  .tag.conf {
+    background: var(--cyan-soft);
+    color: #a5f3fc;
+    border-color: rgba(34, 211, 238, 0.4);
+  }
+  .tag.danger {
+    background: var(--red-soft);
+    color: #fecdd3;
+    border-color: rgba(251, 113, 133, 0.45);
+  }
+
+  /* 嵌入式宽概率条 */
+  .candidates {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .cand {
+    position: relative;
+    height: 27px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 9px;
+  }
+  .cand.top1 {
+    border-color: rgba(34, 211, 238, 0.42);
+    box-shadow: inset 3px 0 0 var(--cyan);
+  }
+  .cand-fill {
+    position: absolute;
+    inset: 0;
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    background: linear-gradient(90deg, rgba(148, 163, 184, 0.22), rgba(148, 163, 184, 0.08));
+    pointer-events: none;
+  }
+  .cand.top1 .cand-fill {
+    background: linear-gradient(90deg, rgba(34, 211, 238, 0.30), rgba(34, 211, 238, 0.10));
+  }
+  .hud.attention .cand.top1 .cand-fill {
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.32), rgba(245, 158, 11, 0.10));
+  }
+  .hud.attention .cand.top1 {
+    border-color: rgba(245, 158, 11, 0.52);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  .cand-label, .cand-prob {
+    position: relative;
+    z-index: 1;
+    font-size: 13px;
+  }
+  .cand-label {
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-right: 8px;
+  }
+  .cand.top1 .cand-label {
+    color: #ffffff;
+    font-weight: 700;
+  }
+  .cand-prob {
+    font-weight: 700;
+    color: var(--text-dim);
+    flex-shrink: 0;
+  }
+  .cand.top1 .cand-prob { color: #67e8f9; }
+  .hud.attention .cand.top1 .cand-prob { color: #fcd34d; }
+
+  .selected-note {
+    font-size: 12px;
+    color: var(--cyan);
+    padding-top: 2px;
+  }
+  .empty-hint {
+    height: 91px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    border: 1px dashed rgba(148, 163, 184, 0.18);
+  }
+
+  /* 悬赏信心条 */
+  .bounty {
+    margin: 0 12px 8px;
+    position: relative;
+    height: 24px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.30);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 9px;
+    overflow: hidden;
+  }
+  .bounty-fill {
+    position: absolute;
+    inset: 0;
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 240ms ease-out;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(245, 158, 11, 0.08));
+  }
+  .bounty span, .bounty strong {
+    position: relative;
+    z-index: 1;
+    font-size: 12px;
+  }
+  .bounty span { color: #fde68a; }
+  .bounty strong { color: #fbbf24; }
+
+  /* 底部节目效果计数器 */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--border-dim);
+    background: rgba(0, 0, 0, 0.25);
+  }
+  .stat-cell {
+    padding: 6px 8px;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+  }
+  .stat-cell + .stat-cell {
+    border-left: 1px solid var(--border-dim);
+  }
+  .stat-cell span {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .stat-cell b {
+    font-size: 15px;
+    color: var(--text);
+  }
+  .stat-cell.hot b { color: var(--amber); }
+
+  /* 横版底栏模式 (?layout=bar) */
+  body.bar .hud {
+    width: 780px;
+    display: grid;
+    grid-template-columns: 215px 1fr 165px;
+    grid-template-rows: auto auto;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  }
+  body.bar .head {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    border-bottom: none;
+    border-right: 1px solid var(--border-dim);
+    justify-content: center;
+  }
+  body.bar .decision {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: 7px 12px;
+  }
+  body.bar .bounty {
+    grid-column: 3;
+    grid-row: 1;
+    margin: 8px 10px 0;
+  }
+  body.bar .stats {
+    grid-column: 3;
+    grid-row: 2;
+    border-top: none;
+    border-left: 1px solid var(--border-dim);
+    align-self: end;
+  }
+
   [hidden] { display: none !important; }
-  h1, h2, p { margin: 0; }
-  h1 { font-size: 23px; }
-  h2 { font-size: 15px; color: #d7c9f2; }
-  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .line > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  #phase, #economy, #selected { color: #d7c9f2; font-size: 14px; }
-  #plan { margin-top: 8px; }
-  #tags { color: #ffe6a2; font-size: 14px; text-align: right; }
-  #decision.attention { border-color: #ffd480; }
-  .track { height: 6px; background: #423958; border-radius: 5px; overflow: hidden; margin-top: 5px; }
-  .fill {
-    height: 100%; background: #bba4ef; border-radius: inherit;
-    transform: scaleX(0); transform-origin: left; transition: transform 200ms ease-out;
-  }
-  .candidate { margin-top: 10px; }
-  .candidate:first-of-type .fill { background: #c7b0ff; }
-  .candidate:first-of-type { color: #edddff; font-weight: 700; }
-  #selected { margin-top: 10px; }
-  #bounty .fill { background: #ffd480; }
-  footer { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
-  footer span { display: block; color: #d7c9f2; font-size: 13px; }
-  footer b { font-size: 20px; }
-  .low { color: #ff9aaf; animation: pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .66; } }
+  @keyframes pulse { 50% { opacity: 0.62; } }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
-<main>
-  <section>
-    <div class="line"><h1 id="round">ArkHarness</h1><strong id="hp"></strong></div>
-    <div class="line"><span id="phase">等待 HUD 连接</span><span id="economy"></span></div>
-    <p id="plan" hidden></p>
+
+<div id="hud" class="hud">
+  <header class="head">
+    <div class="head-top">
+      <div class="round-group">
+        <span id="round" class="round-badge">PRTS</span>
+        <span id="phase" class="phase-text">等待终端连接</span>
+      </div>
+      <span id="hp" class="hp-badge" hidden></span>
+    </div>
+    <div class="head-sub">
+      <span id="plan" class="plan-pill">待读取主计划</span>
+      <span id="economy" class="economy"></span>
+    </div>
+  </header>
+
+  <section id="decision" class="decision">
+    <div class="sec-bar">
+      <span class="sec-title">PRTS // 策略概率</span>
+      <div id="tags" class="tag-list"></div>
+    </div>
+    <div id="empty-hint" class="empty-hint">等待模型进入决策回合…</div>
+    <div id="candidates" class="candidates" hidden></div>
+    <p id="selected" class="selected-note" hidden></p>
   </section>
-  <section id="decision" hidden>
-    <div class="line"><h2>模型决策</h2><span id="tags"></span></div>
-    <div id="candidates"></div>
-    <p id="selected" hidden></p>
+
+  <section id="bounty" class="bounty" hidden>
+    <div id="bounty-fill" class="bounty-fill"></div>
+    <span id="bounty-name">悬赏</span>
+    <strong id="chance">—</strong>
   </section>
-  <section id="bounty" hidden>
-    <div class="line"><span id="bounty-name"></span><strong id="chance"></strong></div>
-    <div class="track"><div id="bounty-fill" class="fill"></div></div>
-  </section>
-  <footer id="stats" hidden>
-    <div><span>连 D</span><b id="streak"></b></div>
-    <div><span>总 D</span><b id="total"></b></div>
-    <div><span>锁血回合</span><b id="low-rounds"></b></div>
+
+  <footer id="stats" class="stats">
+    <div id="cell-streak" class="stat-cell"><span>连 D</span><b id="streak">0</b></div>
+    <div class="stat-cell"><span>总 D</span><b id="total">0</b></div>
+    <div class="stat-cell"><span>锁血</span><b id="low-rounds">0</b></div>
   </footer>
-</main>
-<template id="candidate">
-  <div class="candidate">
-    <div class="line"><span class="label"></span><strong class="probability"></strong></div>
-    <div class="track"><div class="fill"></div></div>
+</div>
+
+<template id="cand-tpl">
+  <div class="cand">
+    <div class="cand-fill"></div>
+    <span class="cand-label"></span>
+    <strong class="cand-prob"></strong>
   </div>
 </template>
+
 <script>
+  const params = new URLSearchParams(location.search);
+  if (params.get("layout") === "bar") document.body.classList.add("bar");
+
   const el = id => document.getElementById(id);
   const text = (id, value) => { el(id).textContent = value; };
-  const candidates = Array.from({ length: 3 }, () => {
-    const node = el("candidate").content.firstElementChild.cloneNode(true);
+  const hud = el("hud");
+
+  const candidates = Array.from({ length: 3 }, (_, idx) => {
+    const node = el("cand-tpl").content.firstElementChild.cloneNode(true);
+    if (idx === 0) node.classList.add("top1");
     el("candidates").append(node);
     return node;
   });
-  const tagNames = {
-    CLOSE_CALL: "极限纠结", HIGH_CONFIDENCE: "绝对自信",
-    TILT_REFRESH: "刷新上头", LOW_HP: "锁血时刻",
+
+  const tagMeta = {
+    CLOSE_CALL: { text: "⚡ 极限纠结", cls: "" },
+    HIGH_CONFIDENCE: { text: "◆ 绝对自信", cls: "conf" },
+    TILT_REFRESH: { text: "🔥 刷新上头", cls: "danger" },
+    LOW_HP: { text: "⚠ 锁血时刻", cls: "danger" },
   };
+
   const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "—";
-  function bar(fill, value) {
+  function setBar(fill, value) {
     fill.style.transform = `scaleX(${Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0})`;
   }
-  function clearDecision() {
-    for (const id of ["decision", "bounty", "plan"]) el(id).hidden = true;
-    text("hp", "");
-    text("economy", "");
-  }
-  function render(event) {
-    const { stats } = event;
-    if (stats) {
-      el("stats").hidden = false;
-      text("streak", stats.consecutiveRefreshes);
-      text("total", stats.totalRefreshes);
-      text("low-rounds", stats.lowHpRounds);
+
+  function renderTags(tags) {
+    const box = el("tags");
+    box.innerHTML = "";
+    for (const key of tags || []) {
+      const meta = tagMeta[key];
+      if (!meta) continue;
+      const span = document.createElement("span");
+      span.className = `tag ${meta.cls}`.trim();
+      span.textContent = meta.text;
+      box.append(span);
     }
+  }
+
+  function updateStats(stats) {
+    if (!stats) return;
+    text("streak", stats.consecutiveRefreshes ?? 0);
+    text("total", stats.totalRefreshes ?? 0);
+    text("low-rounds", `${stats.lowHpRounds ?? 0}R`);
+    el("cell-streak").classList.toggle("hot", (stats.consecutiveRefreshes ?? 0) >= 4);
+  }
+
+  function render(event) {
+    updateStats(event.stats);
+
     if (event.type === "phase_change") {
-      clearDecision();
-      text("round", event.round ? `R${event.round}` : "ArkHarness");
-      text("phase", event.message);
+      text("round", event.round ? `R${event.round}` : "PRTS");
+      text("phase", event.message || "状态切换");
+      if (event.phase === "new_game") {
+        el("candidates").hidden = true;
+        el("empty-hint").hidden = false;
+        el("bounty").hidden = true;
+        el("selected").hidden = true;
+        el("hp").hidden = true;
+        text("economy", "");
+        text("plan", "待读取主计划");
+        renderTags([]);
+        hud.classList.remove("attention", "danger");
+        el("decision").classList.remove("dimmed");
+      } else {
+        // 战斗/结算阶段保留上一手决策并降暗，防止便签高度塌陷
+        el("decision").classList.add("dimmed");
+      }
       return;
     }
+
     if (event.type !== "decision") return;
-    const { game, plan, bounty, topK, tags, selectedLabel } = event;
-    text("round", `R${game.round}`);
-    text("phase", game.phase === "card" ? "卡牌选择" : "准备阶段");
-    text("hp", game.hp == null ? "" : `HP ${game.hp}`);
-    el("hp").classList.toggle("low", tags.includes("LOW_HP"));
-    text("economy", [game.gold == null ? "" : `${game.gold} 金`,
-      game.shopLevel == null ? "" : `商店 Lv.${game.shopLevel}`].filter(Boolean).join(" · "));
-    el("plan").hidden = !plan.primaryBondName;
-    text("plan", `主计划 · ${plan.primaryBondName} ${plan.layers ?? "—"} 层`);
-    el("decision").hidden = !topK.length && !selectedLabel;
-    el("decision").classList.toggle("attention", tags.some(tag => tag !== "LOW_HP"));
-    text("tags", tags.map(tag => tagNames[tag]).filter(Boolean).join(" · "));
+    el("decision").classList.remove("dimmed");
+
+    const { game = {}, plan = {}, bounty = {}, topK = [], tags = [], selectedLabel } = event;
+    text("round", `R${game.round ?? "?"}`);
+    text("phase", game.phase === "card" ? "卡牌抉择" : "准备阶段");
+
+    const hasHp = game.hp != null;
+    el("hp").hidden = !hasHp;
+    if (hasHp) {
+      text("hp", `HP ${game.hp}`);
+      el("hp").classList.toggle("low", tags.includes("LOW_HP"));
+    }
+
+    text("economy", [
+      game.gold == null ? "" : `${game.gold}金`,
+      game.shopLevel == null ? "" : `Lv.${game.shopLevel}`,
+    ].filter(Boolean).join(" · "));
+
+    text("plan", plan.primaryBondName
+      ? `${plan.primaryBondName} · ${plan.layers ?? "—"}层`
+      : "未锁定主盟约");
+
+    hud.classList.toggle("attention", tags.includes("CLOSE_CALL") || tags.includes("TILT_REFRESH"));
+    hud.classList.toggle("danger", tags.includes("LOW_HP"));
+    renderTags(tags);
+
+    const hasTop = topK.length > 0;
+    el("empty-hint").hidden = hasTop;
+    el("candidates").hidden = !hasTop;
     candidates.forEach((node, i) => {
       const entry = topK[i];
       node.hidden = !entry;
       if (!entry) return;
-      node.querySelector(".label").textContent = entry.label;
-      node.querySelector(".probability").textContent = percent(entry.prob);
-      bar(node.querySelector(".fill"), entry.prob);
+      node.querySelector(".cand-label").textContent = entry.label;
+      node.querySelector(".cand-prob").textContent = percent(entry.prob);
+      setBar(node.querySelector(".cand-fill"), entry.prob);
     });
+
     el("selected").hidden = !selectedLabel || topK.some(entry => entry.chosen);
     text("selected", `执行 · ${selectedLabel ?? ""}`);
+
     el("bounty").hidden = !bounty.active;
-    text("bounty-name", bounty.cardName ?? "悬赏");
-    text("chance", percent(bounty.killChance));
-    bar(el("bounty-fill"), bounty.killChance);
+    if (bounty.active) {
+      text("bounty-name", bounty.cardName ?? "悬赏目标");
+      text("chance", `把握 ${percent(bounty.killChance)}`);
+      setBar(el("bounty-fill"), bounty.killChance);
+    }
   }
+
   let delay = 250;
   function connect() {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => {
       delay = 250;
-      text("phase", "等待对局数据");
+      text("phase", "已连接 · 等待对局");
     };
     ws.onmessage = message => {
       try { render(JSON.parse(message.data)); }
       catch (error) { console.error("HUD event", error); }
     };
     ws.onclose = () => {
-      clearDecision();
-      el("stats").hidden = true;
-      text("round", "ArkHarness");
-      text("phase", "连接中断，正在重连");
+      el("decision").classList.add("dimmed");
+      text("phase", "连接中断 · 重连中");
       setTimeout(connect, delay);
       delay = Math.min(delay * 2, 2000);
     };
