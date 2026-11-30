@@ -73,7 +73,7 @@
     "timeout": 4500,
     "rate_limit": 300
   },
-  "Shop.ConfirmBuyText": {"recognition": "OCR", "expected": "^(?:通\\s*)?确认购买$"},
+  "Shop.ConfirmBuyText": {"recognition": "OCR", "color_filter": "OCR.LightText", "expected": "^(?:通\\s*)?确认购买$"},
   "Shop.CollapseText": {"recognition": "OCR", "roi": [1100, 630, 175, 83], "expected": "收起"},
   "Shop.BuyVerified": {
     "recognition": "Custom",

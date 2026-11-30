@@ -1,0 +1,44 @@
+# 相对路径以项目根目录为基准。
+paths:
+  engine: E:/ArkHarness-engine/sp-label
+  catalog: E:/ArkHarness-data/act3autochess-v3_1
+  fallback_policy: E:/ArkHarness-data/P7-model-final.pt
+
+device:
+  adb: D:/ADB/platform-tools/adb.exe
+  address: "127.0.0.1:16384"
+  mumu: D:/Program Files/Netease/MuMu
+  ocr_provider: cpu     # cpu / default（由 MaaFramework 选择）
+
+live:
+  mode: auto        # observe / confirm / auto
+  games: 1
+  seed: 0
+  policy: null          # 空值时沿用续档模型或选择默认模型
+  overrides: true
+  normal_layout: true
+  save_battle_layout: true # 每回合开战前记录最终布局
+  use_mumu: true
+  stage: null
+  probe: false
+  inspect_panels: false
+  once: false
+  rescan_holdings: false
+  holding_ids: {}       # 例如 {"hand:9": chess_char_1_19_a}
+
+sim:
+  obs: env              # env / full / info
+  matches: 200
+  seed: 9200000
+  procs: 10
+  policy: null          # 空值时使用 paths.fallback_policy
+  zeroed: [enemies.t, extra.hiddenBossPreReveal]
+  kc: live              # live / engine
+  rebuild: false
+  legacy_off: false
+  b7_truth_holdings: false
+  b7_engine_rng: false
+  b7_legacy_end: false
+  b7_legacy_start: false
+  b7_end_compare: false
+  out: null

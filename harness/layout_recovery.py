@@ -40,12 +40,30 @@ def matches_piece(observed, expected):
                                      or observed.get("id") is None and expected.id in observed.get("candidateIds", ()))
 
 
-def recover_layout_step(tasker, reader, board, track, step, screen):
+def recover_layout_step(tasker, reader, board, track, step, screen, baseline=None):
     changed = layout_outcomes(track, step)
     piece = track._loc_by_uid(step["uid"])["piece"]
     summon_slot = step["handSlot"] if piece.kind == "token" else None
+    previous = previous_move_outcome(track, step, baseline)
     return reconcile_layout(tasker, reader, board, track, changed, screen, step,
-                            summon_slot=summon_slot)
+                            summon_slot=summon_slot, previous=previous)
+
+
+def previous_move_outcome(track, step, baseline):
+    """A recorded move may have left its unit on the next step's destination."""
+    if not baseline or not step["source"] or not step["target"]:
+        return None
+    key = ",".join(map(str, step["target"]))
+    original = baseline["holdings"]["board"].get(key)
+    if original is None or original["kind"] != "chess" or key in track.board:
+        return None
+    loc = track._loc_by_uid(original["uid"])
+    if not loc or loc["area"] != "board" or loc["piece"].id != original["id"]:
+        return None
+    previous = copy(track)
+    previous.hand, previous.temp, previous.board = deepcopy((track.hand, track.temp, track.board))
+    previous.move(original["uid"], step["target"], original["dir"])
+    return original["uid"], previous
 
 
 def recover_layout_batch(tasker, reader, board, track, baseline, screen, pending=None):
@@ -58,7 +76,7 @@ def recover_layout_batch(tasker, reader, board, track, baseline, screen, pending
 
 
 def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
-                     summon_slot=None, possible=None, require_count=False):
+                     summon_slot=None, possible=None, require_count=False, previous=None):
     rnd, own = screen["match"]["round"], screen["self"]
     if scope["round"] != rnd or scope["stageId"] != board["stageId"]:
         raise RuntimeError("The interrupted layout step is from a different preparation round or stage")
@@ -71,7 +89,9 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
     outcomes = [(False, track), (True, changed)]
     if possible is not None:
         outcomes.append((True, possible))
-    alternatives = [candidate for applied, candidate in outcomes if applied]
+    if previous is not None:
+        outcomes.append((False, previous[1]))
+    alternatives = [candidate for _, candidate in outcomes if candidate is not track]
     if require_count:
         outcomes = [(applied, candidate) for applied, candidate in outcomes
                     if candidate.deployed_chess_count() == count]
@@ -120,6 +140,9 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
     if len(verified) != 1:
         raise RuntimeError(f"Could not determine the interrupted layout outcome for hand slots {slots} and tiles {tiles}")
     applied, candidate = verified[0]
-    if applied:
+    if candidate is not track:
         track.hand, track.temp, track.board, track._uid = candidate.hand, candidate.temp, candidate.board, candidate._uid
-    return {"applied": applied, "handSlots": slots, "rackSlots": rack_slots, "tiles": tiles}
+    result = {"applied": applied, "handSlots": slots, "rackSlots": rack_slots, "tiles": tiles}
+    if previous is not None and candidate is previous[1]:
+        result["previousMoveReverted"] = previous[0]
+    return result

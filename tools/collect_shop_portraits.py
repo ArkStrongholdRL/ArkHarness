@@ -9,8 +9,8 @@ from tools.audit_shop_portraits import audit_templates, shop_cards
 
 class Collector(Live):
     def __init__(self, args):
-        if args.mode != "auto" or args.stop_at_leader_prep:
-            raise ValueError("Collection requires auto mode without a preparation stop")
+        if args.mode != "auto":
+            raise ValueError("Collection requires auto mode")
         self.pool = shop_cards(CATALOG)
         if len(self.pool) != 202:
             raise ValueError(f"Expected 202 ordinary shop IDs, catalog has {len(self.pool)}")
@@ -77,7 +77,7 @@ class Collector(Live):
                 self.report_coverage(verify=True)
                 return status
             retried = checkpoint
-            self.a.resume = False
+            self.a.start = "current"
             self._retries.clear()
             self._shop_open = self._prep_chain = False
             print(f"Collection recheck at game {checkpoint[0]} round {checkpoint[1]}", flush=True)

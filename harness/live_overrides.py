@@ -1,4 +1,4 @@
-"""Optional commander, economy and facing rules for the live harness."""
+"""Commander, economy and facing rules enabled by the live CLI."""
 
 from .encode.encoder import ACT, SHOP, TEMP, action_name
 from .execution import device_action
@@ -27,6 +27,24 @@ class LiveOverrides(Live):
 
     def opening_commander_fallbacks(self, options):
         return tuple(options)
+
+    def income_shop_offers(self, st):
+        rounds_left = self.gd.boss_round - st["match"]["round"]
+        slots = st["self"]["shop"].get("slots") or []
+        for slot, offer in enumerate(slots[:SHOP]):
+            if not offer or offer.get("sold") or offer.get("kind") != "item":
+                continue
+            base_id = doll_id(self.gd, offer.get("id"))
+            price = offer.get("price")
+            if base_id is not None and rounds_left > DOLL_MIN_ROUNDS_LEFT[base_id] and type(price) is int:
+                yield slot, price
+
+    def preferred_prep_action(self, st, mask):
+        funds = st["self"].get("funds")
+        if type(funds) is int:
+            return next((ACT["BUY"] + slot for slot, price in self.income_shop_offers(st)
+                         if funds >= price and mask[ACT["BUY"] + slot]), None)
+        return None
 
     def equip_income_dolls(self, s):
         """Use visible dolls on an operator with zero attached equipment."""
@@ -62,7 +80,6 @@ class LiveOverrides(Live):
     def finish_income_shop(self, st):
         match = st["match"]
         rnd = match["round"]
-        rounds_left = self.gd.boss_round - rnd
         bought_slots = set()
         while True:
             own = st["self"]
@@ -72,12 +89,8 @@ class LiveOverrides(Live):
                 return st
             affordable = None
             freeze = False
-            for slot, offer in enumerate((shop.get("slots") or [])[:SHOP]):
-                if slot in bought_slots or not offer or offer.get("sold") or offer.get("kind") != "item":
-                    continue
-                base_id = doll_id(self.gd, offer.get("id"))
-                price = offer.get("price")
-                if base_id is None or rounds_left <= DOLL_MIN_ROUNDS_LEFT[base_id] or type(price) is not int:
+            for slot, price in self.income_shop_offers(st):
+                if slot in bought_slots:
                     continue
                 if funds >= price:
                     affordable = slot
@@ -112,18 +125,13 @@ class LiveOverrides(Live):
         doll_uids = {piece.uid for piece in self.track.temp
                      if piece and piece.kind == "item" and doll_id(self.gd, piece.id)}
         result["ops"] = [op for op in result["ops"] if op["op"] != "equip" or op["item"] not in doll_uids]
-        for piece in result["board"]:
-            if piece["id"] in TALULAH_IDS:
-                piece["dir"] = "RIGHT"
         return st, result
 
-    def choose_leader_layout(self, board, state, result):
-        chosen, report = super().choose_leader_layout(board, state, result)
+    def apply_leader_facing(self, state, result):
         talulah = {piece["uid"] for piece in state["pieces"] if piece["id"] in TALULAH_IDS}
-        for placement in (*chosen["board"], *chosen.get("ops", [])):
+        for placement in (*result["board"], *result.get("ops", [])):
             if placement["uid"] in talulah:
                 placement["dir"] = "RIGHT"
-        return chosen, report
 
 
 if __name__ == "__main__":

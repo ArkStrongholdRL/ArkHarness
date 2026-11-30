@@ -1,8 +1,6 @@
 """Main loop of the live harness (GOAL-live E): the policy plays 卫戍协议 solo regulation 10–20.
 
-  .venv\\Scripts\\python -m harness.live --games 3 --mode auto        (F3: unattended)
-  .venv\\Scripts\\python -m harness.live --mode confirm               (F2: acts, asks before every END flow)
-  .venv\\Scripts\\python -m harness.live --mode observe               (F1, default: reads, decides and logs; sends no game action)
+Set live options in config.yaml, then run python -m harness.live.
 
 State machine on harness.screen.flow.observe_screen: briefing → squad (both through flow `enter-layout`: the bond group
 by rules.bond_group, the commander by the band rule) → [bounty] → preparation (prep start: holdings scan + rules +
@@ -21,10 +19,10 @@ legal actions, action, executor receipts, ms), screenshots on stops, state.json 
 continues from the current screen; holdings are refreshed for the areas affected by round events).
 """
 
-import argparse
 import hashlib
 import json
 import random
+import argparse
 import sys
 import time
 import traceback
@@ -42,7 +40,8 @@ from .shop_derive import refresh_price, upgrade_price
 from .checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint, snapshot_holdings
 from .encode.encoder import ACT, HAND, OWNED, TEMP, Ctx, Encoder, action_name
 from .encode.plan import Plan
-from .execution import device_action, mask_unverified_prep_actions, recover_action
+from .execution import SaleNotSent, device_action, mask_unverified_prep_actions, recover_action
+from .config import CONFIG, settings
 from .policy import CKPT, Policy
 from .prep_holdings import ITEM_GRANTS, prep_read_plan, scheduled_rack_slot
 from .rules import Rules
@@ -99,6 +98,7 @@ MATCH_START_SCREENS = ("briefing", "squadSelection", "strategySelection")
 
 
 class Live:
+
     _fresh_opening = False
     _prep_timer = None
     _next_prep_read = None
@@ -112,11 +112,13 @@ class Live:
         self.enc = Encoder(self.gd)
         self.plan = Plan(self.gd, self.enc.vocab.bond_ids)
         self.log_dir = LOGS
-        self.resume_doc = self.read_checkpoint() if a.resume else None
+        self.resume_doc = self.read_checkpoint() if a.start == "resume" else None
+        if a.start == "resume" and self.resume_doc is None:
+            raise Stop(f"No saved match found in {self.log_dir}")
         requested = a.policy.resolve() if a.policy else None
         saved_policy = Path(self.resume_doc.get("policy", CKPT)).resolve() if self.resume_doc else None
         if requested is not None and saved_policy is not None and requested != saved_policy:
-            raise Stop(f"Saved match uses {saved_policy}; omit --policy to resume with it")
+            raise Stop(f"Saved match uses {saved_policy}. Set live.policy to null to resume with it")
         default_policy = LIVE_CKPT if LIVE_CKPT.is_file() else CKPT.resolve()
         self.policy = Policy(ckpt=requested or saved_policy or default_policy, threads=4)
         self.check_policy_width()
@@ -124,7 +126,7 @@ class Live:
         self.track = Track(self.gd, legacy_equip_snapshot=False)
         self.rng = random.Random(a.seed)
         self.state = GameState()
-        self.initial_holding_ids = dict(a.holding_id)
+        self.initial_holding_ids = dict(a.holding_ids)
         self.force_holdings_scan = bool(getattr(a, "rescan_holdings", False) or self.initial_holding_ids)
         self._retries: dict = {}  # (round, key) -> soft failures so far
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
@@ -140,9 +142,9 @@ class Live:
         from .screen.capture import ADB_ADDRESS, ADB_PATH, MUMU_PATH, session
         from .screen.read import CATALOG, read_json
         self.catalog_dir = CATALOG
-        screen = session(self.a.adb or ADB_PATH, self.a.adb_address or ADB_ADDRESS,
+        screen = session(ADB_PATH, ADB_ADDRESS,
                          input_methods=MaaAdbInputMethodEnum.Maatouch,
-                         mumu=None if self.a.no_mumu else MUMU_PATH, catalog=CATALOG)
+                         mumu=MUMU_PATH if self.a.use_mumu else None, catalog=CATALOG)
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
         self.slots = self.reader.slots
         self.stages = read_json(CATALOG / "stages.json")
@@ -446,6 +448,9 @@ class Live:
     def _uids(self):
         return {p.uid for p in [*self.track.hand, *self.track.temp, *self.track.board.values()] if p is not None}
 
+    def preferred_prep_action(self, st, mask):
+        return None
+
     def decide(self, st, kind, *, only: slice | None = None):
         failed_layers = [b["bondId"] for b in (st["self"].get("bonds") or []) if b.get("layerReadFailed")]
         if failed_layers:
@@ -454,17 +459,21 @@ class Live:
         t0 = time.perf_counter()
         obs, mask, ctx = self.encode(st, kind)
         masked = []
+        preferred = None
         if kind == "prep" and only is None:
-            masked = mask_unverified_prep_actions(mask, st["self"], self.state.blocked_board_sales)
+            masked = mask_unverified_prep_actions(
+                mask, st["self"], self.state.blocked_board_sales, self.state.blocked_hand_sales)
+            preferred = self.preferred_prep_action(st, mask)
         if only is not None:
             allowed = np.zeros_like(mask)
             allowed[only] = mask[only]
             mask = allowed
             if not mask.any():
                 raise Stop("No visible reward can be taken")
-        a = int(self.policy.act(obs[None], mask[None])[0])
+        a = preferred if preferred is not None else int(self.policy.act(obs[None], mask[None])[0])
         legal = [action_name(i) for i in np.nonzero(mask)[0]]
-        row = {"screen": kind, "round": st["match"]["round"], "decision": kind, "action": action_name(a),
+        row = {"screen": kind, "round": st["match"]["round"],
+               "decision": kind if preferred is None else "buy income doll", "action": action_name(a),
                "legal": legal, "obsHash": hashlib.sha1(obs.tobytes()).hexdigest()[:12], "ctx": {**ctx.__dict__, "masked": masked},
                "state": st, "inferMs": round((time.perf_counter() - t0) * 1000, 1)}
         return a, row
@@ -1044,10 +1053,12 @@ class Live:
                 scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
                 if scheduled is not None:
                     rack_slots = [scheduled[0]]
+            discover_board = self.force_holdings_scan or self.state.holdings_round is None
             layout = self.board_ledger(rnd) if "board" in plan else None
             known_summons = tuple(i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                 known_layout=layout, known_summons=known_summons,
+                                 known_layout=None if discover_board else layout, known_summons=known_summons,
+                                 search_board=tuple(layout) if discover_board and layout is not None else None,
                                  shop_view=shop_view, keep_shop_open=shop_view is not None)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
@@ -1078,7 +1089,8 @@ class Live:
         self._fresh_opening = False
         self.track.guessed.clear()
         self.track.unpredicted.clear()
-        return {"scanMs": scan_ms, "boardSource": "screen" if "board" in plan else "track", "facingSource": "track", "reads": plan,
+        return {"scanMs": scan_ms, "boardSource": "screen" if "board" in plan else "track",
+                "facingSource": scan["facingSource"] if "board" in plan else "track", "reads": plan,
                 **({"rackSlots": rack_slots} if rack_slots is not None else {})}
 
     def prep_start(self, s, *, shop_view=None):
@@ -1089,6 +1101,7 @@ class Live:
         holdings = self.refresh_holdings(s, board, shop_view=shop_view)
         self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
         self.state.blocked_board_sales.clear()
+        self.state.blocked_hand_sales.clear()
         self.state.start_uids = sorted(self._uids())
         self.save()
         preview_start = time.perf_counter()
@@ -1120,12 +1133,26 @@ class Live:
         count = s["self"].get("deployCount")
         board = self.board_calibration(stage)
         pending = step if step and "uid" in step else None
+        scope = pending or baseline or step
+        if scope.get("stageId") == stage and type(rnd) is int and (
+            type(scope.get("round")) is int and scope["round"] < rnd
+            or self.force_holdings_scan and getattr(self.a, "rescan_holdings", False)
+        ):
+            self.state.layout_step = self.state.layout_before = None
+            self.state.prep_round = self.state.holdings_round = None
+            self.state.tracked_deploy_count_round = None
+            self.force_holdings_scan = True
+            self.mark_holdings_dirty("hand", "temp", "board")
+            self.save()
+            self.log({"screen": "preparation", "round": rnd, "decision": "layout superseded",
+                      "result": {"savedRound": scope["round"], "stageId": stage}})
+            return
         if baseline is not None and ("board" in self.state.dirty_areas
                                      or count != self.track.deployed_chess_count()):
             result = recover_layout_batch(self.tasker, self.reader, board, self.track, baseline, s, pending)
             decision = "layout recovery"
         elif pending:
-            result = recover_layout_step(self.tasker, self.reader, board, self.track, pending, s)
+            result = recover_layout_step(self.tasker, self.reader, board, self.track, pending, s, baseline)
             decision = "layout step recovery"
         else:
             result = None
@@ -1171,7 +1198,11 @@ class Live:
                               "decision": "equipment replacement cancelled on recovery"})
             shop_view = set_shop_open(self.tasker, True)
             self._shop_open = True
-        s = self.read_preparation(followup) if chained and shop_view is None and followup else self.read()
+        reuse = chained and followup and (
+            shop_view is None or sale_view and (shop_view["after"]["round"], shop_view["after"]["funds"])
+            == (sale_view["round"], sale_view["funds"])
+        )
+        s = self.read_preparation(followup) if reuse else self.read()
         rnd = s["match"]["round"]
         self.start_prep_timer(rnd, entered_at)
         if chained and (rnd is None or rnd != self.state.round or s["self"].get("funds") is None):
@@ -1193,17 +1224,17 @@ class Live:
         self.apply_round_promotions(rnd)
         if self.state.layout_step or self.state.layout_before:
             self.recover_preparation_layout(s)
-        if getattr(self.a, "stop_at_leader_prep", False) and rnd in (self.gd.boss_round, self.gd.hidden_round):
-            set_shop_open(self.tasker, False)
-            self.save()
-            self.screenshot("leader-prep")
-            self.log({"screen": "preparation", "round": rnd, "decision": "leader calibration checkpoint"})
-            return True
         if self.state.pending_equipment_reward and self.acting():
             self.finish_reward(s)
             s = self.read()
         if s["self"]["shop"].get("rewardOffer") or s["self"]["shop"].get("rewardPending"):
-            self.finish_reward(s)
+            receipt = self.finish_reward(s)
+            if (receipt and receipt.get("rewardClaimed") and self._shop_open and self.gd.mode
+                    and not (self.state.dirty_areas or self.state.pending_board_merges or self.force_holdings_scan)
+                    and (receipt["round"], receipt["fundsAfter"]) == (rnd, s["self"]["funds"])
+                    and s["self"]["deployCount"] == self.track.deployed_chess_count()):
+                self._next_prep_read = (s, True)
+                self._prep_chain = True
             if not self.acting() and not self.a.once:
                 return self.wait_change("preparation", rnd)
             return
@@ -1256,28 +1287,29 @@ class Live:
                 return
             return self.wait_change("preparation", rnd)
         if a == ACT["END"]:
-            if self.a.stop_before_end:
-                self.log({**row, "result": "waiting for END confirmation"})
-                self.save()
-                return True
-            if self.mode == "confirm" and not self.a.stop_after_layout:
+            if self.mode == "confirm":
                 input(f"round {rnd}: END flow next (layout, equipment, temp, ready). Enter to continue, Ctrl+C to stop: ")
             return self.end_flow(st, row)
-        with device_action(self.state, self.save, action_name(a), self.action_areas(a, st)):
-            receipt = self.execute_action(a, st)
-            self.note_track_gifts()
-            self.state.actions += 1
-            if a == ACT["FREEZE"]:
-                self.state.freezes += 1
+        try:
+            with device_action(self.state, self.save, action_name(a), self.action_areas(a, st)):
+                receipt = self.execute_action(a, st, refresh_observation=s) if a == ACT["REFRESH"] else self.execute_action(a, st)
+                self.note_track_gifts()
+                self.state.actions += 1
+                if a == ACT["FREEZE"]:
+                    self.state.freezes += 1
+        except SaleNotSent as error:
+            self.log({**row, "error": str(error)})
+            return
+        refreshed = receipt.pop("shopObservation", None)
         self.log({**row, "result": receipt})
-        self._next_prep_read = self.preparation_followup(s, a, receipt)
+        self._next_prep_read = self.preparation_followup(s, a, receipt, refreshed=refreshed)
         if ACT["SELL"] <= a < ACT["REWARD"]:
             self._sale_shop_view = {**receipt["after"], "expanded": False}
         self._prep_chain = True
 
-    def preparation_followup(self, s, action, receipt):
-        """Use the verified receipt only while the same expanded preparation is active."""
-        if (not self._shop_open or self.state.dirty_areas or self.state.pending_board_merges
+    def preparation_followup(self, s, action, receipt, *, refreshed=None):
+        """Carry a verified observation across consecutive actions in the same preparation."""
+        if (self.state.dirty_areas or self.state.pending_board_merges
                 or self.state.pending_equipment_reward or self.force_holdings_scan):
             return None
         own = s["self"]
@@ -1286,9 +1318,16 @@ class Live:
         if not slots or shop.get("rewardPending") or shop.get("rewardOffer"):
             return None
         rnd = s["match"]["round"]
+        if ACT["SELL"] <= action < ACT["SELL"] + HAND and "handSlot" in receipt and not receipt.get("handGrant"):
+            before, after = receipt["before"], receipt["after"]
+            if ((before["round"], before["funds"], after["round"]) == (rnd, own["funds"], rnd)
+                    and own["deployCount"] == self.track.deployed_chess_count()):
+                return {**s, "self": {**own, "funds": after["funds"]}}, False
+        if not self._shop_open:
+            return None
         if action == ACT["REFRESH"]:
             if receipt.get("clicked") and receipt["after"]["round"] == rnd and self.gd.mode:
-                return s, True
+                return (refreshed, False) if refreshed is not None else (s, True)
             return None
         if action == ACT["FREEZE"]:
             after = receipt["after"]
@@ -1302,11 +1341,14 @@ class Live:
         if (not card or receipt["round"] != rnd or receipt["shopLevel"] != shop["level"]
                 or receipt["fundsBefore"] != own["funds"] or receipt.get("rewardOpened")
                 or own["deployCount"] != self.track.deployed_chess_count()
-                or card["kind"] != "chess"):
+                or (receipt["kind"], receipt["id"]) != (card["kind"], card["id"])):
             return None
-        chess = self.gd.chess(card["id"]) or {}
-        if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_GAIN"
-               for gid in chess.get("garrisonIds") or ()):
+        if card["kind"] == "chess":
+            chess = self.gd.chess(card["id"]) or {}
+            if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_GAIN"
+                   for gid in chess.get("garrisonIds") or ()):
+                return None
+        elif card["kind"] != "item" or (self.gd.item(card["id"]) or {}).get("kind") != "passive":
             return None
         from .screen.read import unread_fields
 
@@ -1369,7 +1411,8 @@ class Live:
         if area == "hand":
             from .screen.hand_sale import sell_hand
             self._shop_open = False
-            return sell_hand(self.tasker, self.slots, index, self.name(p["id"]), by_balance=True)
+            return sell_hand(self.tasker, self.slots, index, self.name(p["id"]),
+                             expected_round=round_number, by_balance=True)
         if area == "board":
             from .screen.sell import sell_board
             self._shop_open = False
@@ -1422,7 +1465,7 @@ class Live:
                 break
         return receipts
 
-    def execute_action(self, a, st):
+    def execute_action(self, a, st, *, refresh_observation=None):
         from .screen import shop
         sh = st["self"]["shop"]
         rnd = st["match"]["round"]
@@ -1441,8 +1484,6 @@ class Live:
                 self.mark_holdings_dirty("temp")
             return r
         if ACT["SELL"] <= a < ACT["REWARD"]:
-            from .screen.sell import SaleNotSent
-
             p, area, i = self.owned(a - ACT["SELL"])
             if not p or p["kind"] != "chess":
                 raise Stop(f"sell row {a - ACT['SELL']} is not an operator in the bookkeeping")
@@ -1451,6 +1492,8 @@ class Live:
             except SaleNotSent:
                 if area == "board":
                     self.state.blocked_board_sales.append([p["uid"], p["row"], p["col"]])
+                elif area == "hand":
+                    self.state.blocked_hand_sales.append([p["uid"], i])
                 raise
             self.state.sold_bases.append(self.gd.base_id_of(p["id"]))
             if not self.track.apply(a, st):
@@ -1469,8 +1512,9 @@ class Live:
                 self.state.tracked_deploy_count_round = rnd
             return r
         if a in (ACT["REFRESH"], ACT["LEVEL"], ACT["FREEZE"]):
+            followup = (refresh_observation, self.gd.mode) if refresh_observation is not None and self.gd.mode else None
             r = shop.change_shop(self.tasker, self.reader, {ACT["REFRESH"]: "refresh", ACT["LEVEL"]: "level", ACT["FREEZE"]: "freeze"}[a],
-                                 frozen=True if a == ACT["FREEZE"] else None)
+                                 frozen=True if a == ACT["FREEZE"] else None, refresh_observation=followup)
             self.track.apply(a, st)
             if a == ACT["LEVEL"] and r["clicked"]:
                 self.state.shop_level = self.reader.shop_level_hint = r["after"]["level"]
@@ -1702,6 +1746,7 @@ class Live:
             self.reader.reward_kind_hint = None
             self.note_track_gifts()
         self.log({**row, "decision": decision, "result": {**(pending or {}), "receipt": receipt}})
+        return receipt
 
     def reconcile_closed_equipment_reward(self, pending, s):
         from .screen.equip import verify_rack_source
@@ -1768,6 +1813,11 @@ class Live:
             row = {"screen": "preparation", "round": rnd, "decision": "starting battle"}
             if self._prep_timer is not None and self._prep_timer[0] == (self.state.game, rnd):
                 row["result"] = {"activePrepMs": round((time.perf_counter() - self._prep_timer[1]) * 1000)}
+            if self.a.save_battle_layout:
+                row["battleLayout"] = {
+                    "stageId": self.state.stage_id,
+                    "board": self.track.to_screen()["self"]["board"],
+                }
             self.log(row)
             receipt = self.flow("ready-battle", **({"boss_timing": timing} if timing is not None else {}))
             self.state.prep_round = None
@@ -1780,8 +1830,11 @@ class Live:
         """Make room for the sidecar's chosen formation using verified visible operations."""
         match = st["match"]
         stage, rnd = match["stageId"], match["round"]
+        options = {}
+        if getattr(self.a, "normal_layout", False):
+            options["normalLayout"] = {}
         for _ in range(len(self._uids()) + 1):
-            plan = self.sc.request("end", st)
+            plan = self.sc.request("end", st, **options)
             room = next((op for op in plan["ops"] if op["op"] in {"sell", "destroy"}), None)
             if room is None:
                 return st, plan
@@ -1815,9 +1868,12 @@ class Live:
                         "index": chosen["index"], "score": chosen["scores"][chosen["index"]],
                         "candidates": len(chosen["scores"]), "template": state["bossTemplate"]}
 
+    def apply_leader_facing(self, state, result):
+        """Apply any facing rules to the final leader layout."""
+
     def end_flow(self, st, row):
         """END: battle-mark command, legacy layout + equipment (sidecar), resolveTemp (rules), free hand slot, ready."""
-        from .layout import build_layout_state
+        from .layout import build_layout_state, calibrated_layout_tiles, plan_layout
         from .screen.layout import execute_layout
         rnd = st["match"]["round"]
         cmd = self.rules.command_end(st)
@@ -1862,8 +1918,22 @@ class Live:
                 for profile in state["pieces"]:
                     profile["items"] = planned_items[profile["uid"]]
                 result, receipts["leaderModel"] = self.choose_leader_layout(board, state, result)
+            self.apply_leader_facing(state, result)
             self.log({"screen": "preparation", "round": rnd, "decision": "leader layout",
                       "result": receipts["leaderModel"]})
+        elif r.get("normalLayout") is not None:
+            normal = dict(r["normalLayout"])
+            placements = normal.pop("board", None)
+            if placements is not None:
+                candidate = {"board": placements}
+                try:
+                    plan_layout(self.track, state, candidate, calibrated_layout_tiles(board))
+                except ValueError as error:
+                    normal.update(source="sidecar", executionFallback=str(error))
+                else:
+                    result = candidate
+            receipts["normalLayout"] = normal
+            self.log({"screen": "preparation", "round": rnd, "decision": "normal layout", "result": normal})
 
         def remember_step(step):
             self.state.layout_step = {"round": rnd, "stageId": board["stageId"], "uid": step.uid,
@@ -1887,7 +1957,7 @@ class Live:
                 try:
                     receipt = self.apply_equipment(operation, board, rnd)
                 except Unsupported as error:
-                    if self.mode != "auto" and not getattr(self.a, "stop_at_leader_prep", False):
+                    if self.mode != "auto":
                         raise
                     receipts.setdefault("skippedEquipment", []).append({**operation, "reason": str(error)})
                     continue
@@ -1900,12 +1970,6 @@ class Live:
                     self.log({**row, "result": receipts})
                     return
         self.place_summons(board, [p for p in r["board"] if p["kind"] == "token"], rnd, receipts)
-        if self.a.stop_after_layout:
-            anchor = self.flow("observe")
-            if anchor["screen"] != "preparation" or anchor["round"] != rnd:
-                raise Stop("Layout finished without returning to the current preparation anchor")
-            self.log({**row, "result": {**receipts, "after": anchor}})
-            return True
         st2 = self.screen_state(self.read(), include_overflow=True)
         res = self.rules.resolve_temp(st2)
         if res:
@@ -1937,15 +2001,26 @@ class Live:
         from .screen.shop import set_shop_open
 
         field = board.get("deployField", "normal")
-        legal_tiles = deployment_tiles(self.reader.stages[board["stageId"]], field, include_changed=False)
+        stage = self.reader.stages[board["stageId"]]
+        legal_tiles = deployment_tiles(stage, field, include_changed=False)
+        device_tiles = {tuple(device["pos"]): device["name"] for device in stage.get("devices", [])
+                        if field == "normal" and device.get("active", True) and not device.get("hidden")
+                        and device.get("pos") and device.get("name")}
         calibrated_tiles = set.intersection(*({tuple(cell[:2]) for cell in board["views"][view]["groundCenters"]}
                                               for view in ("normal", "drag")))
+        # Establish the settled board view after the last facing swipe, even if every summon is skipped.
+        view = set_shop_open(self.tasker, False)["after"]
+        self._shop_open = False
+        s = None
         for target in planned:
             tile = (target["row"], target["col"])
             owner_uid = target.get("ownerUid")
             owner = self.track._loc_by_uid(owner_uid)
             stack = next(((i, p) for i, p in enumerate(self.track.hand)
                           if p and p.kind == "token" and p.id == target["id"] and p.owner == owner_uid), None)
+            if tile in device_tiles:
+                receipts.setdefault("skippedSummons", []).append({**target, "reason": f"Destination has {device_tiles[tile]}"})
+                continue
             if tile not in legal_tiles or tile not in calibrated_tiles:
                 receipts.setdefault("skippedSummons", []).append({**target, "reason": "Destination is not calibrated"})
                 continue
@@ -1953,24 +2028,28 @@ class Live:
                 receipts.setdefault("skippedSummons", []).append({**target, "reason": "No matching deployed owner or hand stack"})
                 continue
             slot, summon = stack
-            s = self.read()
-            self._shop_open = False
-            own = s["self"]
-            funds, cap, count = (own.get(key) for key in ("funds", "deployCap", "deployCount"))
-            if (s["match"]["round"] != rnd or s["match"]["stageId"] != board["stageId"]
-                    or any(type(value) is not int for value in (funds, cap, count))
-                    or count != self.track.deployed_chess_count()):
-                raise RuntimeError("The preparation HUD did not match the summon placement")
+            if s is None:
+                s = self.read()
+                own = s["self"]
+                funds, cap, count = (own.get(key) for key in ("funds", "deployCap", "deployCount"))
+                if ((s["match"]["round"], funds) != (view["round"], view["funds"]) or view["round"] != rnd
+                        or s["match"]["stageId"] != board["stageId"]
+                        or any(type(value) is not int for value in (funds, cap, count))
+                        or count != self.track.deployed_chess_count()):
+                    raise RuntimeError("The preparation HUD did not match the summon placement")
             legal = self.sc.request("validateSummon", self.screen_state(s), uid=summon.uid,
                                     ownerUid=owner_uid, to=list(tile), dir=target["dir"])
             if not legal["legal"]:
                 receipts.setdefault("skippedSummons", []).append({**target, "reason": legal["reason"]})
                 continue
-            set_shop_open(self.tasker, False)
             owner_tile = as_tile(owner["key"])
             visible = inspect_board_positions(self.tasker, self.reader, board, [owner_tile, tile],
-                                              (rnd, funds, cap - count))
-            if not matches_piece(visible[owner_tile], owner["piece"]) or visible[tile] is not None:
+                                              (rnd, funds, cap - count), include_devices=True)
+            if visible[tile] is not None:
+                reason = f"Destination occupied by {visible[tile].get('name') or 'another piece'}"
+                receipts.setdefault("skippedSummons", []).append({**target, "reason": reason})
+                continue
+            if not matches_piece(visible[owner_tile], owner["piece"]):
                 raise RuntimeError("The summon owner or destination did not match the board")
             step = {"round": rnd, "stageId": board["stageId"], "uid": summon.uid, "id": summon.id,
                     "source": None, "target": tile, "handSlot": slot}
@@ -2024,7 +2103,7 @@ class Live:
 
     def run(self, games: int | None):
         done = 0
-        if self.a.resume and self.resume_doc is not None:
+        if self.a.start == "resume" and self.resume_doc is not None:
             self.resume(self.resume_doc)
         while games is None or done < games:
             pending = self.state.pending_equipment_reward or {}
@@ -2133,74 +2212,70 @@ class Live:
         return 0
 
 
-def main(live_type=Live):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--games", type=int, default=1)
-    ap.add_argument("--policy", type=Path, help="policy checkpoint. Resume uses the saved checkpoint by default")
-    ap.add_argument("--mode", choices=["observe", "confirm", "auto"], default="observe")
-    start = ap.add_mutually_exclusive_group()
-    start.add_argument("--new", action="store_true", help="start a new match from the 卫戍协议 entrance first")
-    start.add_argument("--restart", action="store_true", help="settle the saved match before starting a new one")
-    start.add_argument("--resume", action="store_true", help="continue from logs/live/<last game>/state.json")
-    ap.add_argument("--seed", type=int, default=0, help="our own RNG (the band draw's weighted part)")
-    ap.add_argument("--probe", action="store_true", help="read the live screen and report prerequisites without input")
-    ap.add_argument("--adb", type=Path, help="ADB executable for the live device")
-    ap.add_argument("--adb-address", help="ADB serial or endpoint for the live device")
-    ap.add_argument("--stage", help="stage id (e.g. act3autochess_m04) when the map cannot be recognised from a board with operators on it")
-    ap.add_argument("--no-mumu", action="store_true", help="screenshot through plain ADB instead of MuMu extras")
-    ap.add_argument("--inspect-panels", action="store_true",
-                    help="in observe mode, allow UI navigation to collect the decision inputs")
-    ap.add_argument("--once", action="store_true", help="stop after reporting one preparation decision")
-    ap.add_argument("--holding-id", action="append", type=lambda value: value.split("=", 1), default=[],
-                    metavar="SLOT=ID", help="confirmed ID for the first holdings scan, e.g. hand:9=chess_char_1_19_a")
-    ap.add_argument("--rescan-holdings", action="store_true",
-                    help="force a holdings scan after manual game changes or an uncertain receipt")
-    stop = ap.add_mutually_exclusive_group()
-    stop.add_argument("--stop-before-end", action="store_true",
-                      help="save and stop when the policy first requests END")
-    stop.add_argument("--stop-after-layout", action="store_true",
-                      help="execute and verify the policy's END layout, then stop in preparation")
-    stop.add_argument("--stop-at-leader-prep", action="store_true",
-                      help="save the first leader preparation screenshot and stop before any leader-round decision")
-    a = ap.parse_args()
-    if any(len(entry) != 2 or not all(entry) for entry in a.holding_id):
-        ap.error("--holding-id requires SLOT=ID")
-    if len(dict(a.holding_id)) != len(a.holding_id):
-        ap.error("--holding-id must identify each slot at most once")
-    if a.probe and (a.mode != "observe" or a.new or a.restart or a.resume or a.inspect_panels or a.once
-                    or a.holding_id or a.rescan_holdings or a.stop_before_end or a.stop_after_layout
-                    or a.stop_at_leader_prep):
-        ap.error("--probe reads the current screen only")
-    if (a.new or a.restart) and a.mode == "observe":
-        ap.error("--new and --restart require an acting mode")
-    if (a.once or a.inspect_panels) and a.mode != "observe":
-        ap.error("--once and --inspect-panels are for observe mode")
-    if a.once and not a.inspect_panels:
-        ap.error("--once requires --inspect-panels to collect a decision")
-    if a.stop_before_end and a.mode != "confirm":
-        ap.error("--stop-before-end requires confirm mode")
-    if a.stop_after_layout and a.mode != "confirm":
-        ap.error("--stop-after-layout requires confirm mode")
-    if a.stop_at_leader_prep and a.mode == "observe":
-        ap.error("--stop-at-leader-prep requires an acting mode")
+def validate_live_settings(options):
+    error = None
+    if options.games < 1:
+        error = "games must be positive"
+    elif any(not isinstance(entry, str) or not entry.strip()
+             for pair in options.holding_ids.items() for entry in pair):
+        error = "holding_ids must map slot strings to ID strings"
+    elif options.probe and (options.mode != "observe" or options.start != "current"
+                            or options.inspect_panels or options.once or options.holding_ids
+                            or options.rescan_holdings):
+        error = "probe requires observe mode on the current screen without other actions"
+    elif options.start in {"new", "restart"} and options.mode == "observe":
+        error = "new and restart require confirm or auto mode"
+    elif (options.once or options.inspect_panels) and options.mode != "observe":
+        error = "once and inspect_panels require observe mode"
+    elif options.once and not options.inspect_panels:
+        error = "once requires inspect_panels"
+    if error:
+        raise SystemExit(f"{CONFIG}: live: {error}")
+
+
+def main(live_type=None):
+    parser = argparse.ArgumentParser(description="Run the live ArkHarness using config.yaml.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--new", dest="start", action="store_const", const="new",
+                       help="start a new match from the event entrance")
+    modes.add_argument("--resume", dest="start", action="store_const", const="resume",
+                       help="resume from the latest saved match")
+    modes.add_argument("--restart", dest="start", action="store_const", const="restart",
+                       help="return to the event entrance and start a new match")
+    parser.set_defaults(start="current")
+    launch = parser.parse_args()
+    a = settings("live")
+    a.start = launch.start
+    validate_live_settings(a)
     if not CATALOG_JSON.exists():
-        sys.exit("data/catalog.json missing: run `node tools/export_catalog.mjs` first")
+        sys.exit("data/catalog.json missing: run `python -m harness.catalog` first")
+    if not a.overrides:
+        live_type = Live
+    elif live_type is None:
+        from .live_overrides import LiveOverrides
+        live_type = LiveOverrides
     try:
         live = live_type(a)
+    except Stop as error:
+        print(f"STOP: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
     except (OSError, RuntimeError, ValueError) as error:
-        ap.exit(3, f"harness startup: {error}\n")
+        print(f"harness startup: {error}", file=sys.stderr)
+        raise SystemExit(3) from error
     try:
         if a.probe:
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
-        if a.new or a.restart:
-            live.new_match(restart=a.restart)
+        if a.start in {"new", "restart"}:
+            live.new_match(restart=a.start == "restart")
         sys.exit(live.run(a.games))
     except Stop as error:
-        ap.exit(2, f"STOP: {error}\n")
+        print(f"STOP: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
     finally:
         live.sc.close()
 
 
 if __name__ == "__main__":
-    main()
+    from .live import main as cli
+    cli()

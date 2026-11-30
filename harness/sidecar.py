@@ -3,14 +3,13 @@ kill chance. One persistent `node` process, one JSON line per request; `request`
 """
 
 import json
-import os
 import subprocess
 import threading
 import time
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-ENGINE = os.environ.get("ARK_ENGINE", "E:/ArkHarness-engine/sp-label")
+from .config import ROOT, settings
+
+ENGINE = str(settings("paths").engine)
 
 
 class SidecarError(RuntimeError):

@@ -4,15 +4,17 @@ The network class is the engine's own tools/rl/py/model.py (SPNet), imported by 
 """
 
 import importlib.util
-import os
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
 
-ENGINE = Path(os.environ.get("ARK_ENGINE", "E:/ArkHarness-engine/sp-label"))
-CKPT = Path(os.environ.get("ARK_P7", "E:/ArkHarness-data/P7-model-final.pt"))
+from .config import settings
+
+_paths = settings("paths")
+ENGINE = _paths.engine
+CKPT = _paths.fallback_policy
 DATA_ID = "act2autochess-1177430123fc"
 
 

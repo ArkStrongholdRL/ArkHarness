@@ -221,7 +221,7 @@ class NavigationRecognition(CustomRecognition):
                 for node in argv.task_detail.nodes if node.name == "ArkScrollEnemyPreview" and node.completed
                 for data in recognition_data(node.recognition)
             )
-            if first_page_read and self.reader is not None:
+            if first_page_read and self.reader is not None and frame.scene() == "enemyPreview":
                 return self.AnalyzeResult(self.point("enemyPreview"),
                                           {"scrolledEnemies": self.reader.read_enemy_kinds(frame)})
             return None

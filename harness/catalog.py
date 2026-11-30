@@ -27,7 +27,7 @@ def _own(table, key):
 class GameData:
     def __init__(self, path: Path = CATALOG):
         if not path.exists():
-            raise FileNotFoundError(f"{path} missing: run `node tools/export_catalog.mjs` first")
+            raise FileNotFoundError(f"{path} missing: run `python -m harness.catalog` first")
         doc = json.loads(path.read_text(encoding="utf-8"))
         self.raw = doc["raw"]
         self.derived = doc["derived"]
@@ -146,3 +146,18 @@ class GameData:
 @lru_cache(maxsize=1)
 def load() -> GameData:
     return GameData()
+
+
+def main():
+    import subprocess
+
+    from .config import require_config_only, settings
+
+    require_config_only()
+    engine = settings("paths").engine
+    result = subprocess.run(["node", str(ROOT / "tools/export_catalog.mjs"), str(engine)], cwd=ROOT)
+    raise SystemExit(result.returncode)
+
+
+if __name__ == "__main__":
+    main()

@@ -8,15 +8,12 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..execution import SaleNotSent
 from .capture import add_session_args, session
 from .deploy import has_facing_marker, read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import ROOT, clean, integer, read_json
-
-
-class SaleNotSent(RuntimeError):
-    """Board sale preflight failed before the sell button was clicked."""
 
 
 class SellRecognition(CustomRecognition):
@@ -33,6 +30,7 @@ class SellRecognition(CustomRecognition):
         self.stage_confirmed = stage_confirmed
         self.by_balance = by_balance
         self.reason = "The original preparation board was not recognized"
+        self.identity_mismatch = False
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -104,6 +102,7 @@ class SellRecognition(CustomRecognition):
             return None
         names = [clean(row.text) for row in frame.rows("Board.CarriedName")]
         if self.name not in names:
+            self.identity_mismatch |= any(names)
             self.reason = f"Expected {self.name} in board details, read {names}"
             return None
         buttons = frame.rows("Board.SellButtonText", roi=self.layout["boardDetailsButtonROI"])
@@ -150,7 +149,8 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
         return {**target, **result}
     if "Board.ClickSell" in job.names:
         raise RuntimeError(f"Sale was attempted once and is unverified: {recognition.reason}")
-    raise SaleNotSent(f"No sale click was sent at ({row}, {col}) for {name}: {recognition.reason}")
+    raise SaleNotSent(f"No sale click was sent at ({row}, {col}) for {name}: {recognition.reason}",
+                      stale_area="board" if recognition.identity_mismatch else None)
 
 
 def main() -> None:

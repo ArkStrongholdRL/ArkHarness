@@ -23,7 +23,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False) -> dict:
+                  keep_shop_open: bool = False, search_board: tuple[tuple[int, int], ...] | None = None) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
@@ -42,7 +42,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             hand = read_hand(tasker, reader, skip_bare=True, known_summons=known_summons)
             phases.append(hand)
         if "board" in areas:
-            field = read_board_tiles(tasker, reader, board, known_layout=known_layout)
+            field = read_board_tiles(tasker, reader, board, known_layout=known_layout, search_hints=search_board)
             phases.append(field)
     finally:
         if restore and (shop_view is None or not shop_view["expanded"]):

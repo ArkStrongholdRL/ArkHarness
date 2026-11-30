@@ -13,9 +13,11 @@ from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import (
-    CATALOG, ROOT, Reader, clean, expanded_shop_level, read_json, screen_integer, shop_frozen,
+    CATALOG, ROOT, SHOP_PORTRAITS, Reader, clean, expanded_shop_level, read_json, screen_integer,
+    screen_recognition, shop_frozen,
     shop_confirm_box, shop_refresh_price, shop_reward_choices, shop_reward_phase, shop_upgrade_center, shop_upgrade_price,
 )
+from .shop_portraits import save_portraits
 
 
 CONTROLS = {"refresh": "Shop.RefreshText", "level": "Shop.LevelText", "freeze": "Shop.FreezeText"}
@@ -315,11 +317,13 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
 
 
 class ShopControlRecognition(CustomRecognition):
-    def __init__(self, reader: Reader, action: str, frozen: bool | None):
+    def __init__(self, reader: Reader, action: str, frozen: bool | None, refresh_observation=None):
         super().__init__()
         self.reader = reader
         self.action = action
         self.frozen = frozen
+        self.refresh_observation = refresh_observation
+        self.reader_capture = screen_recognition(reader) if refresh_observation is not None else None
 
     def offers(self, frame: Frame) -> list[str]:
         return sorted({name for row in frame.rows("Shop.OfferLabels") if row.score >= 0.88
@@ -414,13 +418,25 @@ class ShopControlRecognition(CustomRecognition):
             offer_changed = bool(before["offers"] and set(state["offers"]).difference(before["offers"]))
             if not price_after and not offer_changed:
                 return reject("A free refresh did not show a price or offer change")
-        return receipt({"action": self.action, "before": before, "after": state, "clicked": True})
+        result = {"receipt": {"action": self.action, "before": before, "after": state, "clicked": True}}
+        if self.reader_capture is not None:
+            try:
+                snapshot = self.reader_capture.read_shop_update(
+                    frame, *self.refresh_observation, hud=(state["round"], state["funds"]))
+                if snapshot is not None:
+                    slots = snapshot["self"]["shop"]["slots"]
+                    if any(card is not None for card in slots) and not any(card and card["sold"] for card in slots):
+                        result["observation"] = self.reader_capture.observation(frame, snapshot)
+            except (OSError, RuntimeError, ValueError):
+                LOG.debug("Could not use the refresh receipt frame for the next observation", exc_info=True)
+        return self.AnalyzeResult((0, 0, 1, 1), result)
 
 
-def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None) -> dict:
+def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None,
+                refresh_observation: tuple[dict, dict] | None = None) -> dict:
     if action not in CONTROLS or (action == "freeze" and type(frozen) is not bool):
         raise ValueError("Specify a shop action and an explicit desired freeze state for freeze")
-    recognition = ShopControlRecognition(reader, action, frozen)
+    recognition = ShopControlRecognition(reader, action, frozen, refresh_observation if action == "refresh" else None)
     override = None
     if action == "refresh":
         from .flow import SHOP_CARDS_ROI
@@ -433,7 +449,12 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
     nodes = job.nodes
     result = completed_data(nodes, "Shop.AlreadySet", "Shop.ControlVerified")
     if job.succeeded and result is not None:
-        return result["receipt"]
+        info = result["receipt"]
+        if observed := result.get("observation"):
+            if portraits := observed.get("portraits"):
+                save_portraits(SHOP_PORTRAITS, portraits)
+            info = {**info, "shopObservation": observed["state"]}
+        return info
     if any(node.name in CONTROL_CLICKS and node.action is not None for node in nodes):
         previous = completed_data(nodes, *CONTROL_CLICKS)
         if previous is not None:

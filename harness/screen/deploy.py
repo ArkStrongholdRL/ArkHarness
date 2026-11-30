@@ -15,7 +15,7 @@ from .read import CATALOG, ROOT, clean, integer, read_json, screen_integer
 from .session import run as run_task, task_recognition
 
 
-FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 182), "LEFT": (-182, 0)}
+FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 125), "LEFT": (-182, 0)}
 FACING_MARKERS = {"UP": (0, -19), "RIGHT": (34, 4), "DOWN": (0, 25), "LEFT": (-34, 4)}
 PLACEMENT_TERMINALS = {"Board.PlacementVerified", "Board.PlacementWithoutSwipe"}
 
@@ -97,6 +97,11 @@ class DeployRecognition(CustomRecognition):
         kind = json.loads(argv.custom_recognition_param)
         if kind == "carried":
             return self.drag_target(frame)
+        if kind == "facingClosed":
+            if self.facing_picker_open(frame) or frame.hit("Board.SellText") or not frame.hit("ArkRestText"):
+                self.reason = "The direction picker or drag view is still open"
+                return None
+            return 0, 0, 1, 1
         if kind == "facing":
             x, y = self.target
             if self.facing_picker_open(frame) and any(
@@ -110,7 +115,7 @@ class DeployRecognition(CustomRecognition):
 
     def facing_picker_open(self, frame: Frame) -> bool:
         x, y = self.target
-        roi = [max(0, x - 240), max(0, y - 168), 200, 96]
+        roi = [max(0, x - 250), max(0, y - 190), 220, 126]
         return frame.hit("Board.FacingCancelIcon", roi=roi) or frame.hit("Board.FacingCancelText", roi=roi)
 
     def drag_target(self, frame: Frame) -> tuple | None:
@@ -222,18 +227,27 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     verify_placement = summon or not stage_confirmed
     if verify_placement:
         direction.update(max_hit=3, next=["Board.PlacementVerified", "Board.ChooseFacing"])
+    else:
+        direction.update(max_hit=2, next=["Board.FacingClosed", "Board.ChooseFacing"], timeout=1500)
+    without_swipe = {"enabled": verify_placement}
+    if summon:
+        # The first frame after release can still show the unchanged preparation HUD.
+        without_swipe.update(post_delay=350, next=["Board.ChooseFacing", "Board.PlacementVerified"])
     with task_recognition(tasker, "ArkDeploy", recognition):
-        job = run_task(tasker, "Board.Deploy", {
+        override = {
             "Board.PickHand": {"target": [source_x, source_y]},
             "Board.LiftHand": {"target": [source_x, source_y - 80]},
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
             "Board.ChooseFacing": direction,
-            "Board.PlacementWithoutSwipe": {"enabled": verify_placement},
-        })
+            "Board.PlacementWithoutSwipe": without_swipe,
+        }
+        if summon:
+            override["Board.ReleaseTarget"] = {"next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"]}
+        job = run_task(tasker, "Board.Deploy", override)
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
-    if not verify_placement and job.finished("Board.ChooseFacing") and swipes:
+    if not verify_placement and job.finished("Board.FacingClosed") and swipes:
         before = completed_data(job.nodes, "Board.DeployGuard")
         if before is not None:
             remaining = before["remaining"]

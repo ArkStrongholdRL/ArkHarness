@@ -26,6 +26,7 @@ class GameState:
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     blocked_board_sales: list[list[int]] = field(default_factory=list)
+    blocked_hand_sales: list[list[int]] = field(default_factory=list)
     start_uids: list = field(default_factory=list)
     bot_self: dict | None = None
     preview: list | None = None

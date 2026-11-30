@@ -77,7 +77,7 @@
   },
   "Board.FacingCancelIcon": {
     "recognition": "TemplateMatch",
-    "template": "facing-cancel.png",
+    "template": ["facing-cancel.png", "facing-cancel-alt.png"],
     "roi": [275, 46, 790, 440],
     "threshold": 0.92
   },
@@ -91,6 +91,12 @@
     "recognition": "Custom",
     "custom_recognition": "ArkDeploy",
     "custom_recognition_param": "verify"
+  },
+  "Board.FacingClosed": {
+    "pre_delay": 0, "post_delay": 0,
+    "recognition": "Custom",
+    "custom_recognition": "ArkDeploy",
+    "custom_recognition_param": "facingClosed"
   },
   "Board.PlacementWithoutSwipe": {
     "enabled": false,

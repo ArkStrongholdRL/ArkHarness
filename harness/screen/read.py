@@ -3,7 +3,6 @@
 import argparse
 import json
 import logging
-import os
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -17,6 +16,7 @@ from maa.tasker import Tasker
 from PIL import Image
 
 from .bounty import SLOTS as BOUNTY_SLOTS, BountyCatalog
+from ..config import settings
 from .capture import add_session_args, session
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, OfflineController, completed_data
 from .names import match_name
@@ -29,7 +29,7 @@ LOGGER = logging.getLogger(__name__)
 SHOP_TIER_BADGES = {f"Shop.CardTier.{number}": number for number in range(1, 7)}
 SHOP_LEVEL_BADGES = {f"Shop.LevelBadge.{number}": number for number in range(1, 7)}
 SHOP_PORTRAITS = ROOT / "resource/image/portrait"
-CATALOG = Path(os.environ.get("ARK_CATALOG", "E:/ArkHarness-data/act3autochess-v3_1"))
+CATALOG = settings("paths").catalog
 CONFIG_FIELDS = ("modeId", "difficulty", "lastRound", "bossRound", "hiddenRound")
 MATCH_FIELDS = ("round", "stageId", "bossId", "hiddenBossId", "disabledBonds", "bondChoice", "spRound", "sp")
 SELF_FIELDS = ("playerId", "lp", "funds", "bandId", "canReady", "deployCap", "deployCount",
@@ -194,6 +194,18 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
         rows = frame.rows(node, expected=reader.chess_detail_expected)
         names = {clean(row.text) for row in rows if row.score >= MIN_NAME_SCORE}
         names.intersection_update(reader.chess_detail_names)
+        if not names:
+            # The regular name crop can give a low score to a single Latin glyph.
+            # Confirm it on the tight crop before using the operator level below.
+            for row in rows:
+                name = clean(row.text)
+                if not (re.fullmatch(r"[A-Z]", name) and name in reader.chess_detail_names and row.score >= 0.50):
+                    continue
+                x, y, width, height = row.box
+                confirmed = frame.text(node, roi=[x - 2, y - 2, width + 4, height + 4],
+                                       only_rec=True, expected=reader.chess_detail_expected, min_score=0.50)
+                if clean(confirmed) == name:
+                    names.add(name)
     else:
         names = {clean(row.text) for row in frame.rows(node)} - {""}
     entries = {
@@ -689,6 +701,8 @@ class Reader:
         if price == 0 and (kind == "chess" or reward_kind is not None) and shop_confirm_box(frame, position):
             name = catalog_identity(self, frame, "Board.CarriedName", kind)["name"] or name
         names = self.shop_base_names.get(kind, {})
+        if kind == "item" and name not in names and shop_confirm_box(frame, position):
+            name = catalog_identity(self, frame, "Board.CarriedName", kind)["name"] or name
         candidates = names.get(match_name(name, names, approximate=False), [])
         if paid_mode and not candidates and name:
             price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
@@ -734,20 +748,27 @@ class ScreenRecognition(CustomRecognition):
             state = self.read_shop_update(frame, *self.shop_update) if self.shop_update else self.reader.read(frame)
             if state is None:
                 return self.AnalyzeResult(hit, {"error": "The refreshed shop could not be anchored to preparation"})
-            result = {"state": state}
-            if self.known_portraits is not None:
-                portraits = self.reader.shop_portraits(frame, state["self"]["shop"], self.known_portraits)
-                if portraits:
-                    result["portraits"] = portraits
-            return self.AnalyzeResult(hit, result)
+            return self.AnalyzeResult(hit, self.observation(frame, state))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
 
-    def read_shop_update(self, frame: Frame, previous: dict, mode: dict) -> dict | None:
+    def observation(self, frame: Frame, state: dict) -> dict:
+        result = {"state": state}
+        if self.known_portraits is not None:
+            portraits = self.reader.shop_portraits(frame, state["self"]["shop"], self.known_portraits)
+            if portraits:
+                result["portraits"] = portraits
+        return result
+
+    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
+                         hud: tuple[int, int] | None = None) -> dict | None:
         if not frame.hit("ArkRestText") or not frame.hit("Shop.Expanded"):
             return None
-        rnd = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
-        funds = screen_integer(frame, "Screen.Funds")
+        if hud is None:
+            rnd = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+            funds = screen_integer(frame, "Screen.Funds")
+        else:
+            rnd, funds = hud
         if rnd != previous["match"]["round"] or funds is None:
             return None
         own = dict(previous["self"], funds=funds)
@@ -765,11 +786,13 @@ class ScreenRecognition(CustomRecognition):
         return {**previous, "self": own, "unread": sorted(unread)}
 
 
+def screen_recognition(reader: Reader, *, shop_update: tuple[dict, dict] | None = None) -> ScreenRecognition:
+    known = frozenset(path.stem for path in SHOP_PORTRAITS.glob("*.png")) if reader.portrait_rois else None
+    return ScreenRecognition(reader, known, shop_update=shop_update)
+
+
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None) -> dict:
-    known = None
-    if reader.portrait_rois:
-        known = frozenset(path.stem for path in SHOP_PORTRAITS.glob("*.png"))
-    recognition = ScreenRecognition(reader, known, shop_update=shop_update)
+    recognition = screen_recognition(reader, shop_update=shop_update)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, "ReadScreen")
     result = completed_data(job.nodes, "Screen.Read")
