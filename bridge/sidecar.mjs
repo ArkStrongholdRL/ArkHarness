@@ -219,6 +219,8 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
     return { ok: true, legal: result?.ok === true, reason: result?.error ?? null };
   }
   const { bot } = E;
+  const liveBoard = req.normalLayout && new Map([...ps.board].map(([tile, piece]) =>
+    [piece.uid, { tile, dir: piece.dir ?? 'RIGHT' }]));
   const arrangeFinal = () => {
     addRearBondTraits(bot, m, ps);
     bot.runSteps(bot.arrangeSteps(m, ps, { final: true }));
@@ -247,7 +249,7 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
   }
   if (op === 'end' && req.normalLayout && m.wave && !ops.some(({ op }) => op === 'sell' || op === 'destroy')) {
     try {
-      result.normalLayout = chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ);
+      result.normalLayout = chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ, liveBoard);
       if (enemyCalibration) result.normalLayout.enemyCalibration = enemyCalibration;
     } catch (error) {
       result.normalLayout = { source: 'sidecar', reason: error.message };

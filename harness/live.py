@@ -929,7 +929,7 @@ class Live:
         try:
             for elite, keys in candidates:
                 tiles = [tuple(map(int, key.split(","))) for key in keys]
-                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud)
+                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud, merged_id=chess_id)
                 if not all(tile in visible for tile in tiles):
                     continue
                 occupied = [key for key, tile in zip(keys, tiles) if (visible[tile] or {}).get("id") == elite]

@@ -71,7 +71,15 @@
   },
   "Screen.EnemyPanel": {
     "recognition": "Or",
-    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelWithBounty", "Screen.EnemyPanelWithLeader", "Screen.EnemyPanelScrolled"]
+    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelFrame", "Screen.EnemyPanelWithBounty", "Screen.EnemyPanelWithLeader", "Screen.EnemyPanelScrolled"]
+  },
+  "Screen.EnemyPanelFrame": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "TemplateMatch", "template": "enemy-preview-top-right.png", "roi": [1153, 63, 26, 12], "threshold": 0.88},
+      {"recognition": "TemplateMatch", "template": "enemy-preview-bottom-right.png", "roi": [1153, 467, 26, 10], "threshold": 0.88}
+    ]
   },
   "Screen.EnemyPanelScrolled": {
     "recognition": "And",

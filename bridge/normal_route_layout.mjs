@@ -625,7 +625,66 @@ function screenSecond(bot, m, ps, problem, baseline, plans, pool, runs, reserve,
   return { winner, screened, contact: hotspot?.tile, seed: SCREEN_SEED };
 }
 
-function guard(bot, m, ps, problem, baseline, mode, trace, audit, started = performance.now()) {
+// 0.10 utility is two simulated kills or half a bond layer.
+const MOVE_UTILITY_TOLERANCE = 0.10;
+
+export function layoutEdits(plan, liveBoard) {
+  return [...plan].filter(([uid, tile]) => {
+    const old = liveBoard.get(uid);
+    return old && (old.tile !== tile || old.dir !== plan.dirOf(uid));
+  }).length;
+}
+
+export function retainedLayout(bot, problem, baseline, liveBoard, forceRightIds = new Set()) {
+  const occupied = new Set();
+  const changes = [];
+  const rest = [];
+  for (const piece of problem.pieces) {
+    const { uid } = piece;
+    const old = liveBoard.get(uid);
+    if (old && (old.tile === baseline.get(uid) || piece.legal.includes(old.tile))) {
+      occupied.add(old.tile);
+      changes.push([uid, old.tile, forceRightIds.has(piece.id) ? 'RIGHT' : old.dir]);
+    } else {
+      rest.push(piece);
+    }
+  }
+  // Keep the legacy target for unaffected units where possible.
+  const assigned = new Map();
+  const assign = (piece, seen) => {
+    for (const tile of [baseline.get(piece.uid), ...piece.legal]) {
+      if (occupied.has(tile) || seen.has(tile)) continue;
+      seen.add(tile);
+      const previous = assigned.get(tile);
+      if (previous && !assign(previous, seen)) continue;
+      assigned.set(tile, piece);
+      return true;
+    }
+    return false;
+  };
+  if (!rest.every((piece) => assign(piece, new Set()))) return null;
+  for (const [tile, piece] of assigned) {
+    changes.push([piece.uid, tile, baseline.dirOf(piece.uid)]);
+  }
+  const plan = editedPlan(bot, baseline, changes);
+  return new Set(plan.values()).size === plan.size
+    && layoutEdits(plan, liveBoard) < layoutEdits(baseline, liveBoard) ? plan : null;
+}
+
+export function selectLayout(results, liveBoard) {
+  const reference = results[0];
+  const eligible = results.filter(({ leaks }) => leaks <= reference.leaks);
+  const best = eligible.reduce((a, b) => b.utility > a.utility ? b : a);
+  if (!liveBoard) return best;
+  return eligible.filter(({ leaks, utility }) => leaks === best.leaks
+    && utility >= best.utility - MOVE_UTILITY_TOLERANCE)
+    .reduce((a, b) => {
+      const aEdits = layoutEdits(a.plan, liveBoard), bEdits = layoutEdits(b.plan, liveBoard);
+      return bEdits < aEdits || (bEdits === aEdits && b.utility > a.utility) ? b : a;
+    }, best);
+}
+
+function guard(bot, m, ps, problem, baseline, mode, trace, audit, started = performance.now(), liveBoard = null) {
   const expired = () => performance.now() - started >= BUDGET_MS;
   const newBattle = m.newBattle;
   const observed = [];
@@ -656,8 +715,9 @@ function guard(bot, m, ps, problem, baseline, mode, trace, audit, started = perf
   };
   let plans = [], selected = baseline, completed = 0, action = 'route', diagnostic = {};
   try {
+    const retained = liveBoard && retainedLayout(bot, problem, baseline, liveBoard);
     const pool = propose(bot, ps.gd, problem, baseline, new Set(), expired);
-    plans = pool.slice(0, 2).map((entry) => entry.plan);
+    plans = retained ? [retained] : pool.slice(0, 2).map((entry) => entry.plan);
     const beforeBaseline = performance.now();
     const base = metrics(bot, m, ps, problem, baseline, GUARD_SEEDS, expired);
     const baselineMs = performance.now() - beforeBaseline;
@@ -695,6 +755,11 @@ function guard(bot, m, ps, problem, baseline, mode, trace, audit, started = perf
           action = winner.source;
         }
       }
+      if (retained && !plans[1]) {
+        const alternative = pool.find(({ plan }) =>
+          bot.oracleSigForTraining(plan) !== bot.oracleSigForTraining(retained));
+        if (alternative) plans[1] = alternative.plan;
+      }
     }
     if (usingCapacity && !usesScreen && plans.length) {
       const hotspot = capacityHotspot(observed);
@@ -711,25 +776,24 @@ function guard(bot, m, ps, problem, baseline, mode, trace, audit, started = perf
         }
       }
     }
-    let best = base;
+    const results = [{ ...base, plan: baseline }];
     for (const plan of plans) {
       const result = metrics(bot, m, ps, problem, plan, GUARD_SEEDS, expired);
       if (!result) continue;
       completed++;
-      if (result.leaks <= base.leaks && result.utility > best.utility) {
-        best = result;
-        selected = plan;
-      }
+      results.push({ ...result, plan });
     }
+    const best = selectLayout(results, liveBoard);
+    selected = best.plan;
     return { plans, selected, completed, action, diagnostic, ms: performance.now() - started, baselineComplete: true,
-      baseLeaks: base.leaks, leaks: best.leaks, gain: best.utility - base.utility };
+      baseLeaks: base.leaks, leaks: best.leaks, gain: best.utility - base.utility, retained };
   } finally {
     m.newBattle = newBattle;
   }
 }
 
 /** Normal rounds use the same screened portfolio as the paired offline comparison. */
-export function chooseScreenedNormalLayout(bot, m, ps, observeCapacity) {
+export function chooseScreenedNormalLayout(bot, m, ps, observeCapacity, liveBoard) {
   const started = performance.now();
   const problem = bot.xPlaceProblemForTraining(m, ps);
   if (!problem || !problem.model.routes?.length) {
@@ -738,18 +802,23 @@ export function chooseScreenedNormalLayout(bot, m, ps, observeCapacity) {
       reason: 'No projected formation or routes' };
   }
   const baseline = bot.xCurrentPlanForTraining(ps);
-  const result = guard(bot, m, ps, problem, baseline, 'portfolio', observeCapacity, undefined, started);
+  const result = guard(bot, m, ps, problem, baseline, 'portfolio', observeCapacity, undefined, started, liveBoard);
   const { selected, plans, completed, baselineComplete, ms, diagnostic, baseLeaks } = result;
   const index = plans.indexOf(selected);
   const report = { source: 'sidecar', version: 'screened-portfolio', budgetMs: BUDGET_MS,
     candidates: plans.length, completed, ms: Math.round(ms), baseLeaks, screening: diagnostic };
+  if (liveBoard) {
+    report.baseEdits = layoutEdits(baseline, liveBoard);
+    report.edits = layoutEdits(selected, liveBoard);
+  }
   if (index < 0) {
     const reason = !baselineComplete ? 'Reference rehearsal unavailable'
       : ms >= BUDGET_MS ? 'Guard time limit reached'
       : 'No completed candidate improved with at most the reference leaks';
     return { ...report, reason };
   }
-  return { ...report, source: 'normal-portfolio', index, candidateSource: index === 0 ? 'route' : result.action,
+  return { ...report, source: 'normal-portfolio', index,
+    candidateSource: selected === result.retained ? 'retained' : index === 0 ? 'route' : result.action,
     gain: result.gain, leaks: result.leaks,
     board: [...selected].map(([uid, tile]) => ({ uid, to: coordinates(tile), dir: selected.dirOf(uid) })) };
 }

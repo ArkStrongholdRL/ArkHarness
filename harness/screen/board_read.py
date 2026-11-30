@@ -202,8 +202,9 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
 
 
 def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: list[tuple[int, int]],
-                            hud: tuple[int, int, int], *, include_devices: bool = False) -> dict:
-    """Probe only the affected tiles while the preparation HUD matches the transaction."""
+                            hud: tuple[int, int, int], *, include_devices: bool = False,
+                            merged_id: str | None = None) -> dict:
+    """Probe affected tiles, stopping at a confirmed sole merge survivor when requested."""
     field = board.get("deployField", "normal")
     legal = deployment_tiles(reader.stages[board["stageId"]], field)
     if not set(tiles) <= legal:
@@ -213,11 +214,20 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
     recognition.hud = hud
     observed = {}
     with task_recognition(tasker, "ArkBoardRead", recognition):
+        survivor = None
+        if merged_id is not None and len(tiles) > 1:
+            job = run_task(tasker, "BoardRead.MergeCandidates")
+            hints = completed_data(job.nodes, "BoardRead.MergeMarkers")
+            if hints is not None and len(hints["marked"]) == 1:
+                survivor = tuple(hints["marked"][0])
+                tiles = [survivor, *(tile for tile in tiles if tile != survivor)]
         for tile in tiles:
             recognition.tile = tile
             job = require_terminal(tasker, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=True)
             identity = completed_data(job.nodes, job.last)
             observed[tile] = None if not include_devices and identity and identity.get("kind") == "device" else identity
+            if tile == survivor and identity and identity.get("id") == merged_id:
+                break
     return observed
 
 

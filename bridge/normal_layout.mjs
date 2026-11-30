@@ -1,4 +1,4 @@
-import { chooseScreenedNormalLayout } from './normal_route_layout.mjs';
+import { chooseScreenedNormalLayout, layoutEdits, retainedLayout, selectLayout } from './normal_route_layout.mjs';
 import { trackLeakContacts } from './attack_opportunity_stats.mjs';
 
 /** Normal-round route proposals plus a time-bounded, paired full-rehearsal guard. */
@@ -152,19 +152,19 @@ function propose(bot, gd, problem, baseline, rightIds, expired) {
   return [...joint.values()].sort((a, b) => b.scores[0] - a.scores[0]).slice(0, 2).map((row) => row.plan);
 }
 
-export function chooseNormalLayout(bot, m, ps, forceRightIds = [], radiusSq) {
-  if (forceRightIds.length) return chooseRouteLayout(bot, m, ps, forceRightIds);
+export function chooseNormalLayout(bot, m, ps, forceRightIds = [], radiusSq, liveBoard) {
+  if (forceRightIds.length) return chooseRouteLayout(bot, m, ps, forceRightIds, liveBoard);
   const cap = process.env.ARK_PLACE_CAP;
   process.env.ARK_PLACE_CAP = 'ps';
   try {
-    return chooseScreenedNormalLayout(bot, m, ps, (battle) => trackLeakContacts(battle, radiusSq));
+    return chooseScreenedNormalLayout(bot, m, ps, (battle) => trackLeakContacts(battle, radiusSq), liveBoard);
   } finally {
     if (cap === undefined) delete process.env.ARK_PLACE_CAP;
     else process.env.ARK_PLACE_CAP = cap;
   }
 }
 
-function chooseRouteLayout(bot, m, ps, forceRightIds) {
+function chooseRouteLayout(bot, m, ps, forceRightIds, liveBoard) {
   const started = performance.now();
   const expired = () => performance.now() - started >= BUDGET_MS;
   const report = { source: 'sidecar', budgetMs: BUDGET_MS, candidates: 0, completed: 0 };
@@ -177,7 +177,9 @@ function chooseRouteLayout(bot, m, ps, forceRightIds) {
   const problem = bot.xPlaceProblemForTraining(m, ps);
   if (!problem || !problem.model.routes?.length) return finish('No projected formation or routes');
   const baseline = bot.xCurrentPlanForTraining(ps);
+  const retained = liveBoard && retainedLayout(bot, problem, baseline, liveBoard, rightIds);
   const candidates = propose(bot, ps.gd, problem, baseline, rightIds, expired);
+  if (retained) candidates.unshift(retained);
   report.candidates = candidates.length;
   if (!candidates.length) return finish(expired() ? 'Budget exhausted during proposals' : 'No legal alternatives');
 
@@ -211,22 +213,29 @@ function chooseRouteLayout(bot, m, ps, forceRightIds) {
     const base = evaluate(baseline);
     if (!base) return finish(expired() ? 'Budget exhausted during reference rehearsal' : 'Reference rehearsal unavailable');
     report.baseLeaks = base.leaks;
-    let best = base;
-    for (const [i, plan] of candidates.entries()) {
+    const results = [{ ...base, plan: baseline, index: -1 }];
+    for (const [index, plan] of candidates.entries()) {
       if (expired()) break;
       const prediction = evaluate(plan);
       if (!prediction) continue;
       report.completed++;
-      if (prediction.leaks > base.leaks || prediction.utility <= best.utility) continue;
-      best = prediction;
+      results.push({ ...prediction, plan, index });
+    }
+    const best = selectLayout(results, liveBoard);
+    if (liveBoard) {
+      report.baseEdits = layoutEdits(baseline, liveBoard);
+      report.edits = layoutEdits(best.plan, liveBoard);
+    }
+    if (best.index >= 0) {
       report.source = 'normal-route';
-      report.index = i;
+      report.index = best.index;
+      if (best.plan === retained) report.candidateSource = 'retained';
       report.gain = best.utility - base.utility;
       report.leaks = best.leaks;
-      report.board = [...plan].map(([uid, tile]) => ({ uid, to: tile.split(',').map(Number), dir: plan.dirs.get(uid) }));
+      report.board = [...best.plan].map(([uid, tile]) => ({ uid, to: tile.split(',').map(Number), dir: best.plan.dirOf(uid) }));
     }
     return finish(expired() ? 'Guard time limit reached'
-      : (best === base ? 'No completed candidate improved with at most the reference leaks' : null));
+      : (best.index < 0 ? 'No completed candidate improved with at most the reference leaks' : null));
   } finally {
     m.newBattle = newBattle;
     if (cap === undefined) delete process.env.ARK_PLACE_CAP;
