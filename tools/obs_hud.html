@@ -902,10 +902,13 @@
         counts: event.counts || [],
         deadline: Date.now() + (event.seconds || 8) * 1000,
         seconds: event.seconds || 8,
+        control: !!event.control,
         revealed: false,
       };
-      text("sec-title", "PRTS // 弹幕盲猜 vs AI");
-      text("vote-status", "弹幕盲猜中 · 发 #1 / #2 / #3");
+      text("sec-title", voteState.control ? "PRTS // 🔥 弹幕接管选卡" : "PRTS // 弹幕盲猜 vs AI");
+      text("vote-status", voteState.control
+        ? "弹幕操盘中 · 票高者直接执行 (#1/#2/#3)"
+        : "弹幕盲猜中 · 发 #1 / #2 / #3");
       el("empty-hint").hidden = true;
       el("candidates").hidden = true;
       el("selected").hidden = true;
@@ -931,14 +934,22 @@
       voteState.revealed = true;
       clearInterval(voteCountdownTimer);
       setBar(el("vote-timer-fill"), 0);
-      const { danmakuIndex, aiIndex, aiProb, agreed, counts, options } = event;
-      text("vote-status", agreed === true
-        ? "揭晓 · 英雄所见略同！"
-        : agreed === false
-          ? "揭晓 · 弹幕与算力分歧！"
-          : "揭晓 · 无人投票，按 P7 方案执行");
+      const { danmakuIndex, aiIndex, aiProb, agreed, takeover, counts, options } = event;
+      if (takeover && danmakuIndex != null) {
+        text("vote-status", agreed
+          ? `接管执行 · 弹幕与 P7 共同选择 #${danmakuIndex + 1}！`
+          : `接管执行 · 听弹幕的！强选 #${danmakuIndex + 1}！`);
+      } else {
+        text("vote-status", agreed === true
+          ? "揭晓 · 英雄所见略同！"
+          : agreed === false
+            ? "揭晓 · 弹幕与算力分歧！"
+            : "揭晓 · 无人投票，按 P7 方案执行");
+      }
       renderVoteRows(options || voteState.options, counts || voteState.counts, danmakuIndex, aiIndex, aiProb);
-      if (agreed === false) {
+      if (takeover && danmakuIndex != null && agreed === false) {
+        showQuip(`行，这波听弹幕的！强选 #${danmakuIndex + 1}！`, "warn", 1000);
+      } else if (agreed === false) {
         showQuip(`弹幕投了 #${danmakuIndex + 1}，但 P7 选了 #${aiIndex + 1}！`, "warn", 1000);
       } else if (agreed === true) {
         showQuip("弹幕和 P7 想到一块去了！", "", 1000);

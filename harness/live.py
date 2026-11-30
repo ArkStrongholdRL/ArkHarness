@@ -479,6 +479,8 @@ class Live:
         else:
             a = int(self.policy.act(obs[None], mask[None], capture=capture)[0])
         if self.hud is not None:
+            if kind == "card" and self.hud.danmaku_control and only is None and preferred is None:
+                a = self.hud.await_card_vote(st["match"]["round"], st, mask, capture, a)
             self.hud.decision(self.state.game, st, kind, self.enc, self.plan, obs, mask, capture, a)
         legal = [action_name(i) for i in np.nonzero(mask)[0]]
         row = {"screen": kind, "round": st["match"]["round"],
@@ -2295,10 +2297,15 @@ def main(live_type=None):
         if a.probe:
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
-        if settings("hud").enabled:
+        hud_cfg = settings("hud")
+        if hud_cfg.enabled:
             from tools.obs_hud import Hud
 
-            live.hud = Hud()
+            live.hud = Hud(
+                room_id=hud_cfg.danmaku_room,
+                danmaku_control=hud_cfg.danmaku_control,
+                danmaku_wait_seconds=hud_cfg.danmaku_wait_seconds,
+            )
         if a.start in {"new", "restart"}:
             live.new_match(restart=a.start == "restart")
         sys.exit(live.run(a.games))

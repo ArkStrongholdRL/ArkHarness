@@ -106,13 +106,14 @@ def parse_vote_choice(text):
 
 
 class VoteSession:
-    def __init__(self, vote_id, rnd, options, ai_index, ai_prob, seconds=8.0):
+    def __init__(self, vote_id, rnd, options, ai_index, ai_prob, seconds=8.0, control=False):
         self.vote_id = vote_id
         self.round = rnd
         self.options = options
         self.ai_index = ai_index
         self.ai_prob = ai_prob
         self.seconds = seconds
+        self.control = control
         self.deadline = time.monotonic() + seconds
         self.counts = [0] * len(options)
         self.voters = {}
@@ -137,6 +138,7 @@ class VoteSession:
             "voteId": self.vote_id,
             "round": self.round,
             "seconds": self.seconds,
+            "control": self.control,
             "options": self.options,
             "counts": list(self.counts),
         }
@@ -165,15 +167,18 @@ class VoteSession:
             "aiIndex": self.ai_index,
             "aiProb": self.ai_prob,
             "agreed": agreed,
+            "takeover": self.control and total > 0,
         }
 
 
 class Hud:
-    def __init__(self, port=PORT, room_id=None):
+    def __init__(self, port=PORT, room_id=None, danmaku_control=False, danmaku_wait_seconds=8):
         self.pending = deque(maxlen=32)
         self.stopped = Event()
         self.sidecar = None
         self.room_id = room_id
+        self.danmaku_control = bool(danmaku_control)
+        self.danmaku_wait_seconds = float(danmaku_wait_seconds)
         self._vote_lock = Lock()
         self._vote_seq = 0
         self.vote = None
@@ -262,13 +267,51 @@ class Hud:
             "stats": self._stats(),
         })
 
-    def start_vote(self, rnd, options, ai_index, ai_prob, seconds=8.0):
+    def start_vote(self, rnd, options, ai_index, ai_prob, seconds=8.0, control=False):
         if len(options) < 2:
-            return
+            return None
         with self._vote_lock:
             self._vote_seq += 1
-            self.vote = VoteSession(self._vote_seq, rnd, options, ai_index, ai_prob, seconds=seconds)
+            self.vote = VoteSession(self._vote_seq, rnd, options, ai_index, ai_prob,
+                                    seconds=seconds, control=control)
             self.pending.append(self.vote.start_event())
+            return self.vote
+
+    def await_card_vote(self, rnd, state, mask, capture, ai_action):
+        own, match = state["self"], state["match"]
+        source = match.get("sp") if ai_action >= ACT["CARD"] else own.get("personalChoice")
+        cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
+        if len(cards) < 2:
+            return ai_action
+        base = ACT["CARD"] if ai_action >= ACT["CARD"] else ACT["PERSONAL"]
+        ai_idx = max(0, min(len(cards) - 1, ai_action - base))
+        ai_prob = None
+        if capture:
+            for act_id, prob in ranked_actions(capture[0][0], mask):
+                if act_id == ai_action:
+                    ai_prob = prob
+                    break
+        opts = [{"label": c.get("name") or f"选项 {i + 1}",
+                 "kind": "bounty" if c.get("kind") == "bounty" else "card"}
+                for i, c in enumerate(cards)]
+        session = self.start_vote(rnd, opts, ai_idx, ai_prob,
+                                  seconds=self.danmaku_wait_seconds, control=True)
+        if session is None:
+            return ai_action
+        deadline = session.deadline
+        while not self.stopped.is_set() and time.monotonic() < deadline:
+            if session.finished:
+                break
+            self.stopped.wait(0.1)
+        self.finish_vote_if_due(force=True)
+        total = sum(session.counts)
+        if total <= 0:
+            return ai_action
+        dm_idx = int(max(range(len(session.counts)), key=lambda i: session.counts[i]))
+        candidate = base + dm_idx
+        if 0 <= candidate < len(mask) and mask[candidate]:
+            return int(candidate)
+        return ai_action
 
     def cast_vote(self, choice, user=None):
         idx = parse_vote_choice(choice)
@@ -365,7 +408,7 @@ class Hud:
         bond = (encoder.gd.bond(primary) or {}).get("name")
         layers = next((x.get("layers") for x in own.get("bonds") or [] if x.get("bondId") == primary), None)
         hp = own.get("lp")
-        if phase == "card":
+        if phase == "card" and not self.danmaku_control:
             source = match.get("sp") if chosen >= ACT["CARD"] else own.get("personalChoice")
             cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
             if len(cards) >= 2:
@@ -559,7 +602,8 @@ def mock(hud):
                     {"label": "机变卡 · 资金周转", "kind": "card"},
                     {"label": "机变卡 · 战备补给", "kind": "card"},
                 ]
-                hud.start_vote(rnd, opts, ai_index=0, ai_prob=.78, seconds=5.0)
+                hud.start_vote(rnd, opts, ai_index=0, ai_prob=.78, seconds=5.0,
+                               control=hud.danmaku_control)
             if hud.vote and not hud.vote.finished:
                 for idx in random.choices([0, 1, 2], weights=[3, 5, 2], k=3):
                     hud.cast_vote(idx + 1)
@@ -591,8 +635,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mock", action="store_true", required=True, help="stream simulated decisions")
     parser.add_argument("--room", type=int, default=None, help="Bilibili live room id for danmaku voting")
+    parser.add_argument("--danmaku-control", action="store_true", help="preview danmaku takeover mode")
     args = parser.parse_args()
-    hud = Hud(room_id=args.room)
+    hud = Hud(room_id=args.room, danmaku_control=args.danmaku_control)
     status = 1
     try:
         mock(hud)
