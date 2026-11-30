@@ -1,4 +1,4 @@
-// node tools/replay_boss.mjs logs/live/game12 14 [seed]
+// node test/replay_boss.mjs logs/live/game12 14 [seed]
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildShadow, loadEngine } from '../bridge/sidecar.mjs';
@@ -7,7 +7,7 @@ const [, , directory, roundArg, seedArg = '1'] = process.argv;
 const round = Number(roundArg);
 const seed = Number(seedArg);
 if (!directory || !Number.isInteger(round) || round < 1 || !Number.isInteger(seed)) {
-  throw new Error('Usage: node tools/replay_boss.mjs <game-log-dir> <round> [seed]');
+  throw new Error('Usage: node test/replay_boss.mjs <game-log-dir> <round> [seed]');
 }
 
 const rows = readFileSync(resolve(directory, 'decisions.jsonl'), 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line));

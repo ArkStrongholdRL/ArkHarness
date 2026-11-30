@@ -30,6 +30,12 @@ SCHEMA = {
         use_mumu=bool, stage=str | None, probe=bool, inspect_panels=bool, once=bool,
         rescan_holdings=bool, holding_ids=dict,
     ),
+    "hud": dict(
+        enabled=bool,
+        danmaku_room=int | None,
+        danmaku_control=bool,
+        danmaku_wait_seconds=int,
+    ),
     "sim": dict(
         obs=("env", "full", "info"), matches=int, seed=int, procs=int, policy=Path | None,
         zeroed=list, kc=("live", "engine"), rebuild=bool, legacy_off=bool,
@@ -45,6 +51,8 @@ def _read_config():
         data = yaml.safe_load(CONFIG.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, yaml.YAMLError) as error:
         raise SystemExit(f"{CONFIG}: {error}") from error
+    if isinstance(data, dict):
+        data.setdefault("hud", {"enabled": False})
     _check_keys(data, SCHEMA, "")
     return data
 
@@ -64,11 +72,13 @@ def _value(value, expected, key):
             return value
         description = "one of " + ", ".join(map(str, expected))
     else:
-        if expected in (Path | None, str | None) and value is None:
+        if expected in (Path | None, str | None, int | None) and value is None:
             return None
         if expected in (Path, Path | None) and isinstance(value, str) and value:
             return ROOT / value
-        if type(value) is expected or (expected == str | None and isinstance(value, str)):
+        if type(value) is expected or (expected == str | None and isinstance(value, str)) or (
+            expected == int | None and type(value) is int
+        ):
             return value
         description = str(expected)
     raise SystemExit(f"{CONFIG}: {key} must be {description}")
@@ -79,6 +89,8 @@ def settings(section):
     values = _read_config()[section]
     if section == "live" and isinstance(values, dict):
         values = {"save_battle_layout": False, **values}
+    elif section == "hud" and isinstance(values, dict):
+        values = {"danmaku_room": None, "danmaku_control": False, "danmaku_wait_seconds": 8, **values}
     _check_keys(values, schema, section)
     return SimpleNamespace(**{
         key: _value(values[key], expected, f"{section}.{key}")

@@ -64,3 +64,19 @@ $run = '.\.venv\Scripts\python.exe'
 & $run -X utf8 -m harness.sim
 & $run -X utf8 -m tools.collect_shop_portraits
 ```
+
+离线评测的 Node 入口和首领回放脚本位于 `test/`。首领回放可用 `node test/replay_boss.mjs logs/live/game12 14` 启动。
+
+## OBS 直播 HUD
+
+在项目根目录安装 HUD 依赖。实战 HUD 由 `config.yaml` 的 `hud.enabled` 控制。设为 `true` 后照常启动 `harness.live`。
+
+```powershell
+uv pip install 'aiohttp>=3.12,<4'
+$run = '.\.venv\Scripts\python.exe'
+```
+
+在直播姬添加浏览器素材，或在 OBS 添加浏览器源。URL 填 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
+侧栏会显示模型的前三个合法动作及其概率、盟约层数、悬赏估计和本次运行中确认的刷新与锁血统计。
+
+离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。

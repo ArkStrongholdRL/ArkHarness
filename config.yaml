@@ -26,6 +26,12 @@ live:
   rescan_holdings: false
   holding_ids: {}       # 例如 {"hand:9": chess_char_1_19_a}
 
+hud:
+  enabled: true     # 在 harness.live 中启动实战 HUD
+  danmaku_room: null        # B站直播间号（填整数后自动连接弹幕投票）
+  danmaku_control: false    # true 时在选卡阶段阻塞等待弹幕投票，按票高者执行
+  danmaku_wait_seconds: 8   # 弹幕接管等待秒数
+
 sim:
   obs: env              # env / full / info
   matches: 200

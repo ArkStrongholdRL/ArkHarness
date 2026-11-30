@@ -37,11 +37,14 @@ class Policy:
         self.dim, self.actions = self.spec["dim"], self.spec["actions"]
 
     @torch.no_grad()
-    def act(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        """obs (B, 2570) float32, mask (B, 100) -> greedy actions (B,) int."""
+    def act(self, obs: np.ndarray, mask: np.ndarray, *, capture: list[np.ndarray] | None = None) -> np.ndarray:
+        """Return greedy actions, optionally appending logits and value from the same forward pass."""
         o = torch.from_numpy(np.ascontiguousarray(obs, np.float32).reshape(-1, self.dim))
         m = torch.from_numpy(np.ascontiguousarray(mask, np.uint8).reshape(-1, self.actions).astype(bool))
-        logits, _ = self.net(o, m)
+        logits, value = self.net(o, m)
+        if capture is not None:
+            capture.append(logits.numpy())
+            capture.append(value.numpy())
         return logits.argmax(1).numpy()
 
     def timing(self, n: int = 200) -> float:
