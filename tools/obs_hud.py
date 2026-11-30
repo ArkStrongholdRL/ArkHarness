@@ -6,6 +6,7 @@ from collections import deque
 from contextlib import suppress
 import json
 import logging
+import math
 from pathlib import Path
 import random
 import re
@@ -180,6 +181,7 @@ class Hud:
         self.total_refreshes = self.consecutive_refreshes = self.low_hp_rounds = 0
         self.round_hp_known = False
         self.hp_history = []
+        self.value_history = []
         self.wins = self.losses = self.win_streak = self.best_streak = 0
         self.thread = Thread(target=self._run, args=(port,), daemon=True, name="obs-hud")
         self.thread.start()
@@ -206,6 +208,7 @@ class Hud:
             self.game, self.round = game, None
             self.total_refreshes = self.low_hp_rounds = 0
             self.hp_history = []
+            self.value_history = []
         if rnd != self.round:
             self.round = rnd
             self.consecutive_refreshes = 0
@@ -219,12 +222,20 @@ class Hud:
             else:
                 self.hp_history[-1]["hp"] = int(hp)
 
+    def _record_value(self, rnd, win_prob):
+        if rnd and win_prob is not None:
+            if not self.value_history or self.value_history[-1]["round"] != rnd:
+                self.value_history.append({"round": rnd, "winProb": round(win_prob, 3)})
+            else:
+                self.value_history[-1]["winProb"] = round(win_prob, 3)
+
     def _stats(self):
         return {
             "consecutiveRefreshes": self.consecutive_refreshes,
             "totalRefreshes": self.total_refreshes,
             "lowHpRounds": self.low_hp_rounds,
             "hpHistory": list(self.hp_history),
+            "valueHistory": list(self.value_history),
             "session": {
                 "wins": self.wins,
                 "losses": self.losses,
@@ -293,9 +304,21 @@ class Hud:
             self.pending.append({"type": "phase_change", "gameIndex": game, "round": rnd,
                                  "phase": phase, "message": message, "stats": self._stats()})
 
+    @staticmethod
+    def _extract_win_prob(capture):
+        if not capture or len(capture) < 2:
+            return None
+        val = float(np.asarray(capture[1]).reshape(-1)[0])
+        if not math.isfinite(val):
+            return None
+        clamped = max(-10.0, min(10.0, val))
+        return 1.0 / (1.0 + math.exp(-clamped))
+
     def decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen):
         rnd, hp = state["match"]["round"], state["self"].get("lp")
         self._observe(game, rnd, hp)
+        win_prob = self._extract_win_prob(capture)
+        self._record_value(rnd, win_prob)
         self.last_phase = (game, rnd, phase)
         self.pending.append((game, state, phase, encoder, plan, obs, mask, capture, chosen,
                              self._stats(), time.time_ns() // 1_000_000))
@@ -353,11 +376,12 @@ class Hud:
                          "kind": "bounty" if c.get("kind") == "bounty" else "card"}
                         for i, c in enumerate(cards)]
                 self.start_vote(match["round"], opts, ai_idx, ai_prob, seconds=8.0)
+        win_prob = (stats.get("valueHistory") or [{}])[-1].get("winProb")
         return {
             "type": "decision", "ts": ts,
             "game": {"gameIndex": game, "round": match["round"], "phase": phase, "hp": hp,
                      "gold": own.get("funds"), "shopLevel": (own.get("shop") or {}).get("level"),
-                     "bossRevealed": bool(match.get("bossId"))},
+                     "bossRevealed": bool(match.get("bossId")), "winProb": win_prob},
             "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": layers},
             "bounty": self._bounty(state, phase, encoder, obs, chosen),
             "topK": top, "selectedLabel": describe(chosen, state, encoder)[1], "stats": stats,
@@ -527,6 +551,8 @@ def mock(hud):
             hud.phase(game, rnd, phase, f"第 {rnd} 回合{label}")
         else:
             hud._observe(game, rnd, hp)
+            win_prob = (.62, .48, .21, .74)[(rnd - 1) % 4]
+            hud._record_value(rnd, win_prob)
             if rnd == 2 and step % 8 == 1:
                 opts = [
                     {"label": "接取悬赏 · 高价值目标", "kind": "bounty"},
@@ -550,7 +576,8 @@ def mock(hud):
             hud.pending.append({
                 "type": "decision", "ts": time.time_ns() // 1_000_000,
                 "game": {"gameIndex": game, "round": rnd, "phase": "prep", "hp": hp,
-                         "gold": 20 - step % 8 * 2, "shopLevel": rnd + 1, "bossRevealed": False},
+                         "gold": 20 - step % 8 * 2, "shopLevel": rnd + 1, "bossRevealed": False,
+                         "winProb": win_prob},
                 "plan": {"primaryBond": "ursusShip", "primaryBondName": "乌萨斯", "layers": rnd * 2},
                 "bounty": {"active": rnd >= 2, "cardName": "悬赏 · 目标", "killChance": .82},
                 "topK": top, "selectedLabel": top[0]["label"], "stats": stats,
