@@ -7,8 +7,12 @@ from contextlib import suppress
 import json
 import logging
 from pathlib import Path
-from threading import Event, Thread
+import random
+import re
+import struct
+from threading import Event, Lock, Thread
 import time
+import zlib
 
 import numpy as np
 
@@ -87,11 +91,91 @@ def decision_tags(top, stats, hp):
     return tags
 
 
+_VOTE_RE = re.compile(r"^\s*#?\s*([1-3])\s*$")
+
+
+def parse_vote_choice(text):
+    if isinstance(text, int) and 1 <= text <= 3:
+        return text - 1
+    if isinstance(text, str):
+        m = _VOTE_RE.match(text)
+        if m:
+            return int(m.group(1)) - 1
+    return None
+
+
+class VoteSession:
+    def __init__(self, vote_id, rnd, options, ai_index, ai_prob, seconds=8.0):
+        self.vote_id = vote_id
+        self.round = rnd
+        self.options = options
+        self.ai_index = ai_index
+        self.ai_prob = ai_prob
+        self.seconds = seconds
+        self.deadline = time.monotonic() + seconds
+        self.counts = [0] * len(options)
+        self.voters = {}
+        self.finished = False
+
+    def cast(self, idx, user=None):
+        if self.finished or not (0 <= idx < len(self.options)):
+            return False
+        if user:
+            prev = self.voters.get(user)
+            if prev == idx:
+                return False
+            if prev is not None:
+                self.counts[prev] = max(0, self.counts[prev] - 1)
+            self.voters[user] = idx
+        self.counts[idx] += 1
+        return True
+
+    def start_event(self):
+        return {
+            "type": "vote_start",
+            "voteId": self.vote_id,
+            "round": self.round,
+            "seconds": self.seconds,
+            "options": self.options,
+            "counts": list(self.counts),
+        }
+
+    def update_event(self):
+        return {
+            "type": "vote_update",
+            "voteId": self.vote_id,
+            "counts": list(self.counts),
+            "remaining": max(0.0, round(self.deadline - time.monotonic(), 1)),
+        }
+
+    def result_event(self):
+        self.finished = True
+        total = sum(self.counts)
+        danmaku_idx = int(max(range(len(self.counts)), key=lambda i: self.counts[i])) if total > 0 else None
+        agreed = (danmaku_idx == self.ai_index) if danmaku_idx is not None else None
+        return {
+            "type": "vote_result",
+            "voteId": self.vote_id,
+            "round": self.round,
+            "options": self.options,
+            "counts": list(self.counts),
+            "totalVotes": total,
+            "danmakuIndex": danmaku_idx,
+            "aiIndex": self.ai_index,
+            "aiProb": self.ai_prob,
+            "agreed": agreed,
+        }
+
+
 class Hud:
-    def __init__(self, port=PORT):
+    def __init__(self, port=PORT, room_id=None):
         self.pending = deque(maxlen=32)
         self.stopped = Event()
         self.sidecar = None
+        self.room_id = room_id
+        self._vote_lock = Lock()
+        self._vote_seq = 0
+        self.vote = None
         self.game = self.round = self.last_phase = None
         self.total_refreshes = self.consecutive_refreshes = self.low_hp_rounds = 0
         self.round_hp_known = False
@@ -130,6 +214,33 @@ class Hud:
     def _stats(self):
         return {"consecutiveRefreshes": self.consecutive_refreshes,
                 "totalRefreshes": self.total_refreshes, "lowHpRounds": self.low_hp_rounds}
+
+    def start_vote(self, rnd, options, ai_index, ai_prob, seconds=8.0):
+        if len(options) < 2:
+            return
+        with self._vote_lock:
+            self._vote_seq += 1
+            self.vote = VoteSession(self._vote_seq, rnd, options, ai_index, ai_prob, seconds=seconds)
+            self.pending.append(self.vote.start_event())
+
+    def cast_vote(self, choice, user=None):
+        idx = parse_vote_choice(choice)
+        if idx is None:
+            return False
+        with self._vote_lock:
+            if not self.vote or self.vote.finished:
+                return False
+            changed = self.vote.cast(idx, user=user)
+            if changed:
+                self.pending.append(self.vote.update_event())
+            return changed
+
+    def finish_vote_if_due(self, force=False):
+        with self._vote_lock:
+            if not self.vote or self.vote.finished:
+                return
+            if force or time.monotonic() >= self.vote.deadline:
+                self.pending.append(self.vote.result_event())
 
     def confirmed(self, action):
         if action == ACT["REFRESH"]:
@@ -195,6 +306,17 @@ class Hud:
         bond = (encoder.gd.bond(primary) or {}).get("name")
         layers = next((x.get("layers") for x in own.get("bonds") or [] if x.get("bondId") == primary), None)
         hp = own.get("lp")
+        if phase == "card":
+            source = match.get("sp") if chosen >= ACT["CARD"] else own.get("personalChoice")
+            cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
+            if len(cards) >= 2:
+                base = ACT["CARD"] if chosen >= ACT["CARD"] else ACT["PERSONAL"]
+                ai_idx = max(0, min(len(cards) - 1, chosen - base))
+                ai_prob = next((t["prob"] for t in top if t["actionId"] == chosen), None)
+                opts = [{"label": c.get("name") or f"选项 {i + 1}",
+                         "kind": "bounty" if c.get("kind") == "bounty" else "card"}
+                        for i, c in enumerate(cards)]
+                self.start_vote(match["round"], opts, ai_idx, ai_prob, seconds=8.0)
         return {
             "type": "decision", "ts": ts,
             "game": {"gameIndex": game, "round": match["round"], "phase": phase, "hp": hp,
@@ -246,14 +368,85 @@ class Hud:
                     await sender
             return ws
 
+        async def post_vote(request):
+            try:
+                body = await request.json()
+            except Exception:
+                return web.json_response({"ok": False, "error": "invalid json"}, status=400)
+            choice = body.get("choice", body.get("text"))
+            user = body.get("user")
+            accepted = self.cast_vote(choice, user=user)
+            return web.json_response({"ok": accepted})
+
+        async def bilibili_danmaku(session, room_id):
+            def pack(body, op):
+                payload = body.encode("utf-8") if isinstance(body, str) else body
+                return struct.pack(">IHHII", 16 + len(payload), 16, 1, op, 1) + payload
+
+            def unpack_packets(data):
+                pos = 0
+                while pos + 16 <= len(data):
+                    plen, hlen, ver, op, _ = struct.unpack(">IHHII", data[pos:pos + 16])
+                    if plen < 16 or pos + plen > len(data):
+                        break
+                    body = data[pos + hlen:pos + plen]
+                    pos += plen
+                    if op == 5:
+                        if ver == 2:
+                            yield from unpack_packets(zlib.decompress(body))
+                        elif ver == 0:
+                            with suppress(Exception):
+                                yield json.loads(body.decode("utf-8"))
+
+            while not self.stopped.is_set():
+                try:
+                    async with session.ws_connect("wss://broadcastlv.chat.bilibili.com:2245/sub",
+                                                  heartbeat=30) as bws:
+                        join = json.dumps({"uid": 0, "roomid": int(room_id), "protover": 2,
+                                           "platform": "web", "type": 2})
+                        await bws.send_bytes(pack(join, 7))
+
+                        async def heartbeat():
+                            while not self.stopped.is_set():
+                                await asyncio.sleep(30)
+                                await bws.send_bytes(pack(b"", 2))
+
+                        hb = asyncio.create_task(heartbeat())
+                        try:
+                            async for msg in bws:
+                                if msg.type != web.WSMsgType.BINARY:
+                                    continue
+                                for pkt in unpack_packets(msg.data):
+                                    if pkt.get("cmd") == "DANMU_MSG":
+                                        info = pkt.get("info") or []
+                                        text = info[1] if len(info) > 1 else ""
+                                        user = info[2][1] if len(info) > 2 and isinstance(info[2], list) else None
+                                        self.cast_vote(text, user=user)
+                        finally:
+                            hb.cancel()
+                            with suppress(asyncio.CancelledError):
+                                await hb
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    LOG.debug("Bilibili danmaku listener reconnecting", exc_info=True)
+                    await asyncio.sleep(3)
+
         app = web.Application()
         app.router.add_get("/obs_hud.html", page)
         app.router.add_get("/ws", websocket)
+        app.router.add_post("/vote", post_vote)
         runner = web.AppRunner(app, shutdown_timeout=1)
         await runner.setup()
+        danmaku_session = danmaku_task = None
+        if self.room_id:
+            import aiohttp
+            danmaku_session = aiohttp.ClientSession()
+            danmaku_task = asyncio.create_task(bilibili_danmaku(danmaku_session, self.room_id))
         try:
             await web.TCPSite(runner, "127.0.0.1", port).start()
             while not self.stopped.is_set():
+                self.finish_vote_if_due()
                 while not clients and self.pending:
                     waiting = self.pending.popleft()
                     latest = None
@@ -275,6 +468,12 @@ class Hud:
                         queue.get_nowait()
                     queue.put_nowait(latest)
         finally:
+            if danmaku_task:
+                danmaku_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await danmaku_task
+            if danmaku_session:
+                await danmaku_session.close()
             await asyncio.gather(*(ws.close() for ws in list(clients)), return_exceptions=True)
             await runner.cleanup()
 
@@ -290,6 +489,16 @@ def mock(hud):
             hud.phase(game, rnd, phase, f"第 {rnd} 回合{label}")
         else:
             hud._observe(game, rnd, hp)
+            if rnd == 2 and step % 8 == 1:
+                opts = [
+                    {"label": "接取悬赏 · 高价值目标", "kind": "bounty"},
+                    {"label": "机变卡 · 资金周转", "kind": "card"},
+                    {"label": "机变卡 · 战备补给", "kind": "card"},
+                ]
+                hud.start_vote(rnd, opts, ai_index=0, ai_prob=.78, seconds=5.0)
+            if hud.vote and not hud.vote.finished:
+                for idx in random.choices([0, 1, 2], weights=[3, 5, 2], k=3):
+                    hud.cast_vote(idx + 1)
             close = step % 8 == 1
             prob = ([.51, .45, .03] if close else [.96, .02, .01] if step % 8 == 6 else [.73, .19, .05])
             refresh = step % 8 in (2, 3, 4, 5)
@@ -316,8 +525,9 @@ def mock(hud):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mock", action="store_true", required=True, help="stream simulated decisions")
-    parser.parse_args()
-    hud = Hud()
+    parser.add_argument("--room", type=int, default=None, help="Bilibili live room id for danmaku voting")
+    args = parser.parse_args()
+    hud = Hud(room_id=args.room)
     status = 1
     try:
         mock(hud)

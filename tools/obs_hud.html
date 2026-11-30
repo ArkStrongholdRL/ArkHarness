@@ -395,6 +395,94 @@
   }
   .quip.warn .quip-tag { color: var(--amber); }
   .quip.danger .quip-tag { color: var(--red); }
+
+  /* 盲猜 vs AI 对比卡 */
+  .vote-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .vote-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #fde68a;
+  }
+  .vote-row {
+    position: relative;
+    height: 27px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    overflow: hidden;
+    gap: 6px;
+  }
+  .vote-row.win-danmaku { border-color: rgba(245, 158, 11, 0.65); }
+  .vote-row.win-ai { box-shadow: inset 3px 0 0 var(--cyan); border-color: rgba(34, 211, 238, 0.55); }
+  .vote-fill {
+    position: absolute;
+    inset: 0;
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 220ms ease-out;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.25), rgba(245, 158, 11, 0.06));
+  }
+  .vote-row.win-ai .vote-fill {
+    background: linear-gradient(90deg, rgba(34, 211, 238, 0.28), rgba(34, 211, 238, 0.08));
+  }
+  .vote-left, .vote-right {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .vote-num {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--amber);
+    flex-shrink: 0;
+  }
+  .vote-name {
+    font-size: 12.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .vote-count {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-dim);
+    flex-shrink: 0;
+  }
+  .vote-badge {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .vote-badge.dm { background: var(--amber-soft); color: #fde68a; }
+  .vote-badge.ai { background: var(--cyan-soft); color: #a5f3fc; }
+  .vote-timer {
+    height: 3px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    margin-top: 1px;
+  }
+  .vote-timer-fill {
+    height: 100%;
+    background: var(--amber);
+    transform-origin: left;
+    transform: scaleX(1);
+    transition: transform 200ms linear;
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
@@ -424,11 +512,19 @@
 
   <section id="decision" class="decision">
     <div class="sec-bar">
-      <span class="sec-title">PRTS // 策略概率</span>
+      <span id="sec-title" class="sec-title">PRTS // 策略概率</span>
       <div id="tags" class="tag-list"></div>
     </div>
     <div id="empty-hint" class="empty-hint">等待模型进入决策回合…</div>
     <div id="candidates" class="candidates" hidden></div>
+    <div id="vote-panel" class="vote-panel" hidden>
+      <div class="vote-head">
+        <span id="vote-status">弹幕盲猜中 · 发 #1 / #2 / #3 投票</span>
+        <strong id="vote-total">0 票</strong>
+      </div>
+      <div id="vote-rows" class="candidates"></div>
+      <div class="vote-timer"><div id="vote-timer-fill" class="vote-timer-fill"></div></div>
+    </div>
     <p id="selected" class="selected-note" hidden></p>
   </section>
 
@@ -602,11 +698,134 @@
     el("cell-streak").classList.toggle("hot", (stats.consecutiveRefreshes ?? 0) >= 4);
   }
 
+  let voteState = null;
+  let voteRevealTimer = null;
+  let voteCountdownTimer = null;
+
+  function renderVoteRows(options, counts, danmakuIdx = null, aiIdx = null, aiProb = null) {
+    const box = el("vote-rows");
+    box.innerHTML = "";
+    const total = counts.reduce((a, b) => a + b, 0);
+    text("vote-total", `${total} 票`);
+    options.forEach((opt, i) => {
+      const row = document.createElement("div");
+      row.className = "vote-row";
+      if (danmakuIdx === i) row.classList.add("win-danmaku");
+      if (aiIdx === i) row.classList.add("win-ai");
+
+      const fill = document.createElement("div");
+      fill.className = "vote-fill";
+      setBar(fill, total > 0 ? counts[i] / total : 0);
+
+      const left = document.createElement("div");
+      left.className = "vote-left";
+      const num = document.createElement("span");
+      num.className = "vote-num";
+      num.textContent = `#${i + 1}`;
+      const name = document.createElement("span");
+      name.className = "vote-name";
+      name.textContent = opt.label;
+      left.append(num, name);
+
+      const right = document.createElement("div");
+      right.className = "vote-right";
+      if (danmakuIdx === i) {
+        const b = document.createElement("span");
+        b.className = "vote-badge dm";
+        b.textContent = "弹幕";
+        right.append(b);
+      }
+      if (aiIdx === i) {
+        const b = document.createElement("span");
+        b.className = "vote-badge ai";
+        b.textContent = aiProb == null ? "P7" : `P7 ${percent(aiProb)}`;
+        right.append(b);
+      }
+      const cnt = document.createElement("span");
+      cnt.className = "vote-count";
+      cnt.textContent = total > 0 ? `${Math.round((counts[i] / total) * 100)}%` : "0%";
+      right.append(cnt);
+
+      row.append(fill, left, right);
+      box.append(row);
+    });
+  }
+
+  function closeVotePanel() {
+    voteState = null;
+    clearTimeout(voteRevealTimer);
+    clearInterval(voteCountdownTimer);
+    el("vote-panel").hidden = true;
+    text("sec-title", "PRTS // 策略概率");
+  }
+
+  function handleVoteEvent(event) {
+    if (event.type === "vote_start") {
+      clearTimeout(voteRevealTimer);
+      clearInterval(voteCountdownTimer);
+      voteState = {
+        voteId: event.voteId,
+        options: event.options || [],
+        counts: event.counts || [],
+        deadline: Date.now() + (event.seconds || 8) * 1000,
+        seconds: event.seconds || 8,
+        revealed: false,
+      };
+      text("sec-title", "PRTS // 弹幕盲猜 vs AI");
+      text("vote-status", "弹幕盲猜中 · 发 #1 / #2 / #3");
+      el("empty-hint").hidden = true;
+      el("candidates").hidden = true;
+      el("selected").hidden = true;
+      el("vote-panel").hidden = false;
+      el("decision").classList.remove("dimmed");
+      renderVoteRows(voteState.options, voteState.counts);
+      setBar(el("vote-timer-fill"), 1);
+      voteCountdownTimer = setInterval(() => {
+        if (!voteState || voteState.revealed) return;
+        const left = Math.max(0, voteState.deadline - Date.now());
+        setBar(el("vote-timer-fill"), left / (voteState.seconds * 1000));
+      }, 150);
+      return true;
+    }
+    if (event.type === "vote_update") {
+      if (!voteState || voteState.voteId !== event.voteId || voteState.revealed) return true;
+      voteState.counts = event.counts || voteState.counts;
+      renderVoteRows(voteState.options, voteState.counts);
+      return true;
+    }
+    if (event.type === "vote_result") {
+      if (!voteState) return true;
+      voteState.revealed = true;
+      clearInterval(voteCountdownTimer);
+      setBar(el("vote-timer-fill"), 0);
+      const { danmakuIndex, aiIndex, aiProb, agreed, counts, options } = event;
+      text("vote-status", agreed === true
+        ? "揭晓 · 英雄所见略同！"
+        : agreed === false
+          ? "揭晓 · 弹幕与算力分歧！"
+          : "揭晓 · 无人投票，按 P7 方案执行");
+      renderVoteRows(options || voteState.options, counts || voteState.counts, danmakuIndex, aiIndex, aiProb);
+      if (agreed === false) {
+        showQuip(`弹幕投了 #${danmakuIndex + 1}，但 P7 选了 #${aiIndex + 1}！`, "warn", 1000);
+      } else if (agreed === true) {
+        showQuip("弹幕和 P7 想到一块去了！", "", 1000);
+      }
+      voteRevealTimer = setTimeout(() => {
+        closeVotePanel();
+        el("candidates").hidden = false;
+      }, 3600);
+      return true;
+    }
+    return false;
+  }
+
   function render(event) {
     updateStats(event.stats);
     maybeQuipFromEvent(event);
+    if (handleVoteEvent(event)) return;
 
     if (event.type === "phase_change") {
+      if (event.phase === "new_game") closeVotePanel();
       text("round", event.round ? `R${event.round}` : "PRTS");
       text("phase", event.message || "状态切换");
       if (event.phase === "new_game") {
@@ -655,8 +874,10 @@
     renderTags(tags);
 
     const hasTop = topK.length > 0;
-    el("empty-hint").hidden = hasTop;
-    el("candidates").hidden = !hasTop;
+    if (!voteState) {
+      el("empty-hint").hidden = hasTop;
+      el("candidates").hidden = !hasTop;
+    }
     candidates.forEach((node, i) => {
       const entry = topK[i];
       node.hidden = !entry;
