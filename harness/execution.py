@@ -2,12 +2,65 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
 from .encode.encoder import ACT, HAND, TEMP, action_name
 
 if TYPE_CHECKING:
     from .checkpoint import GameState
+
+
+INCOME_DOLL_EFFECTS = {
+    "gain_coin_when_round_start", "use_equip_gain_coin_when_next_round_start", "use_equip_next_gold",
+}
+PROJECTION_NEXT_ROUND = "equip_round_start_upgrade_char"
+PROJECTION_IMMEDIATE = "use_equip_upgrade_char"
+PROJECTIONS = {PROJECTION_NEXT_ROUND, PROJECTION_IMMEDIATE}
+EQUIPMENT_REWARDS = {
+    "use_equip_spe_goods_first_bond": "chess",
+    "use_equip_spe_goods_equip": "item",
+    "equip_tier_recr_gift": "chess",
+    "equip_destory_skill_pool": "command",
+}
+EQUIPMENT_MUTATIONS = {
+    "use_equip_bond_layer": (),
+    "use_equip_take_shop": ("hand", "board", "temp"),
+    "equip_destory_first_bond_char": ("hand", "board", "temp"),
+    "use_equip_reward_same_tier": ("hand", "board", "temp"),
+    "equip_use_main_bond": (),
+    "equip_use_deploy": (),
+}
+
+
+@dataclass(frozen=True)
+class EquipmentExecution:
+    effect: str | None
+    reward: str | None
+    dirty: tuple[str, ...]
+    gain_range: tuple[int, int | None] | None
+    consumes: bool
+    attaches: bool
+
+    @property
+    def supported(self):
+        return self.consumes or self.effect in PROJECTIONS or self.attaches
+
+
+def equipment_execution(item: dict) -> EquipmentExecution:
+    effect = next((buff.get("key") for buff in item.get("buffs") or []), None)
+    params = item.get("params") or {}
+    reward = EQUIPMENT_REWARDS.get(effect)
+    gain_range = None
+    if effect == "equip_destory_gain_random_coin":
+        gain_range = (params["min"], params["max"])
+    elif effect == "equip_destory_gain_coin":
+        gain_range = (max(params.get("value", 0), 0), None)
+    consumes = bool(reward or gain_range or effect in INCOME_DOLL_EFFECTS
+                    or effect in EQUIPMENT_MUTATIONS or effect == PROJECTION_IMMEDIATE)
+    attaches = (item.get("itemType") == "EQUIP" and not consumes
+                and not (item.get("kind") or "").startswith("consume_on_equip"))
+    return EquipmentExecution(effect, reward, EQUIPMENT_MUTATIONS.get(effect, ()), gain_range, consumes, attaches)
 
 
 class PendingAction(TypedDict):

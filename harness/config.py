@@ -21,7 +21,7 @@ except ModuleNotFoundError as error:
     ) from error
 
 SCHEMA = {
-    "paths": dict(engine=Path, catalog=Path, fallback_policy=Path),
+    "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default")),
     "live": dict(
         mode=("observe", "confirm", "auto"),
@@ -80,6 +80,8 @@ def _value(value, expected, key):
 def settings(section):
     schema = SCHEMA[section]
     values = _read_config()[section]
+    if section == "paths" and isinstance(values, dict):
+        values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):
         values = {"save_battle_layout": False, **values}
     _check_keys(values, schema, section)

@@ -13,6 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "data" / "catalog.json"
+NEWSIM_CATALOG = ROOT / "data" / "catalog-newsim.json"
+NEWSIM_VERSION = "act3autochess@V3_1_1"
+NEWSIM_DATA_DIR = "data/versions/act3autochess-v3_1_1"
 MODE_ID = "mode_single_20"
 POOL_COPIES_DEFAULT = {1: 12, 2: 14, 3: 18, 4: 16, 5: 8, 6: 5}  # gamedata.js DEFAULTS.poolCopies
 
@@ -143,9 +146,9 @@ class GameData:
         return self._band_bonds[band_id]
 
 
-@lru_cache(maxsize=1)
-def load() -> GameData:
-    return GameData()
+@lru_cache(maxsize=2)
+def load(path: Path = CATALOG) -> GameData:
+    return GameData(path)
 
 
 def main():
@@ -154,9 +157,13 @@ def main():
     from .config import require_config_only, settings
 
     require_config_only()
-    engine = settings("paths").engine
-    result = subprocess.run(["node", str(ROOT / "tools/export_catalog.mjs"), str(engine)], cwd=ROOT)
-    raise SystemExit(result.returncode)
+    paths = settings("paths")
+    exporter = ["node", str(ROOT / "tools/export_catalog.mjs")]
+    if paths.newsim_engine is not None:
+        result = subprocess.run([*exporter, str(paths.newsim_engine), "--version", NEWSIM_VERSION], cwd=ROOT)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+    raise SystemExit(subprocess.run([*exporter, str(paths.engine)], cwd=ROOT).returncode)
 
 
 if __name__ == "__main__":

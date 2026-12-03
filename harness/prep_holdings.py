@@ -47,8 +47,6 @@ def prep_read_plan(track: Track, band_id: str | None, current_round: int, tracke
     if tracked_round == current_round:
         return reads
     gd = track.gd
-    if current_round in (gd.boss_round, gd.hidden_round) or tracked_round in (gd.boss_round, gd.hidden_round):
-        reads.update(hand="leader field can return deployed operators", board="leader field transition")
 
     grants = 0
     for buff in gd.band(band_id).get("buffs") or []:

@@ -16,6 +16,7 @@ from maa.tasker import Tasker
 from PIL import Image
 
 from .bounty import SLOTS as BOUNTY_SLOTS, BountyCatalog
+from ..catalog import NEWSIM_VERSION
 from ..config import settings
 from .capture import add_session_args, session
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, OfflineController, completed_data
@@ -258,7 +259,10 @@ class Reader:
     def __init__(self, catalog: Path, slots: dict):
         self.slots = slots
         self.portrait_rois = slots.get("shop", {}).get("portraits", {})
-        self.modes = index_names(read_json(catalog / "config.json")["modes"])
+        config = read_json(catalog / "config.json")
+        self.modes = index_names(config["modes"])
+        is_newsim = (config.get("version") or {}).get("id") == NEWSIM_VERSION
+        self.portrait_folder = SHOP_PORTRAITS / "newsim" if is_newsim else SHOP_PORTRAITS
         self.stages = read_json(catalog / "stages.json")
         bonds = read_json(catalog / "bonds.json")
         self.bonds = index_names(bonds)
@@ -278,8 +282,6 @@ class Reader:
         self.shop_base_names = {"chess": {}, "item": {}}
         self.shop_catalog = {"chess": {}, "item": {}}
         self.shop_by_tier_price = defaultdict(dict)
-        saved_portraits = {path.stem for path in SHOP_PORTRAITS.glob("*.png")} if self.portrait_rois else set()
-        self.shop_portrait_ids = defaultdict(list)
         for kind, file in (("chess", "chess.json"), ("item", "items.json")):
             by_name = index_names(read_json(catalog / file))
             if kind == "chess":
@@ -292,8 +294,6 @@ class Reader:
                     self.shop_base_names[kind][name] = base
                 for key, row in base:
                     self.shop_catalog[kind][key] = row
-                    if key in saved_portraits:
-                        self.shop_portrait_ids[kind, row.get("tier")].append(key)
                     for price in {0, row.get("price")} - {None}:
                         bucket = self.shop_by_tier_price[kind, row.get("tier"), price]
                         bucket.setdefault(name, []).append((key, row))
@@ -303,6 +303,42 @@ class Reader:
         self.tactics = index_names({row["effectId"]: row for row in raw_cards.get("tactic", [])})
         self.cards = index_names({row["effectId"]: row for group in raw_cards.values()
                                   for row in group if row.get("effectId")})
+        self.legacy_portraits = {}
+        if self.portrait_rois and is_newsim and (CATALOG / "chess.json").is_file():
+            legacy_chess = defaultdict(list)
+            for key, row in read_json(CATALOG / "chess.json").items():
+                if not row.get("isGolden") and row.get("charId"):
+                    legacy_chess[row["charId"], row.get("name"), row.get("tier")].append(key)
+            for key, row in self.shop_catalog["chess"].items():
+                matches = legacy_chess[row.get("charId"), row.get("name"), row.get("tier")]
+                if len(matches) == 1:
+                    self.legacy_portraits[key] = matches[0]
+            legacy_items_path = CATALOG / "items.json"
+            legacy_items = read_json(legacy_items_path) if legacy_items_path.is_file() else {}
+            for key, row in self.shop_catalog["item"].items():
+                old = legacy_items.get(key)
+                if old and all(row.get(field) == old.get(field) for field in ("name", "tier")):
+                    self.legacy_portraits[key] = key
+        self.refresh_portraits()
+
+    def refresh_portraits(self):
+        self.shop_portrait_ids = defaultdict(dict)
+        if not self.portrait_rois:
+            return
+        legacy = {p.stem for p in SHOP_PORTRAITS.glob("*.png")}
+        current = {p.stem for p in self.portrait_folder.glob("*.png")}
+        for kind, rows in self.shop_catalog.items():
+            for key, row in rows.items():
+                paths = self.shop_portrait_ids[kind, row.get("tier")]
+                if key in current:
+                    template = self.portrait_folder / f"{key}.png"
+                    paths[key] = template.relative_to(SHOP_PORTRAITS.parent).as_posix()
+                elif (old := self.legacy_portraits.get(key)) in legacy:
+                    paths[key] = f"portrait/{old}.png"
+
+    def save_shop_portraits(self, portraits):
+        save_portraits(self.portrait_folder, portraits)
+        self.refresh_portraits()
 
     def read_mode(self, frame: Frame) -> dict:
         label = clean(frame.text("Screen.Mode"))
@@ -666,16 +702,14 @@ class Reader:
                        reward_phase: bool = False, paid_mode: dict | None = None) -> dict | None:
         kind = position["kind"]
         price_roi = position["priceROI"]
+        if position.get("soldROI") and frame.hit("Screen.ShopSold", roi=position["soldROI"]):
+            return {"kind": kind, "id": None, "price": None, "sold": True, "frozen": None}
         if reward_phase:
             price = 0 if frame.hit("Screen.ShopRewardBadge", roi=price_roi) else None
-            if price is None and position.get("soldROI") and frame.hit("Screen.ShopSold", roi=position["soldROI"]):
-                return {"kind": kind, "id": None, "price": None, "sold": True, "frozen": None}
             if price is None:
                 price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
             kind = reward_kind or "chess"
         else:
-            if position.get("soldROI") and frame.hit("Screen.ShopSold", roi=position["soldROI"]):
-                return {"kind": kind, "id": None, "price": None, "sold": True, "frozen": None}
             price = None if paid_mode else screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
             if price == 0 and (kind == "chess" or reward_kind is not None):
                 if frame.hit("Screen.ShopRewardBadge", roi=price_roi):
@@ -695,9 +729,6 @@ class Reader:
                 return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
         name = clean(frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE,
                                 expected=self.shop_name_expected[kind], fallback_unfiltered=True))
-        if use_portrait:
-            LOGGER.warning("Shop portrait miss: screen slot=%s kind=%s tier=%s templates=%d OCR name=%r",
-                           position["screenIndex"], kind, level, len(portraits), name)
         if price == 0 and (kind == "chess" or reward_kind is not None) and shop_confirm_box(frame, position):
             name = catalog_identity(self, frame, "Board.CarriedName", kind)["name"] or name
         names = self.shop_base_names.get(kind, {})
@@ -721,9 +752,16 @@ class Reader:
             if level is None:
                 return None
             candidates = [(key, data) for key, data in candidates if data.get("tier") == level]
+        key = candidates[0][0] if len(candidates) == 1 else None
+        if use_portrait:
+            if key is None:
+                LOGGER.warning("Shop card unresolved: screen slot=%s kind=%s tier=%s templates=%d OCR name=%r",
+                               position["screenIndex"], kind, level, len(portraits), name)
+            else:
+                LOGGER.debug("Shop card read by OCR: screen slot=%s name=%r id=%s",
+                             position["screenIndex"], name, key)
         if not candidates and price != 0:
             return None
-        key = candidates[0][0] if len(candidates) == 1 else None
         if paid_mode and candidates and price is None:
             price = self.fixed_shop_price(kind, key, paid_mode)
             if price is None:
@@ -787,7 +825,7 @@ class ScreenRecognition(CustomRecognition):
 
 
 def screen_recognition(reader: Reader, *, shop_update: tuple[dict, dict] | None = None) -> ScreenRecognition:
-    known = frozenset(path.stem for path in SHOP_PORTRAITS.glob("*.png")) if reader.portrait_rois else None
+    known = frozenset(key for group in reader.shop_portrait_ids.values() for key in group) if reader.portrait_rois else None
     return ScreenRecognition(reader, known, shop_update=shop_update)
 
 
@@ -799,7 +837,7 @@ def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict
     if not job.succeeded or result is None or result.get("state") is None:
         raise RuntimeError((result or {}).get("error") or "MaaFramework ReadScreen did not return a ScreenState")
     if portraits := result.get("portraits"):
-        save_portraits(SHOP_PORTRAITS, portraits)
+        reader.save_shop_portraits(portraits)
     return result["state"]
 
 

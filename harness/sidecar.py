@@ -17,8 +17,11 @@ class SidecarError(RuntimeError):
 
 
 class Sidecar:
-    def __init__(self, engine: str = ENGINE):
-        self.p = subprocess.Popen(["node", str(ROOT / "bridge/sidecar.mjs"), engine], stdin=subprocess.PIPE,
+    def __init__(self, engine: str = ENGINE, *, version: str | None = None):
+        command = ["node", str(ROOT / "bridge/sidecar.mjs"), engine]
+        if version is not None:
+            command.extend(("--version", version))
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1, cwd=str(ROOT))
         self.lock = threading.Lock()
         self.seq = 0

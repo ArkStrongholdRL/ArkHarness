@@ -40,7 +40,7 @@ if (!captured) {
 }
 
 const engine = await loadEngine(process.env.ARK_ENGINE);
-const { m, ps } = buildShadow(engine, state, { seed });
+const { m, ps, bossCalibration } = buildShadow(engine, state, { seed });
 if (![m.gd.bossRound, m.gd.hiddenRound].includes(round)) throw new Error('The requested round is not a boss round');
 const hidden = round === m.gd.hiddenRound;
 const template = m.bossWaves[0].wave.templateId;
@@ -59,7 +59,8 @@ try {
     source: captured ? 'opening-state' : 'historical-layout', seed,
     bossMaxHp: m.bossPool.maxHp, outcome: cleared ? 'cleared' : 'failed',
     killGameSeconds: cleared ? result.time : null, endGameSeconds: result.time,
-    remainingBossHp: m.bossPool.hp, endTargetLife: m.teamLp,
+    remainingBossHp: m.bossPool.hp, remainingBossHpFraction: m.bossPool.hp / m.bossPool.maxHp,
+    bossCalibration, endTargetLife: m.teamLp,
     leaks: result.perPlayer[ps.playerId]?.leaked?.length ?? null,
   }));
 } finally {

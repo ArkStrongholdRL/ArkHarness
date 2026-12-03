@@ -22,6 +22,8 @@ $run = '.\.venv\Scripts\python.exe'
 
 把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`。已有匹配的 `data/catalog.json` 可跳过导出。
 
+实机只自动核验受影响的持有区。若恢复需要同时扫描手牌、装备架和战场，程序会停止并记录原因。只有手动设置 `live.rescan_holdings: true` 才会在启动后发起一次全盘扫描。
+
 放好 OCR 文件后生成数字专用识别资源。更新原始 OCR 模型后重新运行这一步。
 
 ```powershell
@@ -29,6 +31,22 @@ uv run --with onnx python tools/build_digit_ocr.py
 ```
 
 ## 启动
+
+这个 worktree 的 `live.policy` 指向 `upper-10020798.pt`，目标是 V3_1_1 的规程 20。`paths.newsim_engine` 指向 `codex/regulation-dec02-playable` 引擎（已用 `58867c6` 验证）。首次运行用 `& ../../.venv/Scripts/python.exe -B -m harness.catalog` 生成模型目录。导出时会校验两个训练词表哈希，实机识别和 Node 侧车也从该引擎读取 V3_1_1 数据。
+
+默认以 `auto` 模式运行。从该 worktree 启动可复用主工作区的 Python 环境。
+
+```powershell
+& ../../.venv/Scripts/python.exe -B -m harness.live
+```
+
+从卫戍协议入口开新局时，加 `--new`。只检查设备和模型时，在 `config.yaml` 中设 `live.mode: observe`、`live.probe: true`。装备决策日志包含两段动作的编号、物品 UID、目标 UID 和执行回执。
+
+5647 维观测使用检查点定义的块布局。v8、装备和目标列按训练版 `spec.mjs` 与 `upper_equip.mjs` 计算。技能周期优先读 ScreenState 的实际技能索引，缺失时用目录默认值。招募特征按可见目录、调度等级和本局禁用盟约计算。决策日志记录 `trainingLegalActionIds` 和 `executableActionIds`，推理在两者交集内选动作。执行只放行可见装备架和有空装备栏的目标。
+
+当前实机读取使用目录里的默认技能装配。`normal_layout: true` 时，V3_1_1 普通回合使用引擎战斗预演。新版第 5–6 轮的敌人强度按 `game06` 和 `game07` 的实机开战阵型暂定校准，适用于预演。日志记录模拟漏怪、阵亡和校准来源。实机掉血以读屏为准。
+
+启用 `live.overrides` 时，已有的经营规则会生效。评估模型自身的动作时可设 `live.overrides: false`。续跑旧局时，把 `live.policy` 设为 `null` 可沿用存档记录的权重。
 
 MuMu 设为 1280×720，进入「卫戍协议」入口。
 
@@ -52,13 +70,15 @@ $run = '.\.venv\Scripts\python.exe'
 | 自动续跑 | `--resume` | `mode: auto`、`probe: false` |
 | 返回入口再开新局 | `--restart` | `mode: auto`、`probe: false` |
 
-`live.policy` 为空时，续档沿用存档模型，新局优先加载 `models/P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。将 `live.overrides` 设为 `false` 可切回基础规则。日志位于 `logs/live/`。
+`paths.models` 指定新局候补权重和首领布阵模型的目录。这个 worktree 复用主工作区的 `E:/ArkHarness/models`。`live.policy` 为空时，续档沿用存档模型，新局优先从该目录加载 `P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。只读探测会报告首领模型缺件、商店模板数量、屏幕目录和侧车预演能力。将 `live.overrides` 设为 `false` 可切回基础规则。日志位于 `logs/live/`。
 
-实机测试新布阵器时使用 `mode: auto` 和 `normal_layout: true`。普通回合的提案、采用或回退原因记录在 `logs/live/<game>/decisions.jsonl` 的 `normal layout` 条目里。
+实机以 `mode: auto` 运行且启用 `normal_layout: true` 时，普通回合使用 `red-blue-growth-v1`。布阵器只在已校准的格子上生成阵型，通过战斗预演比较漏怪和盟约层数。提案、采用或回退原因记录在 `logs/live/<game>/decisions.jsonl` 的 `normal layout` 条目里。如果提案无法执行且备用阵型违反地图规则，程序会在点击准备就绪前停止。
 
 将 `live.save_battle_layout` 设为 `true` 后，每回合点击准备就绪前会把跟踪器里的最终站位、朝向和装备写到同一日志的 `starting battle` 条目，字段名为 `battleLayout`。
 
 离线模拟读取 `sim` 段。商店模板采集读取 `live` 段，使用 `mode: auto`、`overrides: true` 和 `probe: false`。
+
+V3_1_1 的商店按角色身份复用旧头像，识别结果返回新版目录 ID。新采集保存在 `resource/image/portrait/newsim/`。覆盖报告 `debug/shop-portrait-audit.json` 按当前目录列出缺失的名称和 ID。
 
 ```powershell
 & $run -X utf8 -m harness.sim
@@ -66,6 +86,8 @@ $run = '.\.venv\Scripts\python.exe'
 ```
 
 离线评测的 Node 入口和首领回放脚本位于 `test/`。首领回放可用 `node test/replay_boss.mjs logs/live/game12 14` 启动。
+
+回放 NEWSIM 对局时，将 `ARK_ENGINE` 指向 `paths.newsim_engine` 并设置 `ARK_ENGINE_VERSION=act3autochess@V3_1_1`。规程 20 第 14 回合 `boss_11` 的重放按 `game08` 校准共享血池，输出会标明倍率和结束时的首领剩余血量。
 
 ## OBS 直播 HUD
 

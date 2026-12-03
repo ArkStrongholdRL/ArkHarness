@@ -45,6 +45,7 @@ class GameState:
     pending_action: PendingAction | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
+    layout_rng: dict | None = None
     holdings_round: int | None = None
     tracked_deploy_count_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)

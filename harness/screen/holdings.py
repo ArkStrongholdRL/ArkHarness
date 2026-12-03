@@ -23,11 +23,14 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False, search_board: tuple[tuple[int, int], ...] | None = None) -> dict:
+                  keep_shop_open: bool = False, search_board: tuple[tuple[int, int], ...] | None = None,
+                  allow_full: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
+    if areas == set(AREAS) and not allow_full:
+        raise ValueError("A full holdings scan requires an explicit request")
     start = perf_counter()
     hand = field = temp = None
     phases = [shop_view] if shop_view else []
@@ -181,7 +184,7 @@ def main() -> None:
         screen_session = session(args.adb, args.address, args.ocr_resource,
                                  input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
         tasker, reader = screen_session.tasker, screen_session.reader
-        result = scan_holdings(tasker, reader, read_board(args.board))
+        result = scan_holdings(tasker, reader, read_board(args.board), allow_full=True)
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")

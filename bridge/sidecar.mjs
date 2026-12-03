@@ -33,23 +33,42 @@ import { createInterface } from 'node:readline';
 import { previewFromKinds } from './preview.mjs';
 import { killChance } from './bounty.mjs';
 import { chooseNormalLayout } from './normal_layout.mjs';
+import { chooseLiveBoss9 } from './leader_rule_layout.mjs';
+import { chooseNormalRuleLayout, hardSafeProjectedBoard, normalRuleBot, NORMAL_RULE_VERSION } from './normal_rule_layout.mjs';
 import { applyLiveNormalEnemyScale } from './live_normal_enemy_scale.mjs';
+import { applyLiveBossHp } from './live_boss_hp.mjs';
+import { retreatPlans } from './retreat_layout.mjs';
+import { cannonBlastTiles, cannonCoverPlan } from './salt_cannon_layout.mjs';
 
 const NAT_ORDER = ['ursusShip', 'lethaniaShip'];
+
+function isUpperEquipment(item) {
+  if (item?.itemType !== 'EQUIP') return false;
+  const keys = (item.buffs || []).map((buff) => buff.key);
+  return !!(item.kind?.startsWith('consume_on_equip') || item.giveBondId != null || item.canGiveBond ||
+    keys.some((key) => /^(equip_round_start_upgrade_char|use_equip_upgrade_char|char_chess_transformation_equip|equip_use_change_bond)$/.test(key) ||
+      /another|merge|combination/.test(key)));
+}
 
 /** Load the engine modules the shadow needs (act3 data version first). */
 export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
   const imp = (p) => import(pathToFileURL(`${resolve(root)}/${p}`).href);
-  await imp('tools/rl/act3.mjs');
-  const [{ Match }, { VirtualScheduler }, { getData }, { defineBotStrategy }, bot, waves, { computeBonds }, pool] = await Promise.all([
+  if (!process.argv.includes('--version')) {
+    process.argv.push('--version', process.env.ARK_ENGINE_VERSION || 'act3autochess@V3_1');
+  }
+  await imp('tools/versions/runtime.mjs');
+  const [{ Match }, { VirtualScheduler }, { getData }, { defineBotStrategy }, bot, waves, { computeBonds, pieceBonds }, pool] = await Promise.all([
     imp('server/match/Match.js'), imp('server/match/scheduler.js'), imp('server/data.js'), imp('server/match/botStrategyContract.js'),
     imp('server/match/bot.js'), imp('server/match/waves.js'), imp('server/match/bondsMeta.js'), imp('server/match/pool.js')]);
   const data = getData({ log: { warn() {}, error() {}, info() {} } });
-  const { createRng } = await imp('server/sim/rng.js');
+  const { createRng, deriveSeed } = await imp('server/sim/rng.js');
   const { BLOCK_RADIUS_SQ } = await imp('server/sim/constants.js');
   const { GameData } = await imp('server/match/gamedata.js');
+  const board = await imp('server/match/board.js');
   const tables = JSON.parse(readFileSync(new URL('../data/wave_tables.json', import.meta.url)));
-  return { Match, VirtualScheduler, data, defineBotStrategy, bot, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ };
+  const { resolveProfile } = await imp('server/sim/professions.js');
+  const ruleBot = normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds);
+  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, board, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ };
 }
 
 function soloMode(E, id = 'mode_single_20') {
@@ -59,14 +78,15 @@ function soloMode(E, id = 'mode_single_20') {
 }
 
 /** The natPlan advisor plan P7 trained with (env.mjs ~822): P = first of NAT_ORDER the picked group makes playable. */
-export function installPlan(m) {
+export function installPlan(m, policyPlan = null) {
   m.externalAI = { close() {}, observe() {}, receive() {}, journalConfig() { return {}; }, teamFor() { return null; }, battleFor() { return null; },
     inflight: new Set(), waitForIdle: async () => {},
     planFor: () => {
       if ((m.bondChoice && m.bondChoice.picked === null) || (m.round || 0) < 1) return null;
       const gd = m.gd, pl = gd.bondIds.filter((b) => gd.bond(b)?.isCore && (!gd.regulationBondDraw || m.bondPlayable(b)));
-      const P = NAT_ORDER.find((b) => pl.includes(b));
-      return P ? { bonds: [{ id: P, priority: 5 }] } : null;
+      const P = policyPlan?.P ?? NAT_ORDER.find((b) => pl.includes(b));
+      return P ? { bonds: [{ id: P, priority: 5 },
+        ...(policyPlan?.S ? [{ id: policyPlan.S, priority: 1 }] : [])] } : null;
     } };
 }
 
@@ -96,6 +116,7 @@ export function buildShadow(E, s, opts = {}) {
   m.round = M.round;
   m.stageId = M.stageId; m.stage = gd.stage(M.stageId);
   m.bossId = M.bossId ?? m.bossId; if (M.hiddenBossId) m.hiddenBossId = M.hiddenBossId;
+  const bossCalibration = applyLiveBossHp(gd, M.round, M.bossId);
   m.disabledBonds = [...(M.disabledBonds || [])];
   // the match's pool follows its bans (Match.js: bannedChessForBonds over the drawn + static bonds)
   m.bannedChess = E.pool.bannedChessForBonds(gd, m.disabledBonds, m.staticInactiveBonds || []);
@@ -107,8 +128,11 @@ export function buildShadow(E, s, opts = {}) {
   const enemyCalibration = opts.applyEnemyScale?.(gd, M.round);
   let wave = opts.wave ?? null;
   if (!wave) {
-    const got = previewFromKinds(E.waves, gd, { round: M.round, bossId: M.round === gd.hiddenRound ? (M.hiddenBossId || m.hiddenBossId) : M.bossId,
-      kinds: (S.nextEnemies || []).map((e) => e.enemyKey), bounties: S.bounties || null, match: 'set' });
+    const input = { round: M.round, bossId: M.round === gd.hiddenRound ? (M.hiddenBossId || m.hiddenBossId) : M.bossId,
+      kinds: (S.nextEnemies || []).map((e) => e.enemyKey), factions: M.factions || null,
+      bounties: S.bounties || null, match: 'set' };
+    let got = previewFromKinds(E.waves, gd, input);
+    if (!got.wave && input.factions?.length) got = previewFromKinds(E.waves, gd, { ...input, factions: null });
     wave = got.wave;
     if (!wave) throw new Error(`wave not rebuilt for round ${M.round} (${(S.nextEnemies || []).map((e) => e.enemyKey).join(',')})`);
   }
@@ -134,7 +158,18 @@ export function buildShadow(E, s, opts = {}) {
     maxUid = Math.max(maxUid, p.uid);
     // boughtRound (track: the round we got it; unknown = an earlier round, never "fresh")
     const q = { uid: p.uid, kind: p.kind, id: p.id, poolCopies: 0, boughtRound: Number.isInteger(p.boughtRound) ? p.boughtRound : 0, meta: {} };
-    if (p.kind === 'chess') q.items = [];
+    if (p.kind === 'chess') {
+      q.items = [];
+      // The reconstructed piece bypasses onGain. Restore an unconditional, fixed resale price from the catalog.
+      for (const id of ps.gd.chess(p.id)?.garrisonIds || []) {
+        const trait = ps.gd.garrison(id);
+        if (trait?.eventType === 'SERVER_GAIN' && trait.effectKey === 'SERVER_SELF_SELL_PRICE_FIXED'
+            && !trait.bbStr?.conditionkey && Number.isFinite(trait.bb?.price)) {
+          q.meta.sellPrice = trait.bb.price;
+          q.meta.sellFixed = true;
+        }
+      }
+    }
     if (p.kind === 'token') { q.count = p.count ?? 1; q.ownerUid = p.ownerUid; }
     if (p.dir) q.dir = p.dir;
     q._items = p.items || [];
@@ -159,10 +194,10 @@ export function buildShadow(E, s, opts = {}) {
   ps.bondCountBonus = {};
   const own = E.computeBonds(ps.gd, ps);
   for (const b of S.bonds || []) { const d = (b.count || 0) - (own[b.bondId]?.count || 0); if (d > 0) ps.bondCountBonus[b.bondId] = d; }
-  installPlan(m);
+  installPlan(m, S.policyPlan);
   if (opts.rng) m.rngBots = opts.rng;
   ps.recompute();
-  return { m, ps, enemyCalibration };
+  return { m, ps, enemyCalibration, bossCalibration };
 }
 
 /** Record the seat's successful mutations (the executor's operations) while `fn` runs. */
@@ -205,6 +240,7 @@ function applyOps(ps, ops) {
 
 /** Run one request's legacy steps on a built shadow. */
 export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
+  if (op === 'leaderBoss9') return chooseLiveBoss9(E, m, ps, req);
   if (op === 'validateSummon') {
     const { uid, ownerUid, to: [row, col], dir } = req;
     const loc = ps.find(uid);
@@ -219,11 +255,113 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
     return { ok: true, legal: result?.ok === true, reason: result?.error ?? null };
   }
   const { bot } = E;
+  const equip = () => {
+    if (!req.state?.config?.upperEquipPolicy) return bot.equipItems(m, ps);
+    const itemCards = ps.itemCards;
+    const ownItemCards = Object.getOwnPropertyDescriptor(ps, 'itemCards');
+    ps.itemCards = function () {
+      return itemCards.call(this).filter((item) => !isUpperEquipment(ps.gd.item(item.id)));
+    };
+    try {
+      bot.equipItems(m, ps);
+    } finally {
+      if (ownItemCards) Object.defineProperty(ps, 'itemCards', ownItemCards);
+      else delete ps.itemCards;
+    }
+  };
   const liveBoard = req.normalLayout && new Map([...ps.board].map(([tile, piece]) =>
     [piece.uid, { tile, dir: piece.dir ?? 'RIGHT' }]));
+  const engineRehearsal = op === 'end' && req.normalLayout && m.wave
+    && typeof bot.xPlaceProblemForTraining !== 'function';
+  const cannonTiles = engineRehearsal ? cannonBlastTiles(m, E.board) : new Set();
+  const cannonField = cannonTiles.size > 0;
+  let rehearsalReport;
   const arrangeFinal = () => {
     addRearBondTraits(bot, m, ps);
-    bot.runSteps(bot.arrangeSteps(m, ps, { final: true }));
+    if (!engineRehearsal) {
+      bot.runSteps(bot.arrangeSteps(m, ps, { final: true }));
+      return;
+    }
+    const start = performance.now();
+    const budget = m.botRehearsal;
+    const createBattle = m.newBattle;
+    const candidates = [];
+    let retreatProposals = 0;
+    let cannonChoice;
+    m.botRehearsal = 8;
+    m.newBattle = function (...args) {
+      const candidate = args[1]?.preview ? { leaks: null, deaths: null } : null;
+      if (candidate) candidates.push(candidate);
+      const battle = createBattle.apply(this, args);
+      if (candidate) {
+        const result = battle.result;
+        battle.result = function (...resultArgs) {
+          const outcome = result.apply(this, resultArgs);
+          const seat = outcome?.perPlayer?.[ps.playerId];
+          if (this.finished && seat && !outcome.synthetic && !outcome.errors) {
+            candidate.leaks = (seat.leaked || []).filter((leak) => leak && leak.counted !== false).length;
+            candidate.deaths = seat.deaths ?? null;
+          }
+          return outcome;
+        };
+        if (cannonField) {
+          candidate.cannonDeaths = 0;
+          candidate.cannonDamage = 0;
+          const dealDamage = battle.dealDamage;
+          battle.dealDamage = function (packet) {
+            const target = packet.target;
+            if (packet.source?.defId !== 'trap_196_cnnon' || target?.side !== 'ally' || !target.alive) {
+              return dealDamage.call(this, packet);
+            }
+            const hp = target.hp;
+            const result = dealDamage.call(this, packet);
+            candidate.cannonDamage += Math.max(0, hp - target.hp);
+            if (!target.alive) candidate.cannonDeaths++;
+            return result;
+          };
+        }
+      }
+      return battle;
+    };
+    function* candidatePlans(match, player, chosen, plans) {
+      const normal = yield* bot.contactCandidatePlansSteps(match, player, chosen, plans);
+      // LayoutPlan defaults to RIGHT when its direction map is empty.
+      const rightFacing = new bot.LayoutPlan(normal[0]);
+      const retreat = retreatPlans(bot, E.board, match, player, chosen, normal[0]);
+      retreatProposals = retreat.length;
+      const protectedPlans = cannonField ? normal.slice(0, 3).map(
+        (base) => cannonCoverPlan(bot, E.board, match, player, chosen, base, cannonTiles)).filter(Boolean) : [];
+      return [rightFacing, ...normal.slice(0, 3), ...protectedPlans, ...retreat, ...normal.slice(3)];
+    }
+    try {
+      const job = bot.runSteps(bot.arrangeSteps(m, ps, { final: true, defer: cannonField, candidatePlans }));
+      if (cannonField && job) {
+        job.run(2500);
+        const field = new Set([...ps.board.values()].filter((piece) => piece.kind === 'chess').map((piece) => piece.uid));
+        const engineChoice = job.plans.indexOf(job.best);
+        const exposedRanged = (plan) => [...plan].filter(([uid, tile]) => cannonTiles.has(tile)
+          && E.board.basePositionClass(ps.gd.chess(ps.find(uid)?.piece?.id)) === 'ranged').length;
+        cannonChoice = candidates.map((score, index) => ({ ...score, index, plan: job.plans[index] }))
+          .filter(({ leaks, deaths, plan }) => leaks != null && deaths != null && plan?.size === field.size
+            && [...plan.keys()].every((uid) => field.has(uid)))
+          .map((item) => ({ ...item, exposedRanged: exposedRanged(item.plan) }))
+          .sort((a, b) => a.leaks - b.leaks || a.cannonDeaths - b.cannonDeaths || a.deaths - b.deaths
+            || a.exposedRanged - b.exposedRanged || a.cannonDamage - b.cannonDamage
+            || Number(b.index === engineChoice) - Number(a.index === engineChoice))[0];
+      }
+    } finally {
+      m.botRehearsal = budget;
+      m.newBattle = createBattle;
+    }
+    rehearsalReport = { source: 'engine-rehearsal', battles: candidates.length, retreatProposals,
+      simulatedLeaks: candidates.map(({ leaks }) => leaks), simulatedDeaths: candidates.map(({ deaths }) => deaths),
+      ms: Math.round(performance.now() - start),
+      ...(enemyCalibration ? { enemyCalibration } : {}) };
+    if (cannonChoice) {
+      const { plan, index, leaks, deaths, cannonDeaths, cannonDamage, exposedRanged } = cannonChoice;
+      rehearsalReport.selected = { index, leaks, deaths, cannonDeaths, exposedRanged, cannonDamage: Math.round(cannonDamage) };
+      rehearsalReport.board = [...plan].map(([uid, tile]) => ({ uid, to: E.board.parseKey(tile), dir: plan.dirOf(uid) }));
+    }
   };
   if (op === 'tail') applyOps(ps, req.ops || []); // Python's resolveTemp, before the recording: not ours to return
   const ops = recording(ps, () => {
@@ -231,10 +369,10 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
       if (req.final) arrangeFinal();
       else bot.runSteps(bot.arrangeSteps(m, ps));
     }
-    else if (op === 'equip') bot.equipItems(m, ps);
+    else if (op === 'equip') equip();
     else if (op === 'end') {
       bot.runSteps(bot.arrangeSteps(m, ps));
-      bot.equipItems(m, ps);
+      equip();
       if (req.legacyCommand) { if (ps.command) bot.botUseCommand(m, ps, true); } // parity only: legacy decides the battle mark
       else if (req.command?.effectId) ps.useCommand(req.command.effectId, req.command.target);
       arrangeFinal();
@@ -248,11 +386,18 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
       .map(([bondId, { count, tier, layers }]) => ({ bondId, count, tier, layers }));
   }
   if (op === 'end' && req.normalLayout && m.wave && !ops.some(({ op }) => op === 'sell' || op === 'destroy')) {
-    try {
-      result.normalLayout = chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ, liveBoard);
+    if (req.normalLayout.forceRightIds?.length && rehearsalReport) {
+      result.normalLayout = rehearsalReport;
+    } else {
+      try {
+        result.normalLayout = req.normalLayout.forceRightIds?.length
+          ? chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ, liveBoard)
+          : chooseNormalRuleLayout(E.ruleBot, m, ps, req.normalLayout.calibratedTiles);
+      } catch (error) {
+        result.normalLayout = { source: 'sidecar', version: NORMAL_RULE_VERSION, reason: error.message,
+          fallbackAllowed: hardSafeProjectedBoard(E.ruleBot, m, ps, undefined, req.normalLayout.calibratedTiles) };
+      }
       if (enemyCalibration) result.normalLayout.enemyCalibration = enemyCalibration;
-    } catch (error) {
-      result.normalLayout = { source: 'sidecar', reason: error.message };
     }
   }
   return result;
@@ -281,6 +426,13 @@ async function main() {
     let req;
     try { req = JSON.parse(line); } catch (e) { out({ id: null, ok: false, error: `bad JSON: ${e.message}` }); continue; }
     try {
+      if (req.op === 'capabilities') {
+        const normalRehearsal = typeof E.bot.xPlaceProblemForTraining === 'function' ? 'harness'
+          : (typeof E.bot.rehearse === 'function' ? 'engine' : null);
+        out({ id: req.id, ok: true, version: E.data.config.version?.id ?? null, normalRehearsal,
+          normalLayout: NORMAL_RULE_VERSION });
+        continue;
+      }
       if (req.op === 'preview') {
         const gd = new E.GameData(E.data, soloMode(E, req.state?.config?.modeId ?? undefined).modeId);
         const got = previewFromKinds(E.waves, gd, { round: req.round, bossId: req.bossId ?? null, kinds: req.kinds || [], bounties: req.bounties || null, factions: req.factions || null, match: 'set' });
@@ -298,18 +450,38 @@ async function main() {
       const t0 = performance.now();
       if (req.op === 'selfPlan') {
         const sh = buildShadow(E, req.state);
-        E.bot.selfPlan(sh.m, sh.ps);
-        const f = sh.ps._botSelf;
-        out({ id: req.id, ok: true, botSelf: f ? { round: f.round, focus: f.plan.bonds[0].id } : null, ms: Math.round(performance.now() - t0) });
+        const { m, ps } = sh;
+        let focus = null;
+        if (E.bot.selfPlan) {
+          E.bot.selfPlan(m, ps);
+          focus = ps._botSelf?.plan.bonds[0]?.id;
+        } else if (ps.isBot && !ps.autoplay) {
+          focus = E.bot.botIntent(m, ps, 'prep').focus;
+        }
+        out({ id: req.id, ok: true, botSelf: focus ? { round: m.round, focus } : null, ms: Math.round(performance.now() - t0) });
         try { sh.m.dispose(); } catch { /* */ }
         continue;
       }
-      const opts = Number.isInteger(req.rngState) ? { rng: E.createRng(req.rngState) } : {};
-      if (req.op === 'end' && req.normalLayout) opts.applyEnemyScale = applyLiveNormalEnemyScale;
+      const rngState = req.rngState ?? req.state?.rngState;
+      const opts = {};
+      if (Number.isInteger(rngState)) {
+        // createRng treats seed zero as a default seed. Advance from the
+        // preceding mulberry32 state to restore internal state zero exactly.
+        opts.rng = E.createRng(rngState === 0 ? (-0x6d2b79f5) >>> 0 : rngState);
+        if (rngState === 0) opts.rng();
+      }
+      if (req.op === 'end' && req.normalLayout) {
+        opts.applyEnemyScale = (gd, round) => applyLiveNormalEnemyScale(gd, round, {
+          ppo20: req.state?.config?.upperEquipPolicy === true,
+          newsim: E.data.config.version?.id === 'act3autochess@V3_1_1',
+        });
+      }
       const sh = buildShadow(E, req.state, opts);
+      const before = sh.m.rngBots.state();
       const r = runOp(E, sh, req.op, req);
+      const after = sh.m.rngBots.state();
       try { sh.m.dispose(); } catch { /* */ }
-      out({ id: req.id, ...r, ms: Math.round(performance.now() - t0) });
+      out({ id: req.id, ...r, rngState: before, rngStateAfter: after, ms: Math.round(performance.now() - t0) });
     } catch (e) {
       out({ id: req.id ?? null, ok: false, error: String(e?.message || e).slice(0, 500) });
     }

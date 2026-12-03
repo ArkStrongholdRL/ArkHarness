@@ -11,13 +11,13 @@ from maa.define import OrRecognitionResult
 from PIL import Image
 
 
-def match_portrait(frame, roi: list[int], cards: list[str]) -> str | None:
+def match_portrait(frame, roi: list[int], cards: dict[str, str]) -> str | None:
     if not cards:
         return None
     left, top, width, height = roi
     search = [left - 5, top - 5, width + 10, height + 10]
-    nodes = {f"Shop.Portrait.{key}": {"recognition": "TemplateMatch", "template": f"portrait/{key}.png",
-                                     "roi": search, "threshold": 0.94} for key in cards}
+    nodes = {f"Shop.Portrait.{key}": {"recognition": "TemplateMatch", "template": template,
+                                     "roi": search, "threshold": 0.94} for key, template in cards.items()}
     entry = "Shop.CardPortrait"
     nodes[entry] = {"recognition": "Or", "any_of": list(nodes)}
     result = frame.context.run_recognition(entry, frame.image, nodes)
