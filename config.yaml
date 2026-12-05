@@ -16,7 +16,7 @@ live:
   mode: auto        # observe / confirm / auto
   games: 1
   seed: 0
-  policy: E:/ArkHarness/upper-10020798.pt
+  policy: E:/ArkHarness/upper-20000034.pt
   overrides: true
   normal_layout: true
   save_battle_layout: true # 每回合开战前记录最终布局

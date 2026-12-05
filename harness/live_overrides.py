@@ -127,11 +127,8 @@ class LiveOverrides(Live):
         result["ops"] = [op for op in result["ops"] if op["op"] != "equip" or op["item"] not in doll_uids]
         return st, result
 
-    def apply_leader_facing(self, state, result):
-        talulah = {piece["uid"] for piece in state["pieces"] if piece["id"] in TALULAH_IDS}
-        for placement in (*result["board"], *result.get("ops", [])):
-            if placement["uid"] in talulah:
-                placement["dir"] = "RIGHT"
+    def leader_facing_overrides(self, state):
+        return {piece["uid"]: "RIGHT" for piece in state["pieces"] if piece["id"] in TALULAH_IDS}
 
 
 if __name__ == "__main__":

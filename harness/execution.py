@@ -69,6 +69,10 @@ class PendingAction(TypedDict):
     areas: list[str]
 
 
+class EquipmentDragUncleared(RuntimeError):
+    """The executor could not verify that equipment dragging ended."""
+
+
 class SaleNotSent(RuntimeError):
     """Sale preflight stopped before a sale click."""
 

@@ -31,9 +31,9 @@ export function raidRedeploymentUids(bot, m, ps, problem) {
   return members;
 }
 
-export function normalThreats(m, ps, problem) {
+export function normalThreats(m, ps, problem, wave = m.wave) {
   const ground = groundWatch(problem.model?.routes ?? []);
-  const spawns = m.wave?.spawns ?? [];
+  const spawns = wave?.spawns ?? [];
   return {
     shell: spawns.some(({ enemyKey }) => SHELL_ENEMIES.has(enemyKey)),
     heavy: ground.paths.length > 1 && spawns.some(({ enemyKey, preview }) => {
@@ -348,11 +348,13 @@ function legalPlacements(m, ps, problem) {
   const chosen = new Map(problem.chosen.map((piece) => [piece.uid, piece]));
   return new Map(problem.pieces.map((unit) => {
     const attacks = !unit.heal && unit.dps > 0 && (unit.ground || unit.air);
-    const directions = m.stageId.endsWith('_m05') && attacks ? ['DOWN'] : DIRECTIONS;
+    const facing = problem.facings?.get(unit.uid);
+    const directions = facing ? [facing]
+      : !problem.boss && m.stageId.endsWith('_m05') && attacks ? ['DOWN'] : DIRECTIONS;
     const dependents = tokens.filter(([, token]) => token.ownerUid === unit.uid);
     const tiles = unit.legal.flatMap((tile) => {
       const point = coords(tile);
-      if (!safeNormalTile(m.stageId, point)) return [];
+      if (!problem.boss && !safeNormalTile(m.stageId, point)) return [];
       return directions
         .filter((dir) => dependents.every(([pos, token]) =>
           ps._legal(token, ...coords(pos), { key: tile, piece: chosen.get(unit.uid), dir })))
@@ -634,7 +636,8 @@ export function airFacingAlternatives(bot, m, ps, problem, plan, raid, airRoutes
 }
 
 export function generate(bot, m, ps, problem, expired, raid = raidRedeploymentUids(bot, m, ps, problem),
-  threats = normalThreats(m, ps, problem)) {
+  threats, { wave = m.wave, side, stageTile = (r, c) => [r, c] } = {}) {
+  threats ??= normalThreats(m, ps, problem, wave);
   // All unit domains are built from legal tiles, ranges and roster. Old keys and facings are never read.
   const active = new Set(Object.entries(problem.bonds)
     .filter(([, b]) => b.active || b.tier > 0).map(([id]) => id));
@@ -645,7 +648,8 @@ export function generate(bot, m, ps, problem, expired, raid = raidRedeploymentUi
     const unit = traits(fixedRole(p, raid), active, bot.resolveProfile,
       growthTraits(bot, m, ps, p, held.get(p.uid), active));
     const options = placements.get(unit.uid).map(({ tile, point, dir }) => {
-      const terrain = m.stage.tiles?.[m.stage.rows?.[point[0]]?.[point[1]]];
+      const [row, col] = stageTile(...point);
+      const terrain = m.stage.tiles?.[m.stage.rows?.[row]?.[col]];
       const originium = terrain?.special === 'infection';
       const high = problem.map?.get(tile) === 'ranged' || terrain?.height === 'HIGH';
       const cover = new Set(bot.rangeTiles(unit.rec, ...point, dir));
@@ -667,7 +671,7 @@ export function generate(bot, m, ps, problem, expired, raid = raidRedeploymentUi
   const originMap = Object.values(m.stage.tiles ?? {}).some((t) => t.special === 'infection');
   const shift = originMap && !hasHeal ? 0.12 : 0;
   let total = 0, ranged = 0;
-  for (const spawn of m.wave.spawns) {
+  for (const spawn of wave.spawns) {
     const enemy = ps.gd.enemy(spawn.enemyKey);
     const n = spawn.count ?? 1;
     total += n;
@@ -703,8 +707,9 @@ export function generate(bot, m, ps, problem, expired, raid = raidRedeploymentUi
   if (special.length) variants.splice(2, 0, ...special);
   const candidates = [];
   const seen = new Set();
-  const forward = ranged > 0;
+  const forward = ranged > 0 && !(problem.boss && side === 'blue');
   for (const variant of variants) {
+    if (side && variant.side !== side) continue;
     if (expired()) break;
     if (variant.formation === 'junction' && candidates.some((row) => row.formation === 'merge')) continue;
     const target = forward

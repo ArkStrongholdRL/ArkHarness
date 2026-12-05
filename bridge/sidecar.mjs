@@ -33,7 +33,7 @@ import { createInterface } from 'node:readline';
 import { previewFromKinds } from './preview.mjs';
 import { killChance } from './bounty.mjs';
 import { chooseNormalLayout } from './normal_layout.mjs';
-import { chooseLiveBoss9 } from './leader_rule_layout.mjs';
+import { chooseLiveLeaderLayout } from './leader_rule_layout.mjs';
 import { chooseNormalRuleLayout, hardSafeProjectedBoard, normalRuleBot, NORMAL_RULE_VERSION } from './normal_rule_layout.mjs';
 import { applyLiveNormalEnemyScale } from './live_normal_enemy_scale.mjs';
 import { applyLiveBossHp } from './live_boss_hp.mjs';
@@ -240,7 +240,8 @@ function applyOps(ps, ops) {
 
 /** Run one request's legacy steps on a built shadow. */
 export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
-  if (op === 'leaderBoss9') return chooseLiveBoss9(E, m, ps, req);
+  if (op === 'leaderLayout' || op === 'leaderBoss9')
+    return chooseLiveLeaderLayout(E, m, ps, req, op === 'leaderBoss9');
   if (op === 'validateSummon') {
     const { uid, ownerUid, to: [row, col], dir } = req;
     const loc = ps.find(uid);

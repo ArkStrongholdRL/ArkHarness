@@ -35,17 +35,22 @@ def scheduled_rack_slot(track: Track, band_id: str, current_round: int) -> tuple
 
 def prep_read_plan(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,
                    deploy_count: int | None, *, force: bool = False) -> dict[str, str]:
+    return prep_read_details(track, band_id, current_round, tracked_round, deploy_count, force=force)[0]
+
+
+def prep_read_details(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,
+                      deploy_count: int | None, *, force: bool = False) -> tuple[dict[str, str], int]:
     """Plan reads from the previous known roster and deterministic round schedule."""
     if force or tracked_round not in (current_round - 1, current_round) or not track.gd.band(band_id):
         reason = "requested or uncertain holdings" if force else "initial calibration"
-        return dict.fromkeys(AREAS, reason)
+        return dict.fromkeys(AREAS, reason), 0
     board = {tuple(map(int, key.split(","))): piece for key, piece in track.board.items()
              if piece.kind == "chess"}
     reads = {}
     if deploy_count != len(board):
         reads["board"] = "deployment count changed"
     if tracked_round == current_round:
-        return reads
+        return reads, 0
     gd = track.gd
 
     grants = 0
@@ -109,7 +114,7 @@ def prep_read_plan(track: Track, band_id: str | None, current_round: int, tracke
     all_chess = list(board.values()) + [p for p in track.hand + track.temp if p and p.kind == "chess"]
     if any(b.get("key") == "char_chess_transformation_equip"
            for piece in all_chess for item in piece.items for b in (gd.item(item.id) or {}).get("buffs", [])):
-        return dict.fromkeys(AREAS, "post-battle transformation")
+        return dict.fromkeys(AREAS, "post-battle transformation"), 0
 
     copies = Counter(gd.base_id_of(p.id) for p in all_chess if not gd.is_golden(p.id))
     if grants:
@@ -129,4 +134,4 @@ def prep_read_plan(track: Track, band_id: str | None, current_round: int, tracke
         reads.setdefault("hand", "tracked overflow can refill the bench")
     if any(piece.kind == "item" for piece in overflow):
         reads["temp"] = "tracked overflow can refill the rack"
-    return reads
+    return reads, grants
