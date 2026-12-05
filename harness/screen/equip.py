@@ -39,6 +39,7 @@ class EquipRecognition(CustomRecognition):
         self.expected_round = expected_round
         self.stage = stage
         self.highlight_roi = None
+        self.hand_second_highlight_roi = None
         self.expanded_hand_highlight_roi = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -50,6 +51,11 @@ class EquipRecognition(CustomRecognition):
             if frame.hit("Equip.TargetHighlight", roi=self.highlight_roi):
                 return None
             return (0, 0, 1, 1)
+        if kind == "handHighlight":
+            if any(frame.hit("Equip.TargetHighlight", roi=roi)
+                   for roi in (self.highlight_roi, self.hand_second_highlight_roi)):
+                return (0, 0, 1, 1)
+            return None
         if kind == "expandedHandHighlight":
             if (self.expanded_hand_highlight_roi is not None and frame.hit("Shop.Expanded")
                     and frame.hit("Equip.TargetHighlight", roi=self.expanded_hand_highlight_roi)):
@@ -200,8 +206,14 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     if expanded_hand_target is not None:
         ex, ey = expanded_hand_target
         hx, hy, hw, hh = equipment["expandedHandHighlightROI"]
+        second_x, second_y = equipment["handSecondHighlightOffset"]
+        recognition.highlight_roi = highlight_roi
+        recognition.hand_second_highlight_roi = [tx + x + second_x, ty + y + second_y, width, height]
         recognition.expanded_hand_highlight_roi = [ex + hx, ey + hy, hw, hh]
         override["Equip.Hover"]["next"] = ["Equip.Drop", "Equip.HoverExpandedHand"]
+        override["Equip.Drop"] = {"all_of": ["Equip.ItemName", "Equip.DragHint", {
+            "recognition": "Custom", "custom_recognition": "ArkEquip", "custom_recognition_param": "handHighlight"
+        }]}
         override["Equip.HoverExpandedHand"] = {"target": [ex, ey]}
         override["Equip.DropExpandedHand"] = {"next": [terminal]}
     if tracked:
@@ -216,7 +228,7 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     elif entry == "Equip.Destroy":
         override["Equip.Lift"]["next"] = ["Equip.DestroyHover"]
     if opens_choice and not tracked:
-        override["Equip.Drop"] = {"next": [terminal]}
+        override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
         job = run_task(tasker, entry, override)
     before = completed_data(job.nodes, "Equip.Pick")

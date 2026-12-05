@@ -66,6 +66,7 @@
     },
     "liftOffset": [5, 54],
     "targetHighlightROI": [-51, -133, 57, 57],
+    "handSecondHighlightOffset": [58, 0],
     "expandedHandHighlightROI": [-51, -108, 57, 57]
   }
 }

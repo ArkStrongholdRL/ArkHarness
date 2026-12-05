@@ -327,7 +327,9 @@ class Live:
         """Check the real device and available prerequisites with zero input."""
         snapshot = self.flow("observe")
         result = {"screen": snapshot, "supportedRegulation": [20, 20] if self.beta else [10, 20],
-                  "engine": {key: self.engine_info[key] for key in ("version", "normalRehearsal", "normalLayout")},
+                  "engine": {key: self.engine_info[key] for key in (
+                      "version", "normalRehearsal", "normalLayout", "enginePath", "dataPack", "botSha256", "directModel"
+                  ) if key in self.engine_info},
                   "screenCatalog": str(self.catalog_dir),
                   "shopPortraitTemplates": sum(map(len, self.reader.shop_portrait_ids.values())),
                   "leaderLayout": {"giant": "boss9", "mobile": "blue-gate"},
@@ -2107,9 +2109,11 @@ class Live:
         elif r.get("normalLayout") is not None:
             normal = dict(r["normalLayout"])
             placements = normal.pop("board", None)
+            direct = normal.get("source") == "direct-student"
             adopted = False
             if placements is not None:
                 candidate = {"board": placements}
+                preflight_started = time.perf_counter()
                 try:
                     plan_layout(self.track, state, candidate, calibrated_layout_tiles(board))
                 except ValueError as error:
@@ -2117,6 +2121,15 @@ class Live:
                 else:
                     result = candidate
                     adopted = True
+                if direct:
+                    normal["preflightMs"] = round((time.perf_counter() - preflight_started) * 1000, 1)
+            if direct and not adopted:
+                normal["attemptedSource"] = "direct-student"
+                normal["executionSource"] = "sidecar" if normal["fallbackAllowed"] else "aborted"
+                normal.setdefault("executionFallback", normal.get("reason"))
+                normal["rejectedLayout"] = placements
+                normal["observedHoldings"] = snapshot_holdings(self.track)
+                normal["projectedHoldings"] = {key: r[key] for key in ("board", "hand", "temp")}
             receipts["normalLayout"] = normal
             self.log({"screen": "preparation", "round": rnd, "decision": "normal layout", "result": normal})
             if not adopted and normal.get("fallbackAllowed") is False:
@@ -2133,6 +2146,7 @@ class Live:
             self.state.layout_step = None
             self.save()
 
+        layout_started = time.perf_counter()
         with device_action(self.state, self.save, "layout"):
             self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
                                         "holdings": snapshot_holdings(self.track)}
@@ -2140,6 +2154,8 @@ class Live:
                                                 operator_names={p["uid"]: self.name(p["id"]) for p in final},
                                                 before_step=remember_step, on_step=commit_step)
             self.state.layout_before = None
+        if receipts.get("normalLayout", {}).get("model"):
+            receipts["normalLayout"]["executionMs"] = round((time.perf_counter() - layout_started) * 1000, 1)
         for operation in r["ops"]:
             if operation["op"] == "equip":
                 try:
@@ -2297,6 +2313,7 @@ class Live:
 
     def run(self, games: int | None):
         done = 0
+        loop = getattr(self.a, "loop", False)
         if self.a.start == "resume" and self.resume_doc is not None:
             self.resume(self.resume_doc)
         while games is None or done < games:
@@ -2321,6 +2338,8 @@ class Live:
                         return 0
                 elif screen == "equipmentReward":
                     self.finish_command_reward(pending, self.state.round)
+                elif loop and screen in {"gameHome", "entrance"} and not self.state.reconnecting:
+                    self.new_match()
                 elif screen == "entrance" and not self.state.reconnecting:
                     raise Stop("At the event entrance. Start a new match with --new.")
                 elif screen in ("disconnect", "title", "gameHome", "entrance"):
@@ -2373,7 +2392,7 @@ class Live:
                         done += 1
                         self._match_start_owed = True
                     if games is None or done < games:
-                        self.new_match(restart=True)
+                        self.new_match(restart=not loop)
                 else:
                     raise Unsupported(f"screen {screen}")
             except Retry as e:
@@ -2422,6 +2441,8 @@ def validate_live_settings(options):
     elif any(not isinstance(entry, str) or not entry.strip()
              for pair in options.holding_ids.items() for entry in pair):
         error = "holding_ids must map slot strings to ID strings"
+    elif getattr(options, "loop", False) and options.mode != "auto":
+        error = "loop requires auto mode"
     elif options.probe and (options.mode != "observe" or options.start != "current"
                             or options.inspect_panels or options.once or options.holding_ids
                             or options.rescan_holdings):
@@ -2445,10 +2466,13 @@ def main(live_type=None):
                        help="resume from the latest saved match")
     modes.add_argument("--restart", dest="start", action="store_const", const="restart",
                        help="return to the event entrance and start a new match")
+    parser.add_argument("--loop", action="store_true",
+                        help="keep starting new matches after settlement until stopped (auto mode)")
     parser.set_defaults(start="current")
     launch = parser.parse_args()
     a = settings("live")
     a.start = launch.start
+    a.loop = launch.loop
     validate_live_settings(a)
     if not a.overrides:
         live_type = Live
@@ -2473,7 +2497,9 @@ def main(live_type=None):
             live.hud = Hud()
         if a.start in {"new", "restart"}:
             live.new_match(restart=a.start == "restart")
-        sys.exit(live.run(a.games))
+        sys.exit(live.run(None if a.loop else a.games))
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
     except Stop as error:
         print(f"STOP: {error}", file=sys.stderr)
         raise SystemExit(2) from error

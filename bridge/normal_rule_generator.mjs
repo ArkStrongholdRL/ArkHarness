@@ -1,7 +1,7 @@
 const DIRECTIONS = ['RIGHT', 'UP', 'DOWN', 'LEFT'];
 const WIDTH = 14;
 const RAID_LANDING_DISTANCE = 2;
-const SHELL_ENEMIES = new Set(['enemy_1112_emppnt', 'enemy_1112_emppnt_2']);
+export const SHELL_ENEMIES = new Set(['enemy_1112_emppnt', 'enemy_1112_emppnt_2']);
 const coords = (key) => key.split(',').map(Number);
 const gap = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -312,13 +312,13 @@ function needsGuard(unit, opt) {
   return !unit.block && (fixedHealer(unit) || fixedBackline(unit, opt));
 }
 
-function exposureViolations(watch, picks) {
+function exposureViolations(watch, picks, support = true) {
   const ranged = picks.filter(({ unit }) => unit.attacker && unit.ground && !unit.block && !unit.mobile);
   const defenders = picks.filter(({ unit }) => unit.block > 0);
-  if (!defenders.length) return [];
+  if (support && !defenders.length) return [];
   const protectedAt = watch.paths.map((_, i) => Math.min(Infinity, ...defenders.flatMap(({ opt }) => {
     const k = watch.indices(opt.tile)[i];
-    return k >= 0 && (!ranged.length || ranged.some(({ opt: support }) => support.cover.has(opt.tile))) ? [k] : [];
+    return k >= 0 && (!support || !ranged.length || ranged.some(({ opt: rear }) => rear.cover.has(opt.tile))) ? [k] : [];
   })));
   return picks.filter(({ unit, opt }) => needsGuard(unit, opt)).flatMap(({ unit, opt }) =>
     watch.indices(opt.tile).flatMap((contact, lane) =>
@@ -327,7 +327,7 @@ function exposureViolations(watch, picks) {
         : []));
 }
 
-export function unprotectedBackline(bot, m, ps, problem, plan, raid = raidRedeploymentUids(bot, m, ps, problem)) {
+export function unprotectedBackline(bot, m, ps, problem, plan, raid = raidRedeploymentUids(bot, m, ps, problem), support = true) {
   if (!problem?.model?.routes?.length) return [];
   const watch = groundWatch(problem.model.routes);
   const picks = problem.pieces.flatMap((p) => {
@@ -340,10 +340,10 @@ export function unprotectedBackline(bot, m, ps, problem, plan, raid = raidRedepl
     const attacker = !!(p.dps > 0 && !p.heal && (p.ground || p.air));
     return [{ unit: fixedRole({ ...p, attacker }, raid), opt: { tile, cover, high } }];
   });
-  return exposureViolations(watch, picks);
+  return exposureViolations(watch, picks, support);
 }
 
-function legalPlacements(m, ps, problem) {
+export function legalPlacements(m, ps, problem) {
   const tokens = [...ps.board].filter(([, piece]) => piece.kind === 'token');
   const chosen = new Map(problem.chosen.map((piece) => [piece.uid, piece]));
   return new Map(problem.pieces.map((unit) => {

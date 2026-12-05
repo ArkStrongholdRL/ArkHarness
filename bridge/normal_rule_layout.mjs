@@ -1,4 +1,4 @@
-import { airFacingAlternatives, frontlineDeployment, generate, normalThreats, placedLayerComponents, raidRedeploymentUids, safeNormalTile, unprotectedBackline } from './normal_rule_generator.mjs';
+import { airFacingAlternatives, frontlineDeployment, generate, legalPlacements, normalThreats, placedLayerComponents, raidRedeploymentUids, safeNormalTile, unprotectedBackline } from './normal_rule_generator.mjs';
 
 export const NORMAL_RULE_VERSION = 'red-blue-growth-v8';
 const BUDGET_MS = 2500;
@@ -190,23 +190,67 @@ export function hardSafeProjectedBoard(bot, m, ps, problem = bot.xPlaceProblemFo
   return placed === capacity && unprotectedBackline(bot, m, ps, problem, board, raid).length === 0;
 }
 
-export function chooseNormalRuleLayout(bot, m, ps, calibratedTiles) {
+export function chooseNormalRuleLayout(bot, m, ps, calibratedTiles, direct) {
   const cap = process.env.ARK_PLACE_CAP;
   process.env.ARK_PLACE_CAP = 'ps';
-  try { return choose(bot, m, ps, calibratedTiles); }
+  try { return choose(bot, m, ps, calibratedTiles, direct); }
   finally {
     if (cap === undefined) delete process.env.ARK_PLACE_CAP;
     else process.env.ARK_PLACE_CAP = cap;
   }
 }
 
-function choose(bot, m, ps, calibratedTiles) {
+function safeDirectPlan(bot, m, ps, input, board, raid) {
+  if (!input?.pieces.length || !Array.isArray(board) || board.length !== input.pieces.length) return null;
+  const placements = legalPlacements(m, ps, input);
+  const plan = new bot.LayoutPlan();
+  const occupied = new Set();
+  for (const row of board) {
+    if (!row || !Array.isArray(row.to) || row.to.length !== 2 || !row.to.every(Number.isInteger)) return null;
+    const { uid, dir } = row;
+    const tile = row.to.join(',');
+    if (plan.has(uid) || occupied.has(tile)
+      || !placements.get(uid)?.some((option) => option.tile === tile && option.dir === dir)) return null;
+    plan.set(uid, tile);
+    plan.dirs.set(uid, dir);
+    occupied.add(tile);
+  }
+  const fielded = [...ps.board.values()].filter(({ kind }) => kind === 'chess');
+  if (fielded.length !== plan.size || !fielded.every(({ uid }) => plan.has(uid))) return null;
+  const projected = bot.normalTrainingPlacement(m, ps, input.chosen).board(plan);
+  if (!projected || projected.size !== ps.board.size) return null;
+  const { placed, capacity } = frontlineDeployment(bot, m, ps, input, plan, raid);
+  return placed === capacity && unprotectedBackline(bot, m, ps, input, plan, raid, false).length === 0 ? plan : null;
+}
+
+function choose(bot, m, ps, calibratedTiles, direct) {
   const started = performance.now();
   const elapsed = () => performance.now() - started;
   const expired = () => elapsed() >= BUDGET_MS;
   const problem = bot.xPlaceProblemForTraining(m, ps);
   const input = calibratedProblem(problem, calibratedTiles);
   const raid = raidRedeploymentUids(bot, m, ps, input);
+  if (direct) {
+    const fallbackAllowed = !!(input && safeDirectPlan(bot, m, ps, input,
+      input.pieces.map(({ uid, key, dir }) => ({ uid, to: key && coords(key), dir })), raid));
+    const report = { source: 'direct-student', version: NORMAL_RULE_VERSION, model: direct.model,
+      completed: 0, fallbackAllowed, ...(raid.size ? { raidRedeployUids: [...raid] } : {}) };
+    try {
+      const candidate = input?.pieces.length ? direct.choose(bot, m, ps, input) : null;
+      const board = Array.isArray(candidate) ? candidate : candidate?.board;
+      const plan = safeDirectPlan(bot, m, ps, input, board, raid);
+      if (plan) {
+        report.board = [...plan].map(([uid, tile]) => ({ uid, to: coords(tile), dir: plan.dirOf(uid) }));
+        if (candidate.redBlueFocus) report.redBlueFocus = candidate.redBlueFocus;
+        if (candidate.engagementMode) report.engagementMode = candidate.engagementMode;
+      } else {
+        report.reason = candidate?.fallback ?? 'No executable direct layout on calibrated tiles';
+      }
+    } catch (error) {
+      report.reason = error.message;
+    }
+    return { ...report, ms: Math.round(elapsed()) };
+  }
   const fallbackAllowed = hardSafeProjectedBoard(bot, m, ps, input, undefined, raid);
   const report = { source: 'sidecar', version: NORMAL_RULE_VERSION, budgetMs: BUDGET_MS, fallbackAllowed,
     ...(raid.size ? { raidRedeployUids: [...raid] } : {}),

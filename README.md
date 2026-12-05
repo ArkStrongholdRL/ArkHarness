@@ -32,12 +32,12 @@ uv run --with onnx python tools/build_digit_ocr.py
 
 ## 启动
 
-这个 worktree 的 `live.policy` 指向 `upper-10020798.pt`，目标是 V3_1_1 的规程 20。`paths.newsim_engine` 指向 `codex/regulation-dec02-playable` 引擎（已用 `58867c6` 验证）。首次运行用 `& ../../.venv/Scripts/python.exe -B -m harness.catalog` 生成模型目录。导出时会校验两个训练词表哈希，实机识别和 Node 侧车也从该引擎读取 V3_1_1 数据。
+运行 V3_1_1 规程 20 时，在 `live.policy` 填写与 V3_1_1 匹配的上层权重，在 `paths.newsim_engine` 填写对应的引擎目录，再运行 `python -m harness.catalog` 导出目录。导出时会校验两个训练词表哈希，实机识别和 Node 侧车也从该引擎读取 V3_1_1 数据。
 
-默认以 `auto` 模式运行。从该 worktree 启动可复用主工作区的 Python 环境。
+默认以 `auto` 模式运行。
 
 ```powershell
-& ../../.venv/Scripts/python.exe -B -m harness.live
+& ./.venv/Scripts/python.exe -B -m harness.live
 ```
 
 从卫戍协议入口开新局时，加 `--new`。只检查设备和模型时，在 `config.yaml` 中设 `live.mode: observe`、`live.probe: true`。装备决策日志包含两段动作的编号、物品 UID、目标 UID 和执行回执。
@@ -69,10 +69,15 @@ $run = '.\.venv\Scripts\python.exe'
 | 自动开新局 | `--new` | `mode: auto`、`probe: false` |
 | 自动续跑 | `--resume` | `mode: auto`、`probe: false` |
 | 返回入口再开新局 | `--restart` | `mode: auto`、`probe: false` |
+| 循环挂卫戍协议 | `--loop` | `mode: auto`、`probe: false` |
 
-`paths.models` 指定新局候补权重和首领布阵模型的目录。这个 worktree 复用主工作区的 `E:/ArkHarness/models`。`live.policy` 为空时，续档沿用存档模型，新局优先从该目录加载 `P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。只读探测会报告首领模型缺件、商店模板数量、屏幕目录和侧车预演能力。将 `live.overrides` 设为 `false` 可切回基础规则。日志位于 `logs/live/`。
+`--loop` 从游戏主界面或卫戍协议入口开局，每次结算后自动开下一局。中途接管已保存的对局用 `--resume --loop`。按 `Ctrl+C` 停止。执行校验失败仍按现有重试和中止规则处理。
 
-实机以 `mode: auto` 运行且启用 `normal_layout: true` 时，普通回合使用 `red-blue-growth-v1`。布阵器只在已校准的格子上生成阵型，通过战斗预演比较漏怪和盟约层数。提案、采用或回退原因记录在 `logs/live/<game>/decisions.jsonl` 的 `normal layout` 条目里。如果提案无法执行且备用阵型违反地图规则，程序会在点击准备就绪前停止。
+`paths.models` 指定新局候补权重的目录。`live.policy` 为空时，续档沿用存档模型，新局优先从该目录加载 `P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。只读探测会报告商店模板数量、屏幕目录和侧车预演能力。日志位于 `logs/live/`。
+
+实机以 `mode: auto` 运行且启用 `normal_layout: true` 时，普通回合使用校准格位和战斗预演选阵。提案和回退原因记录在 `logs/live/<game>/decisions.jsonl` 的 `normal layout` 条目里。如果提案无法执行且备用阵型违反地图规则，程序会在点击准备就绪前停止。
+
+实验性的零预演直出需要另外准备 V3_1_1 引擎、匹配权重和 `rollout.mjs` 及其依赖。引擎须导出 `xPlaceProblemForTraining` 和 `normalTrainingPlacement`。用 `ARK_DIRECT_ROLLOUT_MODEL` 指定权重绝对路径，用 `ARK_DIRECT_ROLLOUT_MODULE` 指定模块路径。Sidecar 在启动时校验模型哈希和引擎版本，实验档仅用于普通回合。
 
 将 `live.save_battle_layout` 设为 `true` 后，每回合点击准备就绪前会把跟踪器里的最终站位、朝向和装备写到同一日志的 `starting battle` 条目，字段名为 `battleLayout`。
 

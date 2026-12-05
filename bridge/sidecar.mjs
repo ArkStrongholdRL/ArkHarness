@@ -26,9 +26,10 @@
 // (bridge/preview.mjs). P7's training conditions: solo mode_single_20, botRehearsal 0, natPlan 'order' advisor plan.
 //
 //   node bridge/sidecar.mjs [engine-root]
-import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isAbsolute, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { previewFromKinds } from './preview.mjs';
 import { killChance } from './bounty.mjs';
@@ -41,6 +42,35 @@ import { retreatPlans } from './retreat_layout.mjs';
 import { cannonBlastTiles, cannonCoverPlan } from './salt_cannon_layout.mjs';
 
 const NAT_ORDER = ['ursusShip', 'lethaniaShip'];
+const DIRECT_VERSION = 'act3autochess@V3_1_1';
+const TRAINING_REHEARSAL = ['rehearse', 'xRehearseForTraining', 'rehearseCandidatesForTraining'];
+const DIRECT_MODEL_HASHES = new Set([
+  '2c913022bc519e7e26646395d1bcec0eda0daf741bdcadcb5af66d31dc508018',
+  '20bdb1eb5651bceaab7396aa31e04b7146300808e4652e1c2d700ef4c1c1d8b6',
+]);
+
+const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+async function loadDirect(data, bot) {
+  const modelPath = process.env.ARK_DIRECT_ROLLOUT_MODEL;
+  if (!modelPath) {
+    if (process.env.ARK_ASSERT_ZERO_REHEARSAL === '1') throw new Error('Zero-rehearsal assertion requires a direct rollout model');
+    return null;
+  }
+  if (!isAbsolute(modelPath)) throw new Error('ARK_DIRECT_ROLLOUT_MODEL must be an absolute path');
+  const hash = sha256(modelPath);
+  if (!DIRECT_MODEL_HASHES.has(hash)) throw new Error(`Unrecognized direct rollout model SHA-256: ${hash}`);
+  if (data.config.version?.id !== DIRECT_VERSION || typeof bot.normalTrainingPlacement !== 'function'
+    || typeof bot.xPlaceProblemForTraining !== 'function') {
+    throw new Error(`Direct rollout requires ${DIRECT_VERSION} with the training placement exports`);
+  }
+  process.env.ARK_HARNESS_ROOT ??= resolve(fileURLToPath(new URL('..', import.meta.url)));
+  const modulePath = resolve(process.env.ARK_DIRECT_ROLLOUT_MODULE ??
+    resolve(process.env.ARK_HARNESS_ROOT, 'integrations/spenv_act3/boss9_distill/direct/rollout.mjs'));
+  const { chooseDirectNormal } = await import(pathToFileURL(modulePath).href);
+  if (typeof chooseDirectNormal !== 'function') throw new Error('Direct rollout module lacks chooseDirectNormal');
+  return { choose: chooseDirectNormal, model: { path: modelPath, sha256: hash, module: modulePath } };
+}
 
 function isUpperEquipment(item) {
   if (item?.itemType !== 'EQUIP') return false;
@@ -57,7 +87,7 @@ export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
     process.argv.push('--version', process.env.ARK_ENGINE_VERSION || 'act3autochess@V3_1');
   }
   await imp('tools/versions/runtime.mjs');
-  const [{ Match }, { VirtualScheduler }, { getData }, { defineBotStrategy }, bot, waves, { computeBonds, pieceBonds }, pool] = await Promise.all([
+  const [{ Match }, { VirtualScheduler }, { getData, versionDataDir }, { defineBotStrategy }, bot, waves, { computeBonds, pieceBonds }, pool] = await Promise.all([
     imp('server/match/Match.js'), imp('server/match/scheduler.js'), imp('server/data.js'), imp('server/match/botStrategyContract.js'),
     imp('server/match/bot.js'), imp('server/match/waves.js'), imp('server/match/bondsMeta.js'), imp('server/match/pool.js')]);
   const data = getData({ log: { warn() {}, error() {}, info() {} } });
@@ -68,7 +98,10 @@ export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
   const tables = JSON.parse(readFileSync(new URL('../data/wave_tables.json', import.meta.url)));
   const { resolveProfile } = await imp('server/sim/professions.js');
   const ruleBot = normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds);
-  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, board, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ };
+  const direct = await loadDirect(data, ruleBot);
+  const enginePath = resolve(root);
+  const dataPack = versionDataDir?.(data.config.version?.id) ?? null;
+  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, direct, enginePath, dataPack, board, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ };
 }
 
 function soloMode(E, id = 'mode_single_20') {
@@ -240,6 +273,41 @@ function applyOps(ps, ops) {
 
 /** Run one request's legacy steps on a built shadow. */
 export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
+  const direct = op === 'end' && req.normalLayout && m.wave && E.direct;
+  if (!direct) return runStepsForOp(E, m, ps, enemyCalibration, op, req);
+  if (req.normalLayout.forceRightIds?.length) throw new Error('Direct normal layout does not support forceRightIds');
+  const budget = m.botRehearsal;
+  const guarded = new Map();
+  let attempted;
+  const reject = (method) => () => {
+    attempted = method;
+    throw new Error(`Zero-rehearsal violation: ${method}`);
+  };
+  m.botRehearsal = 0;
+  try {
+    for (const method of ['newBattle', 'delegateRehearsal', 'poolRehearsal']) {
+      if (typeof m[method] !== 'function') continue;
+      guarded.set(method, Object.getOwnPropertyDescriptor(m, method));
+      m[method] = reject(method);
+    }
+    const ruleBot = { ...E.ruleBot };
+    for (const method of TRAINING_REHEARSAL) {
+      if (typeof ruleBot[method] === 'function') ruleBot[method] = reject(method);
+    }
+    const result = runStepsForOp({ ...E, ruleBot }, m, ps, enemyCalibration, op, req, direct);
+    if (attempted) throw new Error(`Zero-rehearsal violation: ${attempted}`);
+    if (result.normalLayout) result.normalLayout.rehearsalCalls = 0;
+    return result;
+  } finally {
+    for (const [method, descriptor] of guarded) {
+      if (descriptor) Object.defineProperty(m, method, descriptor);
+      else delete m[method];
+    }
+    m.botRehearsal = budget;
+  }
+}
+
+function runStepsForOp(E, m, ps, enemyCalibration, op, req, direct) {
   if (op === 'leaderLayout' || op === 'leaderBoss9')
     return chooseLiveLeaderLayout(E, m, ps, req, op === 'leaderBoss9');
   if (op === 'validateSummon') {
@@ -272,7 +340,7 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
   };
   const liveBoard = req.normalLayout && new Map([...ps.board].map(([tile, piece]) =>
     [piece.uid, { tile, dir: piece.dir ?? 'RIGHT' }]));
-  const engineRehearsal = op === 'end' && req.normalLayout && m.wave
+  const engineRehearsal = !direct && op === 'end' && req.normalLayout && m.wave
     && typeof bot.xPlaceProblemForTraining !== 'function';
   const cannonTiles = engineRehearsal ? cannonBlastTiles(m, E.board) : new Set();
   const cannonField = cannonTiles.size > 0;
@@ -393,10 +461,10 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
       try {
         result.normalLayout = req.normalLayout.forceRightIds?.length
           ? chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ, liveBoard)
-          : chooseNormalRuleLayout(E.ruleBot, m, ps, req.normalLayout.calibratedTiles);
+          : chooseNormalRuleLayout(E.ruleBot, m, ps, req.normalLayout.calibratedTiles, direct);
       } catch (error) {
         result.normalLayout = { source: 'sidecar', version: NORMAL_RULE_VERSION, reason: error.message,
-          fallbackAllowed: hardSafeProjectedBoard(E.ruleBot, m, ps, undefined, req.normalLayout.calibratedTiles) };
+          fallbackAllowed: !direct && hardSafeProjectedBoard(E.ruleBot, m, ps, undefined, req.normalLayout.calibratedTiles) };
       }
       if (enemyCalibration) result.normalLayout.enemyCalibration = enemyCalibration;
     }
@@ -428,10 +496,13 @@ async function main() {
     try { req = JSON.parse(line); } catch (e) { out({ id: null, ok: false, error: `bad JSON: ${e.message}` }); continue; }
     try {
       if (req.op === 'capabilities') {
-        const normalRehearsal = typeof E.bot.xPlaceProblemForTraining === 'function' ? 'harness'
-          : (typeof E.bot.rehearse === 'function' ? 'engine' : null);
+        const normalRehearsal = E.direct ? null
+          : (typeof E.bot.xPlaceProblemForTraining === 'function' ? 'harness'
+            : typeof E.bot.rehearse === 'function' ? 'engine' : null);
         out({ id: req.id, ok: true, version: E.data.config.version?.id ?? null, normalRehearsal,
-          normalLayout: NORMAL_RULE_VERSION });
+          normalLayout: NORMAL_RULE_VERSION, enginePath: E.enginePath, dataPack: E.dataPack,
+          botSha256: sha256(resolve(E.enginePath, 'server/match/bot.js')),
+          ...(E.direct ? { directModel: E.direct.model } : {}) });
         continue;
       }
       if (req.op === 'preview') {
@@ -471,18 +542,20 @@ async function main() {
         opts.rng = E.createRng(rngState === 0 ? (-0x6d2b79f5) >>> 0 : rngState);
         if (rngState === 0) opts.rng();
       }
-      if (req.op === 'end' && req.normalLayout) {
+      if (req.op === 'end' && req.normalLayout && !E.direct) {
         opts.applyEnemyScale = (gd, round) => applyLiveNormalEnemyScale(gd, round, {
           ppo20: req.state?.config?.upperEquipPolicy === true,
           newsim: E.data.config.version?.id === 'act3autochess@V3_1_1',
         });
       }
       const sh = buildShadow(E, req.state, opts);
-      const before = sh.m.rngBots.state();
-      const r = runOp(E, sh, req.op, req);
-      const after = sh.m.rngBots.state();
-      try { sh.m.dispose(); } catch { /* */ }
-      out({ id: req.id, ...r, rngState: before, rngStateAfter: after, ms: Math.round(performance.now() - t0) });
+      try {
+        const before = sh.m.rngBots.state();
+        const r = runOp(E, sh, req.op, req);
+        out({ id: req.id, ...r, rngState: before, rngStateAfter: sh.m.rngBots.state(), ms: Math.round(performance.now() - t0) });
+      } finally {
+        try { sh.m.dispose(); } catch { /* */ }
+      }
     } catch (e) {
       out({ id: req.id ?? null, ok: false, error: String(e?.message || e).slice(0, 500) });
     }
