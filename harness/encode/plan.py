@@ -9,12 +9,14 @@ import numpy as np
 from ..catalog import GameData
 
 NAT_PLAN = {"assign": "order", "order": ["ursusShip", "lethaniaShip"], "bonus": 0, "sec": 0, "phiCount": 0, "phiLayers": 0}
+SECONDARY_BONDS = {"ursusShip": ("swiftShip", "arcaneShip"), "lethaniaShip": ("arcaneShip", "preciShip")}
 
 
 class Plan:
-    def __init__(self, gd: GameData, bond_ids_sorted: list, order=tuple(NAT_PLAN["order"])):
+    def __init__(self, gd: GameData, bond_ids_sorted: list, order=tuple(NAT_PLAN["order"]), *, pair=False):
         self.gd = gd
         self.order = list(order)
+        self.pair = pair
         self.bond_ids = bond_ids_sorted  # encoder vocab order (sorted ids): the plan block's one-hot index
         self.index = {b: i for i, b in enumerate(bond_ids_sorted)}
         self.width = 1 + 2 * len(bond_ids_sorted) + 6
@@ -51,7 +53,10 @@ class Plan:
         disabled = M.get("disabledBonds") or []
         pl = [b for b in self.gd.bond_ids if (self.gd.bond(b) or {}).get("isCore")
               and (not self.gd.regulation_bond_draw or self.playable(b, disabled))]
-        return {"P": next((b for b in self.order if b in pl), None), "S": None}
+        primary = next((b for b in self.order if b in pl), None)
+        off = set(disabled) | self.gd.mode_inactive_bonds
+        secondary = next((b for b in SECONDARY_BONDS.get(primary, ()) if b not in off), None) if self.pair else None
+        return {"P": primary, "S": secondary}
 
     def obs(self, s: dict, plan=None) -> np.ndarray:
         out = np.zeros(self.width, np.float32)

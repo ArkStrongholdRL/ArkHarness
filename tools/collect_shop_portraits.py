@@ -2,23 +2,35 @@
 
 import json
 
+import numpy as np
+from maa.pipeline import JTemplateMatch
+from PIL import Image
+
 from harness.live import Live, main
-from harness.screen.read import CATALOG, ROOT, SHOP_PORTRAITS
-from tools.audit_shop_portraits import audit_templates, shop_cards
+from harness.screen.capture import session
+from harness.screen.native import OfflineController
+from harness.screen.read import ROOT
 
 
 class Collector(Live):
     def __init__(self, args):
         if args.mode != "auto":
             raise ValueError("Collection requires auto mode")
-        self.pool = shop_cards(CATALOG)
-        if len(self.pool) != 202:
-            raise ValueError(f"Expected 202 ordinary shop IDs, catalog has {len(self.pool)}")
         self.present = -1
         super().__init__(args)
+        self.pool = {
+            key: row for rows in self.reader.shop_catalog.values() for key, row in rows.items()
+            if row.get("tier") in range(1, 7)
+            and (row.get("visible") and not (row.get("isDiy") or row.get("isHidden"))
+                 or row.get("itemType") == "EQUIP" and not (row.get("hideInShop") or row.get("shopExcluded")))
+        }
+
+    def templates(self):
+        return {key: path for group in self.reader.shop_portrait_ids.values() for key, path in group.items()
+                if key in self.pool}
 
     def missing_templates(self):
-        return self.pool.keys() - {path.stem for path in SHOP_PORTRAITS.glob("*.png")}
+        return self.pool.keys() - self.templates().keys()
 
     def opening_bond_choice(self, screen, highlighted):
         default = super().opening_bond_choice(screen, highlighted)
@@ -37,7 +49,25 @@ class Collector(Live):
         return {"group": index, "bond": bond, "disabledBonds": choices[index]}
 
     def report_coverage(self, *, verify=False):
-        report = audit_templates(self.pool, verify=verify)
+        templates = self.templates()
+        missing = self.pool.keys() - templates.keys()
+        report = {"present": len(templates), "total": len(self.pool),
+                  "missing": {key: self.pool[key]["name"] for key in sorted(missing)}}
+        if verify:
+            controller = OfflineController(np.zeros((720, 1280, 3), dtype=np.uint8))
+            tasker = session(controller=controller, log_dir=ROOT / "debug/mfw-shop-portrait-audit").tasker
+            failed = []
+            for key, template in sorted(templates.items()):
+                try:
+                    with Image.open(ROOT / "resource/image" / template) as source:
+                        image = np.asarray(source.convert("RGB"))[:, :, ::-1].copy()
+                    config = JTemplateMatch(template=[template], threshold=[0.99])
+                    result = tasker.post_recognition("TemplateMatch", config, image).wait().get()
+                except (OSError, ValueError):
+                    result = None
+                if not (result and result.nodes and result.nodes[0].recognition and result.nodes[0].recognition.hit):
+                    failed.append(key)
+            report.update(loaded=len(templates) - len(failed), loadFailed=failed)
         path = ROOT / "debug/shop-portrait-audit.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         pending = path.with_suffix(".tmp")

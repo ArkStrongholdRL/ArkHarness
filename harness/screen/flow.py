@@ -270,6 +270,18 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     with task_recognition(tasker, "ArkNavigation", recognition, ready_action=ready_action):
         job = run_task(tasker, entry, override)
         steps = job.nodes
+        if (recognition.action == "inspect-enemies" and not job.finished(terminal)
+                and any(node.name in {"ArkOpenEnemyPreview", "ArkOpenEnemyPreviewForScroll"}
+                        and node.action and node.action.success for node in steps)):
+            recovery = run_task(tasker, "ArkRecoverEnemyPreview")
+            if recovery.finished(terminal):
+                confirm = run_task(tasker, "ArkObserve")
+                recognition.collect_results(confirm.nodes)
+                if (confirm.finished("ArkSnapshot") and recognition.snapshot is not None
+                        and recognition.snapshot["screen"] == "preparation"
+                        and recognition.snapshot["round"] == recognition.expected_round):
+                    reached = next((node.name for node in reversed(steps) if node.completed), entry)
+                    raise RuntimeError(f"Enemy preview read stopped at {reached}; returned to preparation")
     recognition.collect_results(steps)
     last = job.last
     recognition.steps = job.names

@@ -134,12 +134,22 @@ class Frame:
         # Both lie on the same 80-pixel grid, whose start can shift with the screen layout.
         names = [row.box[0] + row.box[2] // 2 for row in self.rows("Screen.BondNameRow")
                  if row.score >= MIN_NAME_SCORE and 2 <= len(re.sub(r"\s+", "", row.text)) <= 6]
-        ring = self.node("Leader.BondRing" if leader else "Screen.BondRing")
+        ring_node = "Leader.BondRing" if leader else "Screen.BondRing"
+        ring = self.node(ring_node)
         rings = [item.box[0] + 27 for item in ring.filtered_results] if ring and ring.hit else []
+        pitch = 80
+        if not rings and names:
+            # Inactive rings can miss the normal template cutoff; accept weaker matches only as a regular strip.
+            weak = self.node(ring_node, threshold=[0.65, 0.65])
+            weak_centers = [item.box[0] + 27 for item in weak.filtered_results] if weak and weak.hit else []
+            groups = [[x for x in weak_centers if abs(x - anchor - pitch * round((x - anchor) / pitch)) <= 3]
+                      for anchor in weak_centers]
+            supported = max(groups, key=len, default=[])
+            if len(set(supported)) >= 2 and any(abs(x - name) <= 28 for x in supported for name in names):
+                rings = supported
         anchors = rings or names
         if not anchors:
             return []
-        pitch = 80
         first = anchors[0]
         origin = round(median(x - pitch * round((x - first) / pitch) for x in anchors))
         centers = {origin + pitch * round((x - origin) / pitch) for x in rings + names}
@@ -152,6 +162,15 @@ class Frame:
         if not rows or rows[0].score < 0.90:
             checked = self.text(node, roi=[box[0] + 12, 97, 36, 21], roi_offset=[0, 0, 0, 0],
                                 min_score=MIN_NUMBER_SCORE)
+            # A bright ring can intrude on both wide crops. Confirm the
+            # number in two centered crops that exclude the sides of the ring.
+            if not checked or checked != layers:
+                tight = self.text(node, roi=[box[0] + 18, 99, 20, 15],
+                                  roi_offset=[0, 0, 0, 0], min_score=MIN_NUMBER_SCORE)
+                confirmed = self.text(node, roi=[box[0] + 16, 100, 24, 14],
+                                      roi_offset=[0, 0, 0, 0], min_score=MIN_NUMBER_SCORE)
+                if tight and tight == confirmed:
+                    return tight
             if checked != layers:
                 LOG.warning("Unverified bond layers: name=%r x=%d first=%r second=%r",
                             name, box[0] + 27, layers, checked)

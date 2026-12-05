@@ -11,7 +11,7 @@ from maa.tasker import Tasker
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import CATALOG, Reader, chess_identity, integer, screen_integer
+from .read import CATALOG, Reader, chess_identity, screen_integer
 from .slot_scan import empty_slot_row, empty_slots
 
 
@@ -47,8 +47,8 @@ class HandRecognition(CustomRecognition):
         if details:
             return None
         hud = {
-            "round": integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)"),
-            "funds": integer(frame.text("Screen.Funds")),
+            "round": screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)"),
+            "funds": screen_integer(frame, "Screen.Funds"),
             "remaining": screen_integer(frame, "Screen.DeployCollapsed"),
             "stageId": self.reader.stage_hint or frame.stage_id(),
         }

@@ -22,6 +22,7 @@ __pycache__/
 .venv/
 node_modules/
 data/catalog.json
+data/catalog-newsim.json
 logs/
 wiztree-c-scan.csv
 debug/
@@ -59,16 +60,15 @@ desktop.ini
 *.tmp
 *.bak
 *.csv
-!tools/fixtures/**/*.csv
 tmp/
 
 # Tests and fixtures (not published)
-/test/
-tools/test_*.py
-tools/fixtures/
+/test/test_*.py
+/test/fixtures/
+/test/bonds_truth.mjs
+/test/bench_*.py
 
 # Benchmarks and one-off debug / recovery scripts (not published)
-tools/bench_*.py
 tools/dbg_*.py
 tools/finish_facing.py
 
@@ -81,6 +81,5 @@ tools/*_dump.mjs
 tools/dump_*.mjs
 tools/dry_prep_chain.py
 tools/paired.py
-tools/bonds_truth.mjs
 promo/
 ups_replay/

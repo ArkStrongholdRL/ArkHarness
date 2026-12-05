@@ -74,7 +74,7 @@ class Vocab:
     data_id: str
 
 
-def build_vocab(gd: GameData) -> Vocab:
+def build_vocab(gd: GameData, band_count: int = BANDS, *, v8: bool = False) -> Vocab:
     raw = gd.raw
     pieces = sorted({gd.base_id_of(i) for i in raw.get("chess", {})})
     items = sorted(raw.get("items", {}))
@@ -83,21 +83,23 @@ def build_vocab(gd: GameData) -> Vocab:
     for i, k in enumerate(pieces + items + tokens):
         piece[k] = i + 1  # a repeated key keeps its first position and takes the later code (JS Map semantics)
     enemy = {k: i + 1 for i, k in enumerate(sorted(raw.get("enemies", {})))}
-    band_list = sorted(raw.get("bands", {}))[:BANDS]
+    band_list = sorted(raw.get("bands", {}))[:band_count]
     band = {k: i + 1 for i, k in enumerate(band_list)}
     bond_ids = sorted(raw.get("bonds", {}))
     boss = {k: i + 1 for i, k in enumerate(sorted(raw.get("bosses", {})))}
     bond = {k: i for i, k in enumerate(bond_ids)}
     payload = [gd.default_version, list(piece), list(enemy), list(band), bond_ids, list(boss), "obs3"]
+    if v8:
+        payload.append("v8")
     h = hashlib.sha256(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
     return Vocab(piece, enemy, band, band_list, bond, boss, bond_ids, h, f"{gd.default_version}-{h}")
 
 
-def layout(vocab: Vocab) -> dict:
+def layout(vocab: Vocab, band_count: int = BANDS) -> dict:
     nb = len(vocab.bond_ids)
     blocks = [("global", 1, G), ("shop", SHOP, FS), ("owned", OWNED, FP), ("bonds", nb, FB), ("enemies", ENEMIES, FE),
               ("rewards", REWARDS, FR), ("personal", PERSONAL, FK), ("cards", CARDS, FC), ("mates", MATES, FM),
-              ("extra", 1, FX), ("mateBonds", MATES, 1 + 2 * nb + 3), ("bands", BANDS, FBD + nb)]
+              ("extra", 1, FX), ("mateBonds", MATES, 1 + 2 * nb + 3), ("bands", band_count, FBD + nb)]
     out, off = {}, 0
     for name, n, w in blocks:
         out[name] = (off, n, w)
@@ -133,12 +135,12 @@ class Ctx:
 
 
 class Encoder:
-    def __init__(self, gd: GameData):
+    def __init__(self, gd: GameData, band_count: int = BANDS, *, v8: bool = False):
         self.gd = gd
-        self.vocab = build_vocab(gd)
-        lay = layout(self.vocab)
+        self.vocab = build_vocab(gd, band_count, v8=v8)
+        lay = layout(self.vocab, band_count)
         self.dim, self.blocks = lay["dim"], lay["blocks"]
-        self.A = NUM_ACTIONS
+        self.A = ACT["BAND"] + band_count
         self.max_actions = MAX_PREP_ACTIONS
 
     def piece_code(self, i) -> int:

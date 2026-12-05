@@ -53,12 +53,29 @@
     "color_filter": "OCR.GoldText"
   },
   "Screen.FundsZero": {
+    "recognition": "Or",
+    "any_of": ["Screen.FundsZeroStandard", "Screen.FundsZeroTight"]
+  },
+  "Screen.FundsZeroStandard": {
     "recognition": "And",
     "all_of": [
       {"recognition": "OCR", "roi": [1185, 514, 33, 27], "only_rec": true,
        "expected": "^0$", "model": "digits", "color_filter": "OCR.GoldText", "threshold": 0.50},
       {"recognition": "OCR", "roi": [1189, 517, 20, 21], "only_rec": true,
        "expected": "^0$", "model": "digits", "threshold": 0.80}
+    ]
+  },
+  "Screen.FundsZeroTight": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "OCR", "roi": [1188, 517, 22, 22], "only_rec": true,
+       "expected": "^0$", "model": "digits", "threshold": 0.80},
+      {"recognition": "Or", "any_of": [
+        {"recognition": "OCR", "roi": [1185, 514, 33, 27], "only_rec": true,
+         "expected": "^0$", "model": "digits", "color_filter": "OCR.GoldText", "threshold": 0.30},
+        {"recognition": "OCR", "roi": [1187, 515, 25, 25], "only_rec": true,
+         "expected": "^0$", "model": "digits", "color_filter": "OCR.GoldText", "threshold": 0.80}
+      ]}
     ]
   }
 }

@@ -14,7 +14,7 @@ import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .capture import OCR_RESOURCE, add_session_args, session
 from .native import MIN_NAME_SCORE, Frame, completed_data
@@ -27,9 +27,13 @@ ENTRIES = {
     "observe": ("Commander.Observe", "Commander.ReadPage"),
     "preview": ("Commander.Preview", "Commander.PreviewOpened"),
     "confirm": ("Commander.Confirm", "Lifecycle.Squad"),
+    "confirmKnown": ("Commander.Confirm", "Lifecycle.Squad"),
+    "selectTemplate": ("Commander.Preview", "Lifecycle.Squad"),
     "scroll": ("Commander.Scroll", "Commander.ReadPage"),
 }
 PORTRAIT_RADIUS = 40
+PORTRAIT_BADGE_SIZE = 30
+PORTRAIT_SEARCH = 20
 GRID_PITCH = 140
 MAX_GRID_PAGES = 9
 
@@ -60,13 +64,15 @@ def visible_grid_rows(image, columns):
 
 class CommanderRecognition(CustomRecognition):
     def __init__(self, layouts: dict, slot: tuple[int, int] | None = None, *,
-                 templates: dict[str, str] | None = None, capture_portrait: bool = False, names: Collection[str] = ()):
+                 templates: dict[str, str] | None = None, capture_portrait: bool = False,
+                 names: Collection[str] = (), skip_slot_name: bool = False):
         super().__init__()
         self.layouts = layouts
         self.slot = slot
         self.templates = templates or {}
         self.capture_portrait = capture_portrait
         self.names = names
+        self.skip_slot_name = skip_slot_name
 
     def grid(self, frame: Frame, has_confirm: bool) -> dict | None:
         detail = frame.hit("Commander.GridWithDetail")
@@ -83,22 +89,20 @@ class CommanderRecognition(CustomRecognition):
 
     def match_portraits(self, frame: Frame, grid: dict) -> dict:
         columns, rows = grid["columns"], grid["rows"]
-        tolerance = 20
-        padding = PORTRAIT_RADIUS + tolerance
-        roi = [columns[0] - padding, rows[0] - padding,
-               columns[-1] - columns[0] + 2 * padding, rows[-1] - rows[0] + 2 * padding]
-        roi[3] = min(roi[3], frame.image.shape[0] - roi[1])
+        padding = PORTRAIT_RADIUS + PORTRAIT_SEARCH
+        left, top = max(0, columns[0] - padding), max(0, rows[0] - padding)
+        height, width = frame.image.shape[:2]
+        roi = [left, top, min(width, columns[-1] + padding) - left, min(height, rows[-1] + padding) - top]
         matched = {}
         for name, template in self.templates.items():
             result = frame.node("Commander.Portrait", template=template, roi=roi)
             slots = set()
             for match in result.filtered_results if result is not None else ():
-                x, y, width, height = match.box
-                cx, cy = x + width / 2, y + height / 2
-                column = next((i for i, center in enumerate(columns, 1) if abs(cx - center) <= tolerance), None)
-                row = next((i for i, center in enumerate(rows, 1) if abs(cy - center) <= tolerance), None)
-                if row is not None and column is not None:
-                    slots.add((row, column))
+                x, y, w, h = match.box
+                col = next((i for i, cx in enumerate(columns, 1) if abs(cx - x - w / 2) <= PORTRAIT_SEARCH), None)
+                row = next((i for i, cy in enumerate(rows, 1) if abs(cy - y - h / 2) <= PORTRAIT_SEARCH), None)
+                if row is not None and col is not None:
+                    slots.add((row, col))
             if len(slots) == 1:
                 matched[name] = slots.pop()
         return matched
@@ -109,7 +113,8 @@ class CommanderRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         has_confirm = frame.hit("Commander.ConfirmText")
-        observed = clean(frame.text("Commander.SelectedName", min_score=MIN_NAME_SCORE)) if has_confirm else ""
+        read_name = has_confirm and not (kind == "slot" and self.skip_slot_name)
+        observed = clean(frame.text("Commander.SelectedName", min_score=MIN_NAME_SCORE)) if read_name else ""
         name = match_name(observed, self.names) if self.names else observed
         if kind == "snapshot":
             result = {"snapshot": {"screen": "strategySelection", "commander": name or None,
@@ -174,6 +179,11 @@ def run_pipeline(tasker: Tasker, action: str, recognition: CommanderRecognition,
     if quick_probe:
         override["Commander.Preview"] = {"timeout": 1000}
         override["Commander.ClickSlot"] = {"pre_delay": 0, "timeout": 1200}
+    if action in {"confirmKnown", "selectTemplate"}:
+        override["Commander.ConfirmExpected"] = {"all_of": ["Lifecycle.Strategy", "Commander.ConfirmText"]}
+    if action == "selectTemplate":
+        override["Commander.Preview"] = {"timeout": 6500}
+        override["Commander.ClickSlot"] = {"next": ["Commander.ConfirmExpected"], "pre_delay": 0}
     with task_recognition(tasker, "ArkCommander", recognition):
         job = run_task(tasker, entry, override)
     nodes = job.nodes
@@ -186,7 +196,7 @@ def run_pipeline(tasker: Tasker, action: str, recognition: CommanderRecognition,
         if any(node.name == "Commander.SwipeList" and node.action is not None for node in nodes):
             raise RuntimeError("Commander list was scrolled; the selection page was not read")
         raise RuntimeError("Commander page, slot, or expected name did not match; no input was sent")
-    if action == "confirm":
+    if action in {"confirm", "confirmKnown", "selectTemplate"}:
         return {"commander": expected_name, "after": "squadSelection"}
     result = completed_data(nodes, terminal)
     if result is None:
@@ -216,6 +226,33 @@ def portrait_template(name: str) -> str:
     return f"commander/{sha256(name.encode()).hexdigest()}.png"
 
 
+def load_masked_templates(tasker: Tasker, image_dir: Path, names: tuple[str, ...]) -> dict[str, str]:
+    cache = image_dir / "commander-masked"
+    templates = {}
+    for name in names:
+        source = image_dir / portrait_template(name)
+        if not source.is_file():
+            continue
+        target = cache / f"commander-mask{PORTRAIT_BADGE_SIZE}-{source.name}"
+        if not target.is_file() or source.stat().st_mtime_ns > target.stat().st_mtime_ns:
+            with Image.open(source) as original:
+                size = 2 * PORTRAIT_RADIUS
+                if original.size != (size, size):
+                    continue
+                masked = original.convert("RGB")
+            ImageDraw.Draw(masked).rectangle(
+                (size - PORTRAIT_BADGE_SIZE, 0, size - 1, PORTRAIT_BADGE_SIZE - 1), fill=(0, 255, 0))
+            cache.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=cache) as directory:
+                pending = Path(directory) / target.name
+                masked.save(pending)
+                pending.replace(target)
+        templates[name] = target.name
+    if templates and not tasker.resource.post_image(cache).wait().succeeded:
+        raise RuntimeError(f"Could not load masked commander templates from {cache}")
+    return templates
+
+
 def scroll_page(tasker, recognition, observed, *, to_top=False):
     thumb = observed.get("scrollThumb")
     if not thumb:
@@ -241,8 +278,7 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
 
     image_dir = resource_path / "image"
     ordered = tuple(dict.fromkeys((name, *fallback_names)))
-    templates = {choice: portrait_template(choice) for choice in ordered}
-    cached = {choice: path for choice, path in templates.items() if (image_dir / path).is_file()}
+    cached = load_masked_templates(tasker, image_dir, ordered)
     names = index_names(read_json(catalog / "bands.json"))
     probe = CommanderRecognition(layouts, templates=cached, names=names)
     observed = run_pipeline(tasker, "observe", probe)
@@ -250,7 +286,7 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
     captured = []
     current = observed.get("exactName")
     if current in ordered:
-        return {**run(tasker, "confirm", layouts, expected_name=current), "scanned": scanned,
+        return {**run_pipeline(tasker, "confirmKnown", probe, current), "scanned": scanned,
                 "matchedBy": "currentPreview", "requested": name}
     for _ in range(MAX_GRID_PAGES):
         thumb = observed.get("scrollThumb")
@@ -268,28 +304,19 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
             break
         seen_pages.add(position)
         matched = observed.get("matchedSlots", {})
-        visited = set()
         for choice in ordered:
             if choice not in matched:
                 continue
             slot = tuple(matched[choice])
-            try:
-                detail = run_pipeline(tasker, "preview", CommanderRecognition(layouts, slot, names=names),
-                                      quick_probe=True)
-            except RuntimeError:
-                continue
-            visited.add(slot)
             scanned.append({"page": page, "row": slot[0], "column": slot[1],
-                            "name": detail["snapshot"]["commander"]})
-            if detail.get("exactName") == choice:
-                return {**run(tasker, "confirm", layouts, expected_name=choice), "scanned": scanned,
-                        "matchedBy": "template", "requested": name}
+                            "name": choice})
+            match = CommanderRecognition(layouts, slot, skip_slot_name=True)
+            result = run_pipeline(tasker, "selectTemplate", match, choice)
+            return {**result, "scanned": scanned, "matchedBy": "template", "requested": name}
 
         rows = observed.get("visibleRows", len(layouts["gridWithDetail"]["rows"]))
         for row in range(1, rows + 1):
             for column in range(1, len(layouts["gridWithDetail"]["columns"]) + 1):
-                if (row, column) in visited:
-                    continue
                 recognition = CommanderRecognition(layouts, (row, column), capture_portrait=True, names=names)
                 try:
                     detail = run_pipeline(tasker, "preview", recognition, quick_probe=True)
@@ -302,7 +329,7 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
                     if not path.is_file() and save_portrait(path, detail.get("portrait")):
                         captured.append(exact)
                 if exact in ordered:
-                    result = run(tasker, "confirm", layouts, expected_name=actual)
+                    result = run_pipeline(tasker, "confirmKnown", recognition, actual)
                     return {**result, "scanned": scanned, "matchedBy": "grid", "requested": name,
                             "templatesCached": captured}
         observed = run_pipeline(tasker, "observe", probe)
@@ -317,7 +344,7 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=(*(name for name in ENTRIES if name != "scroll"), "select"))
+    parser.add_argument("action", choices=("observe", "preview", "confirm", "select"))
     parser.add_argument("--slot", nargs=2, type=int, metavar=("ROW", "COLUMN"))
     parser.add_argument("--name", help="Exact displayed commander name for select or confirm")
     add_session_args(parser)
