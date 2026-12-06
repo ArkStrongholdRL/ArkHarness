@@ -46,12 +46,13 @@ class Policy:
 
     @torch.no_grad()
     def act(self, obs: np.ndarray, mask: np.ndarray, *, capture: list[np.ndarray] | None = None) -> np.ndarray:
-        """Return greedy actions, optionally appending the logits from the same forward pass."""
+        """Return greedy actions, optionally appending logits and value from the same forward pass."""
         o = torch.from_numpy(np.ascontiguousarray(obs, np.float32).reshape(-1, self.dim))
         m = torch.from_numpy(np.ascontiguousarray(mask, np.uint8).reshape(-1, self.actions).astype(bool))
-        logits, _ = self.net(o, m)
+        logits, value = self.net(o, m)
         if capture is not None:
             capture.append(logits.numpy())
+            capture.append(value.numpy())
         return logits.argmax(1).numpy()
 
     def timing(self, n: int = 200) -> float:
