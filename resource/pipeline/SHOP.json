@@ -28,9 +28,8 @@
   },
   "Shop.SwitchView": {
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "switch",
-    "action": "Click", "pre_delay": 200, "post_delay": 0,
-    "post_wait_freezes": {"target": [1095, 625, 180, 88], "time": 150, "rate_limit": 50, "threshold": 0.99, "timeout": 650},
-    "max_hit": 1, "next": ["Shop.ViewVerified"], "timeout": 3500
+    "action": "Click", "pre_delay": 0, "post_delay": 0,
+    "max_hit": 1, "next": ["Shop.ViewVerified"], "rate_limit": 100, "timeout": 3500
   },
   "Shop.ViewVerified": {
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "verify"

@@ -1,4 +1,4 @@
-// node tools/replay_boss.mjs logs/live/game12 14 [seed]
+// node test/replay_boss.mjs logs/live/game12 14 [seed]
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildShadow, loadEngine } from '../bridge/sidecar.mjs';
@@ -7,7 +7,7 @@ const [, , directory, roundArg, seedArg = '1'] = process.argv;
 const round = Number(roundArg);
 const seed = Number(seedArg);
 if (!directory || !Number.isInteger(round) || round < 1 || !Number.isInteger(seed)) {
-  throw new Error('Usage: node tools/replay_boss.mjs <game-log-dir> <round> [seed]');
+  throw new Error('Usage: node test/replay_boss.mjs <game-log-dir> <round> [seed]');
 }
 
 const rows = readFileSync(resolve(directory, 'decisions.jsonl'), 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line));
@@ -40,7 +40,7 @@ if (!captured) {
 }
 
 const engine = await loadEngine(process.env.ARK_ENGINE);
-const { m, ps } = buildShadow(engine, state, { seed });
+const { m, ps, bossCalibration } = buildShadow(engine, state, { seed });
 if (![m.gd.bossRound, m.gd.hiddenRound].includes(round)) throw new Error('The requested round is not a boss round');
 const hidden = round === m.gd.hiddenRound;
 const template = m.bossWaves[0].wave.templateId;
@@ -59,7 +59,8 @@ try {
     source: captured ? 'opening-state' : 'historical-layout', seed,
     bossMaxHp: m.bossPool.maxHp, outcome: cleared ? 'cleared' : 'failed',
     killGameSeconds: cleared ? result.time : null, endGameSeconds: result.time,
-    remainingBossHp: m.bossPool.hp, endTargetLife: m.teamLp,
+    remainingBossHp: m.bossPool.hp, remainingBossHpFraction: m.bossPool.hp / m.bossPool.maxHp,
+    bossCalibration, endTargetLife: m.teamLp,
     leaks: result.perPlayer[ps.playerId]?.leaked?.length ?? null,
   }));
 } finally {

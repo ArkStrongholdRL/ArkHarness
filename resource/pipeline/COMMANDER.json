@@ -70,8 +70,9 @@
   },
   "Commander.Portrait": {
     "recognition": "TemplateMatch",
-    "template": "commander",
-    "threshold": 0.91,
+    "template": "commander-masked",
+    "green_mask": true,
+    "threshold": 0.88,
     "order_by": "Score"
   },
   "Commander.SelectedName": {

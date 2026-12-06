@@ -14,7 +14,7 @@ from .capture import add_session_args, session
 from .deploy import FACING_MARKERS, deployment_tiles, matches_facing, read_board, tile_point
 from .native import Frame, completed_data
 from .session import RunResult, run as run_task, task_recognition
-from .read import CATALOG, ROOT, Reader, chess_identity, integer, screen_integer
+from .read import CATALOG, ROOT, Reader, chess_identity, screen_integer
 
 
 class BoardReadRecognition(CustomRecognition):
@@ -61,7 +61,7 @@ class BoardReadRecognition(CustomRecognition):
         if frame.scene() != "preparation" or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
             return None
         kind = json.loads(argv.custom_recognition_param)
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
         if self.field != "normal" and self.leader_round != current_round:
             mode = self.reader.read_mode(frame)
             if not mode or current_round is None or current_round not in (mode.get("bossRound"), mode.get("hiddenRound")):
@@ -75,7 +75,7 @@ class BoardReadRecognition(CustomRecognition):
             return hit if details else None
         hud = (
             current_round,
-            integer(frame.text("Screen.Funds")),
+            screen_integer(frame, "Screen.Funds"),
             screen_integer(frame, "Screen.DeployCollapsed"),
         )
         if None in hud or (self.hud is not None and hud != self.hud):
@@ -150,7 +150,8 @@ class BoardReadRecognition(CustomRecognition):
             if self.allow_missing and self.tile is not None:
                 # The prosthesis has a board sprite but tapping it opens no details.
                 x, y = self.points[self.tile]
-                if frame.hit("BoardRead.MonstrProsthesis", roi=[x - 20, y - 36, 48, 60]):
+                if (frame.hit("BoardRead.MonstrProsthesis", roi=[x - 20, y - 36, 48, 60])
+                        or frame.hit("BoardRead.MonstrProsthesisTip", roi=[x - 10, y - 47, 24, 48])):
                     token = MONSTR_PROSTHESIS
                     return self.AnalyzeResult(hit, {"kind": "token", "name": "重构体", "id": token,
                                                     "baseId": token, "candidateIds": [token]})
@@ -166,9 +167,13 @@ class BoardReadRecognition(CustomRecognition):
         return None
 
 
+_ALLOW_EMPTY_INSPECTION = {
+    "BoardRead.Pick": {"next": ["BoardRead.ReadDetails", "BoardRead.Empty"], "post_delay": 600},
+}
+
+
 def require_terminal(tasker: Tasker, entry: str, terminal: str, *, allow_empty: bool = False) -> RunResult:
-    override = {"BoardRead.Pick": {"next": ["BoardRead.ReadDetails", "BoardRead.Empty"], "post_delay": 600}} if allow_empty else {}
-    job = run_task(tasker, entry, override or None)
+    job = run_task(tasker, entry, _ALLOW_EMPTY_INSPECTION if allow_empty else None)
     terminals = (terminal, "BoardRead.Empty") if allow_empty else (terminal,)
     if not job.finished(*terminals):
         raise RuntimeError(f"MFW did not verify {terminal} for {entry}")
@@ -190,7 +195,7 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
             tiles = sorted(tiles, key=lambda tile: tile not in marked)
         for tile in tiles:
             recognition.tile = tile
-            job = run_task(tasker, "BoardRead.Inspect")
+            job = run_task(tasker, "BoardRead.Inspect", _ALLOW_EMPTY_INSPECTION)
             if not job.finished("BoardRead.Closed"):
                 if "BoardRead.ReadDetails" in job.names:
                     raise RuntimeError("MFW did not verify BoardRead.Closed for BoardRead.Inspect")
@@ -214,7 +219,6 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
     recognition.hud = hud
     observed = {}
     with task_recognition(tasker, "ArkBoardRead", recognition):
-        survivor = None
         if merged_id is not None and len(tiles) > 1:
             job = run_task(tasker, "BoardRead.MergeCandidates")
             hints = completed_data(job.nodes, "BoardRead.MergeMarkers")
@@ -226,7 +230,7 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
             job = require_terminal(tasker, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=True)
             identity = completed_data(job.nodes, job.last)
             observed[tile] = None if not include_devices and identity and identity.get("kind") == "device" else identity
-            if tile == survivor and identity and identity.get("id") == merged_id:
+            if merged_id is not None and identity and identity.get("id") == merged_id:
                 break
     return observed
 

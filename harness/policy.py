@@ -11,6 +11,8 @@ import numpy as np
 import torch
 
 from .config import settings
+from .encode.ppo20_contract import PPO20_DATA_IDS, validate_checkpoint_spec
+from .encode.ppo20_model import PPO20Net
 
 _paths = settings("paths")
 ENGINE = _paths.engine
@@ -28,20 +30,28 @@ def _model_module():
 class Policy:
     def __init__(self, ckpt: Path = CKPT, threads: int = 4):
         torch.set_num_threads(threads)
-        self.net, ck = _model_module().load(str(ckpt), "cpu")
+        checkpoint = torch.load(ckpt, map_location="cpu", weights_only=False)
+        self.spec = checkpoint["spec"]
+        data_id = self.spec.get("dataId")
+        if data_id in PPO20_DATA_IDS:
+            validate_checkpoint_spec(self.spec)
+            self.net = PPO20Net(self.spec, checkpoint["state"])
+        elif data_id == DATA_ID:
+            self.net, _ = _model_module().load(str(ckpt), "cpu")
+        else:
+            raise ValueError(f"Unsupported checkpoint dataId {data_id!r}")
         self.checkpoint = ckpt
         self.net.eval()
-        self.spec = self.net.spec
-        if self.spec.get("dataId") != DATA_ID:
-            raise ValueError(f"checkpoint dataId {self.spec.get('dataId')} != {DATA_ID}")
         self.dim, self.actions = self.spec["dim"], self.spec["actions"]
 
     @torch.no_grad()
-    def act(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        """obs (B, 2570) float32, mask (B, 100) -> greedy actions (B,) int."""
+    def act(self, obs: np.ndarray, mask: np.ndarray, *, capture: list[np.ndarray] | None = None) -> np.ndarray:
+        """Return greedy actions, optionally appending the logits from the same forward pass."""
         o = torch.from_numpy(np.ascontiguousarray(obs, np.float32).reshape(-1, self.dim))
         m = torch.from_numpy(np.ascontiguousarray(mask, np.uint8).reshape(-1, self.actions).astype(bool))
         logits, _ = self.net(o, m)
+        if capture is not None:
+            capture.append(logits.numpy())
         return logits.argmax(1).numpy()
 
     def timing(self, n: int = 200) -> float:

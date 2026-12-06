@@ -16,7 +16,7 @@
 //   in   {"ops":[...], "pos":{uid: {area, idx} | {area:'board', row, col}}}   ops as bridge/sidecar.mjs returns them
 //   out  {"t":"done","results":[{seed, win, survivalRound, lp}...], "stats":{...}}
 //
-//   node tools/sim_server.mjs <engine-root> --seed 9200000 --matches 50 [--envs 8] [--rebuild] [--legacy-off]
+//   node test/sim_server.mjs <engine-root> --seed 9200000 --matches 50 [--envs 8] [--rebuild] [--legacy-off]
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { readFileSync, readSync, writeSync } from 'node:fs';

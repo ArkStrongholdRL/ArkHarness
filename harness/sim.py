@@ -1,4 +1,4 @@
-"""B6 / B7 offline loop: the engine plays solo:ABYSS@20 matches (tools/sim_server.mjs) and Python makes every decision.
+"""B6 / B7 offline loop: the engine plays solo:ABYSS@20 matches (test/sim_server.mjs) and Python makes every decision.
 
 Observation sources (sim.obs):
   env   the env's own obs/mask (P7 as trained): W_ref
@@ -49,7 +49,7 @@ class Driver:
         # B7 ablations: holdings read from the engine at every decision instead of the tracker; the layout's tie-breaks
         # drawn from the engine's own rngBots stream instead of the sidecar's
         self.truth_holdings, self.engine_rng = truth_holdings, engine_rng
-        self.rebuild = rebuild  # info mode: the preview is rebuilt from the screen's kinds (tools/sim_server.mjs --rebuild)
+        self.rebuild = rebuild  # info mode: the preview is rebuilt from the screen's kinds (test/sim_server.mjs --rebuild)
         self.legacy_off = legacy_off
         self.mode = mode
         self.kc = kc  # 'live' (bridge/bounty.mjs from the screen) or 'engine' (the env's own value): info mode only
@@ -265,7 +265,7 @@ class Driver:
 
     def run_chunk(self, seed: int, matches: int, envs: int = 8):
         blank = [f for f in PREVIEW_FIELDS if f"enemies.{f}" in self.zeroed]
-        p = subprocess.Popen(["node", str(ROOT / "tools/sim_server.mjs"), str(ENGINE), "--seed", str(seed),
+        p = subprocess.Popen(["node", str(ROOT / "test/sim_server.mjs"), str(ENGINE), "--seed", str(seed),
                               "--matches", str(matches), "--envs", str(envs), "--blank", ",".join(blank)]
                              + (["--rebuild"] if self.rebuild else []) + (["--legacy-off"] if self.legacy_off else []) + self.extra,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
