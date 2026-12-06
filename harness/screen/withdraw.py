@@ -12,7 +12,7 @@ from .capture import add_session_args, session
 from .deploy import has_facing_marker, read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, integer, read_json, screen_integer
+from .read import ROOT, clean, read_json, screen_integer
 
 
 class WithdrawNotSent(RuntimeError):
@@ -48,8 +48,8 @@ class WithdrawRecognition(CustomRecognition):
                 return (0, 0, 1, 1)
             self.reason = "The operator name was not verified in the expected hand slot"
             return None
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
-        funds = integer(frame.text("Screen.Funds"))
+        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
         remaining = None if self.summon else screen_integer(frame, "Screen.DeployCollapsed")
         if current_round is None or funds is None:
             self.reason = "The round or balance could not be read"

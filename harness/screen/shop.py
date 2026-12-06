@@ -13,11 +13,10 @@ from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import (
-    CATALOG, ROOT, SHOP_PORTRAITS, Reader, clean, expanded_shop_level, read_json, screen_integer,
+    CATALOG, ROOT, Reader, clean, expanded_shop_level, read_json, screen_integer,
     screen_recognition, shop_frozen,
     shop_confirm_box, shop_refresh_price, shop_reward_choices, shop_reward_phase, shop_upgrade_center, shop_upgrade_price,
 )
-from .shop_portraits import save_portraits
 
 
 CONTROLS = {"refresh": "Shop.RefreshText", "level": "Shop.LevelText", "freeze": "Shop.FreezeText"}
@@ -59,17 +58,16 @@ class ShopViewRecognition(CustomRecognition):
             return (0, 0, 1, 1) if frame.scene() == "preparation" else None
         if kind not in {"switch", "verify"}:
             return None
-        expanded = frame.hit("Shop.Expanded")
-        expected_view = self.expanded if kind == "verify" else not self.expanded
-        if expanded != expected_view:
+        expanded = self.expanded if kind == "verify" else not self.expanded
+        label = "Shop.CollapseText" if expanded else "Shop.ExpandText"
+        buttons = frame.rows(label)
+        if len(buttons) != 1 or (not expanded and frame.hit("Shop.Expanded")):
             return None
         if not frame.hit("ArkRestText") or frame.scene() != "preparation" or frame.hit("Shop.DismissibleDetails"):
             return None
-        label = "Shop.CollapseText" if expanded else "Shop.ExpandText"
-        buttons = frame.rows(label)
         current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")
-        if current_round is None or funds is None or len(buttons) != 1:
+        if current_round is None or funds is None:
             return None
         state = {"round": current_round, "funds": funds, "expanded": expanded}
         if kind == "switch":
@@ -452,7 +450,7 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
         info = result["receipt"]
         if observed := result.get("observation"):
             if portraits := observed.get("portraits"):
-                save_portraits(SHOP_PORTRAITS, portraits)
+                reader.save_shop_portraits(portraits)
             info = {**info, "shopObservation": observed["state"]}
         return info
     if any(node.name in CONTROL_CLICKS and node.action is not None for node in nodes):

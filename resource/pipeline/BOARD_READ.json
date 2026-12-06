@@ -88,5 +88,8 @@
   },
   "BoardRead.MonstrProsthesis": {
     "recognition": "TemplateMatch", "template": "monstr-prosthesis.png", "threshold": 0.88
+  },
+  "BoardRead.MonstrProsthesisTip": {
+    "recognition": "TemplateMatch", "template": "monstr-prosthesis-tip.png", "threshold": 0.90
   }
 }

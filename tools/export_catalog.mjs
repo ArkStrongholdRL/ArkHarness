@@ -3,24 +3,38 @@
 // order matters (gd.bondIds, gd.bandIds()) and the mode constants are exported as the engine computes them.
 // Local only (gitignored): it is the official catalogue.
 //
-//   node tools/export_catalog.mjs [engine-root]   (default E:/ArkHarness-engine/sp-label)
+//   node tools/export_catalog.mjs [engine-root] [--version act3autochess@V3_1_1]
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const root = resolve(process.argv[2] || process.env.ARK_ENGINE || 'E:/ArkHarness-engine/sp-label');
 const imp = (p) => import(pathToFileURL(`${root}/${p}`).href);
-await imp('tools/rl/act3.mjs');
+const version = process.argv.indexOf('--version');
+if (version < 0) process.argv.push('--version', process.env.ARK_ENGINE_VERSION || 'act3autochess@V3_1');
+await imp('tools/versions/runtime.mjs');
 const { getData } = await imp('server/data.js');
 const { GameData } = await imp('server/match/gamedata.js');
 const { DEFAULT_VERSION } = await imp('shared/versions.js');
-const { buildVocab } = await imp('tools/rl/spec.mjs');
 
 const data = getData({ log: { warn() {}, error() {}, info() {} } });
 const modeId = 'mode_single_20';
 const gd = new GameData(data, modeId);
 const raw = Object.fromEntries(Object.entries(data).filter(([k]) => k !== 'backups'));
-const vocab = buildVocab(gd, 3);
+const newsim = data.config.version?.id === 'act3autochess@V3_1_1';
+const keys = (table) => Object.keys(raw[table] || {}).sort();
+const pieces = [...new Set(keys('chess').map((id) => gd.baseIdOf(id)))].sort();
+const pieceKeys = [...new Set([...pieces, ...keys('items'), ...keys('tokens')])];
+const vocab = [DEFAULT_VERSION, pieceKeys, keys('enemies'), keys('bands').slice(0, newsim ? 61 : 40),
+  keys('bonds'), keys('bosses'), 'obs3'];
+const hash = (payload) => createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 12);
+const vocabHash = hash(vocab);
+const dataId = `${DEFAULT_VERSION}-${vocabHash}`;
+const upperDataId = `${DEFAULT_VERSION}-${hash([...vocab, 'v8'])}`;
+if (newsim && (dataId !== 'act2autochess-d87e59f85a0b' || upperDataId !== 'act2autochess-5a8178dd043f')) {
+  throw new Error(`V3_1_1 vocab mismatch: ${dataId}, ${upperDataId}`);
+}
 const out = {
   defaultVersion: DEFAULT_VERSION, modeId,
   derived: {
@@ -28,11 +42,12 @@ const out = {
     regulationBondDraw: gd.regulationBondDraw, isSolo: gd.isSolo, difficulty: gd.difficulty,
     lastRound: gd.lastRound, bossRound: gd.bossRound, hiddenRound: gd.hiddenRound, maxShopLevel: gd.maxShopLevel,
     benchSize: gd.benchSize, tempSize: gd.tempSize, deployCap: gd.deployCap, defaultStartLp: gd.defaultStartLp,
-    spRounds: gd.spRounds(), vocabHash: vocab.hash, dataId: vocab.dataId,
+    spRounds: gd.spRounds(), vocabHash, dataId, ...(newsim ? { upperDataId } : {}),
   },
   raw,
 };
 mkdirSync(new URL('../data/', import.meta.url), { recursive: true });
-const file = new URL('../data/catalog.json', import.meta.url);
+const name = newsim ? 'catalog-newsim.json' : 'catalog.json';
+const file = new URL(`../data/${name}`, import.meta.url);
 writeFileSync(file, JSON.stringify(out));
-console.log(`wrote data/catalog.json: ${Object.keys(raw).join(', ')}; dataId ${vocab.dataId}`);
+console.log(`wrote data/${name}; dataId ${dataId}${newsim ? `; upper dataId ${upperDataId}` : ''}`);

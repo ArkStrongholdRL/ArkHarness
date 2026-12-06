@@ -22,6 +22,7 @@ __pycache__/
 .venv/
 node_modules/
 data/catalog.json
+data/catalog-newsim.json
 logs/
 wiztree-c-scan.csv
 debug/
