@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 from pathlib import Path
 
 from maa.context import Context
@@ -10,7 +11,7 @@ from maa.tasker import Tasker
 
 from .capture import add_session_args, session
 from .native import Frame, completed_data
-from .session import run as run_task, task_recognition
+from .session import run as run_task, run_sequence, task_recognition
 from .read import CATALOG, Reader, chess_identity, screen_integer
 from .slot_scan import empty_slot_row, empty_slots
 
@@ -106,20 +107,23 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
                 clear = set(scan["empty"]).difference(known_summons)
                 bare = [slot for slot in selected if slot in clear]
                 selected = [slot for slot in selected if slot not in bare]
-        for position, slot in enumerate(selected):
+        def inspect_slot(screen_tasks, position, slot):
+            nonlocal anchor
             recognition.center, recognition.anchor = centers[slot], anchor
             recognition.bare_slot = slot if check_slot and slot not in known_summons else None
-            job = run_task(tasker, "Hand.InspectNext" if position else "Hand.Inspect")
+            job = run_task(screen_tasks, "Hand.InspectNext" if position else "Hand.Inspect")
             nodes = job.nodes
             if job.finished("Hand.BareSlot") and (clear := completed_data(nodes, "Hand.BareSlot")):
                 anchor = clear["hud"]
                 observations.append(clear["row"])
-                continue
+                return
             result = completed_data(nodes, "Hand.Empty", "Hand.Closed")
             anchor = completed_data(nodes, "Hand.Pick")
             if not job.succeeded or result is None or anchor is None:
                 raise RuntimeError(f"Hand slot {slot} or return to preparation could not be verified")
             observations.append({"screenSlot": slot, **result})
+        run_sequence(tasker, [partial(inspect_slot, position=position, slot=slot)
+                              for position, slot in enumerate(selected)], name="Hand.InspectSequence")
     observations.extend(empty_slot_row(slot) for slot in bare)
     observations.sort(key=lambda row: row["screenSlot"])
     return {**anchor, "slots": observations}

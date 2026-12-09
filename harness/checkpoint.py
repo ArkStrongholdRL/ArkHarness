@@ -48,6 +48,7 @@ class GameState:
     holdings_round: int | None = None
     tracked_deploy_count_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
+    dirty_rack_slot: int | None = None
     reconnecting: bool = False
     pending_opening: dict | None = None
 

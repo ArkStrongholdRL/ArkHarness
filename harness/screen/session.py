@@ -1,5 +1,6 @@
 """Keep resource registration separate from one task's recognition context."""
 
+import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock
@@ -11,6 +12,7 @@ from maa.tasker import Tasker
 
 
 READY_ACTION = "ArkRememberAndClickReady"
+SEQUENCE_ACTION = "ArkRunScreenStep"
 SCREEN_RECOGNIZERS = (
     "ArkBoardRead",
     "ArkBriefing",
@@ -64,6 +66,9 @@ class SessionRecognizers:
         self._ready = _TaskAction()
         if not resource.register_custom_action(READY_ACTION, self._ready):
             raise RuntimeError(f"Could not register {READY_ACTION}")
+        self.sequence = _TaskAction()
+        if not resource.register_custom_action(SEQUENCE_ACTION, self.sequence):
+            raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")
 
     @contextmanager
     def bind(self, name, recognition, ready_action=None):
@@ -110,8 +115,63 @@ class RunResult:
         return next((messages[node.name] for node in self.nodes if node.name in messages), None)
 
 
-def run(tasker: Tasker, entry: str, override: dict | None = None) -> RunResult:
+def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = None) -> RunResult:
     """Wait for the framework task and snapshot its result within the active callback binding."""
+    if isinstance(tasker, _NestedTasks):
+        return tasker.run(entry, override)
     job = (tasker.post_task(entry, override) if override is not None else tasker.post_task(entry)).wait()
     detail = job.get()
     return RunResult(job.succeeded, tuple(detail.nodes) if detail else ())
+
+
+class _NestedTasks:
+    def __init__(self, context, screen_recognizers):
+        self.context = context
+        self.screen_recognizers = screen_recognizers
+
+    def run(self, entry, override):
+        detail = self.context.run_task(entry, override)
+        return RunResult(bool(detail and detail.status.succeeded), tuple(detail.nodes) if detail else ())
+
+
+class _ScreenSequence(CustomAction):
+    def __init__(self, session, steps):
+        super().__init__()
+        self.session = session
+        self.steps = steps
+        self.error = None
+
+    def run(self, context, argv):
+        try:
+            step = self.steps[json.loads(argv.custom_action_param)]
+            step(_NestedTasks(context, self.session))
+            return True
+        except Exception as error:
+            self.error = error
+            return False
+
+
+def run_sequence(tasker: "Tasker | _NestedTasks", steps, *, name: str) -> None:
+    """Submit a fixed list of operations as a single framework task."""
+    if not steps:
+        return
+    session = tasker.screen_recognizers
+    previous = session.sequence.active
+    if previous is not None and not isinstance(tasker, _NestedTasks):
+        raise RuntimeError("A screen sequence is already active")
+    sequence = _ScreenSequence(session, steps)
+    names = [f"{name}.{id(sequence)}.{index}" for index in range(len(steps))]
+    override = {
+        name: {"action": "Custom", "custom_action": SEQUENCE_ACTION, "custom_action_param": index,
+               "pre_delay": 0, "post_delay": 0, "max_hit": 1, "next": names[index + 1:index + 2]}
+        for index, name in enumerate(names)
+    }
+    session.sequence.active = sequence
+    try:
+        result = run(tasker, names[0], override)
+        if sequence.error is not None:
+            raise sequence.error
+        if not result.finished(names[-1]):
+            raise RuntimeError(f"Screen sequence stopped at {result.last or names[0]}")
+    finally:
+        session.sequence.active = previous

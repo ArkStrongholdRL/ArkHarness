@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 from pathlib import Path
 
 from maa.context import Context
@@ -12,7 +13,7 @@ from maa.tasker import Tasker
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .read import CATALOG, Reader, catalog_identity, integer
-from .session import run as run_task, task_recognition
+from .session import run as run_task, run_sequence, task_recognition
 from .shop import set_shop_open
 from .slot_scan import empty_slot_row, empty_slots
 
@@ -96,10 +97,10 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
                     bare = set(selected).intersection(scan["empty"])
                     observations.extend(empty_slot_row(slot) for slot in bare)
                     selected = [slot for slot in selected if slot not in bare]
-            for slot in selected:
+            def inspect_slot(screen_tasks, slot):
                 recognition.bare_slot = slot if check_slot else None
                 x, y = centers[slot]
-                job = run_task(tasker, "EquipmentRead.ScanSlot", {
+                job = run_task(screen_tasks, "EquipmentRead.ScanSlot", {
                     "EquipmentRead.Pick": {"target": [x, y]},
                     "EquipmentRead.Lift": {"target": [x + dx, y + dy]},
                 })
@@ -107,6 +108,7 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
                 if not job.succeeded or result is None:
                     raise RuntimeError(f"Equipment slot {slot} or return from the drag could not be verified")
                 observations.append({"screenSlot": slot, **result})
+            run_sequence(tasker, [partial(inspect_slot, slot=slot) for slot in selected], name="EquipmentRead.InspectSequence")
     finally:
         if view is not None and view["clicked"]:
             set_shop_open(tasker, False)

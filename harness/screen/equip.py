@@ -14,21 +14,10 @@ from ..execution import EquipmentDragUncleared
 from .board_read import read_board_tiles
 from .capture import add_session_args, session
 from .deploy import read_board, tile_point
-from .equipment_read import read_equipment_slots
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import CATALOG, ROOT, Reader, clean, integer
 from .slot_scan import empty_slot_row, empty_slots
-
-
-def equipment_funds_match(gained: int, expected: int | None,
-                          gain_range: tuple[int, int | None] | None) -> bool:
-    if expected is not None and gained != expected:
-        return False
-    if gain_range is None:
-        return True
-    low, high = gain_range
-    return gained >= low and (high is None or gained <= high)
 
 
 class EquipRecognition(CustomRecognition):
@@ -84,8 +73,7 @@ class EquipRecognition(CustomRecognition):
             if kind == "cancelled":
                 if funds != before["funds"] or frame.hit("Equip.DragHint"):
                     return None
-            elif frame.hit("Equip.DragHint") or not equipment_funds_match(
-                    funds - before["funds"], self.expected_gain, self.gain_range):
+            elif frame.hit("Equip.DragHint"):
                 return None
             elif (self.item_slot is not None and not frame.hit("Shop.DismissibleDetails")
                   and empty_slots(argv.image, "rack", self.rack_centers, [self.item_slot])):
@@ -134,49 +122,13 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
             "operatorName": operator_name, "attachmentVerified": False, **result}
 
 
-def verify_equipment_receipt(tasker: Tasker, reader: Reader, result: dict) -> None:
-    if result.get("sourceCleared") or (result.get("fundsGainVerified")
-                                       and result["after"]["funds"] > result["before"]["funds"]):
-        return
-    verify_rack_source(tasker, reader, result)
-
-
-def verify_rack_source(tasker: Tasker, reader: Reader, result: dict) -> None:
-    rack = read_equipment_slots(tasker, reader, [result["itemSlot"]], skip_bare=True)
-    after = result["after"]
-    slot = rack["slots"][0]
-    cleared = slot["status"] == "empty" or (slot.get("id") and clean(slot.get("name") or "") != clean(result["name"]))
-    if not cleared or (rack["round"], rack["funds"]) != (after["round"], after["funds"]):
-        raise RuntimeError(
-            f"Equipment release could not be reconciled: slot={slot}, "
-            f"observed round/funds={(rack['round'], rack['funds'])}, expected={after}"
-        )
-    result["sourceCleared"] = True
-    result["slotAfter"] = slot
-
-
 def destroy_item(tasker: Tasker, reader: Reader, item_slot: int, name: str, *,
-                 expected_round: int, replacement_id: str | None = None) -> dict:
-    """Drag one verified item to the visible destroy control and read its former slot."""
-    if replacement_id is not None and any(kind == "item" and item_id == replacement_id
-                                         for kind, item_id, _ in reader.shop_names.get(clean(name), [])):
-        raise ValueError("The replacement and original item would be indistinguishable at this slot")
-    recognition = EquipRecognition(0, expected_round=expected_round)
+                 expected_round: int) -> dict:
+    """Drag an item to the visible destroy control."""
+    recognition = EquipRecognition(None, expected_round=expected_round)
     result = drag_equipment(tasker, reader.slots, item_slot, name, (1188, 650), recognition,
                             entry="Equip.Destroy")
-    if replacement_id is None and result.get("sourceCleared"):
-        return {**result, "destroyed": True}
-    try:
-        rack = read_equipment_slots(tasker, reader, [item_slot], skip_bare=replacement_id is None)
-        slot = rack["slots"][0]
-        after = result["after"]
-        expected = (slot["status"] == "empty" if replacement_id is None
-                    else slot["status"] == "occupied" and replacement_id in slot["candidateIds"])
-        if not expected or (rack["round"], rack["funds"]) != (after["round"], after["funds"]):
-            raise RuntimeError("The rack slot did not match the expected outcome")
-    except RuntimeError as error:
-        raise RuntimeError(f"Item release was attempted; destruction is unverified: {error}") from error
-    return {**result, "destroyed": True, "slotAfter": slot}
+    return {**result, "destroyed": True}
 
 
 def validate_equipment(calibration: dict, item_slot: int, name: str, expected_gain: int | None) -> None:
@@ -210,7 +162,8 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         "Board.CancelMove": {"target": [35, 690]},
         "Board.CancelDrag": {"next": ["Equip.Cancelled"], "timeout": 3500},
     }
-    terminal = "Equip.DialogReleased" if opens_choice else "Equip.Returned"
+    read_funds = not opens_choice and (recognition.expected_gain not in (0, None) or recognition.gain_range is not None)
+    terminal = "Equip.Returned" if read_funds else "Equip.DialogReleased"
     if expanded_hand_target is not None:
         ex, ey = expanded_hand_target
         hx, hy, hw, hh = equipment["expandedHandHighlightROI"]
@@ -235,13 +188,14 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         ]}
     elif entry == "Equip.Destroy":
         override["Equip.Lift"]["next"] = ["Equip.DestroyHover"]
-    if opens_choice and not tracked:
+        override["Equip.DestroyDrop"] = {"next": [terminal]}
+    if not tracked:
         override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
         job = run_task(tasker, entry, override)
     before = completed_data(job.nodes, "Equip.Pick")
     after = completed_data(job.nodes, "Equip.Returned")
-    if not job.finished(terminal) or before is None or (not opens_choice and after is None):
+    if not job.finished(terminal) or before is None or (read_funds and after is None):
         completed = {node.name for node in job.nodes if node.completed}
         last_drag_node = next((node.name for node in reversed(job.nodes)
                                if node.completed and node.name.startswith("Equip.") and node.name != "Equip.Cancelled"),
@@ -257,8 +211,7 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     empty_slot = after.pop("emptySlot", None) if after is not None else None
     return {
         "itemSlot": item_slot, "name": name,
-        "before": before, "after": after,
-        "fundsGainVerified": recognition.expected_gain is not None or recognition.gain_range is not None,
+        "before": before, "after": before if after is None and not opens_choice else after,
         **({"sourceCleared": True, "slotAfter": empty_slot} if empty_slot is not None else {}),
     }
 

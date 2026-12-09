@@ -588,9 +588,10 @@ class Reader:
             match["sp"] = {"cards": cards, "taken": None}
             incomplete.add("match.sp.cards")
 
-    def read_shop(self, frame: Frame, shop: dict, mode: dict, incomplete: set[str]) -> bool:
+    def read_shop(self, frame: Frame, shop: dict, mode: dict, incomplete: set[str], *,
+                  verified_level: int | None = None) -> bool:
         expanded = frame.hit("Shop.Expanded")
-        shop["level"] = self.shop_level_hint
+        shop["level"] = verified_level if verified_level is not None else self.shop_level_hint
         if shop["level"] is None:
             shop["level"] = expanded_shop_level(frame) if expanded else tier(frame.text("Screen.ShopLevelCollapsed"))
         shop["maxLevel"] = mode.get("maxShopLevel")
@@ -807,7 +808,8 @@ class ScreenRecognition(CustomRecognition):
         return result
 
     def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
-                         hud: tuple[int, int] | None = None) -> dict | None:
+                         hud: tuple[int, int] | None = None,
+                         verified_level: int | None = None, allow_reward: bool = False) -> dict | None:
         if not frame.hit("ArkRestText") or not frame.hit("Shop.Expanded"):
             return None
         if hud is None:
@@ -817,14 +819,15 @@ class ScreenRecognition(CustomRecognition):
             rnd, funds = hud
         if rnd != previous["match"]["round"] or funds is None:
             return None
-        own = dict(previous["self"], funds=funds)
+        own = dict(previous["self"], funds=funds, deployCount=None)
         self.reader.read_deployment(frame, own, previous["match"].get("stageId"), expanded=True)
-        if own["deployCount"] != previous["self"]["deployCount"]:
+        if (own["deployCount"] is None
+                or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
             return None
         shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
         incomplete = set()
-        self.reader.read_shop(frame, shop, mode, incomplete)
-        if not shop.get("slots") or shop.get("rewardPending") or shop.get("rewardOffer"):
+        self.reader.read_shop(frame, shop, mode, incomplete, verified_level=verified_level)
+        if not shop.get("slots") or (not allow_reward and (shop.get("rewardPending") or shop.get("rewardOffer"))):
             return None
         affected = ("self.shop", "self.funds")
         unread = {key for key in previous["unread"] if not key.startswith(affected)}

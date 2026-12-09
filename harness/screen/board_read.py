@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 import re
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from ..layout import MONSTR_PROSTHESIS
 from .capture import add_session_args, session
 from .deploy import FACING_MARKERS, deployment_tiles, matches_facing, read_board, tile_point
 from .native import Frame, completed_data
-from .session import RunResult, run as run_task, task_recognition
+from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import CATALOG, ROOT, Reader, chess_identity, screen_integer
 
 
@@ -187,22 +188,29 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
     recognition = BoardReadRecognition(reader, board["stageId"], points, known_layout={},
                                        field=board.get("deployField", "normal"))
     recognition.hud = expected_hud
+    survivor = None
     with task_recognition(tasker, "ArkBoardRead", recognition):
         job = run_task(tasker, "BoardRead.MergeCandidates")
         hints = completed_data(job.nodes, "BoardRead.MergeMarkers")
         if hints is not None:
             marked = {tuple(tile) for tile in hints["marked"]}
             tiles = sorted(tiles, key=lambda tile: tile not in marked)
-        for tile in tiles:
+        def inspect_tile(screen_tasks, tile):
+            nonlocal survivor
+            if survivor is not None:
+                return
             recognition.tile = tile
-            job = run_task(tasker, "BoardRead.Inspect", _ALLOW_EMPTY_INSPECTION)
+            job = run_task(screen_tasks, "BoardRead.Inspect", _ALLOW_EMPTY_INSPECTION)
             if not job.finished("BoardRead.Closed"):
                 if "BoardRead.ReadDetails" in job.names:
                     raise RuntimeError("MFW did not verify BoardRead.Closed for BoardRead.Inspect")
-                continue
+                return
             identity = completed_data(job.nodes, "BoardRead.Closed")
             if identity and expected_id in identity["candidateIds"]:
-                return tile
+                survivor = tile
+        run_sequence(tasker, [partial(inspect_tile, tile=tile) for tile in tiles], name="BoardRead.InspectSequence")
+    if survivor is not None:
+        return survivor
     raise RuntimeError(f"Merged operator {expected_id} was not found at any consumed tile: {tiles}")
 
 
@@ -225,13 +233,19 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
             if hints is not None and len(hints["marked"]) == 1:
                 survivor = tuple(hints["marked"][0])
                 tiles = [survivor, *(tile for tile in tiles if tile != survivor)]
-        for tile in tiles:
+        found_merge = False
+
+        def inspect_tile(screen_tasks, tile):
+            nonlocal found_merge
+            if found_merge:
+                return
             recognition.tile = tile
-            job = require_terminal(tasker, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=True)
+            job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=True)
             identity = completed_data(job.nodes, job.last)
             observed[tile] = None if not include_devices and identity and identity.get("kind") == "device" else identity
             if merged_id is not None and identity and identity.get("id") == merged_id:
-                break
+                found_merge = True
+        run_sequence(tasker, [partial(inspect_tile, tile=tile) for tile in tiles], name="BoardRead.InspectSequence")
     return observed
 
 
@@ -260,9 +274,10 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                                        deploy_cap, known_layout, field, discover=search_hints is not None)
     pieces = {}
 
-    def inspect(tile):
+    def inspect(screen_tasks, tile):
         recognition.tile = tile
-        job = require_terminal(tasker, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=recognition.allow_missing)
+        job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.Closed",
+                               allow_empty=recognition.allow_missing)
         identity = completed_data(job.nodes, job.last)
         if (job.last == "BoardRead.Empty" and identity is None) or (identity and identity.get("kind") == "device"):
             return
@@ -282,23 +297,25 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                       if directions and (inspect_tiles is None or tile in inspect_tiles)]
         if search_hints is not None:
             candidates = list(dict.fromkeys([*candidates, *(tile for tile in search_hints if tile in points)]))
-        for tile in candidates:
-            inspect(tile)
+        run_sequence(tasker, [partial(inspect, tile=tile) for tile in candidates], name="BoardRead.InspectCandidates")
         if recognition.allow_missing:
             expected = deploy_cap - recognition.hud[2]
             missing = [tile for tile in candidates if tile not in pieces]
             chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
             if search_hints is not None and chess_count < expected:
-                for tile in points.keys() - set(candidates):
+                def search(screen_tasks, tile):
+                    nonlocal chess_count
+                    if chess_count >= expected:
+                        return
                     candidates.append(tile)
-                    inspect(tile)
+                    inspect(screen_tasks, tile)
                     if tile in pieces and pieces[tile].get("kind", "chess") == "chess":
                         chess_count += 1
-                        if chess_count == expected:
-                            break
+                run_sequence(tasker, [partial(search, tile=tile) for tile in points.keys() - set(candidates)],
+                             name="BoardRead.RecoverPositions")
             elif chess_count < expected:
-                for tile in missing:
-                    inspect(tile)
+                run_sequence(tasker, [partial(inspect, tile=tile) for tile in missing],
+                             name="BoardRead.RecheckPositions")
                 chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
             if chess_count != expected:
                 unread = [tile for tile in missing if tile not in pieces]

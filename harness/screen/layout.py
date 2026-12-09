@@ -1,6 +1,7 @@
 """Execute a chosen layout on the calibrated board using MFW action receipts."""
 
 from collections.abc import Callable
+from functools import partial
 from time import perf_counter
 
 from maa.tasker import Tasker
@@ -9,6 +10,7 @@ from ..layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
 from ..track import Track
 from .deploy import deploy, move_board
 from .read import Reader
+from .session import run_sequence
 from .withdraw import WithdrawNotSent, withdraw_board
 
 
@@ -53,48 +55,56 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         names[step.uid] = name
 
     receipts = []
-    try:
-        for step in steps:
-            loc = track._loc_by_uid(step.uid)
-            live_source = as_tile(loc["key"]) if loc and loc["area"] == "board" else None
-            if loc is None or live_source != step.source:
-                raise RuntimeError(f"Tracked source changed for UID {step.uid}")
-            if step.target is None and track.withdraw_slot(step.uid) != step.hand_slot:
-                raise RuntimeError("The expected free hand slot changed before withdrawal")
-            if step.source is None and (loc["area"] != "hand" or loc["idx"] != step.hand_slot):
-                raise RuntimeError(f"UID {step.uid} is no longer in the planned hand slot")
-            action_start = perf_counter()
-            name = names[step.uid]
-            if before_step:
-                before_step(step)
-            if step.target is None:
-                try:
-                    receipt = withdraw_board(tasker, reader.slots, calibration, name, *step.source, step.hand_slot,
-                                             expected_round=current_round, stage_confirmed=True,
-                                             summon=loc["piece"].kind == "token")
-                except WithdrawNotSent:
-                    if on_step:
-                        on_step()
-                    raise
-                track.bench(step.uid)
-                operation = "bench"
-            elif step.source is None:
-                receipt = deploy(tasker, reader.slots, calibration, reader.stages, step.hand_slot,
-                                 name, *step.target, step.direction, expected_round=current_round,
+    current_step = None
+
+    def execute_step(screen_tasks, step):
+        nonlocal current_step
+        current_step = step
+        loc = track._loc_by_uid(step.uid)
+        live_source = as_tile(loc["key"]) if loc and loc["area"] == "board" else None
+        if loc is None or live_source != step.source:
+            raise RuntimeError(f"Tracked source changed for UID {step.uid}")
+        if step.target is None and track.withdraw_slot(step.uid) != step.hand_slot:
+            raise RuntimeError("The expected free hand slot changed before withdrawal")
+        if step.source is None and (loc["area"] != "hand" or loc["idx"] != step.hand_slot):
+            raise RuntimeError(f"UID {step.uid} is no longer in the planned hand slot")
+        action_start = perf_counter()
+        name = names[step.uid]
+        if before_step:
+            before_step(step)
+        if step.target is None:
+            try:
+                receipt = withdraw_board(screen_tasks, reader.slots, calibration, name, *step.source, step.hand_slot,
+                                         expected_round=current_round, stage_confirmed=True,
+                                         summon=loc["piece"].kind == "token")
+            except WithdrawNotSent:
+                if on_step:
+                    on_step()
+                raise
+            track.bench(step.uid)
+            operation = "bench"
+        elif step.source is None:
+            receipt = deploy(screen_tasks, reader.slots, calibration, reader.stages, step.hand_slot,
+                             name, *step.target, step.direction, expected_round=current_round,
+                             stage_confirmed=True)
+            track.move(step.uid, step.target, step.direction)
+            operation = "deploy"
+        else:
+            receipt = move_board(screen_tasks, calibration, reader.stages, name, *step.source,
+                                 *step.target, step.direction, expected_round=current_round,
                                  stage_confirmed=True)
-                track.move(step.uid, step.target, step.direction)
-                operation = "deploy"
-            else:
-                receipt = move_board(tasker, calibration, reader.stages, name, *step.source,
-                                     *step.target, step.direction, expected_round=current_round,
-                                     stage_confirmed=True)
-                track.move(step.uid, step.target, step.direction)
-                operation = "move"
-            receipts.append({"op": operation, "uid": step.uid, "ms": round((perf_counter() - action_start) * 1000),
-                             "receipt": receipt})
-            if on_step:
-                on_step()
+            track.move(step.uid, step.target, step.direction)
+            operation = "move"
+        receipts.append({"op": operation, "uid": step.uid, "ms": round((perf_counter() - action_start) * 1000),
+                         "receipt": receipt})
+        if on_step:
+            on_step()
+    try:
+        run_sequence(tasker, [partial(execute_step, step=step) for step in steps], name="Layout.DeploySequence")
     except RuntimeError as error:
+        if current_step is None:
+            raise
+        step = current_step
         areas = ("board", "hand") if step.source is None or step.target is None else ("board",)
         raise LayoutUnverified(f"Layout stopped after {len(receipts)} verified action(s), UID {step.uid}, "
                                f"source {step.source}, target {step.target}, hand slot {step.hand_slot}: {error}",

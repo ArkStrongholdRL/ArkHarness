@@ -75,6 +75,7 @@ class Track:
         self._uid = 0
         self.unpredicted: list = []  # gifts with a random roll the tracker cannot see
         self.guessed: list = []  # pool gifts taken as their modal item
+        self.gift_rack_slots: list[int | None] = []
         self._bounty_picks: dict[tuple[int, str], dict] = {}
         eco = (gd.raw.get("config") or {}).get("economy") or {}
         self.item_merge_count = _pos(eco.get("itemMergeCount"), 2)
@@ -86,8 +87,9 @@ class Track:
         card = receipt.get("card") or {}
         enemy, count, rounds = (card.get(key) for key in ("enemyKey", "count", "rounds"))
         card_id = card.get("id")
-        if (type(round_number) is not int or round_number < 1 or after.get("screen") != "preparation"
-                or after.get("round") != round_number or card.get("kind") != "bounty"
+        returned = after.get("screen") == "preparation" and after.get("round") == round_number
+        if (type(round_number) is not int or round_number < 1 or not (returned or receipt.get("submitted") is True)
+                or card.get("kind") != "bounty"
                 or not isinstance(card_id, str) or not card_id or not self.gd.enemy(enemy)
                 or type(count) is not int or not 1 <= count <= 20
                 or type(rounds) is not int or not 1 <= rounds <= 99
@@ -379,6 +381,7 @@ class Track:
                 for _ in range(repeat):
                     for _ in range(count):
                         modal = self._modal_pool_item((g.get("bbStr") or {}).get("pool"), golden)
+                        self.gift_rack_slots.append(self._pool_gift_rack_slot(g))
                         if modal is None:
                             self.unpredicted.append(("gain", et, gid))
                         else:
@@ -386,6 +389,23 @@ class Track:
                             self._acquire_item(modal)
             elif et in self._RANDOM_GAIN:
                 self.unpredicted.append(("gain", et, gid))
+
+    def _pool_gift_rack_slot(self, garrison):
+        slot = self._handslot("item")
+        if slot < 0 or any(self.temp[TEMP:]):
+            return None
+        pool_id = (garrison.get("bbStr") or {}).get("pool")
+        pool = (self.gd.raw.get("choices") or {}).get("pools", {}).get(pool_id) or {}
+        items = [row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2]
+        if not items or any(
+            not (item := self.gd.item(item_id))
+            or self.legacy_equip_snapshot and _consumed_on_gain(item)
+            or self._completes_item_merge(item_id)
+            or self._item_fusion_partner(item_id) is not None
+            for item_id in items
+        ):
+            return None
+        return slot
 
     def _modal_pool_item(self, pool_id, golden):
         """the equipment a pool roll gives most often (engine rollEquip weights); None when no item has half the weight."""
