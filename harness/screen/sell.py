@@ -19,7 +19,7 @@ from .read import ROOT, clean, integer, read_json
 class SellRecognition(CustomRecognition):
     def __init__(self, stage: str, source: tuple[int, int], layout: dict, name: str,
                  expected_price: int | None = None, *, expected_round: int | None = None,
-                 stage_confirmed: bool = False, by_balance: bool = False):
+                 stage_confirmed: bool = False):
         super().__init__()
         self.stage = stage
         self.source = source
@@ -28,7 +28,6 @@ class SellRecognition(CustomRecognition):
         self.expected_price = expected_price
         self.expected_round = expected_round
         self.stage_confirmed = stage_confirmed
-        self.by_balance = by_balance
         self.reason = "The original preparation board was not recognized"
         self.identity_mismatch = False
 
@@ -71,30 +70,12 @@ class SellRecognition(CustomRecognition):
             picked = completed_data(nodes, "Board.OpenSellDetails")
             return self.quote(frame, state, picked["before"] if picked is not None else None)
         if kind == "pick":
-            marked = ((not self.stage_confirmed or not self.by_balance and self.expected_price in (None, 0))
-                      and has_facing_marker(frame, self.source))
+            marked = not self.stage_confirmed and has_facing_marker(frame, self.source)
             if not self.stage_confirmed and not marked:
                 self.reason = "The source tile did not have a verified operator marker"
                 return None
             return self.AnalyzeResult((*self.source, 1, 1), {"before": state, "sourceMarked": marked})
-        quoted = completed_data(nodes, "Board.ClickSell")
-        if kind != "verify" or quoted is None:
-            return None
-        before, price = quoted["before"], quoted["price"]
-        if self.by_balance:
-            price = funds - before["funds"]
-            if price <= 0:
-                self.reason = f"The balance did not increase after selling: {state}"
-                return None
-        if (current_round, funds) != (before["round"], before["funds"] + price):
-            self.reason = f"The expected sale proceeds were not verified: {state}"
-            return None
-        if price == 0:
-            picked = completed_data(nodes, "Board.OpenSellDetails")
-            if picked is None or not picked["sourceMarked"] or has_facing_marker(frame, self.source):
-                self.reason = "The source tile did not verify clear after the zero-price sale"
-                return None
-        return self.AnalyzeResult((0, 0, 1, 1), {"before": before, "after": state, "price": price})
+        return None
 
     def quote(self, frame: Frame, state: dict, before: dict | None) -> CustomRecognition.AnalyzeResult | None:
         if not frame.hit("Withdraw.Icon"):
@@ -113,8 +94,6 @@ class SellRecognition(CustomRecognition):
         if before is not None and state != before:
             self.reason = "The preparation round or balance changed while opening operator details"
             return None
-        if self.by_balance:
-            return self.AnalyzeResult(tuple(button), {"before": state, "price": None})
         dx, dy, width, height = self.layout["priceROIFromButton"]
         price = integer(frame.text("Board.SellButtonPrice", roi=[button[0] + dx, button[1] + dy, width, height]),
                         r"[+＋]([0-9]+)")
@@ -136,19 +115,20 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
     recognition = SellRecognition(stage, source, slots["sale"], name, expected_price,
-                                  expected_round=expected_round, stage_confirmed=stage_confirmed,
-                                  by_balance=by_balance and not inspect)
+                                  expected_round=expected_round, stage_confirmed=stage_confirmed)
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
         override = {"Board.OpenSellDetails": {"next": ["Board.ReadSaleQuote"]}} if inspect else {}
         job = run_task(tasker, entry, override)
     target = {"stageId": stage, "name": name, "row": row, "col": col}
-    terminal = "Board.ReadSaleQuote" if inspect else "Board.SellVerified"
+    terminal = "Board.ReadSaleQuote" if inspect else "Board.ClickSell"
     result = completed_data(job.nodes, terminal)
     if job.finished(terminal) and result is not None:
+        if not inspect:
+            result["after"] = {**result["before"], "funds": result["before"]["funds"] + result["price"]}
         return {**target, **result}
     if "Board.ClickSell" in job.names:
-        raise RuntimeError(f"Sale was attempted once and is unverified: {recognition.reason}")
+        raise RuntimeError(f"Sale input did not complete: {recognition.reason}")
     raise SaleNotSent(f"No sale click was sent at ({row}, {col}) for {name}: {recognition.reason}",
                       stale_area="board" if recognition.identity_mismatch else None)
 

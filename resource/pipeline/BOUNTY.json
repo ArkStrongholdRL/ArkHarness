@@ -1,9 +1,5 @@
 {
   "Draft.Submitted": {"pre_delay": 0, "post_delay": 0},
-  "Draft.BountyPassed": {
-    "recognition": "Custom", "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "bountyPassed", "pre_delay": 0, "post_delay": 0
-  },
   "Bounty.MultiTurn": {
     "recognition": "OCR", "roi": [939, 24, 169, 42], "expected": "^当前轮到你决策$"
   },
@@ -42,17 +38,22 @@
     "timeout": 4000
   },
   "Bounty.MultiSelect": {
-    "next": ["Bounty.MultiConfirm", "Bounty.MultiClick"], "timeout": 4000
+    "next": ["Bounty.MultiResumeConfirm", "Bounty.MultiClick"], "timeout": 1200
   },
   "Bounty.MultiClick": {
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 200, "max_hit": 1,
-    "next": ["Bounty.MultiConfirm", "Draft.BountyPassed", "ArkReturnedRest"], "timeout": 5000
+    "action": "Click", "pre_delay": 0, "post_delay": 450, "max_hit": 1,
+    "next": ["Bounty.MultiConfirm"], "timeout": 1200, "rate_limit": 100
   },
   "Bounty.MultiConfirm": {
-    "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedConfirmation"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 200, "max_hit": 1,
-    "next": ["Draft.BountyPassed", "ArkReturnedRest"], "timeout": 5000
+    "recognition": "OCR", "roi": [173, 307, 289, 62], "expected": "确认选择",
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Draft.Submitted"]
+  },
+  "Bounty.MultiResumeConfirm": {
+    "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Draft.Submitted"]
   },
   "Bounty.ClickSlot": {
     "recognition": "And",

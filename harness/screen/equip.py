@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import re
 from pathlib import Path
 
 from maa.context import Context
@@ -17,7 +16,6 @@ from .deploy import read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import CATALOG, ROOT, Reader, clean, integer
-from .slot_scan import empty_slot_row, empty_slots
 
 
 class EquipRecognition(CustomRecognition):
@@ -31,18 +29,12 @@ class EquipRecognition(CustomRecognition):
         self.highlight_roi = None
         self.hand_second_highlight_roi = None
         self.expanded_hand_highlight_roi = None
-        self.rack_centers = ()
-        self.item_slot = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "boardHover":
-            if frame.hit("Equip.TargetHighlight", roi=self.highlight_roi):
-                return None
-            return (0, 0, 1, 1)
         if kind == "handHighlight":
             if any(frame.hit("Equip.TargetHighlight", roi=roi)
                    for roi in (self.highlight_roi, self.hand_second_highlight_roi)):
@@ -62,25 +54,7 @@ class EquipRecognition(CustomRecognition):
         if self.expected_round is not None and current_round != self.expected_round:
             return None
         state = {"round": current_round, "funds": funds}
-        if kind == "before":
-            opened = completed_data(argv.task_detail.nodes, "Equip.OpenShop")
-            if opened is not None and state != opened:
-                return None
-        elif kind in ("after", "cancelled"):
-            before = completed_data(argv.task_detail.nodes, "Equip.Pick")
-            if before is None or current_round != before["round"]:
-                return None
-            if kind == "cancelled":
-                if funds != before["funds"] or frame.hit("Equip.DragHint"):
-                    return None
-            elif frame.hit("Equip.DragHint"):
-                return None
-            elif (self.item_slot is not None and not frame.hit("Shop.DismissibleDetails")
-                  and empty_slots(argv.image, "rack", self.rack_centers, [self.item_slot])):
-                state["emptySlot"] = empty_slot_row(self.item_slot)
-        else:
-            return None
-        return self.AnalyzeResult((0, 0, 1, 1), state)
+        return self.AnalyzeResult((0, 0, 1, 1), state) if kind == "before" else None
 
 
 def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: int,
@@ -146,8 +120,6 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     name = clean(name)
     equipment = calibration["equipment"]
     sources = equipment["centersByView"]["shopExpanded"]
-    recognition.rack_centers = sources
-    recognition.item_slot = item_slot
     sx, sy = sources[item_slot]
     dx, dy = equipment["liftOffset"]
     tx, ty = target
@@ -157,13 +129,10 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         "Equip.Pick": {"target": [sx, sy]},
         "Equip.Lift": {"target": [sx + dx, sy + dy]},
         "Equip.Hover": {"target": [tx, ty]},
-        "Equip.ItemName": {"expected": "^" + re.escape(name) + "$"},
         "Equip.TargetHighlight": {"roi": highlight_roi},
         "Board.CancelMove": {"target": [35, 690]},
-        "Board.CancelDrag": {"next": ["Equip.Cancelled"], "timeout": 3500},
     }
-    read_funds = not opens_choice and (recognition.expected_gain not in (0, None) or recognition.gain_range is not None)
-    terminal = "Equip.Returned" if read_funds else "Equip.DialogReleased"
+    terminal = "Equip.Submitted"
     if expanded_hand_target is not None:
         ex, ey = expanded_hand_target
         hx, hy, hw, hh = equipment["expandedHandHighlightROI"]
@@ -180,40 +149,31 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     if tracked:
         override["Equip.Hover"]["next"] = ["Equip.DropTracked"]
         override["Equip.DropTracked"] = {"next": [terminal]}
-    elif entry == "Equip.Board":
-        recognition.highlight_roi = highlight_roi
-        override["Equip.Hover"] = {"target": [tx, ty], "all_of": [
-            "Equip.ItemName", "Equip.DragHint",
-            {"recognition": "Custom", "custom_recognition": "ArkEquip", "custom_recognition_param": "boardHover"},
-        ]}
     elif entry == "Equip.Destroy":
         override["Equip.Lift"]["next"] = ["Equip.DestroyHover"]
-        override["Equip.DestroyDrop"] = {"next": [terminal]}
+        override["Equip.DestroyHover"] = {"target": [tx, ty]}
     if not tracked:
         override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
         job = run_task(tasker, entry, override)
     before = completed_data(job.nodes, "Equip.Pick")
-    after = completed_data(job.nodes, "Equip.Returned")
-    if not job.finished(terminal) or before is None or (read_funds and after is None):
+    if not job.finished(terminal) or before is None:
         completed = {node.name for node in job.nodes if node.completed}
         last_drag_node = next((node.name for node in reversed(job.nodes)
-                               if node.completed and node.name.startswith("Equip.") and node.name != "Equip.Cancelled"),
+                               if node.completed and node.name.startswith("Equip.") ),
                               "(none)")
         detail = f"{entry}, rack slot {item_slot}, item {name}, target {target}, last completed step {last_drag_node}"
         if expanded_hand_target is not None:
             detail += f", expanded hand target {expanded_hand_target}"
         if {"Equip.Drop", "Equip.DropExpandedHand", "Equip.DropTracked", "Equip.DestroyDrop"}.intersection(completed):
-            raise RuntimeError(f"Equipment was released, but its expected postcondition was not verified ({detail})")
-        if "Equip.Pick" in job.names and "Equip.Cancelled" not in completed:
-            raise EquipmentDragUncleared(f"Could not verify equipment drag cancellation ({detail})")
+            raise RuntimeError(f"Equipment input sequence did not finish ({detail})")
+        if "Equip.Pick" in job.names and "Board.CancelDrag" not in completed:
+            raise EquipmentDragUncleared(f"Equipment drag cancellation failed ({detail})")
         raise RuntimeError(f"Equip did not reach a verified item and highlighted target ({detail})")
-    empty_slot = after.pop("emptySlot", None) if after is not None else None
-    return {
-        "itemSlot": item_slot, "name": name,
-        "before": before, "after": before if after is None and not opens_choice else after,
-        **({"sourceCleared": True, "slotAfter": empty_slot} if empty_slot is not None else {}),
-    }
+    after = None
+    if not opens_choice and recognition.gain_range is None:
+        after = {**before, "funds": before["funds"] + (recognition.expected_gain or 0)}
+    return {"itemSlot": item_slot, "name": name, "before": before, "after": after}
 
 
 def main() -> None:

@@ -60,10 +60,6 @@ class EquipmentReadRecognition(CustomRecognition):
         if kind == "empty":
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
-        if kind == "restored":
-            result = completed_data(argv.task_detail.nodes, "EquipmentRead.Held", "EquipmentRead.Empty")
-            if result is not None:
-                return self.AnalyzeResult(hit, result)
         return None
 
 
@@ -104,9 +100,9 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
                     "EquipmentRead.Pick": {"target": [x, y]},
                     "EquipmentRead.Lift": {"target": [x + dx, y + dy]},
                 })
-                result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.Restored")
-                if not job.succeeded or result is None:
-                    raise RuntimeError(f"Equipment slot {slot} or return from the drag could not be verified")
+                result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.Held", "EquipmentRead.Empty")
+                if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.Release") or result is None:
+                    raise RuntimeError(f"Equipment slot {slot} could not be read")
                 observations.append({"screenSlot": slot, **result})
             run_sequence(tasker, [partial(inspect_slot, slot=slot) for slot in selected], name="EquipmentRead.InspectSequence")
     finally:

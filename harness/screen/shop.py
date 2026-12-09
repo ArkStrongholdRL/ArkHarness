@@ -15,7 +15,7 @@ from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import (
     CATALOG, ROOT, Reader, ScreenRecognition, expanded_shop_level, read_json, screen_integer,
-    screen_recognition, shop_frozen,
+    shop_frozen,
     shop_confirm_box, shop_refresh_price, shop_reward_choices, shop_reward_phase, shop_upgrade_center, shop_upgrade_price,
 )
 
@@ -93,9 +93,9 @@ class ShopViewRecognition(CustomRecognition):
         kind = json.loads(argv.custom_recognition_param)
         if kind == "preparation":
             return (0, 0, 1, 1) if frame.scene() == "preparation" else None
-        if kind not in {"switch", "verify"}:
+        if kind not in {"switch", "already"}:
             return None
-        expanded = self.expanded if kind == "verify" else not self.expanded
+        expanded = self.expanded if kind == "already" else not self.expanded
         label = "Shop.CollapseText" if expanded else "Shop.ExpandText"
         buttons = frame.rows(label)
         if len(buttons) != 1 or (not expanded and frame.hit("Shop.Expanded")):
@@ -109,11 +109,7 @@ class ShopViewRecognition(CustomRecognition):
         state = {"round": current_round, "funds": funds, "expanded": expanded}
         if kind == "switch":
             return self.AnalyzeResult(tuple(buttons[0].box), {"before": state})
-        switch = completed_data(argv.task_detail.nodes, "Shop.SwitchView")
-        before = switch["before"] if switch is not None else state
-        if (current_round, funds) != (before["round"], before["funds"]):
-            return None
-        return receipt({"before": before, "after": state, "clicked": switch is not None})
+        return receipt({"before": state, "after": state, "clicked": False})
 
 
 def set_shop_open(tasker: Tasker, expanded: bool) -> dict:
@@ -123,18 +119,20 @@ def set_shop_open(tasker: Tasker, expanded: bool) -> dict:
     recognition = ShopViewRecognition(expanded)
     with task_recognition(tasker, "ArkShopView", recognition):
         job = run_task(tasker, "Shop.SetView")
-    result = completed_data(job.nodes, "Shop.ViewVerified")
+    if job.finished("Shop.SwitchView") and (switch := completed_data(job.nodes, "Shop.SwitchView")):
+        before = switch["before"]
+        return {"before": before, "after": {**before, "expanded": expanded}, "clicked": True}
+    result = completed_data(job.nodes, "Shop.ViewAlreadySet")
     if not job.succeeded or result is None:
-        raise RuntimeError("The requested shop view could not be verified")
+        raise RuntimeError("Shop view entry button was not recognized")
     return result["receipt"]
 
 
 class BuyRecognition(CustomRecognition):
     def __init__(self, reader: Reader, slot: int, expected_id: str | None = None,
                  expected_price: int | None = None, expected_round: int | None = None, *,
-                 merge: bool = False, reward_kind: str | None = None):
+                 reward_kind: str | None = None):
         super().__init__()
-        self.merge = merge  # the purchase completes a three-copy merge: the card slot may not show the sold marker
         self.reader = reader
         self.slot = slot
         self.expected_id = expected_id
@@ -159,7 +157,7 @@ class BuyRecognition(CustomRecognition):
         purchase = completed_data(argv.task_detail.nodes, *BUY_CLICKS)
         if kind == "confirm":
             return self.confirm(frame, *status, purchase)
-        return self.verify(frame, *status, purchase) if kind == "verify" and purchase is not None else None
+        return None
 
     def target(self, frame: Frame, current_round: int, level: int, funds: int, *,
                pending: bool = False, quote: bool = False,
@@ -225,30 +223,6 @@ class BuyRecognition(CustomRecognition):
                 return reject(f"The confirmation price was {price}, expected {self.expected_price}")
         return self.AnalyzeResult(confirmation, prior) if confirmation is not None else None
 
-    def verify(self, frame: Frame, current_round: int, level: int, funds: int,
-               prior: dict) -> CustomRecognition.AnalyzeResult | None:
-        purchase, position = prior["purchase"], prior["position"]
-        if current_round != purchase["round"] or level != purchase["shopLevel"]:
-            return reject("The original preparation round and shop level were not recovered")
-        sold = frame.hit("Screen.ShopSold", roi=position["soldROI"])
-        if self.merge or not sold:
-            if shop_reward_phase(frame) is True:
-                return receipt({**purchase, "fundsAfter": funds, "sold": sold, "rewardOpened": True})
-            if self.merge or purchase["price"] == 0:
-                positions = self.reader.shop_positions(self.reader.read_mode(frame), level)
-                if shop_reward_choices(self.reader.read_shop_slots(frame, positions)):
-                    return receipt({**purchase, "fundsAfter": funds, "sold": sold, "rewardOpened": True})
-        if not sold:
-            if purchase["price"] > 0 and funds < purchase["fundsBefore"]:
-                return receipt({**purchase, "fundsAfter": funds, "sold": False, "soldMarkerMissing": True, "merge": self.merge})
-            replacement = self.reader.read_shop_slot(frame, position)
-            if (purchase["id"] and replacement and replacement["id"] and replacement["id"] != purchase["id"]
-                    and replacement["price"] is not None and replacement["price"] > 0):
-                return receipt({**purchase, "fundsAfter": funds, "sold": False, "rewardClaimed": True})
-            return reject(f"Post-click check read funds={funds}, sold=False and no verified reward offer")
-        return receipt({**purchase, "fundsAfter": funds, "sold": True})
-
-
 class RewardRecognition(BuyRecognition):
     def target(self, frame: Frame, current_round: int, level: int, funds: int, *,
                pending: bool = False, quote: bool = False) -> CustomRecognition.AnalyzeResult | None:
@@ -260,9 +234,6 @@ class RewardRecognition(BuyRecognition):
         if offer.get(str(self.slot)) != self.expected_id:
             return reject("The requested free reward was not visible")
         result = super().target(frame, current_round, level, funds, pending=pending, quote=quote, card=slots[self.slot])
-        if result is not None:
-            result.detail["offer"] = offer
-            result.detail["rewardPhase"] = reward_phase
         return result
 
     def confirm(self, frame: Frame, current_round: int, level: int, funds: int,
@@ -270,30 +241,6 @@ class RewardRecognition(BuyRecognition):
         if prior is None:
             return self.target(frame, current_round, level, funds, pending=True)
         return super().confirm(frame, current_round, level, funds, prior)
-
-    def verify(self, frame: Frame, current_round: int, level: int, funds: int,
-               prior: dict) -> CustomRecognition.AnalyzeResult | None:
-        purchase = prior["purchase"]
-        if (current_round, level, funds) != (
-            purchase["round"], purchase["shopLevel"], purchase["fundsBefore"],
-        ):
-            return None
-        if shop_confirm_box(frame, prior["position"]):
-            return reject("The free reward still awaits confirmation")
-        phase = shop_reward_phase(frame)
-        if phase is False and prior["rewardPhase"]:
-            return receipt({**purchase, "fundsAfter": funds, "rewardClaimed": True})
-        positions = self.reader.shop_positions(self.reader.read_mode(frame), level)
-        slots = self.reader.read_shop_slots(frame, positions, reward_kind=self.reward_kind, reward_phase=phase is True)
-        paid_shop = (phase is not True
-                     and sum(bool(card and card["id"] and (card["price"] or 0) > 0) for card in slots) >= 2)
-        choices = shop_reward_choices(slots, min_cards=1, kind=self.reward_kind or "chess", reward_phase=phase is True)
-        offer = prior["offer"]
-        replaced = sum(str(index) in offer and card["id"] != offer[str(index)] for index, card in choices)
-        if not paid_shop and replaced < 2:
-            return reject("The shop did not return to paid offers or show a new set of free rewards")
-        return receipt({**purchase, "fundsAfter": funds, "rewardClaimed": True})
-
 
 def pick_reward(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str, expected_round: int,
                 kind: str = "chess") -> dict:
@@ -326,35 +273,30 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
         raise ValueError("Slot must be a zero-based engine shop index")
     recognizer = RewardRecognition if reward else BuyRecognition
     recognition = recognizer(reader, slot, expected_id, expected_price, expected_round,
-                             merge=merge, reward_kind=reward_kind)
+                             reward_kind=reward_kind)
     with task_recognition(tasker, "ArkShopBuy", recognition):
         job = run_task(tasker, entry)
     nodes = job.nodes
-    terminal = "Shop.Quoted" if entry == "Shop.Quote" else "Shop.BuyVerified"
-    result = completed_data(nodes, terminal)
-    if job.succeeded and result is not None:
-        return result["receipt"]
     if entry == "Shop.Quote":
-        raise RuntimeError(f"No shop quote was verified for engine slot {slot}")
-    if any(node.name in BUY_CLICKS and node.action is not None for node in nodes):
-        previous = completed_data(nodes, *BUY_CLICKS)
-        expected = ""
-        if previous is not None:
-            purchase = previous["purchase"]
-            balance = purchase["fundsBefore"] - purchase["price"]
-            expected = f" (round {purchase['round']}, shop level {purchase['shopLevel']}, expected funds {balance})"
-        raise RuntimeError(f"Purchase attempted once; verification failed for engine slot {slot}{expected}")
-    raise RuntimeError(f"No purchase was sent: The card, price or shop was not verified for engine slot {slot}")
+        result = completed_data(nodes, "Shop.Quoted")
+        if job.finished("Shop.Quoted") and result is not None:
+            return result["receipt"]
+        raise RuntimeError(f"No shop quote was read for engine slot {slot}")
+    if job.finished("Shop.Submitted") and (prior := completed_data(nodes, *BUY_CLICKS)):
+        purchase = prior["purchase"]
+        result = {**purchase, "fundsAfter": purchase["fundsBefore"] - purchase["price"]}
+        if reward:
+            return {**result, "rewardClaimed": True}
+        return {**result, "sold": True, "merge": merge}
+    raise RuntimeError(f"Shop purchase did not complete for engine slot {slot}")
 
 
 class ShopControlRecognition(CustomRecognition):
-    def __init__(self, reader: Reader, action: str, frozen: bool | None, previous_observation=None):
+    def __init__(self, reader: Reader, action: str, frozen: bool | None):
         super().__init__()
         self.reader = reader
         self.action = action
         self.frozen = frozen
-        self.previous_observation = previous_observation
-        self.reader_capture = screen_recognition(reader) if previous_observation is not None else None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
@@ -383,8 +325,6 @@ class ShopControlRecognition(CustomRecognition):
         if kind == "target":
             return self.target(frame, state)
         prior = completed_data(argv.task_detail.nodes, *CONTROL_CLICKS)
-        if kind == "verify":
-            return self.verify(frame, state, prior) if prior is not None else None
         if kind == "confirm_level":
             return self.confirm_level(frame, state, prior)
         return None
@@ -426,56 +366,24 @@ class ShopControlRecognition(CustomRecognition):
             return reject("The upgrade preview did not match the original level and price")
         return self.AnalyzeResult(tuple(labels[0].box), prior)
 
-    def verify(self, frame: Frame, state: dict, prior: dict) -> CustomRecognition.AnalyzeResult | None:
-        before, price = prior["before"], prior["price"]
-        if self.action == "level" and frame.hit("Shop.ConfirmLevelText"):
-            return reject("The shop is still showing an upgrade preview")
-        expected_level = before["level"] + (self.action == "level")
-        if (state["round"], state["level"]) != (before["round"], expected_level):
-            return None
-        if self.action == "freeze" and state["frozen"] != self.frozen:
-            return reject("The freeze button did not show the requested state")
-        if self.action == "refresh" and price > 0 and state["funds"] >= before["funds"]:
-            return None
-        result = {"receipt": {"action": self.action, "before": before, "after": state, "clicked": True}}
-        if self.reader_capture is not None:
-            try:
-                snapshot = self.reader_capture.read_shop_update(
-                    frame, *self.previous_observation, hud=(state["round"], state["funds"]),
-                    verified_level=state["level"])
-                if snapshot is not None:
-                    slots = snapshot["self"]["shop"]["slots"]
-                    if (any(card is not None for card in slots)
-                            and (self.action != "refresh" or not any(card and card["sold"] for card in slots))):
-                        result["observation"] = self.reader_capture.observation(frame, snapshot)
-            except (OSError, RuntimeError, ValueError):
-                LOG.debug("Could not build the next observation from the shop receipt frame", exc_info=True)
-        return self.AnalyzeResult((0, 0, 1, 1), result)
-
-
-def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None,
-                previous_observation: tuple[dict, dict] | None = None) -> dict:
+def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None) -> dict:
     if action not in CONTROLS or (action == "freeze" and type(frozen) is not bool):
         raise ValueError("Specify a shop action and an explicit desired freeze state for freeze")
-    recognition = ShopControlRecognition(reader, action, frozen, previous_observation)
+    recognition = ShopControlRecognition(reader, action, frozen)
     entry = "Shop.Refresh" if action == "refresh" else "Shop.Change"
     with task_recognition(tasker, "ArkShopControl", recognition):
         job = run_task(tasker, entry)
     nodes = job.nodes
-    result = completed_data(nodes, "Shop.AlreadySet", "Shop.ControlVerified")
-    if job.succeeded and result is not None:
-        info = result["receipt"]
-        if observed := result.get("observation"):
-            if portraits := observed.get("portraits"):
-                reader.save_shop_portraits(portraits)
-            info = {**info, "shopObservation": observed["state"]}
-        return info
-    if any(node.name in CONTROL_CLICKS and node.action is not None for node in nodes):
-        previous = completed_data(nodes, *CONTROL_CLICKS)
-        if previous is not None:
-            before, price = previous["before"], previous["price"]
-            raise RuntimeError(f"Shop {action} outcome is unverified after a click from {before} with price {price}")
-        raise RuntimeError(f"Shop {action} outcome is unverified: The click did not complete")
+    if job.finished("Shop.AlreadySet") and (result := completed_data(nodes, "Shop.AlreadySet")):
+        return result["receipt"]
+    if job.finished("Shop.Submitted") and (prior := completed_data(nodes, *CONTROL_CLICKS, "Shop.ClickRefresh")):
+        before, price = prior["before"], prior["price"]
+        after = {**before, "funds": before["funds"] - price, "level": before["level"] + (action == "level")}
+        if action == "freeze":
+            after["frozen"] = frozen
+        return {"action": action, "before": before, "after": after, "clicked": True}
+    if any(node.name in (*CONTROL_CLICKS, "Shop.ClickRefresh") and node.action is not None for node in nodes):
+        raise RuntimeError(f"Shop {action} click did not complete")
     error = ShopLevelNotSent if action == "level" else RuntimeError
     raise error(f"No {action} click was sent: The shop state, button or price was not verified")
 

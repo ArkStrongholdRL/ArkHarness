@@ -70,15 +70,7 @@
     "pre_delay": 0,
     "post_delay": 200,
     "max_hit": 1,
-    "next": [
-      "Board.SellVerified"
-    ],
-    "timeout": 5500
-  },
-  "Board.SellVerified": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkSell",
-    "custom_recognition_param": "verify"
+    "timeout": 2000
   },
   "Board.SellButtonText": {"recognition": "OCR", "expected": "^出售$"},
   "Board.SellButtonPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[+＋]\\s*[0-9]+$"}

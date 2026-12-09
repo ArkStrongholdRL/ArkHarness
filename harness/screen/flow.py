@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import time
 from pathlib import Path
 
 import numpy as np
@@ -36,8 +35,8 @@ ENTRIES = {
     "inspect-info": ("ArkInspectMatchInfo", "ArkReturnedRest"),
     "inspect-enemies": ("ArkInspectEnemies", "ArkReturnedRest"),
     "inspect-bond": ("ArkInspectBond", "ArkReturnedRest"),
-    "start-battle": ("ArkStartBattle", "ArkRestAfterBattle"),
-    "ready-battle": ("ArkReadyBattle", "ArkBattleStarted"),
+    "start-battle": ("ArkStartBattle", "ArkReadySubmitted"),
+    "ready-battle": ("ArkReadyBattle", "ArkReadySubmitted"),
     "wait-battle": ("ArkWaitBattle", "ArkRestAfterBattle"),
     "return-home": ("Result.Exit", "Result.ReturnedHome"),
     "leave-match": ("Interrupt.Leave", "Interrupt.SavedEntrance"),
@@ -69,7 +68,7 @@ ERRORS = {
     "ArkUnexpectedScreen": "Expected the preparation anchor or a supported panel for close-panel",
     "ArkPanelNotFound": "Panel did not open after one click",
     "ArkRestNotRecovered": "Panel close clicked once; the preparation anchor was not recovered",
-    "ArkBattleNotVerified": "The requested battle or post-battle phase was not verified",
+    "ArkBattleWaitExpired": "The requested battle or post-battle phase was not verified",
 }
 ENTRY_CHECKPOINTS = {"briefing": "Entry.BriefingCheckpoint", "squadSelection": "Entry.SquadCheckpoint"}
 READY_TRANSITION_MS = 8_000
@@ -208,8 +207,6 @@ class NavigationRecognition(CustomRecognition):
                     return None
                 box = tuple(labels[0].box)
             return box
-        if kind == "bountyPassed":
-            return hit if frame.hit("Bounty.Screen") and not frame.hit("Bounty.MultiTurn") else None
         if kind == "matchInfo":
             return self.point(kind) if frame.hit("Screen.MatchInfoButton") else None
         if kind == "enemyPreviewButton":
@@ -291,6 +288,9 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     }
     if submit_draft:
         entry = DRAFT_SUBMIT_ENTRIES[recognition.action]
+        if entry == "Bounty.MultiSelect":
+            slot, _ = recognition.bounty
+            override["Bounty.MultiConfirm"] = {"roi": [173 + 342 * slot, 307, 289, 62]}
     if recognition.boss_timing is not None:
         override["ArkBossTiming"] = {"enabled": True}
     ready_action = ReadyAction(recognition) if recognition.action in {"start-battle", "ready-battle"} else None
@@ -312,12 +312,12 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     recognition.collect_results(steps)
     last = job.last
     recognition.steps = job.names
-    if submit_draft and job.finished("Draft.Submitted", "Draft.BountyPassed"):
+    if submit_draft and job.finished("Draft.Submitted"):
         return
-    if recognition.action == "ready-battle" and recognition.snapshot is None:
-        if recognition.started_round is not None:
-            raise RuntimeError(f"Ready click sent in round {recognition.started_round}; battle start was not detected")
-        raise RuntimeError("Ready button or preparation round could not be recognized")
+    if recognition.action in {"start-battle", "ready-battle"}:
+        if job.finished("ArkReadySubmitted") and recognition.started_round is not None:
+            return
+        raise RuntimeError("Ready input did not complete")
     message = job.failure(ERRORS)
     if message:
         if last == "ArkReturnedRest":
@@ -333,7 +333,6 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     battle_stop = recognition.action in BATTLE_ACTIONS and last in {
         "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected",
     }
-    battle_stop |= recognition.action == "ready-battle" and last == "ArkReadyWaiting"
     if not job.succeeded or (last != terminal and not opening_stop and not battle_stop) or recognition.snapshot is None:
         if recognition.action in DRAFT_ACTIONS:
             if any(node.name.endswith((".ClickSlot", ".ConfirmSlot", ".MultiClick", ".MultiConfirm",
@@ -363,27 +362,6 @@ def observe_snapshot(tasker: Tasker) -> dict:
 # the union of every card box in calib/slots.json shop layouts (the reward cards slide into this row).
 CENTER_ROI = (200, 120, 880, 480)
 SHOP_CARDS_ROI = (135, 520, 951, 184)
-
-
-def wait_stable(tasker: Tasker, roi, *, target=None, time_ms: int = 150, timeout_ms: int = 3000) -> float:
-    """Wait until the `target` box has not changed for `time_ms`, or until `timeout_ms`. No input is sent.
-
-    The MFW node Wait.Stable only carries post_wait_freezes, so this returns as soon as the box is still and never later
-    than timeout_ms. `target` must be explicit: MFW skips a wait_freezes that has no target box. Returns elapsed ms.
-    """
-    if target is None:
-        raise ValueError("wait_stable requires an explicit target box")
-    if time_ms <= 0 or timeout_ms <= 0:
-        raise ValueError("wait_stable times must be positive")
-    override = {"Wait.Stable": {
-        "roi": list(roi), "timeout": int(timeout_ms),
-        "post_wait_freezes": {"target": list(target), "time": int(time_ms), "rate_limit": 50, "threshold": 0.99,
-                              "timeout": int(timeout_ms)},
-    }}
-    started = time.perf_counter()
-    if not run_task(tasker, "Wait.Stable", override).succeeded:
-        raise RuntimeError("Wait.Stable did not run")
-    return (time.perf_counter() - started) * 1000
 
 
 def observe_screen(tasker: Tasker) -> LiveScreen:
@@ -570,7 +548,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         submit_draft = draft_card is not None
         run_navigation(tasker, recognition, timeout_ms, submit_draft=submit_draft)
         after = recognition.snapshot
-        if submit_draft and recognition.steps[-1] in {"Draft.Submitted", "Draft.BountyPassed"}:
+        if submit_draft and recognition.steps[-1] == "Draft.Submitted":
             return {"slot": slot, "cardId": card_id, "card": card, "round": before["round"],
                     "before": before, "submitted": True, "steps": recognition.steps}
         require_return(action, before, after)
@@ -588,6 +566,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if after["screen"] != "entrance":
             raise RuntimeError("The event entrance was not verified")
         return {"before": before, "after": after, "steps": recognition.steps}
+    if action in {"start-battle", "ready-battle"}:
+        return {"startedRound": recognition.started_round, "submitted": True}
     require_return(action, before, after)
 
     if reader is not None:
@@ -605,8 +585,6 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             result["ambiguousEnemyNames"] = inspection.pop("ambiguousEnemyNames")
             result["wave"] = match_preview(inspection, stage_id, before["round"])
         return result
-    if action in {"start-battle", "ready-battle"}:
-        return {"startedRound": recognition.started_round, "after": after}
     return after
 
 

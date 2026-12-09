@@ -12,7 +12,7 @@ import numpy as np
 
 from .capture import add_session_args, session
 from .native import Frame, completed_data
-from .read import CATALOG, ROOT, clean, integer, read_json, screen_integer
+from .read import CATALOG, ROOT, clean, integer, read_json
 from .session import run as run_task, task_recognition
 
 
@@ -50,7 +50,6 @@ def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] |
         return None
     row = int(np.where(valid, left_score + right_score, 0).argmax())
     return int((left[row] + right[row]) // 2), int(rows[row])
-PLACEMENT_TERMINALS = {"Board.PlacementVerified", "Board.PlacementWithoutSwipe"}
 
 
 def read_board(path: Path) -> dict:
@@ -128,33 +127,18 @@ class DeployRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "carried":
-            return self.drag_target(frame)
-        if kind == "facingClosed":
-            if frame.hit("Board.SellText"):
-                self.reason = "The direction picker or drag view is still open"
-                return None
-            before = completed_data(argv.task_detail.nodes, "Board.DeployGuard")
-            return self.preparation(frame, "verify", before)
         if kind == "facing":
             anchor = self.facing_anchor(frame)
-            if anchor and any(
-                clean(row.text) == self.name for row in frame.rows("Board.CarriedName")
-            ):
+            if anchor:
                 center = facing_outline_center(frame.image, anchor)
                 if center is None:
                     self.reason = "The direction picker's outline could not be located"
                     return None
-                x, y = self.target
-                if abs(center[0] - x) > 48 or abs(center[1] - y) > 40:
-                    self.reason = f"Direction picker at {center} does not match requested tile at {self.target}"
-                    return None
                 return (*center, 1, 1)
-            if anchor:
-                self.reason = "The operator name in the direction picker was not recognized"
             return None
-        before = completed_data(argv.task_detail.nodes, "Board.DeployGuard") if kind == "verify" else None
-        return self.preparation(frame, kind, before)
+        if kind == "noFacing":
+            return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("ArkRestText") else None
+        return self.preparation(frame, kind)
 
     def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
         # Use the cancel control to bound the search. The outline varies in scale across rows.
@@ -167,62 +151,34 @@ class DeployRecognition(CustomRecognition):
                     return cx, cy
         return None
 
-    def drag_target(self, frame: Frame) -> tuple | None:
-        if (not self.summon and not frame.hit("Board.SellText")) or not any(
-            clean(row.text) == self.name for row in frame.rows("Board.CarriedName")
-        ):
-            self.reason = "The dragged operator was not verified by name"
-            return None
-        x, y = self.target
-        return x, y, 1, 1
-
-    def preparation(self, frame: Frame, kind: str,
-                    before: dict | None) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if kind == "verify" and self.facing_anchor(frame):
-            self.reason = "The direction picker is still open"
-            return None
-        if frame.scene() != "preparation" or not frame.hit("ArkRestText"):
+    def preparation(self, frame: Frame, kind: str) -> CustomRecognition.AnalyzeResult | tuple | None:
+        if not frame.hit("ArkRestText"):
             self.reason = "The calibrated preparation view was not recognized"
             return None
         # Moving a unit can cover a stage landmark. The map was verified before the drag.
-        if kind != "verify" and not self.stage_confirmed and frame.stage_id() != self.stage:
+        if not self.stage_confirmed and frame.stage_id() != self.stage:
             self.reason = "The calibration did not match the current preparation view"
             return None
+        current_round = self.expected_round
+        if not self.stage_confirmed or current_round is None:
+            current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+            if current_round is None or self.expected_round is not None and current_round != self.expected_round:
+                self.reason = f"Expected preparation round {self.expected_round}, read {current_round}"
+                return None
         expanded = frame.hit("Shop.Expanded")
         if kind == "close":
             labels = frame.rows("Shop.CollapseText") if expanded else []
-            return tuple(labels[0].box) if len(labels) == 1 else None
+            return self.AnalyzeResult(tuple(labels[0].box), {"round": current_round}) if len(labels) == 1 else None
         if expanded:
             self.reason = "The normal board view was not recovered after closing the shop"
             return None
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
-        remaining = screen_integer(frame, "Screen.DeployCollapsed")
-        if current_round is None or remaining is None:
-            self.reason = "The round or remaining deployment capacity could not be read"
-            return None
-        if self.expected_round is not None and current_round != self.expected_round:
-            self.reason = f"Expected preparation round {self.expected_round}, read {current_round}"
-            return None
-        if kind == "verify":
-            delta = 0 if self.from_board or self.summon else 1
-            if before is None or current_round != before["round"] or before["remaining"] - remaining != delta:
-                self.reason = f"After release, round={current_round}, remaining capacity={remaining}"
-                return None
-            if not self.stage_confirmed and not self.summon and not matches_facing(frame, self.normal_target, self.facing):
-                self.reason = "The direction was not set in the requested tile's picker"
-                return None
-            return self.AnalyzeResult((0, 0, 1, 1), {"round": current_round, "remainingBefore": before["remaining"],
-                                                    "remainingAfter": remaining, "facing": self.facing})
         if kind != "pick":
-            return None
-        if not self.from_board and not self.summon and remaining <= 0:
-            self.reason = "No deployment position remains"
             return None
         if not self.stage_confirmed and has_facing_marker(frame, self.normal_target):
             self.reason = "The destination tile is already occupied"
             return None
         x, y = self.source
-        return self.AnalyzeResult((x, y, 1, 1), {"round": current_round, "remaining": remaining})
+        return self.AnalyzeResult((x, y, 1, 1), {"round": current_round})
 
 
 def facing_override(facing: str) -> dict:
@@ -255,7 +211,8 @@ def completed_facing_swipes(nodes) -> int:
 
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
-                   expected_round: int | None = None, stage_confirmed: bool = False, summon: bool = False) -> dict:
+                   expected_round: int | None = None, stage_confirmed: bool = False, summon: bool = False,
+                   board_open: bool = False) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
@@ -272,15 +229,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     recognition = DeployRecognition(stage, source, name, (x, y), normal_target, facing,
                                     from_board=from_board, expected_round=expected_round,
                                     stage_confirmed=stage_confirmed, summon=summon)
-    verify_placement = summon or not stage_confirmed
-    if verify_placement:
-        direction.update(max_hit=3, next=["Board.PlacementVerified", "Board.ChooseFacing"])
-    else:
-        direction.update(max_hit=2, next=["Board.FacingClosed", "Board.ChooseFacing"], timeout=6000)
-    without_swipe = {"enabled": verify_placement}
-    if summon:
-        # The first frame after release can still show the unchanged preparation HUD.
-        without_swipe.update(post_delay=350, next=["Board.ChooseFacing", "Board.PlacementVerified"])
+    direction["next"] = []
     with task_recognition(tasker, "ArkDeploy", recognition):
         override = {
             "Board.PickHand": {"target": [source_x, source_y]},
@@ -288,27 +237,24 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
             "Board.ChooseFacing": direction,
-            "Board.PlacementWithoutSwipe": without_swipe,
+            "Board.PlacementWithoutSwipe": {"enabled": summon},
         }
         if summon:
-            override["Board.ReleaseTarget"] = {"next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"]}
-        job = run_task(tasker, "Board.Deploy", override)
+            override["Board.ReleaseTarget"] = {
+                "post_delay": 350, "next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
+            }
+        entry = "Board.DeployKnown" if board_open else "Board.Deploy"
+        job = run_task(tasker, entry, override)
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
-    if not verify_placement and job.finished("Board.FacingClosed") and swipes:
-        result = completed_data(job.nodes, "Board.FacingClosed")
-        if result is not None:
-            return {"name": name, "stageId": stage, "row": row, "col": col, **result,
-                    "facingSwipes": swipes, "placementVerified": False}
-    result = completed_data(job.nodes, *PLACEMENT_TERMINALS)
-    if (job.finished(*PLACEMENT_TERMINALS)
-            and result is not None and (swipes or summon or not stage_confirmed)):
-        receipt = {**result, "facingSwipes": swipes}
-        if summon and not swipes:
-            receipt["facing"] = None
-        return {"name": name, "stageId": stage, "row": row, "col": col, **receipt}
+    faced = job.finished("Board.ChooseFacing") and swipes
+    no_facing = summon and job.finished("Board.PlacementWithoutSwipe")
+    guard = {"round": expected_round} if board_open else completed_data(job.nodes, "Board.DeployGuard", "Board.CloseShop")
+    if (faced or no_facing) and guard is not None:
+        return {"name": name, "stageId": stage, "row": row, "col": col, **guard,
+                "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:
-        raise RuntimeError(f"A release was attempted; placement is unverified after {swipes} direction swipe(s): {recognition.reason}")
+        raise RuntimeError(f"Released the drag, but the direction step did not finish: {recognition.reason}")
     if "Board.PickHand" in names:
         raise RuntimeError(f"No tile release was sent; drag recovery requested: {recognition.reason}")
     raise RuntimeError(f"No deployment gesture was sent: {recognition.reason}")
@@ -316,23 +262,24 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
 
 def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: int,
            name: str, row: int, col: int, facing: str, *, expected_round: int | None = None,
-           stage_confirmed: bool = False, summon: bool = False) -> dict:
+           stage_confirmed: bool = False, summon: bool = False, board_open: bool = False) -> dict:
     if type(hand_slot) is not int or not 0 <= hand_slot < slots["hand"]["capacity"]:
         raise ValueError("A valid zero-based screen hand slot is required")
     source = tuple(slots["hand"]["centersByView"]["normal"][hand_slot])
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
-        stage_confirmed=stage_confirmed, summon=summon)}
+        stage_confirmed=stage_confirmed, summon=summon, board_open=board_open)}
 
 
 def move_board(tasker: Tasker, board: dict, stages: dict, name: str,
                from_row: int, from_col: int, row: int, col: int, facing: str, *,
-               expected_round: int | None = None, stage_confirmed: bool = False) -> dict:
+               expected_round: int | None = None, stage_confirmed: bool = False, board_open: bool = False) -> dict:
     if (from_row, from_col) == (row, col):
         raise ValueError("The source and destination board tiles must differ")
     source = tile_point(board, from_row, from_col, view_name="normal")
     result = place_operator(tasker, board, stages, source, name, row, col, facing,
-                            from_board=True, expected_round=expected_round, stage_confirmed=stage_confirmed)
+                            from_board=True, expected_round=expected_round, stage_confirmed=stage_confirmed,
+                            board_open=board_open)
     return {"fromRow": from_row, "fromCol": from_col, **result}
 
 

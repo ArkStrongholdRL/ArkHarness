@@ -2,8 +2,9 @@
 
 import argparse
 import json
-from functools import partial
+import logging
 import re
+from functools import partial
 from pathlib import Path
 
 from maa.context import Context
@@ -16,6 +17,9 @@ from .deploy import FACING_MARKERS, deployment_tiles, matches_facing, read_board
 from .native import Frame, completed_data
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import CATALOG, ROOT, Reader, chess_identity, screen_integer
+
+
+LOG = logging.getLogger(__name__)
 
 
 class BoardReadRecognition(CustomRecognition):
@@ -39,6 +43,8 @@ class BoardReadRecognition(CustomRecognition):
         self.hud = None
         self.tile = None
         self.markers = {}
+        self.occupancy_model = None
+        self.occupancy_scores = {}
         self.scan_reason = "The preparation board was not visible"
 
     def directions(self, frame: Frame, tile: tuple[int, int], *, partial: bool = True) -> tuple[str, ...]:
@@ -97,11 +103,6 @@ class BoardReadRecognition(CustomRecognition):
                     return None
                 identity = {"kind": "device", "name": name, "candidateIds": []}
             return self.AnalyzeResult(hit, identity)
-        identity = completed_data(argv.task_detail.nodes, "BoardRead.ReadDetails") if kind == "closed" else None
-        if identity and identity.get("kind") == "token":
-            displayed = chess_identity(self.reader, frame)
-            if displayed.get("kind") == "token" and set(displayed["candidateIds"]).intersection(identity["candidateIds"]):
-                return None
         if details or (self.reader.stage_hint or frame.stage_id()) != self.stage:
             if kind == "scan":
                 self.scan_reason = "Operator details were still open" if details else "Stage was not recognized"
@@ -123,6 +124,14 @@ class BoardReadRecognition(CustomRecognition):
                 self.markers = {tile: (facing,) for tile, (_, facing) in self.known_layout.items()}
                 return hit
             directions = {tile: self.directions(frame, tile) for tile in self.points}
+            if self.occupancy_model is not None:
+                from .occupancy import board_occupancy
+
+                try:
+                    self.occupancy_scores = board_occupancy(argv.image, self.points, self.occupancy_model)
+                except (OSError, RuntimeError, ValueError):
+                    self.occupancy_scores = {}
+                    LOG.warning("Board occupancy model could not read this frame", exc_info=True)
             if self.deploy_cap is not None and not self.discover:
                 # Idle animations can cover an arrow entirely for part of a cycle.
                 self.markers = {tile: tuple(sorted(set(seen).union(self.markers.get(tile, ()))))
@@ -145,8 +154,6 @@ class BoardReadRecognition(CustomRecognition):
                     self.scan_reason = f"Visible arrows disagree with the planned facings: {seen}"
                     return None
             return hit
-        if kind == "closed":
-            return self.AnalyzeResult(hit, identity) if identity is not None else None
         if kind == "empty":
             if self.allow_missing and self.tile is not None:
                 # The prosthesis has a board sprite but tapping it opens no details.
@@ -177,7 +184,7 @@ def require_terminal(tasker: Tasker, entry: str, terminal: str, *, allow_empty: 
     job = run_task(tasker, entry, _ALLOW_EMPTY_INSPECTION if allow_empty else None)
     terminals = (terminal, "BoardRead.Empty") if allow_empty else (terminal,)
     if not job.finished(*terminals):
-        raise RuntimeError(f"MFW did not verify {terminal} for {entry}")
+        raise RuntimeError(f"{entry} did not reach {terminal}")
     return job
 
 
@@ -201,11 +208,11 @@ def find_board_piece(tasker: Tasker, reader: Reader, board: dict, tiles: list[tu
                 return
             recognition.tile = tile
             job = run_task(screen_tasks, "BoardRead.Inspect", _ALLOW_EMPTY_INSPECTION)
-            if not job.finished("BoardRead.Closed"):
+            if not job.finished("BoardRead.ReadDetails"):
                 if "BoardRead.ReadDetails" in job.names:
-                    raise RuntimeError("MFW did not verify BoardRead.Closed for BoardRead.Inspect")
+                    raise RuntimeError("MFW did not read board details for BoardRead.Inspect")
                 return
-            identity = completed_data(job.nodes, "BoardRead.Closed")
+            identity = completed_data(job.nodes, "BoardRead.ReadDetails")
             if identity and expected_id in identity["candidateIds"]:
                 survivor = tile
         run_sequence(tasker, [partial(inspect_tile, tile=tile) for tile in tiles], name="BoardRead.InspectSequence")
@@ -240,7 +247,7 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
             if found_merge:
                 return
             recognition.tile = tile
-            job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.Closed", allow_empty=True)
+            job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.ReadDetails", allow_empty=True)
             identity = completed_data(job.nodes, job.last)
             observed[tile] = None if not include_devices and identity and identity.get("kind") == "device" else identity
             if merged_id is not None and identity and identity.get("id") == merged_id:
@@ -255,7 +262,8 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      verified_up: set[tuple[int, int]] | None = None,
                      expected_remaining: int | None = None,
                      known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
-                     search_hints: tuple[tuple[int, int], ...] | None = None) -> dict:
+                     search_hints: tuple[tuple[int, int], ...] | None = None,
+                     occupancy_model: Path | None = None) -> dict:
     """With a live ledger, verify occupant identities and carry its facing values forward."""
     stage = board["stageId"]
     field = board.get("deployField", "normal")
@@ -272,11 +280,13 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         raise ValueError("The saved layout must use calibrated board tiles")
     recognition = BoardReadRecognition(reader, stage, points, expected_facings, verified_up, expected_remaining,
                                        deploy_cap, known_layout, field, discover=search_hints is not None)
+    if search_hints is not None and field == "normal" and known_layout is None:
+        recognition.occupancy_model = occupancy_model
     pieces = {}
 
     def inspect(screen_tasks, tile):
         recognition.tile = tile
-        job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.Closed",
+        job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.ReadDetails",
                                allow_empty=recognition.allow_missing)
         identity = completed_data(job.nodes, job.last)
         if (job.last == "BoardRead.Empty" and identity is None) or (identity and identity.get("kind") == "device"):
@@ -297,6 +307,9 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                       if directions and (inspect_tiles is None or tile in inspect_tiles)]
         if search_hints is not None:
             candidates = list(dict.fromkeys([*candidates, *(tile for tile in search_hints if tile in points)]))
+            scored = recognition.occupancy_scores
+            occupied = (tile for tile in sorted(scored, key=scored.get, reverse=True) if scored[tile] >= 0.9)
+            candidates = list(dict.fromkeys([*candidates, *occupied]))
         run_sequence(tasker, [partial(inspect, tile=tile) for tile in candidates], name="BoardRead.InspectCandidates")
         if recognition.allow_missing:
             expected = deploy_cap - recognition.hud[2]
@@ -311,12 +324,11 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                     inspect(screen_tasks, tile)
                     if tile in pieces and pieces[tile].get("kind", "chess") == "chess":
                         chess_count += 1
-                run_sequence(tasker, [partial(search, tile=tile) for tile in points.keys() - set(candidates)],
+                remaining_tiles = points.keys() - set(candidates)
+                if recognition.occupancy_scores:
+                    remaining_tiles = sorted(remaining_tiles, key=recognition.occupancy_scores.get, reverse=True)
+                run_sequence(tasker, [partial(search, tile=tile) for tile in remaining_tiles],
                              name="BoardRead.RecoverPositions")
-            elif chess_count < expected:
-                run_sequence(tasker, [partial(inspect, tile=tile) for tile in missing],
-                             name="BoardRead.RecheckPositions")
-                chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
             if chess_count != expected:
                 unread = [tile for tile in missing if tile not in pieces]
                 raise RuntimeError(f"Read {chess_count} saved board operators but HUD reports {expected}; "

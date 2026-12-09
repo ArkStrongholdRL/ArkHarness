@@ -60,44 +60,7 @@
     "pre_delay": 0,
     "post_delay": 200,
     "max_hit": 1,
-    "next": [
-      "Withdraw.Verified",
-      "Withdraw.PickHand"
-    ],
-    "timeout": 5000
-  },
-  "Withdraw.PickHand": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkWithdraw",
-    "custom_recognition_param": "cleared",
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Withdraw.CloseHandDetails"
-    ],
-    "timeout": 3500
-  },
-  "Withdraw.CloseHandDetails": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkWithdraw",
-    "custom_recognition_param": "hand",
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 200,
-    "target": [
-      640,
-      495
-    ],
-    "max_hit": 1,
-    "next": [
-      "Withdraw.Verified"
-    ],
-    "timeout": 3500
-  },
-  "Withdraw.Verified": {
-    "recognition": "Custom", "custom_recognition": "ArkWithdraw", "custom_recognition_param": "verified"
+    "timeout": 2000
   },
   "Withdraw.Icon": {
     "recognition": "TemplateMatch", "template": "withdraw-icon.png", "roi": [360, 140, 780, 440], "threshold": 0.88

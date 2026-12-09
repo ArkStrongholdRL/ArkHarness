@@ -44,8 +44,7 @@
     "custom_recognition_param": "open",
     "action": "Click",
     "pre_delay": 0,
-    "post_wait_freezes": {"target": [530, 215, 240, 145], "time": 200, "rate_limit": 50, "threshold": 0.99, "timeout": 1000},
-    "post_delay": 200,
+    "post_delay": 350,
     "max_hit": 1,
     "next": [
       "HandSale.Click",
@@ -61,11 +60,7 @@
     "pre_delay": 0,
     "post_delay": 200,
     "max_hit": 1,
-    "next": [
-      "HandSale.Verified",
-      "HandSale.CheckSlot"
-    ],
-    "timeout": 5000
+    "timeout": 2000
   },
   "HandSale.Dismiss": {
     "recognition": "Custom",
@@ -79,29 +74,7 @@
       70
     ],
     "max_hit": 1,
-    "next": [
-      "HandSale.Unchanged"
-    ],
-    "timeout": 3500
-  },
-  "HandSale.CheckSlot": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkHandSale",
-    "custom_recognition_param": "check",
-    "action": "Click", "pre_delay": 0, "post_delay": 200,
-    "max_hit": 1,
-    "next": ["HandSale.Verified"],
-    "timeout": 3500
-  },
-  "HandSale.Verified": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkHandSale",
-    "custom_recognition_param": "verified"
-  },
-  "HandSale.Unchanged": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkHandSale",
-    "custom_recognition_param": "unchanged"
+    "timeout": 2000
   },
   "HandSale.Button": {
     "recognition": "OCR",

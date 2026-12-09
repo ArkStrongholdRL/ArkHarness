@@ -39,13 +39,11 @@
     ]
   },
   "ArkStartBattle": {
-    "anchor": {"Battle.Started": ""},
     "next": ["ArkReadyOnce"],
     "timeout": 6000,
     "on_error": ["ArkUnexpectedScreen"]
   },
   "ArkReadyBattle": {
-    "anchor": {"Battle.Started": "ArkBattleStarted"},
     "next": ["ArkReadyOnce"],
     "timeout": 6000,
     "on_error": ["ArkUnexpectedScreen"]
@@ -54,12 +52,11 @@
     "recognition": "And",
     "all_of": ["ArkRest", "ArkReadyText", "ArkRememberRound"],
     "box_index": 1,
-    "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 0, "post_delay": 200,
+    "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 0, "post_delay": 350,
     "max_hit": 1,
     "rate_limit": 650,
     "timeout": 95000,
-    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "[Anchor]Battle.Started", "ArkReadyWaiting", "ArkConfirmReady"],
-    "on_error": ["ArkBattleNotVerified"]
+    "next": ["ArkConfirmReady", "ArkReadySubmitted"]
   },
   "ArkClickReady": {"action": "Click"},
   "ArkConfirmReady": {
@@ -69,16 +66,16 @@
       {"recognition": "OCR", "roi": [889, 441, 161, 85], "expected": "^确认$"}
     ],
     "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 200,
+    "action": "Click", "pre_delay": 0, "post_delay": 350,
     "max_hit": 1,
     "rate_limit": 650,
     "timeout": 95000,
-    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "[Anchor]Battle.Started", "ArkReadyWaiting"],
-    "on_error": ["ArkBattleNotVerified"]
+    "next": ["ArkReadySubmitted"]
   },
+  "ArkReadySubmitted": {"pre_delay": 0, "post_delay": 0},
   "ArkWaitBattle": {
     "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
-    "rate_limit": 650, "timeout": 95000, "on_error": ["ArkBattleNotVerified"]
+    "rate_limit": 650, "timeout": 95000, "on_error": ["ArkBattleWaitExpired"]
   },
   "Battle.MultiReadyWaiting": {
     "recognition": "And", "all_of": ["ArkRestText", "Battle.CancelReadyText"]
@@ -86,17 +83,9 @@
   "Battle.CancelReadyText": {
     "recognition": "OCR", "roi": [1147, 94, 108, 39], "expected": "^取消准备$"
   },
-  "ArkReadyWaiting": {
-    "recognition": "And", "all_of": ["Battle.MultiReadyWaiting", "ArkExpectedRound", "ArkSnapshot"]
-  },
   "ArkBossTiming": {
     "enabled": false, "recognition": "Custom", "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "bossTiming"
-  },
-  "ArkBattleStarted": {
-    "recognition": "And", "all_of": [
-      {"recognition": "Or", "any_of": ["Battle.Active", "Battle.LeaderActive"]}, "ArkStartedRound"
-    ]
   },
   "ArkRestAfterBattle": {
     "recognition": "And",
@@ -152,5 +141,5 @@
   "ArkStartedRound": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "startedRound"
   },
-  "ArkBattleNotVerified": {"action": "StopTask"}
+  "ArkBattleWaitExpired": {"action": "StopTask"}
 }

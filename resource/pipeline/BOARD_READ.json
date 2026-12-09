@@ -1,6 +1,6 @@
 {
   "BoardRead.Scan": {
-    "next": ["BoardRead.Reset", "BoardRead.CloseShop", "BoardRead.Anchor"], "timeout": 4300, "rate_limit": 180,
+    "next": ["BoardRead.Reset", "BoardRead.CloseShop", "BoardRead.Anchor"], "timeout": 1200, "rate_limit": 180,
     "pre_delay": 0, "post_delay": 0
   },
   "BoardRead.Reset": {
@@ -19,7 +19,7 @@
       "BoardRead.CloseShop",
       "BoardRead.Anchor"
     ],
-    "timeout": 3500
+    "timeout": 1200
   },
   "BoardRead.CloseShop": {
     "recognition": "And",
@@ -36,7 +36,7 @@
     "next": [
       "BoardRead.Anchor"
     ],
-    "timeout": 4300,
+    "timeout": 1200,
     "rate_limit": 180
   },
   "BoardRead.Anchor": {
@@ -75,13 +75,7 @@
       70
     ],
     "max_hit": 1,
-    "next": [
-      "BoardRead.Closed"
-    ],
-    "timeout": 3500
-  },
-  "BoardRead.Closed": {
-    "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "closed"
+    "timeout": 1800
   },
   "BoardRead.Empty": {
     "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "empty"

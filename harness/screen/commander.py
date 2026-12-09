@@ -26,8 +26,8 @@ from .read import CATALOG, ROOT, clean, index_names, read_json
 ENTRIES = {
     "observe": ("Commander.Observe", "Commander.ReadPage"),
     "preview": ("Commander.Preview", "Commander.PreviewOpened"),
-    "confirm": ("Commander.Confirm", "Lifecycle.Squad"),
-    "selectVerifiedTemplate": ("Commander.Preview", "Lifecycle.Squad"),
+    "confirm": ("Commander.Confirm", "Commander.ConfirmExpected"),
+    "selectKnown": ("Commander.SelectKnown", "Commander.SubmitKnownCard"),
     "scroll": ("Commander.Scroll", "Commander.ReadPage"),
 }
 PORTRAIT_RADIUS = 40
@@ -66,14 +66,14 @@ def visible_grid_rows(image, columns):
 class CommanderRecognition(CustomRecognition):
     def __init__(self, layouts: dict, slot: tuple[int, int] | None = None, *,
                  templates: dict[str, str] | None = None, capture_portrait: bool = False,
-                 names: Collection[str] = (), click_template: bool = False):
+                 names: Collection[str] = (), multiplayer: bool = False):
         super().__init__()
         self.layouts = layouts
         self.slot = slot
         self.templates = templates or {}
         self.capture_portrait = capture_portrait
         self.names = names
-        self.click_template = click_template
+        self.multiplayer = multiplayer
 
     def grid(self, frame: Frame, has_confirm: bool) -> dict | None:
         detail = frame.hit("Commander.GridWithDetail")
@@ -102,6 +102,12 @@ class CommanderRecognition(CustomRecognition):
                 x, y, w, h = match.box
                 center = x + w // 2, y + h // 2
                 if any(abs(cx - center[0]) <= PORTRAIT_SEARCH for cx in columns):
+                    cx, cy = center
+                    bottom = min(720, cy + 73)
+                    top = cy + 26
+                    if self.multiplayer and top < bottom and frame.hit(
+                            "Commander.Taken", roi=[max(0, cx - 59), top, 118, bottom - top]):
+                        continue
                     hits.add(center)
             if len(hits) == 1:
                 matched[name] = hits.pop()
@@ -126,11 +132,6 @@ class CommanderRecognition(CustomRecognition):
                 result["visibleRows"] = len(grid["rows"])
             result["scrollThumb"] = scroll_thumb(argv.image, has_confirm) or scroll_thumb(argv.image, not has_confirm)
             return self.AnalyzeResult((0, 0, 1, 1), result)
-        if kind == "slot" and self.click_template:
-            centers = self.template_centers(frame, has_confirm)
-            if len(centers) == 1:
-                return (*next(iter(centers.values())), 1, 1)
-            return None
         if self.slot is None:
             return None
         row, col = self.slot
@@ -139,7 +140,7 @@ class CommanderRecognition(CustomRecognition):
             if grid is None or not (1 <= row <= len(grid["rows"]) and 1 <= col <= len(grid["columns"])):
                 return None
             x, y = grid["columns"][col - 1], grid["rows"][row - 1]
-            picked = {"previousName": name}
+            picked = {}
             if self.capture_portrait:
                 radius = PORTRAIT_RADIUS
                 portrait = argv.image[y - radius:y + radius, x - radius:x + radius, ::-1]
@@ -147,18 +148,6 @@ class CommanderRecognition(CustomRecognition):
                     Image.fromarray(portrait).save(png, format="PNG")
                     picked["portrait"] = b64encode(png.getvalue()).decode("ascii")
             return self.AnalyzeResult((x, y, 1, 1), picked)
-        if kind == "selection" and name:
-            picked = completed_data(argv.task_detail.nodes, "Commander.ClickSlot")
-            if picked is None:
-                return None
-            if name != picked["previousName"]:
-                return (0, 0, 1, 1)
-            layout = self.grid(frame, True)
-            if not layout or row > len(layout["rows"]):
-                return None
-            x, y = layout["columns"][col - 1], layout["rows"][row - 1]
-            if frame.hit("Commander.SelectedBadge", roi=[x - 45, y - 81, 90, 25]):
-                return (0, 0, 1, 1)
         return None
 
 
@@ -174,7 +163,7 @@ def run(tasker: Tasker, action: str, layouts: dict, slot: tuple[int, int] | None
 
 def run_pipeline(tasker: Tasker, action: str, recognition: CommanderRecognition,
                  expected_name: str | None = None, *, swipe: dict | None = None, quick_probe: bool = False,
-                 multiplayer: bool = False) -> dict:
+                 multiplayer: bool = False, card_center: tuple[int, int] | None = None) -> dict:
     entry, terminal = ENTRIES[action]
     override = {}
     if expected_name:
@@ -184,14 +173,13 @@ def run_pipeline(tasker: Tasker, action: str, recognition: CommanderRecognition,
     if quick_probe:
         override["Commander.Preview"] = {"timeout": 1000}
         override["Commander.ClickSlot"] = {"pre_delay": 0, "timeout": 1200}
-    if action == "selectVerifiedTemplate":
-        override["Commander.Preview"] = {"timeout": 6500}
-        override["Commander.ClickSlot"] = {"next": ["Commander.ConfirmExpected"], "pre_delay": 0}
+    if card_center is not None:
+        override["Commander.OpenKnownCard"] = {"target": list(card_center)}
     if multiplayer:
         override.setdefault("Commander.ClickSlot", {})["all_of"] = ["Multi.StrategyTurn", "Commander.Slot"]
+        override.setdefault("Commander.OpenKnownCard", {})["all_of"] = ["Multi.StrategyTurn"]
         override["Commander.ConfirmExpected"] = {
-            "all_of": ["Multi.StrategyTurn", "Commander.ConfirmText", "Commander.ExpectedName"],
-            "timeout": 240000, "rate_limit": 400,
+            "all_of": ["Multi.StrategyTurn", "Commander.ConfirmText", "Commander.ExpectedName"]
         }
     with task_recognition(tasker, "ArkCommander", recognition):
         job = run_task(tasker, entry, override)
@@ -199,14 +187,16 @@ def run_pipeline(tasker: Tasker, action: str, recognition: CommanderRecognition,
 
     if not job.finished(terminal):
         if any(node.name == "Commander.ConfirmExpected" and node.action is not None for node in nodes):
-            raise RuntimeError("Confirm was attempted once; the squad page was not verified")
+            raise RuntimeError("Commander confirmation input failed")
+        if any(node.name == "Commander.OpenKnownCard" and node.action and node.action.success for node in nodes):
+            raise RuntimeError("Commander card was tapped, but the detail panel's submit button was unavailable")
         if any(node.name == "Commander.ClickSlot" and node.action is not None for node in nodes):
             raise RuntimeError("Slot was clicked once; the requested preview was not verified")
         if any(node.name == "Commander.SwipeList" and node.action is not None for node in nodes):
             raise RuntimeError("Commander list was scrolled; the selection page was not read")
         raise RuntimeError("Commander page, slot, or expected name did not match; no input was sent")
-    if action in {"confirm", "selectVerifiedTemplate"}:
-        return {"commander": expected_name, "after": "squadSelection"}
+    if action in {"confirm", "selectKnown"}:
+        return {"commander": expected_name, "submitted": True}
     result = completed_data(nodes, terminal)
     if result is None:
         raise RuntimeError("Commander page was not read")
@@ -256,9 +246,9 @@ def load_masked_templates(tasker: Tasker, image_dir: Path, names: tuple[str, ...
                 pending = Path(directory) / target.name
                 masked.save(pending)
                 pending.replace(target)
-        templates[name] = target.name
-    if templates and not tasker.resource.post_image(cache).wait().succeeded:
-        raise RuntimeError(f"Could not load masked commander templates from {cache}")
+        templates[name] = target.relative_to(image_dir).as_posix()
+    if templates and not tasker.resource.post_image(image_dir).wait().succeeded:
+        raise RuntimeError(f"Could not load masked commander templates from {image_dir}")
     return templates
 
 
@@ -287,34 +277,19 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
         raise ValueError("select requires the exact displayed commander name")
 
     ordered = tuple(dict.fromkeys((name, *fallback_names)))
-    if multiplayer:
-        bands = read_json(catalog / "bands.json")
-        names = index_names(bands)
-        snapshot = run_pipeline(tasker, "observe", CommanderRecognition(layouts, names=names))
-        for column in range(1, 5):
-            probe = CommanderRecognition(layouts, (1, column), names=names)
-            if not snapshot.get("exactName"):
-                snapshot = run_pipeline(tasker, "preview", probe, multiplayer=True)
-            selected = snapshot.get("exactName")
-            entries = names.get(selected, ())
-            if len(entries) == 1:
-                skills = entries[0][1].get("skills") or []
-                if selected in ordered or (skills and all(skill.get("type") == "PASSIVE" for skill in skills)):
-                    return run_pipeline(tasker, "confirm", probe, selected, multiplayer=True)
-            snapshot = {}
-        raise RuntimeError("No verified passive commander in the first cooperative row")
     templates = load_masked_templates(tasker, resource_path / "image", ordered)
     names = index_names(read_json(catalog / "bands.json"))
-    probe = CommanderRecognition(layouts, templates=templates, names=names)
+    probe = CommanderRecognition(layouts, templates=templates, names=names, multiplayer=multiplayer)
     observed = run_pipeline(tasker, "observe", probe)
     scanned = []
     seen_pages = set()
     for page in range(1, MAX_GRID_PAGES + 1):
         current = observed.get("exactName")
-        if current in ordered:
+        matched = observed.get("templateCenters", {})
+        current_priority = next((choice for choice in ordered if choice == current or choice in matched), None)
+        if current in ordered and (not multiplayer or current == current_priority):
             return {**run_pipeline(tasker, "confirm", probe, current, multiplayer=multiplayer), "scanned": scanned,
                     "matchedBy": "currentPreview", "requested": name}
-        matched = observed.get("templateCenters", {})
         thumb = observed.get("scrollThumb")
         position = thumb[1] if thumb else None
         if position in seen_pages:
@@ -324,8 +299,8 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
             if choice not in matched:
                 continue
             scanned.append({"page": page, "center": matched[choice], "name": choice})
-            recognition = CommanderRecognition(layouts, templates={choice: templates[choice]}, click_template=True)
-            result = run_pipeline(tasker, "selectVerifiedTemplate", recognition, choice, multiplayer=multiplayer)
+            result = run_pipeline(tasker, "selectKnown", probe, choice,
+                                  multiplayer=multiplayer, card_center=matched[choice])
             return {**result, "scanned": scanned, "matchedBy": "template", "requested": name}
         if not templates or not thumb or thumb[2] >= 687:
             break

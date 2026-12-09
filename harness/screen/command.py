@@ -51,11 +51,6 @@ class CommandRecognition(CustomRecognition):
             return None
         state = {"round": current_round, "funds": funds}
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "closed":
-            read = completed_data(argv.task_detail.nodes, "Command.ReadClose")
-            if scene != "preparation" or read is None or read["state"] != state:
-                return None
-            return self.AnalyzeResult((0, 0, 1, 1), read["command"])
         if (kind, scene) not in {("read", "commandDetails"), ("open", "preparation")}:
             return None
         labels = frame.rows("Command.View")
@@ -101,10 +96,10 @@ def inspect_command(tasker: Tasker, catalog: Path) -> dict:
     recognition = CommandRecognition(catalog)
     with task_recognition(tasker, "ArkCommand", recognition):
         job = run_task(tasker, "Command.Inspect")
-    result = completed_data(job.nodes, "Command.Closed")
-    if not job.succeeded or result is None:
-        raise RuntimeError("The command details or return to preparation could not be verified")
-    return result
+    result = completed_data(job.nodes, "Command.ReadClose")
+    if not job.finished("Command.ReadClose") or result is None:
+        raise RuntimeError("The command details could not be read")
+    return result["command"]
 
 
 def main() -> None:

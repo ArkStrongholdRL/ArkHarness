@@ -2,7 +2,10 @@
   "Board.Deploy": {
     "pre_delay": 0, "post_delay": 0,
     "next": ["Board.DeployGuard", "Board.CloseShop"],
-    "timeout": 3000
+    "timeout": 1000
+  },
+  "Board.DeployKnown": {
+    "pre_delay": 0, "post_delay": 0, "next": ["Board.PickHand"]
   },
   "Board.CloseShop": {
     "recognition": "Custom",
@@ -10,12 +13,11 @@
     "custom_recognition_param": "close",
     "action": "Click",
     "pre_delay": 0,
-    "post_delay": 200,
-    "max_hit": 1,
+    "post_delay": 300,
     "next": [
-      "Board.DeployGuard"
+      "Board.PickHand"
     ],
-    "timeout": 3500
+    "timeout": 1000
   },
   "Board.DeployGuard": {
     "pre_delay": 0, "post_delay": 0,
@@ -28,7 +30,6 @@
     "action": "TouchDown",
     "pre_delay": 0,
     "post_delay": 100,
-    "max_hit": 1,
     "next": ["Board.LiftHand"],
     "on_error": ["Board.CancelMove"]
   },
@@ -37,19 +38,14 @@
     "pre_delay": 0,
     "post_delay": 60,
     "rate_limit": 100,
-    "max_hit": 1,
     "next": ["Board.MoveToTile"],
     "timeout": 3000,
     "on_error": ["Board.CancelMove"]
   },
   "Board.MoveToTile": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkDeploy",
-    "custom_recognition_param": "carried",
     "action": "TouchMove",
     "pre_delay": 0,
     "post_delay": 120,
-    "max_hit": 1,
     "next": ["Board.ReleaseTarget"],
     "timeout": 3000,
     "on_error": ["Board.CancelMove"]
@@ -57,9 +53,8 @@
   "Board.ReleaseTarget": {
     "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "rate_limit": 100,
-    "max_hit": 1,
     "next": ["Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
-    "timeout": 5000
+    "timeout": 1000
   },
   "Board.ChooseFacing": {
     "recognition": "Custom",
@@ -68,8 +63,7 @@
     "action": "Swipe", "pre_delay": 0, "post_delay": 350,
     "duration": 160,
     "rate_limit": 100,
-    "max_hit": 1,
-    "timeout": 5000
+    "timeout": 1000
   },
   "Board.FacingCancel": {
     "recognition": "Or",
@@ -86,23 +80,11 @@
     "roi": [275, 46, 790, 440],
     "expected": "^点击取消$"
   },
-  "Board.PlacementVerified": {
-    "pre_delay": 0, "post_delay": 0,
-    "recognition": "Custom",
-    "custom_recognition": "ArkDeploy",
-    "custom_recognition_param": "verify"
-  },
-  "Board.FacingClosed": {
-    "pre_delay": 0, "post_delay": 0,
-    "recognition": "Custom",
-    "custom_recognition": "ArkDeploy",
-    "custom_recognition_param": "facingClosed"
-  },
   "Board.PlacementWithoutSwipe": {
     "enabled": false,
     "recognition": "Custom",
     "custom_recognition": "ArkDeploy",
-    "custom_recognition_param": "verify"
+    "custom_recognition_param": "noFacing"
   },
   "Board.CancelMove": {
     "action": "TouchMove", "pre_delay": 200, "post_delay": 200,

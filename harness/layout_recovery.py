@@ -97,6 +97,10 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
                     if candidate.deployed_chess_count() == count]
     if not outcomes:
         raise RuntimeError(f"No saved layout outcome matches the live deployment count ({count})")
+    if (require_count and possible is not None and len(outcomes) == 1 and outcomes[0][1] is possible
+            and count == track.deployed_chess_count() + 1):
+        track.hand, track.temp, track.board, track._uid = possible.hand, possible.temp, possible.board, possible._uid
+        return {"applied": True, "source": "deployment-count", "handSlots": [], "rackSlots": [], "tiles": []}
     slots = sorted({i for candidate in alternatives for i, (before, after) in enumerate(zip(track.hand, candidate.hand))
                     if signature(before) != signature(after)} | ({summon_slot} if summon_slot is not None else set()))
     rack_slots = sorted({i for candidate in alternatives
@@ -112,7 +116,8 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
     try:
         if (view["before"]["round"], view["before"]["funds"]) != (rnd, funds):
             raise RuntimeError("Preparation changed before layout recovery")
-        hand = read_hand(tasker, reader, slots) if slots else None
+        hand = read_hand(tasker, reader, slots, skip_bare=True,
+                         known_summons=(summon_slot,) if summon_slot is not None else ()) if slots else None
         if hand and (hand["stageId"], hand["round"], hand["funds"], hand["remaining"]) != (
                 board["stageId"], rnd, funds, cap - count):
             raise RuntimeError("The affected hand slots were not read in the original preparation state")

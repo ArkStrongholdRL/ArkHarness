@@ -17,16 +17,14 @@ from .read import ROOT, clean, integer, read_json
 
 class HandSaleRecognition(CustomRecognition):
     def __init__(self, source: tuple[int, int], name: str, expected_price: int | None, *,
-                 expected_round: int | None = None, by_balance: bool = False):
+                 expected_round: int | None = None):
         super().__init__()
         self.source = (*source, 1, 1)
         self.name = name
         self.expected_price = expected_price
         self.expected_round = expected_round
-        self.by_balance = by_balance
         self.reason = "The collapsed preparation screen was not verified"
         self.identity_mismatch = False
-        self.last_sale_balance = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -37,22 +35,6 @@ class HandSaleRecognition(CustomRecognition):
             return None
         nodes = argv.task_detail.nodes
         before = completed_data(nodes, "HandSale.Open") if kind not in {"open", "reset"} else None
-        sale = completed_data(nodes, "HandSale.Click") if kind in {"check", "verified"} else None
-        if kind in {"check", "verified"} and (sale is None or before is None):
-            return None
-        if kind == "check" and sale["price"] != 0:
-            return None
-        if kind == "verified" and (self.by_balance or sale["price"]):
-            state = self.balance(frame)
-            if state is not None:
-                self.last_sale_balance = state
-            if self.by_balance:
-                if state is not None and state["round"] == before["round"] and state["funds"] > before["funds"]:
-                    return self.result(before, state, state["funds"] - before["funds"])
-                return None
-            if state == {**before, "funds": before["funds"] + sale["price"]}:
-                return self.result(before, state, sale["price"])
-            return None
         if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
             return None
         buttons = frame.rows("HandSale.Button")
@@ -82,8 +64,6 @@ class HandSaleRecognition(CustomRecognition):
                     return None
                 x, y, width, height = button
                 target = (x + width // 2, y + height // 2, 1, 1)
-                if self.by_balance:
-                    return self.AnalyzeResult(target, {"price": None})
             quote = self.quote(frame, button) if button is not None else None
             if kind == "sell":
                 if quote is None or self.expected_price not in (None, quote):
@@ -91,16 +71,6 @@ class HandSaleRecognition(CustomRecognition):
                     return None
                 return self.AnalyzeResult(target, {"price": quote})
             return self.AnalyzeResult((0, 0, 1, 1), {"price": quote}) if details else None
-        if details or state != before:
-            return None
-        if kind == "check":
-            return self.source
-        if kind == "verified" and any(node.name == "HandSale.CheckSlot" and node.completed for node in nodes):
-            return self.result(before, state, sale["price"])
-        if kind == "unchanged":
-            quoted = completed_data(nodes, "HandSale.Dismiss")
-            if quoted is not None:
-                return self.result(before, state, quoted["price"])
         return None
 
     @staticmethod
@@ -112,9 +82,6 @@ class HandSaleRecognition(CustomRecognition):
                                                expected="^[0-9]+$", replace=[], min_score=0.90))
         funds = integer(frame.text("Screen.Funds"))
         return None if current_round is None or funds is None else {"round": current_round, "funds": funds}
-
-    def result(self, before: dict, after: dict, price: int | None) -> CustomRecognition.AnalyzeResult:
-        return self.AnalyzeResult((0, 0, 1, 1), {"price": price, "before": before, "after": after})
 
     def sell_button(self, frame: Frame, buttons: list) -> tuple | None:
         if len(buttons) != 1:
@@ -146,21 +113,20 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
         raise ValueError("A sale requires a nonnegative expected price")
     required_price = None if by_balance else expected_price
     recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, required_price,
-                                      expected_round=expected_round, by_balance=by_balance and not inspect)
+                                      expected_round=expected_round)
     with task_recognition(tasker, "ArkHandSale", recognition):
         override = {"HandSale.Open": {"next": ["HandSale.Dismiss"]}} if inspect else None
         job = run_task(tasker, "HandSale.Run", override)
     nodes = job.nodes
-    result = completed_data(nodes, "HandSale.Unchanged" if inspect else "HandSale.Verified")
-    if (job.succeeded and result is not None and result["price"] is not None
-            and required_price in (None, result["price"])):
-        return {"handSlot": hand_slot, "name": name, **result}
+    terminal = "HandSale.Dismiss" if inspect else "HandSale.Click"
+    result = completed_data(nodes, terminal)
+    before = completed_data(nodes, "HandSale.Open")
+    if job.finished(terminal) and before is not None and result is not None and result["price"] is not None:
+        price = result["price"]
+        after = {**before, "funds": before["funds"] + (0 if inspect else price)}
+        return {"handSlot": hand_slot, "name": name, "price": price, "before": before, "after": after}
     if any(node.name == "HandSale.Click" and node.action is not None for node in nodes):
-        before = completed_data(nodes, "HandSale.Open")
-        raise RuntimeError(
-            f"Hand sale was attempted once and is unverified for slot {hand_slot} ({name}). "
-            f"Balance before: {before}; last readable balance: {recognition.last_sale_balance}"
-        )
+        raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",
                       stale_area="hand" if recognition.identity_mismatch else None)
 

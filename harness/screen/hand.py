@@ -38,7 +38,7 @@ class HandRecognition(CustomRecognition):
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
-        if not board_details and not hand_details and kind in {"read", "empty", "closed", "reset"}:
+        if not board_details and not hand_details and kind in {"read", "empty", "reset"}:
             candidate = chess_identity(self.reader, frame)
             if candidate.get("kind") == "token":
                 token = candidate
@@ -71,11 +71,11 @@ class HandRecognition(CustomRecognition):
         if kind == "empty":
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
-        if kind == "closed":
-            result = completed_data(argv.task_detail.nodes, "Hand.ReadDetails")
-            if result is not None:
-                return self.AnalyzeResult(hit, result)
         return None
+
+
+class HandSlotUnread(RuntimeError):
+    pass
 
 
 def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
@@ -117,10 +117,10 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
                 anchor = clear["hud"]
                 observations.append(clear["row"])
                 return
-            result = completed_data(nodes, "Hand.Empty", "Hand.Closed")
+            result = completed_data(nodes, "Hand.Empty", "Hand.ReadDetails")
             anchor = completed_data(nodes, "Hand.Pick")
             if not job.succeeded or result is None or anchor is None:
-                raise RuntimeError(f"Hand slot {slot} or return to preparation could not be verified")
+                raise HandSlotUnread(f"Hand slot {slot} could not be read")
             observations.append({"screenSlot": slot, **result})
         run_sequence(tasker, [partial(inspect_slot, position=position, slot=slot)
                               for position, slot in enumerate(selected)], name="Hand.InspectSequence")

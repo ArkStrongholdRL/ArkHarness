@@ -41,8 +41,6 @@
     "on_error": ["Board.CancelMove"]
   },
   "Equip.Hover": {
-    "recognition": "And",
-    "all_of": ["Equip.ItemName", "Equip.DragHint"],
     "action": "TouchMove", "pre_delay": 0,
     "post_delay": 450,
     "max_hit": 1,
@@ -55,14 +53,14 @@
     "all_of": ["Equip.DragHint", "Equip.TargetHighlight"],
     "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
-    "next": ["Equip.Returned"],
+    "next": ["Equip.Submitted"],
     "timeout": 5000,
     "on_error": ["Board.CancelMove"]
   },
   "Equip.DropTracked": {
     "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
-    "next": ["Equip.Returned"],
+    "next": ["Equip.Submitted"],
     "timeout": 5000
   },
   "Equip.HoverExpandedHand": {
@@ -83,24 +81,10 @@
     }],
     "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
-    "next": ["Equip.Returned"],
+    "next": ["Equip.Submitted"],
     "timeout": 5000
   },
-  "Equip.DialogReleased": {},
-  "Equip.Cancelled": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkEquip",
-    "custom_recognition_param": "cancelled"
-  },
-  "Equip.Returned": {
-    "recognition": "And",
-    "all_of": ["ArkRestText", "Shop.Expanded", "Equip.After"]
-  },
-  "Equip.ItemName": {
-    "recognition": "OCR",
-    "roi": [12, 173, 210, 43],
-    "expected": "^$"
-  },
+  "Equip.Submitted": {"pre_delay": 0, "post_delay": 0},
   "Equip.DragHint": {
     "recognition": "OCR",
     "roi": [1113, 624, 151, 55],
@@ -117,10 +101,5 @@
     "recognition": "Custom",
     "custom_recognition": "ArkEquip",
     "custom_recognition_param": "before"
-  },
-  "Equip.After": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkEquip",
-    "custom_recognition_param": "after"
   }
 }

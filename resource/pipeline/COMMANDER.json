@@ -39,7 +39,19 @@
   },
   "Commander.PreviewOpened": {
     "recognition": "And",
-    "all_of": ["Lifecycle.Strategy", "Commander.ConfirmText", "Commander.SelectionChanged", "Commander.Snapshot"]
+    "all_of": ["Commander.ConfirmText", "Commander.Snapshot"]
+  },
+  "Commander.SelectKnown": {
+    "next": ["Commander.OpenKnownCard"], "timeout": 1800
+  },
+  "Commander.OpenKnownCard": {
+    "recognition": "And", "all_of": ["Lifecycle.Strategy"],
+    "action": "Click", "pre_delay": 0, "post_delay": 350,
+    "next": ["Commander.SubmitKnownCard"], "timeout": 1000, "rate_limit": 100
+  },
+  "Commander.SubmitKnownCard": {
+    "recognition": "And", "all_of": ["Commander.ConfirmText"],
+    "action": "Click", "pre_delay": 0, "post_delay": 0
   },
   "Commander.ConfirmExpected": {
     "recognition": "And",
@@ -53,10 +65,7 @@
     "pre_delay": 200,
     "post_delay": 200,
     "max_hit": 1,
-    "next": [
-      "Lifecycle.Squad"
-    ],
-    "timeout": 6500
+    "timeout": 1800
   },
   "Commander.GridPlain": {
     "recognition": "OCR",
@@ -95,15 +104,13 @@
     "recognition": "OCR",
     "expected": "^SELECTED$"
   },
+  "Commander.Taken": {
+    "recognition": "OCR", "expected": "已被选择"
+  },
   "Commander.Slot": {
     "recognition": "Custom",
     "custom_recognition": "ArkCommander",
     "custom_recognition_param": "slot"
-  },
-  "Commander.SelectionChanged": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkCommander",
-    "custom_recognition_param": "selection"
   },
   "Commander.Snapshot": {
     "recognition": "Custom",

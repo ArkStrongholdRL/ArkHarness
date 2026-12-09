@@ -75,7 +75,16 @@
     "recognition": "OCR", "roi": [1006, 613, 263, 88], "expected": "^开始搜寻$"
   },
   "Multi.WaitStrategy": {
-    "next": ["Multi.StrategyTurn", "Lifecycle.Squad"], "timeout": 240000, "rate_limit": 350
+    "next": ["Multi.StrategyTurn", "Lifecycle.Squad", "Screen.PrepHud", "Multi.OpeningExited"],
+    "timeout": 90000, "rate_limit": 650
+  },
+  "Multi.WaitSquad": {
+    "next": ["Lifecycle.Squad", "Screen.PrepHud", "Multi.OpeningExited"],
+    "timeout": 90000, "rate_limit": 650
+  },
+  "Multi.OpeningExited": {
+    "recognition": "Or",
+    "any_of": ["Lifecycle.MultiEntrance", "Lifecycle.PrivateRoom", "Result.EndPanel", "Recovery.Notice"]
   },
   "Multi.StrategyTurn": {
     "recognition": "And", "all_of": ["Lifecycle.Strategy", "Multi.ChooseStrategy"]
