@@ -47,10 +47,13 @@ class BountyCatalog:
 
     def offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
         suffix = SLOTS[slot]
-        names = sorted(frame.rows(f"Bounty.Name{suffix}"), key=lambda row: (row.box[1], row.box[0]))
+        multi = frame.hit("Bounty.MultiTurn")
+        title_roi = {"roi": [277 + 342 * slot, 127, 180, 63]} if multi else {}
+        desc_roi = {"roi": [180 + 342 * slot, 202, 276, 114]} if multi else {}
+        names = sorted(frame.rows(f"Bounty.Name{suffix}", **title_roi), key=lambda row: (row.box[1], row.box[0]))
         if not names or not (name := family("".join(row.text for row in names))):
             return None
-        rows = frame.rows(f"Bounty.Description{suffix}")
+        rows = frame.rows(f"Bounty.Description{suffix}", **desc_roi)
         description = "".join(text_key(row.text) for row in sorted(rows, key=lambda row: (row.box[1], row.box[0])))
         enemy = enemy_description(description)
         if enemy is None:

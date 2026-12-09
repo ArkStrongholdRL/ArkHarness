@@ -2,7 +2,7 @@
 
 from .encode.encoder import ACT, SHOP, TEMP, action_name
 from .execution import device_action
-from .live import Live, main
+from .live import NEWSIM_TRAINING_COMMANDERS, Live, main
 
 
 # Minimum remaining rounds are exclusive and measured to the Final Assault.
@@ -11,7 +11,6 @@ DOLL_MIN_ROUNDS_LEFT = {
     "chess_item_2_07_e_a": 1,  # 见钱眼开玩偶
 }
 TALULAH_IDS = {"chess_char_6_16_a", "chess_char_6_16_b"}
-COMMANDER_IDS = ("band_jesica", "band_takecare", "band_bonus")
 
 
 def doll_id(gd, item_id):
@@ -21,9 +20,12 @@ def doll_id(gd, item_id):
 
 
 class LiveOverrides(Live):
-    def opening_commander_options(self, state):
-        candidates = {self.gd.band(cid)["name"]: cid for cid in COMMANDER_IDS}
-        return COMMANDER_IDS[0], candidates, {"forced": COMMANDER_IDS[0], "allowed": list(COMMANDER_IDS), "pairs": []}
+    def opening_commander_options(self, state, game):
+        if self.newsim:
+            return super().opening_commander_options(state, game)
+        ids = NEWSIM_TRAINING_COMMANDERS
+        candidates = {self.gd.band(cid)["name"]: cid for cid in ids}
+        return ids[0], candidates, {"forced": ids[0], "allowed": list(ids), "pairs": []}
 
     def opening_commander_fallbacks(self, options):
         return tuple(options)

@@ -20,13 +20,12 @@ class GameState:
     deploy_cap_floor: int = 0
     bond_choice: dict | None = None
     addon_disabled_bonds: list[str] | None = None  # solo: add-ons off at match start, from the briefing row (None: unknown)
+    incomplete_bonds: list[str] | None = None
     lp0: int | None = None
     prep_round: int | None = None  # the round whose prep start ran
     actions: int = 0
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
-    blocked_board_sales: list[list[int]] = field(default_factory=list)
-    blocked_hand_sales: list[list[int]] = field(default_factory=list)
     start_uids: list = field(default_factory=list)
     bot_self: dict | None = None
     preview: list | None = None
@@ -50,6 +49,7 @@ class GameState:
     tracked_deploy_count_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
     reconnecting: bool = False
+    pending_opening: dict | None = None
 
 
 def load_checkpoint(path: Path) -> dict:

@@ -48,7 +48,7 @@
     "custom_recognition": "ArkShopBuy",
     "custom_recognition_param": "target",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 350,
     "next": [
@@ -63,7 +63,7 @@
     "custom_recognition": "ArkShopBuy",
     "custom_recognition_param": "confirm",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 350,
     "next": [
@@ -93,7 +93,7 @@
     "custom_recognition": "ArkShopControl",
     "custom_recognition_param": "target",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 400,
     "next": [
@@ -108,7 +108,7 @@
     "custom_recognition": "ArkShopControl",
     "custom_recognition_param": "confirm_level",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 400,
     "next": [

@@ -1,6 +1,6 @@
-import { airFacingAlternatives, frontlineDeployment, generate, legalPlacements, normalThreats, placedLayerComponents, raidRedeploymentUids, safeNormalTile, unprotectedBackline } from './normal_rule_generator.mjs';
+import { airFacingAlternatives, frontlineDeployment, generate, groundFacingAlternatives, legalPlacements, normalThreats, placedLayerComponents, raidRedeploymentUids, safeNormalTile, unprotectedBackline } from './normal_rule_generator.mjs';
 
-export const NORMAL_RULE_VERSION = 'red-blue-growth-v8';
+export const NORMAL_RULE_VERSION = 'red-blue-growth-v10';
 const BUDGET_MS = 2500;
 const CANDIDATE_MS = 900;
 const SCREEN_SEED = 29500;
@@ -11,15 +11,40 @@ const REHEARSAL_EXPIRED = Symbol('Normal rule rehearsal expired');
 
 const coords = (tile) => tile.split(',').map(Number);
 
-export function normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds) {
+function prepPositionGrowth(bot, m, ps, plan, pieceBonds, layerGainRoom, combatLayers) {
+  const board = new Map([...ps.board].filter(([, piece]) => piece.kind === 'chess')
+    .map(([, piece]) => [plan.get(piece.uid), piece]).filter(([tile]) => tile));
+  const byBond = {};
+  const gd = ps.gd;
+  for (const [tile, source] of board) {
+    const dir = plan.dirOf(source.uid);
+    for (const trait of bot.positionTraitsOf(m, ps, gd.chess(source.id))) {
+      if (trait.kind !== 'pos' || trait.on !== 'SERVER_PREP_START' || !(trait.n > 0)) continue;
+      const [neighbor] = bot.rangeTiles({ rangeGrid: [[0, trait.off]] }, ...coords(tile), dir);
+      for (const target of [source, board.get(neighbor)].filter(Boolean)) {
+        for (const id of pieceBonds(gd, target, m.rules)) {
+          if (!ps.bonds[id]?.active || (gd.regulationLayers && gd.bond(id)?.noStack)) continue;
+          const added = byBond[id] ?? 0;
+          const beforePrep = (ps.layers[id] ?? 0) + (combatLayers?.[id] ?? 0);
+          const gain = layerGainRoom(beforePrep + added, Math.floor(trait.n));
+          if (gain > 0) byBond[id] = added + gain;
+        }
+      }
+    }
+  }
+  return { layers: Object.values(byBond).reduce((sum, add) => sum + add, 0), byBond };
+}
+
+export function normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds, layerGainRoom) {
   if (typeof bot.xPlaceProblemForTraining === 'function') return { ...bot, resolveProfile, pieceBonds };
   return {
     ...bot, resolveProfile, pieceBonds,
     xAirflowForTraining: bot.airflowAtkMul,
     oracleSigForTraining: (plan) => JSON.stringify([...plan].sort(([a], [b]) => a - b)
       .map(([uid, tile]) => [uid, tile, plan.dirOf(uid)])),
-    // The native preview measures combat gains and has no separate prep-layer estimator.
-    positionalGainForTraining: () => ({ layers: 0 }),
+    // Native previews end at settlement. Credit positional traits of the following preparation separately.
+    positionalGainForTraining: (m, ps, plan, combatLayers) =>
+      prepPositionGrowth(bot, m, ps, plan, pieceBonds, layerGainRoom, combatLayers),
     xPlaceProblemForTraining(m, ps) {
       const map = m.deployMapFor(ps);
       const model = bot.fieldModel(m, ps);
@@ -179,11 +204,7 @@ function calibratedProblem(problem, calibratedTiles) {
 export function hardSafeProjectedBoard(bot, m, ps, problem = bot.xPlaceProblemForTraining(m, ps),
   calibratedTiles, raid = raidRedeploymentUids(bot, m, ps, problem)) {
   if (!problem?.pieces) return true;
-  if (!problem.pieces.every((p) => {
-    if (!p.key || !safeNormalTile(m.stageId, coords(p.key))) return false;
-    const attacks = !p.heal && p.dps > 0 && (p.ground || p.air);
-    return !m.stageId.endsWith('_m05') || !attacks || p.dir === 'DOWN';
-  })) return false;
+  if (!problem.pieces.every((p) => p.key && safeNormalTile(m.stageId, coords(p.key)))) return false;
   const board = new bot.LayoutPlan(problem.pieces.map((p) => [p.uid, p.key]));
   for (const p of problem.pieces) board.dirs.set(p.uid, p.dir);
   const { placed, capacity } = frontlineDeployment(bot, m, ps, calibratedProblem(problem, calibratedTiles), board, raid);
@@ -300,12 +321,12 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     if (!row || expired()) return null;
     const cap = m.gd.lpCapPerRound;
     const loss = Math.min(cap, row.leaks);
-    const prep = bot.positionalGainForTraining(m, ps, plan).layers;
+    const prep = bot.positionalGainForTraining(m, ps, plan, row.lg);
     return {
       eliminations: Number(loss >= ps.lp), loss: Math.min(ps.lp, loss), leaks: row.leaks,
-      ...preview, growth: prep + row.layers,
-      activeGrowth: prep + active.reduce((sum, id) => sum + (row.lg?.[id] ?? 0), 0),
-      focusGrowth: focus ? row.lg?.[focus] ?? 0 : 0,
+      ...preview, growth: prep.layers + row.layers,
+      activeGrowth: prep.layers + active.reduce((sum, id) => sum + (row.lg?.[id] ?? 0), 0),
+      focusGrowth: focus ? (prep.byBond?.[focus] ?? 0) + (row.lg?.[focus] ?? 0) : 0,
     };
   };
   m.newBattle = function (opts, ...args) {
@@ -399,7 +420,32 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     report.completed = shortlist.length;
     report.pressure.tested = shared.slice().sort((a, b) => a - b);
     report.comparedFormations = [...new Set(shortlist.map((row) => row.formation).filter(Boolean))];
-    const selected = finalists[0];
+    let selected = finalists[0];
+    const groundBase = selected;
+    const seeds = report.confirmSeeds === 2 ? [SCREEN_SEED, CONFIRM_SEED] : [SCREEN_SEED];
+    const groundTrials = seeds.length * shared.length;
+    if (elapsed() + avgBattleMs * groundTrials + 30 < BUDGET_MS) {
+      const seen = new Set(options.map(({ plan }) => bot.oracleSigForTraining(plan)));
+      report.groundFacingScreened = 0;
+      for (const plan of groundFacingAlternatives(bot, m, ps, input, groundBase.plan, raid, focus)) {
+        if (elapsed() + avgBattleMs * groundTrials + 30 >= BUDGET_MS) break;
+        const key = bot.oracleSigForTraining(plan);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const checks = {};
+        for (const band of shared) {
+          const rows = seeds.map((seed) => evaluate(plan, seed, band));
+          if (!rows.every(Boolean)) break;
+          checks[band] = averageScores(rows);
+        }
+        if (Object.keys(checks).length !== shared.length) break;
+        report.groundFacingScreened++;
+        const variant = { ...groundBase, plan, checks, risk: averageScores(Object.values(checks)),
+          growth: checks[MIDDLE], groundFacing: true };
+        if (rank(variant, selected) < 0) selected = variant;
+      }
+    }
+    const prep = bot.positionalGainForTraining(m, ps, selected.plan);
     const componentLinks = placedLayerComponents(bot, m, ps, input, selected.plan);
     Object.assign(report, {
       source: 'normal-rule', candidateSource: selected.side,
@@ -408,6 +454,9 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       ...(componentLinks.length ? { componentLinks } : {}),
       ...(selected.raid ? { raidSpace: selected.raid } : {}),
       ...(selected.airFacing ? { airFacing: true } : {}),
+      ...(selected.groundFacing ? { groundFacing: true } : {}),
+      prepGrowth: prep.layers,
+      ...(prep.byBond ? { prepGrowthByBond: prep.byBond } : {}),
       frontline: frontlineDeployment(bot, m, ps, input, selected.plan, raid),
       stress: selected.checks[STRESS], growth: selected.checks[MIDDLE],
       survival: selected.checks,

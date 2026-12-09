@@ -18,6 +18,7 @@ from .equipment_read import read_equipment_slots
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import CATALOG, ROOT, Reader, clean, integer
+from .slot_scan import empty_slot_row, empty_slots
 
 
 def equipment_funds_match(gained: int, expected: int | None,
@@ -41,6 +42,8 @@ class EquipRecognition(CustomRecognition):
         self.highlight_roi = None
         self.hand_second_highlight_roi = None
         self.expanded_hand_highlight_roi = None
+        self.rack_centers = ()
+        self.item_slot = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -81,15 +84,19 @@ class EquipRecognition(CustomRecognition):
             if kind == "cancelled":
                 if funds != before["funds"] or frame.hit("Equip.DragHint"):
                     return None
-            elif not equipment_funds_match(funds - before["funds"], self.expected_gain, self.gain_range):
+            elif frame.hit("Equip.DragHint") or not equipment_funds_match(
+                    funds - before["funds"], self.expected_gain, self.gain_range):
                 return None
+            elif (self.item_slot is not None and not frame.hit("Shop.DismissibleDetails")
+                  and empty_slots(argv.image, "rack", self.rack_centers, [self.item_slot])):
+                state["emptySlot"] = empty_slot_row(self.item_slot)
         else:
             return None
         return self.AnalyzeResult((0, 0, 1, 1), state)
 
 
 def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: int,
-                  name: str, *, expected_gain: int | None = None, reader: Reader | None = None,
+                  name: str, *, expected_gain: int | None = None,
                   expected_round: int | None = None, opens_choice: bool = False,
                   gain_range: tuple[int, int | None] | None = None) -> dict:
     centers = calibration["hand"]["centersByView"]
@@ -100,8 +107,6 @@ def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: 
                             EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range),
                             entry="Equip.Hand", opens_choice=opens_choice,
                             expanded_hand_target=centers["shopExpanded"][hand_slot])
-    if reader is not None and not opens_choice:
-        verify_equipment_receipt(tasker, reader, result)
     return {"handSlot": hand_slot, **result}
 
 
@@ -125,28 +130,27 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
                                    stage=None if tracked else board["stageId"], gain_range=gain_range)
     result = drag_equipment(tasker, reader.slots, item_slot, name, target, recognition, entry="Equip.Board",
                             tracked=tracked, opens_choice=opens_choice)
-    if not opens_choice:
-        verify_equipment_receipt(tasker, reader, result)
     return {"stageId": board["stageId"], "row": row, "col": col,
             "operatorName": operator_name, "attachmentVerified": False, **result}
 
 
 def verify_equipment_receipt(tasker: Tasker, reader: Reader, result: dict) -> None:
-    if result.get("fundsGainVerified") and result["after"]["funds"] > result["before"]["funds"]:
+    if result.get("sourceCleared") or (result.get("fundsGainVerified")
+                                       and result["after"]["funds"] > result["before"]["funds"]):
         return
     verify_rack_source(tasker, reader, result)
 
 
 def verify_rack_source(tasker: Tasker, reader: Reader, result: dict) -> None:
-    try:
-        rack = read_equipment_slots(tasker, reader, [result["itemSlot"]])
-        after = result["after"]
-        slot = rack["slots"][0]
-        cleared = slot["status"] == "empty" or (slot.get("id") and clean(slot.get("name") or "") != clean(result["name"]))
-        if not cleared or (rack["round"], rack["funds"]) != (after["round"], after["funds"]):
-            raise RuntimeError("The original item was not verified gone from its rack slot in the same state")
-    except RuntimeError as error:
-        raise RuntimeError(f"Equipment was released but rack clearance is unverified: {error}") from error
+    rack = read_equipment_slots(tasker, reader, [result["itemSlot"]], skip_bare=True)
+    after = result["after"]
+    slot = rack["slots"][0]
+    cleared = slot["status"] == "empty" or (slot.get("id") and clean(slot.get("name") or "") != clean(result["name"]))
+    if not cleared or (rack["round"], rack["funds"]) != (after["round"], after["funds"]):
+        raise RuntimeError(
+            f"Equipment release could not be reconciled: slot={slot}, "
+            f"observed round/funds={(rack['round'], rack['funds'])}, expected={after}"
+        )
     result["sourceCleared"] = True
     result["slotAfter"] = slot
 
@@ -160,8 +164,10 @@ def destroy_item(tasker: Tasker, reader: Reader, item_slot: int, name: str, *,
     recognition = EquipRecognition(0, expected_round=expected_round)
     result = drag_equipment(tasker, reader.slots, item_slot, name, (1188, 650), recognition,
                             entry="Equip.Destroy")
+    if replacement_id is None and result.get("sourceCleared"):
+        return {**result, "destroyed": True}
     try:
-        rack = read_equipment_slots(tasker, reader, [item_slot])
+        rack = read_equipment_slots(tasker, reader, [item_slot], skip_bare=replacement_id is None)
         slot = rack["slots"][0]
         after = result["after"]
         expected = (slot["status"] == "empty" if replacement_id is None
@@ -188,6 +194,8 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     name = clean(name)
     equipment = calibration["equipment"]
     sources = equipment["centersByView"]["shopExpanded"]
+    recognition.rack_centers = sources
+    recognition.item_slot = item_slot
     sx, sy = sources[item_slot]
     dx, dy = equipment["liftOffset"]
     tx, ty = target
@@ -211,7 +219,7 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         recognition.hand_second_highlight_roi = [tx + x + second_x, ty + y + second_y, width, height]
         recognition.expanded_hand_highlight_roi = [ex + hx, ey + hy, hw, hh]
         override["Equip.Hover"]["next"] = ["Equip.Drop", "Equip.HoverExpandedHand"]
-        override["Equip.Drop"] = {"all_of": ["Equip.ItemName", "Equip.DragHint", {
+        override["Equip.Drop"] = {"all_of": ["Equip.DragHint", {
             "recognition": "Custom", "custom_recognition": "ArkEquip", "custom_recognition_param": "handHighlight"
         }]}
         override["Equip.HoverExpandedHand"] = {"target": [ex, ey]}
@@ -246,10 +254,12 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         if "Equip.Pick" in job.names and "Equip.Cancelled" not in completed:
             raise EquipmentDragUncleared(f"Could not verify equipment drag cancellation ({detail})")
         raise RuntimeError(f"Equip did not reach a verified item and highlighted target ({detail})")
+    empty_slot = after.pop("emptySlot", None) if after is not None else None
     return {
         "itemSlot": item_slot, "name": name,
         "before": before, "after": after,
         "fundsGainVerified": recognition.expected_gain is not None or recognition.gain_range is not None,
+        **({"sourceCleared": True, "slotAfter": empty_slot} if empty_slot is not None else {}),
     }
 
 
@@ -274,7 +284,7 @@ def main() -> None:
         slots = reader.slots
         if args.tile is None:
             result = equip_to_hand(tasker, slots, args.item_slot, args.hand_slot, args.name,
-                                   expected_gain=args.expected_gain, reader=reader)
+                                   expected_gain=args.expected_gain)
         else:
             result = equip_to_board(tasker, reader, read_board(args.board),
                                     args.item_slot, args.name, *args.tile, args.operator,

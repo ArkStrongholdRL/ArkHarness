@@ -20,7 +20,7 @@ def empty_references(area: str) -> np.ndarray | None:
         return np.asarray(image.convert("RGB"))[:, :, ::-1].astype(np.int16)
 
 
-def empty_slots(image, area, centers):
+def empty_slots(image, area, centers, indices=None):
     references = empty_references(area)
     if references is None:
         return []
@@ -31,7 +31,8 @@ def empty_slots(image, area, centers):
     # Each atlas column is one reference view. Rows are ordered by screen slot.
     patches = references.reshape(len(centers), height, -1, width, 3).transpose(0, 2, 1, 3, 4)
     empty = []
-    for slot, (x, y) in enumerate(centers):
+    for slot in range(len(centers)) if indices is None else indices:
+        x, y = centers[slot]
         crop = image[y + y0:y + y1, x + x0:x + x1]
         if crop.shape != (height, width, 3):
             continue

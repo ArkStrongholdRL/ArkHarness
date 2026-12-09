@@ -43,11 +43,15 @@ export function factionTypes(gd, names) {
   if (!Array.isArray(names) || !names.length) return null;
   const types = gd.factions?.types || {};
   const norm = (x) => String(x).replace(/[：:]/g, '·').trim();
-  const out = new Set(['SPECIAL']);
+  const out = new Set();
   for (const n of names) {
-    const t = types[n] ? n : Object.keys(types).find((k) => norm(types[k].name) === norm(n) || norm(types[k].name).endsWith(norm(n)));
+    if (typeof n !== 'string' || !norm(n)) continue;
+    const name = norm(n);
+    const t = types[n] ? n : Object.keys(types).find((k) => norm(types[k].name) === name || norm(types[k].name).endsWith(name));
     if (t) out.add(t);
   }
+  if (!out.size) return null;
+  out.add('SPECIAL');
   return out;
 }
 
@@ -56,6 +60,7 @@ export function factionTypes(gd, names) {
 export function previewFromKinds(waves, gd, { round, bossId = null, kinds, factions = null, bounties = null, match = 'multiset' }) {
   const allowed = factionTypes(gd, factions);
   const boss = round === gd.bossRound || (gd.hiddenRound && round === gd.hiddenRound);
+  const solo = gd.isSolo !== false;
   const keyOf = match === 'set' ? (list) => [...new Set(list.map((e) => e.enemyKey))].sort().join('|') : kindsKey;
   const want = keyOf(kinds.map((k) => ({ enemyKey: k })));
   const seen = new Map();
@@ -69,7 +74,7 @@ export function previewFromKinds(waves, gd, { round, bossId = null, kinds, facti
     if (!eligible && !knownLeader) continue;
     if (pick.fly === null) pick.fly = !!gd.enemy(pick.key)?.motion && gd.enemy(pick.key).motion === 'FLY';
     const picks = []; picks[round] = pick;
-    const w = boss ? waves.buildBossWave(gd, null, { picks }, round, { bossId, solo: true }) : waves.buildNormalWave(gd, null, { picks }, round);
+    const w = boss ? waves.buildBossWave(gd, null, { picks }, round, { bossId, solo }) : waves.buildNormalWave(gd, null, { picks }, round);
     const base = waves.previewOf(w.spawns);
     if (knownLeader) {
       const keys = new Set(base.map((e) => e.enemyKey));
@@ -77,7 +82,7 @@ export function previewFromKinds(waves, gd, { round, bossId = null, kinds, facti
     }
     if (!eligible) continue;
     templateId = w.templateId;
-    const extra = bounties && bounties.length ? waves.bountySpawns(gd, round, w, bounties, 'self', { solo: true }) : [];
+    const extra = bounties && bounties.length ? waves.bountySpawns(gd, round, w, bounties, 'self', { solo }) : [];
     const pv = extra.length ? waves.previewOf([...w.spawns, ...extra]) : base;
     candidates.push({ pv, w, base });
   }
@@ -108,5 +113,15 @@ export function previewFromKinds(waves, gd, { round, bossId = null, kinds, facti
     }
     approx = all.length > 0;
   }
-  return { preview: all[0]?.pv ?? null, wave: all[0]?.w ?? null, candidates: all.length, distinct: all.length, templateId, approx };
+  return { preview: all[0]?.pv ?? null, wave: all[0]?.w ?? null, candidates: all.length, distinct: all.length,
+    templateId: all[0]?.w.templateId ?? templateId, approx };
+}
+
+/** A faction panel reading is a hint. Only a unique full reconstruction may override it. */
+export function previewForScreen(waves, gd, input) {
+  const hinted = previewFromKinds(waves, gd, input);
+  if (!input.factions?.length || (hinted.preview && !hinted.approx)) return hinted;
+  const unfiltered = previewFromKinds(waves, gd, { ...input, factions: null });
+  return unfiltered.distinct === 1 && !unfiltered.approx
+    ? { ...unfiltered, factionFallback: true } : hinted;
 }

@@ -17,7 +17,7 @@
     "custom_recognition": "ArkSell",
     "custom_recognition_param": "reset",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "post_delay": 200,
     "target": [
       282,
@@ -34,7 +34,7 @@
     "custom_recognition": "ArkSell",
     "custom_recognition_param": "close",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "post_delay": 200,
     "max_hit": 1,
     "next": [
@@ -47,7 +47,7 @@
     "custom_recognition": "ArkSell",
     "custom_recognition_param": "pick",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 400,
     "next": [
@@ -67,7 +67,7 @@
     "custom_recognition": "ArkSell",
     "custom_recognition_param": "quote",
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "post_delay": 200,
     "max_hit": 1,
     "next": [

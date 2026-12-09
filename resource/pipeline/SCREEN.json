@@ -18,8 +18,8 @@
   },
   "Screen.Lifecycle": {
     "recognition": "Or",
-    "any_of": ["Recovery.Notice", "Lifecycle.Title", "Lifecycle.GameHome", "Lifecycle.Entrance",
-      "Lifecycle.Difficulty", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
+    "any_of": ["Recovery.Notice", "Lifecycle.Title", "Lifecycle.GameHome", "Lifecycle.Entrance", "Lifecycle.MultiEntrance",
+      "Lifecycle.Difficulty", "Lifecycle.PrivateRoom", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
       "Lifecycle.LeaveConfirm", "Lifecycle.AbandonConfirm", "Lifecycle.Interrupted", "Lifecycle.Completed"]
   },
   "Screen.OperatorDetailsVisible": {

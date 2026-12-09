@@ -31,7 +31,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { previewFromKinds } from './preview.mjs';
+import { previewForScreen } from './preview.mjs';
 import { killChance } from './bounty.mjs';
 import { chooseNormalLayout } from './normal_layout.mjs';
 import { chooseLiveLeaderLayout } from './leader_rule_layout.mjs';
@@ -92,21 +92,23 @@ export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
     imp('server/match/bot.js'), imp('server/match/waves.js'), imp('server/match/bondsMeta.js'), imp('server/match/pool.js')]);
   const data = getData({ log: { warn() {}, error() {}, info() {} } });
   const { createRng, deriveSeed } = await imp('server/sim/rng.js');
-  const { BLOCK_RADIUS_SQ } = await imp('server/sim/constants.js');
+  const { BLOCK_RADIUS_SQ, COLS: simCols } = await imp('server/sim/constants.js');
+  const { bodyKeys, normHitArea } = await imp('server/sim/body.js');
   const { GameData } = await imp('server/match/gamedata.js');
   const board = await imp('server/match/board.js');
   const tables = JSON.parse(readFileSync(new URL('../data/wave_tables.json', import.meta.url)));
   const { resolveProfile } = await imp('server/sim/professions.js');
-  const ruleBot = normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds);
+  const { layerGainRoom } = await imp('shared/constants.js');
+  const ruleBot = normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds, layerGainRoom);
   const direct = await loadDirect(data, ruleBot);
   const enginePath = resolve(root);
   const dataPack = versionDataDir?.(data.config.version?.id) ?? null;
-  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, direct, enginePath, dataPack, board, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ };
+  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, direct, enginePath, dataPack, board, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ, bodyKeys, normHitArea, simCols };
 }
 
-function soloMode(E, id = 'mode_single_20') {
+function liveMode(E, id = 'mode_single_20') {
   const mode = E.data.config.modes[id];
-  if (!mode || mode.type !== 'SINGLE') throw new Error(`unknown solo mode ${id}`);
+  if (!mode || !['SINGLE', 'MULTI'].includes(mode.type)) throw new Error(`unknown live mode ${id}`);
   return mode;
 }
 
@@ -127,8 +129,8 @@ export function installPlan(m, policyPlan = null) {
 function baseMatch(E, seed, modeId) {
   const sched = new E.VirtualScheduler();
   const idle = E.defineBotStrategy({ id: 'shadow', *prepBegin() { return null; }, *prepEnd() {} });
-  const mode = soloMode(E, modeId);
-  const m = new E.Match({ roomCode: 'SHDW', mode: 'solo', difficulty: mode.difficulty, modeId: mode.modeId,
+  const mode = liveMode(E, modeId);
+  const m = new E.Match({ roomCode: 'SHDW', mode: mode.type === 'MULTI' ? 'coop' : 'solo', difficulty: mode.difficulty, modeId: mode.modeId,
     seats: [{ seat: 0, playerId: 'ai_0', name: 'shadow', isBot: true, connected: true }], seed, data: E.data, scheduler: sched,
     botRehearsal: 0, botStrategy: idle, log: { info() {}, debug() {}, warn() {}, error() {} }, send: () => true, broadcast: () => {}, onEnd: () => {} });
   m.start();
@@ -164,9 +166,7 @@ export function buildShadow(E, s, opts = {}) {
     const input = { round: M.round, bossId: M.round === gd.hiddenRound ? (M.hiddenBossId || m.hiddenBossId) : M.bossId,
       kinds: (S.nextEnemies || []).map((e) => e.enemyKey), factions: M.factions || null,
       bounties: S.bounties || null, match: 'set' };
-    let got = previewFromKinds(E.waves, gd, input);
-    if (!got.wave && input.factions?.length) got = previewFromKinds(E.waves, gd, { ...input, factions: null });
-    wave = got.wave;
+    wave = previewForScreen(E.waves, gd, input).wave;
     if (!wave) throw new Error(`wave not rebuilt for round ${M.round} (${(S.nextEnemies || []).map((e) => e.enemyKey).join(',')})`);
   }
   if (boss) { m.wave = null; m.bossWaves = [{ players: [ps.playerId], wave }]; } else { m.wave = wave; m.bossWaves = null; }
@@ -229,6 +229,8 @@ export function buildShadow(E, s, opts = {}) {
   for (const b of S.bonds || []) { const d = (b.count || 0) - (own[b.bondId]?.count || 0); if (d > 0) ps.bondCountBonus[b.bondId] = d; }
   installPlan(m, S.policyPlan);
   if (opts.rng) m.rngBots = opts.rng;
+  // The snapshot already holds these bonds. Report only subsequent changes.
+  ps.bonds = E.computeBonds(ps.gd, ps);
   ps.recompute();
   return { m, ps, enemyCalibration, bossCalibration };
 }
@@ -272,7 +274,11 @@ function applyOps(ps, ops) {
 }
 
 /** Run one request's legacy steps on a built shadow. */
-export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
+export function runOp(E, { m, ps, enemyCalibration, bossCalibration }, op, req = {}) {
+  if (op === 'leaderLayout' || op === 'leaderBoss9') {
+    const result = chooseLiveLeaderLayout(E, m, ps, req, op === 'leaderBoss9');
+    return bossCalibration ? { ...result, bossCalibration } : result;
+  }
   const direct = op === 'end' && req.normalLayout && m.wave && E.direct;
   if (!direct) return runStepsForOp(E, m, ps, enemyCalibration, op, req);
   if (req.normalLayout.forceRightIds?.length) throw new Error('Direct normal layout does not support forceRightIds');
@@ -308,8 +314,6 @@ export function runOp(E, { m, ps, enemyCalibration }, op, req = {}) {
 }
 
 function runStepsForOp(E, m, ps, enemyCalibration, op, req, direct) {
-  if (op === 'leaderLayout' || op === 'leaderBoss9')
-    return chooseLiveLeaderLayout(E, m, ps, req, op === 'leaderBoss9');
   if (op === 'validateSummon') {
     const { uid, ownerUid, to: [row, col], dir } = req;
     const loc = ps.find(uid);
@@ -506,15 +510,15 @@ async function main() {
         continue;
       }
       if (req.op === 'preview') {
-        const gd = new E.GameData(E.data, soloMode(E, req.state?.config?.modeId ?? undefined).modeId);
-        const got = previewFromKinds(E.waves, gd, { round: req.round, bossId: req.bossId ?? null, kinds: req.kinds || [], bounties: req.bounties || null, factions: req.factions || null, match: 'set' });
+        const gd = new E.GameData(E.data, liveMode(E, req.state?.config?.modeId ?? undefined).modeId);
+        const got = previewForScreen(E.waves, gd, { round: req.round, bossId: req.bossId ?? null, kinds: req.kinds || [], bounties: req.bounties || null, factions: req.factions || null, match: 'set' });
         if (!got.preview) { out({ id: req.id, ok: false, error: `no template pick matches round ${req.round} kinds ${(req.kinds || []).join(',')}` }); continue; }
         out({ id: req.id, ok: true, preview: got.preview.map(({ tag, start, ...e }) => e), approx: !!got.approx,
-          distinct: got.distinct, templateId: got.templateId });
+          distinct: got.distinct, templateId: got.templateId, ...(got.factionFallback ? { factionFallback: true } : {}) });
         continue;
       }
       if (req.op === 'killChance') {
-        const gd = new E.GameData(E.data, soloMode(E, req.state?.config?.modeId ?? undefined).modeId);
+        const gd = new E.GameData(E.data, liveMode(E, req.state?.config?.modeId ?? undefined).modeId);
         const p = killChance(E.bot.bountyKillChance, gd, E.tables, req.state, req.card);
         out({ id: req.id, ok: true, p });
         continue;

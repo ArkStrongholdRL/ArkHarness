@@ -22,7 +22,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`。已有匹配的 `data/catalog.json` 可跳过导出。
 
-实机只自动核验受影响的持有区。若恢复需要同时扫描手牌、装备架和战场，程序会停止并记录原因。只有手动设置 `live.rescan_holdings: true` 才会在启动后发起一次全盘扫描。
+实机动作失败后会重新识别当前界面，再从该界面继续。程序按需重读受影响的手牌、装备架和战场。重连后会重读三个区域，也可以用 `live.rescan_holdings: true` 在启动时请求全盘扫描。
 
 放好 OCR 文件后生成数字专用识别资源。更新原始 OCR 模型后重新运行这一步。
 
@@ -41,6 +41,8 @@ uv run --with onnx python tools/build_digit_ocr.py
 ```
 
 从卫戍协议入口开新局时，加 `--new`。只检查设备和模型时，在 `config.yaml` 中设 `live.mode: observe`、`live.probe: true`。装备决策日志包含两段动作的编号、物品 UID、目标 UID 和执行回执。
+
+联合模拟的非房主先手动加入私人房，停在有「准备就绪」按钮的界面，再用 `python -m harness.live --multi --new` 启动。Harness 会点就绪，等房主启动后从简报继续。已经点过就绪也能从房间等待。
 
 5647 维观测使用检查点定义的块布局。v8、装备和目标列按训练版 `spec.mjs` 与 `upper_equip.mjs` 计算。技能周期优先读 ScreenState 的实际技能索引，缺失时用目录默认值。招募特征按可见目录、调度等级和本局禁用盟约计算。决策日志记录 `trainingLegalActionIds` 和 `executableActionIds`，推理在两者交集内选动作。执行只放行可见装备架和有空装备栏的目标。
 
@@ -71,7 +73,7 @@ $run = '.\.venv\Scripts\python.exe'
 | 返回入口再开新局 | `--restart` | `mode: auto`、`probe: false` |
 | 循环挂卫戍协议 | `--loop` | `mode: auto`、`probe: false` |
 
-`--loop` 从游戏主界面或卫戍协议入口开局，每次结算后自动开下一局。中途接管已保存的对局用 `--resume --loop`。按 `Ctrl+C` 停止。执行校验失败仍按现有重试和中止规则处理。
+`--loop` 从游戏主界面或卫戍协议入口开局，每次结算后自动开下一局。中途接管已保存的对局用 `--resume --loop`。按 `Ctrl+C` 停止。
 
 `paths.models` 指定新局候补权重的目录。`live.policy` 为空时，续档沿用存档模型，新局优先从该目录加载 `P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。只读探测会报告商店模板数量、屏幕目录和侧车预演能力。日志位于 `logs/live/`。
 

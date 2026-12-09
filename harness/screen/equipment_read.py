@@ -31,21 +31,29 @@ class EquipmentReadRecognition(CustomRecognition):
         super().__init__()
         self.reader = reader
         self.expected_hud = expected_hud
+        self.bare_slot = None
+        self.centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
-        frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
+        if kind == "bareSlot":
+            if self.bare_slot is None or not empty_slots(argv.image, "rack", self.centers, [self.bare_slot]):
+                return None
+        frame = Frame(context, argv.image)
         hit = (0, 0, 1, 1)
         if kind == "name":
             identity = catalog_identity(self.reader, frame, "EquipmentRead.Name", "item")
             return self.AnalyzeResult(hit, {"status": "occupied", **identity})
         if hud_status(frame) != self.expected_hud or frame.hit("Equip.DragHint"):
             return None
-        if kind == "bare" and frame.hit("Shop.Expanded") and not frame.hit("Shop.DismissibleDetails"):
-            centers = self.reader.slots["equipment"]["centersByView"]["shopExpanded"]
-            return self.AnalyzeResult(hit, {"empty": empty_slots(argv.image, "rack", centers)})
+        if kind in {"bare", "bareSlot"}:
+            if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
+                return None
+            if kind == "bare":
+                return self.AnalyzeResult(hit, {"empty": empty_slots(argv.image, "rack", self.centers)})
+            return self.AnalyzeResult(hit, empty_slot_row(self.bare_slot))
         if kind == "before":
             return None if frame.hit("Shop.DismissibleDetails") else hit
         if kind == "empty":
@@ -79,20 +87,23 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
         recognition = EquipmentReadRecognition(reader, (current_round, funds))
         dx, dy = rack["liftOffset"]
         with task_recognition(tasker, "ArkEquipmentRead", recognition):
-            if skip_bare and indices is None:
+            check_slot = skip_bare
+            if skip_bare and len(selected) > 1:
                 job = run_task(tasker, "EquipmentRead.ScanBare")
                 scan = completed_data(job.nodes, "EquipmentRead.BareSlots")
                 if job.succeeded and scan is not None:
-                    bare = scan["empty"]
+                    check_slot = False
+                    bare = set(selected).intersection(scan["empty"])
                     observations.extend(empty_slot_row(slot) for slot in bare)
                     selected = [slot for slot in selected if slot not in bare]
             for slot in selected:
+                recognition.bare_slot = slot if check_slot else None
                 x, y = centers[slot]
                 job = run_task(tasker, "EquipmentRead.ScanSlot", {
                     "EquipmentRead.Pick": {"target": [x, y]},
                     "EquipmentRead.Lift": {"target": [x + dx, y + dy]},
                 })
-                result = completed_data(job.nodes, "EquipmentRead.Restored")
+                result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.Restored")
                 if not job.succeeded or result is None:
                     raise RuntimeError(f"Equipment slot {slot} or return from the drag could not be verified")
                 observations.append({"screenSlot": slot, **result})

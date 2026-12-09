@@ -47,12 +47,12 @@ class GameData:
         self._band_bonds: dict[str, tuple] = {}
 
     def for_mode(self, mode_id: str) -> "GameData":
-        """Share the fixed policy catalog while selecting a different solo mode's rules."""
+        """Share the fixed policy catalog while selecting the live mode's rules."""
         if mode_id == self.mode_id:
             return self
         mode = self.raw["config"]["modes"].get(mode_id)
-        if not mode or mode.get("type") != "SINGLE":
-            raise ValueError(f"Unknown solo mode {mode_id}")
+        if not mode or mode.get("type") not in {"SINGLE", "MULTI"}:
+            raise ValueError(f"Unknown live mode {mode_id}")
         result = copy(self)
         result.mode_id, result.mode = mode_id, mode
         result.mode_inactive_bonds = set(mode.get("inactiveBondIds") or [])

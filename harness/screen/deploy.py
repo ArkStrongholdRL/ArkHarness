@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
+import numpy as np
 
 from .capture import add_session_args, session
 from .native import Frame, completed_data
@@ -17,6 +18,38 @@ from .session import run as run_task, task_recognition
 
 FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 125), "LEFT": (-182, 0)}
 FACING_MARKERS = {"UP": (0, -19), "RIGHT": (34, 4), "DOWN": (0, 25), "LEFT": (-34, 4)}
+FACING_CENTER_FROM_CANCEL = {"Board.FacingCancelIcon": (166, 143), "Board.FacingCancelText": (166, 117)}
+
+
+def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] | None:
+    """Find the opposing vertices of the white picker outline near the cancel anchor."""
+    x, y = estimate
+    height, width = image.shape[:2]
+    white = image.min(axis=2) >= 238
+    rows = np.arange(max(0, y - 47), min(height, y + 15))
+    steps = np.array([4, 8, 12, 16, 22, 28])
+    slopes = np.arange(0.85, 1.61, 0.05)
+    inward = np.rint(slopes[:, None] * steps).astype(int)
+    edges = []
+    for side, bounds in ((1, (x - 270, x - 125)), (-1, (x + 125, x + 270))):
+        columns = np.arange(max(0, bounds[0]), min(width, bounds[1]))
+        if not len(columns) or not len(rows):
+            return None
+        sample_x = np.clip(columns[:, None, None, None] + side * inward[None, :, :, None]
+                           + np.arange(-2, 3), 0, width - 1)
+        sides = []
+        for vertical in (-1, 1):
+            sample_y = np.clip(rows[:, None, None, None, None] + vertical * steps[None, None, None, :, None],
+                               0, height - 1)
+            sides.append(white[sample_y, sample_x[None, ...]].any(axis=-1).sum(axis=-1).max(axis=-1))
+        scores = np.minimum(*sides)
+        edges.append((scores.max(axis=1), columns[scores.argmax(axis=1)]))
+    (left_score, left), (right_score, right) = edges
+    valid = (left_score >= 5) & (right_score >= 5)
+    if not valid.any():
+        return None
+    row = int(np.where(valid, left_score + right_score, 0).argmax())
+    return int((left[row] + right[row]) // 2), int(rows[row])
 PLACEMENT_TERMINALS = {"Board.PlacementVerified", "Board.PlacementWithoutSwipe"}
 
 
@@ -98,25 +131,41 @@ class DeployRecognition(CustomRecognition):
         if kind == "carried":
             return self.drag_target(frame)
         if kind == "facingClosed":
-            if self.facing_picker_open(frame) or frame.hit("Board.SellText") or not frame.hit("ArkRestText"):
+            if frame.hit("Board.SellText"):
                 self.reason = "The direction picker or drag view is still open"
                 return None
-            return 0, 0, 1, 1
+            before = completed_data(argv.task_detail.nodes, "Board.DeployGuard")
+            return self.preparation(frame, "verify", before)
         if kind == "facing":
-            x, y = self.target
-            if self.facing_picker_open(frame) and any(
+            anchor = self.facing_anchor(frame)
+            if anchor and any(
                 clean(row.text) == self.name for row in frame.rows("Board.CarriedName")
             ):
-                return x, y, 1, 1
-            self.reason = "The direction picker for the requested tile and operator was not recognized"
+                center = facing_outline_center(frame.image, anchor)
+                if center is None:
+                    self.reason = "The direction picker's outline could not be located"
+                    return None
+                x, y = self.target
+                if abs(center[0] - x) > 48 or abs(center[1] - y) > 40:
+                    self.reason = f"Direction picker at {center} does not match requested tile at {self.target}"
+                    return None
+                return (*center, 1, 1)
+            if anchor:
+                self.reason = "The operator name in the direction picker was not recognized"
             return None
         before = completed_data(argv.task_detail.nodes, "Board.DeployGuard") if kind == "verify" else None
         return self.preparation(frame, kind, before)
 
-    def facing_picker_open(self, frame: Frame) -> bool:
-        x, y = self.target
-        roi = [max(0, x - 250), max(0, y - 190), 220, 126]
-        return frame.hit("Board.FacingCancelIcon", roi=roi) or frame.hit("Board.FacingCancelText", roi=roi)
+    def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
+        # Use the cancel control to bound the search. The outline varies in scale across rows.
+        for node, (dx, dy) in FACING_CENTER_FROM_CANCEL.items():
+            result = frame.node(node)
+            if result is not None and result.hit and result.box is not None:
+                x, y, width, height = result.box
+                cx, cy = x + width // 2 + dx, y + height // 2 + dy
+                if 0 <= cx < 1280 and 0 <= cy < 720:
+                    return cx, cy
+        return None
 
     def drag_target(self, frame: Frame) -> tuple | None:
         if (not self.summon and not frame.hit("Board.SellText")) or not any(
@@ -129,7 +178,7 @@ class DeployRecognition(CustomRecognition):
 
     def preparation(self, frame: Frame, kind: str,
                     before: dict | None) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if kind == "verify" and self.facing_picker_open(frame):
+        if kind == "verify" and self.facing_anchor(frame):
             self.reason = "The direction picker is still open"
             return None
         if frame.scene() != "preparation" or not frame.hit("ArkRestText"):
@@ -176,12 +225,11 @@ class DeployRecognition(CustomRecognition):
         return self.AnalyzeResult((x, y, 1, 1), {"round": current_round, "remaining": remaining})
 
 
-def facing_override(target: tuple[int, int], facing: str) -> dict:
+def facing_override(facing: str) -> dict:
     if facing not in FACING_OFFSETS:
         raise ValueError("A valid facing direction is required")
-    x, y = target
     dx, dy = FACING_OFFSETS[facing]
-    return {"begin": [x, y], "end": [max(0, min(x + dx, 1279)), max(0, min(y + dy, 719))]}
+    return {"begin": True, "end": True, "end_offset": [dx, dy, 0, 0]}
 
 
 def facing_marker_roi(target: tuple[int, int], facing: str) -> list[int]:
@@ -218,7 +266,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     if (row, col) not in deployment_tiles(stages[stage], field, include_changed=False):
         raise ValueError(f"Tile ({row}, {col}) is outside the {field} deployable area of {stage}")
     x, y = tile_point(board, row, col)
-    direction = facing_override((x, y), facing)
+    direction = facing_override(facing)
     normal_target = tile_point(board, row, col, view_name="normal")
     source_x, source_y = source
     recognition = DeployRecognition(stage, source, name, (x, y), normal_target, facing,
@@ -228,7 +276,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     if verify_placement:
         direction.update(max_hit=3, next=["Board.PlacementVerified", "Board.ChooseFacing"])
     else:
-        direction.update(max_hit=2, next=["Board.FacingClosed", "Board.ChooseFacing"], timeout=1500)
+        direction.update(max_hit=2, next=["Board.FacingClosed", "Board.ChooseFacing"], timeout=6000)
     without_swipe = {"enabled": verify_placement}
     if summon:
         # The first frame after release can still show the unchanged preparation HUD.
@@ -248,12 +296,10 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
     if not verify_placement and job.finished("Board.FacingClosed") and swipes:
-        before = completed_data(job.nodes, "Board.DeployGuard")
-        if before is not None:
-            remaining = before["remaining"]
-            return {"name": name, "stageId": stage, "row": row, "col": col, "round": before["round"],
-                    "facing": facing, "facingSwipes": swipes, "placementVerified": False,
-                    "remainingBefore": remaining, "remainingAfter": remaining if from_board else remaining - 1}
+        result = completed_data(job.nodes, "Board.FacingClosed")
+        if result is not None:
+            return {"name": name, "stageId": stage, "row": row, "col": col, **result,
+                    "facingSwipes": swipes, "placementVerified": False}
     result = completed_data(job.nodes, *PLACEMENT_TERMINALS)
     if (job.finished(*PLACEMENT_TERMINALS)
             and result is not None and (swipes or summon or not stage_confirmed)):

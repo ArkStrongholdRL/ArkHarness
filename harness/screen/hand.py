@@ -21,14 +21,19 @@ class HandRecognition(CustomRecognition):
         self.reader = reader
         self.center = None
         self.anchor = None
+        self.bare_slot = None
+        self.centers = reader.slots["hand"]["centersByView"]["normal"]
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
+        kind = json.loads(argv.custom_recognition_param)
+        if kind == "bareSlot":
+            if self.bare_slot is None or not empty_slots(argv.image, "hand", self.centers, [self.bare_slot]):
+                return None
         frame = Frame(context, argv.image)
         if frame.scene() != "preparation" or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
             return None
-        kind = json.loads(argv.custom_recognition_param)
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
@@ -55,8 +60,9 @@ class HandRecognition(CustomRecognition):
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
         if kind == "bare":
-            centers = self.reader.slots["hand"]["centersByView"]["normal"]
-            return self.AnalyzeResult(hit, {"hud": hud, "empty": empty_slots(argv.image, "hand", centers)})
+            return self.AnalyzeResult(hit, {"hud": hud, "empty": empty_slots(argv.image, "hand", self.centers)})
+        if kind == "bareSlot":
+            return self.AnalyzeResult(hit, {"hud": hud, "row": empty_slot_row(self.bare_slot)})
         if kind == "pick":
             return self.AnalyzeResult((*self.center, 1, 1), hud)
         if completed_data(argv.task_detail.nodes, "Hand.Pick") != hud:
@@ -89,19 +95,26 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
     anchor = None
     observations = []
     recognition = HandRecognition(reader)
+    check_slot = skip_bare
     with task_recognition(tasker, "ArkHand", recognition):
-        if skip_bare:
+        if skip_bare and len(selected) > 1:
             job = run_task(tasker, "Hand.ScanBare")
             scan = completed_data(job.nodes, "Hand.BareSlots")
             if job.succeeded and scan is not None:
+                check_slot = False
                 anchor = scan["hud"]
                 clear = set(scan["empty"]).difference(known_summons)
                 bare = [slot for slot in selected if slot in clear]
                 selected = [slot for slot in selected if slot not in bare]
         for position, slot in enumerate(selected):
             recognition.center, recognition.anchor = centers[slot], anchor
+            recognition.bare_slot = slot if check_slot and slot not in known_summons else None
             job = run_task(tasker, "Hand.InspectNext" if position else "Hand.Inspect")
             nodes = job.nodes
+            if job.finished("Hand.BareSlot") and (clear := completed_data(nodes, "Hand.BareSlot")):
+                anchor = clear["hud"]
+                observations.append(clear["row"])
+                continue
             result = completed_data(nodes, "Hand.Empty", "Hand.Closed")
             anchor = completed_data(nodes, "Hand.Pick")
             if not job.succeeded or result is None or anchor is None:

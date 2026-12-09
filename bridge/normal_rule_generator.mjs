@@ -149,12 +149,18 @@ function matchingComponents(unit, option, other, target) {
   return unit.components.filter((component) => suitedTo(component, other) && reachesComponent(component, option, target));
 }
 
+function killLayersInRange(records, active) {
+  return records.some(({ bbStr, effectKey }) => bbStr?.garrison_type === 'garrison_add_bond'
+    && (bbStr.garrison_event_key ?? effectKey ?? '').endsWith('enemykilled_inrange')
+    && bbStr.bond_id?.split(',').some((id) => active.has(id)));
+}
+
 function traits(piece, active, resolveProfile, g) {
   const { records } = g;
   const owns = (ids) => ids?.split(',').some((id) => active.has(id));
   const event = (t) => t.bbStr?.garrison_event_key ?? t.effectKey ?? '';
   const gains = (t) => t.bbStr?.garrison_type === 'garrison_add_bond';
-  const kill = records.some((t) => gains(t) && event(t).endsWith('enemykilled_inrange') && owns(t.bbStr?.bond_id));
+  const kill = killLayersInRange(records, active);
   const freeze = records.some((t) => gains(t) && event(t).endsWith('enemy_abflag_inrange')
     && Number(t.bb?.check_ab_flag) === 16 && owns(t.bbStr?.bond_id));
   const control = records.some((t) => gains(t) && event(t).endsWith('allyenemy_sleepstun_inrange')
@@ -289,8 +295,19 @@ function deployableRear(units, covered, occupied, taken, domains) {
 }
 
 function groundWatch(routes) {
-  const paths = [...new Map(routes.filter((r) => !r.fly && r.n > 0 && r.tiles.length)
-    .map((r) => [r.tiles.join('|'), r.tiles])).values()];
+  const ground = new Map();
+  let total = 0;
+  for (const route of routes) {
+    if (route.fly || !(route.n > 0) || !route.tiles.length) continue;
+    const key = route.tiles.join('|');
+    const lane = ground.get(key);
+    if (lane) lane.count += route.n;
+    else ground.set(key, { tiles: route.tiles, count: route.n });
+    total += route.n;
+  }
+  const lanes = [...ground.values()];
+  const paths = lanes.map((lane) => lane.tiles);
+  const weights = lanes.map((lane) => lane.count / total);
   const cache = new Map();
   const indices = (tile) => {
     if (!cache.has(tile)) cache.set(tile, paths.map((path) => path.indexOf(tile)));
@@ -304,7 +321,15 @@ function groundWatch(routes) {
     }
   }
   const junction = paths.map((path) => path.length - sharedLength);
-  return { paths, indices, tiles: new Set(paths.flat()), junction, sharedLength };
+  return { paths, weights, indices, tiles: new Set(paths.flat()), junction, sharedLength };
+}
+
+function killContactCoverage(watch, guard, range) {
+  return watch.paths.reduce((sum, path, i) => {
+    const stop = guard[i];
+    if (!Number.isFinite(stop)) return sum;
+    return sum + watch.weights[i] * (Number(range.has(path[stop])) + 1.5 * Number(range.has(path[stop - 1])));
+  }, 0);
 }
 
 // A ground route that crosses the rear position needs an earlier intercept on that route.
@@ -347,10 +372,8 @@ export function legalPlacements(m, ps, problem) {
   const tokens = [...ps.board].filter(([, piece]) => piece.kind === 'token');
   const chosen = new Map(problem.chosen.map((piece) => [piece.uid, piece]));
   return new Map(problem.pieces.map((unit) => {
-    const attacks = !unit.heal && unit.dps > 0 && (unit.ground || unit.air);
     const facing = problem.facings?.get(unit.uid);
-    const directions = facing ? [facing]
-      : !problem.boss && m.stageId.endsWith('_m05') && attacks ? ['DOWN'] : DIRECTIONS;
+    const directions = facing ? [facing] : DIRECTIONS;
     const dependents = tokens.filter(([, token]) => token.ownerUid === unit.uid);
     const tiles = unit.legal.flatMap((tile) => {
       const point = coords(tile);
@@ -558,8 +581,11 @@ function beamPlan(bot, pieces, lanes, watch, contactTarget, variant, hasHeal, ra
           formationBonus += 3 * nearJunction(indices, watch).filter(Boolean).length;
         }
         if (variant.formation === 'spread') formationBonus -= 1.8 * addedShellRisk(unit, opt, state.picks);
+        // Credit attacks where the first blocker actually stops enemies, including the incoming tile.
+        const killContact = variant.frontlineGrowth && unit.kill && unit.ground && !unit.mobile
+          ? 5 * killContactCoverage(watch, guard, opt.cover) : 0;
         next.push({ state, opt, covered, guard, exposure, frontline, raid,
-          value: state.value + value + links + freshHealing + 2.1 * openedLanes + 2.7 * shielded - startPenalty
+          value: state.value + value + killContact + links + freshHealing + 2.1 * openedLanes + 2.7 * shielded - startPenalty
             + formationBonus + 4.5 * (raid?.landingSlots ?? 0) });
       }
     }
@@ -633,6 +659,70 @@ export function airFacingAlternatives(bot, m, ps, problem, plan, raid, airRoutes
     candidate.dirs.set(uid, dir);
     return unprotectedBackline(bot, m, ps, problem, candidate, raid).length ? [] : [candidate];
   });
+}
+
+export function groundFacingAlternatives(bot, m, ps, problem, plan, raid, focus) {
+  const routes = problem.model.routes.filter((route) => !route.fly && route.n > 0 && route.tiles.length);
+  if (!routes.length) return [];
+  const shooters = problem.pieces.filter((p) => p.ground && !p.heal && !p.block && p.dps > 0 && !raid.has(p.uid));
+  if (!shooters.length) return [];
+  const guards = new Set(problem.pieces.filter((p) => p.block > 0 && !raid.has(p.uid)).map((p) => plan.get(p.uid)));
+  const pathWeights = new Map();
+  for (const route of routes) {
+    const first = route.tiles.findIndex((tile) => guards.has(tile));
+    const weight = route.n * (route.tileTime ?? 1) / route.tiles.length;
+    for (let i = 0; i < route.tiles.length; i++) {
+      const tile = route.tiles[i];
+      const exposure = first < 0 || i <= first ? weight : weight * 0.25;
+      pathWeights.set(tile, (pathWeights.get(tile) ?? 0) + exposure);
+    }
+  }
+  const current = new Map(shooters.map(({ uid, rec }) => [uid,
+    new Set(bot.rangeTiles(rec, ...coords(plan.get(uid)), plan.dirOf(uid)))]));
+  const overlaps = new Map();
+  for (const tiles of current.values()) {
+    for (const tile of tiles) overlaps.set(tile, (overlaps.get(tile) ?? 0) + 1);
+  }
+  const placements = legalPlacements(m, ps, problem);
+  const watch = groundWatch(routes);
+  const guard = watch.paths.map((path) => {
+    const stop = path.findIndex((tile) => guards.has(tile));
+    return stop < 0 ? Infinity : stop;
+  });
+  const active = new Set(Object.entries(problem.bonds).filter(([, bond]) => bond.active).map(([id]) => id));
+  const baseline = bot.positionalGainForTraining(m, ps, plan);
+  const changes = [];
+  for (const unit of shooters) {
+    const { uid, rec, dps } = unit;
+    const tile = plan.get(uid);
+    const facing = plan.dirOf(uid);
+    const old = current.get(uid);
+    const coverage = (tiles) => [...tiles].reduce((sum, cell) => sum + (pathWeights.get(cell) ?? 0)
+      / (1 + (overlaps.get(cell) ?? 0) - Number(old.has(cell))), 0);
+    const original = coverage(old);
+    const records = (unit.rec0?.garrisonIds ?? []).map((id) => ps.gd.garrison(id)).filter(Boolean);
+    const growsOnKills = killLayersInRange(records, active);
+    const killBefore = growsOnKills ? killContactCoverage(watch, guard, old) : 0;
+    for (const opt of placements.get(uid)) {
+      if (opt.tile !== tile || opt.dir === facing) continue;
+      const next = new bot.LayoutPlan(plan);
+      for (const [member, dir] of plan.dirs) next.dirs.set(member, dir);
+      next.dirs.set(uid, opt.dir);
+      const gain = bot.positionalGainForTraining(m, ps, next);
+      const landed = new Set(bot.rangeTiles(rec, ...opt.point, opt.dir));
+      const range = Math.sqrt(dps) * (coverage(landed) - original);
+      const kill = growsOnKills ? killContactCoverage(watch, guard, landed) - killBefore : 0;
+      const prep = gain.layers - baseline.layers;
+      const primary = focus ? (gain.byBond?.[focus] ?? 0) - (baseline.byBond?.[focus] ?? 0) : 0;
+      if (range <= 0 && kill <= 0 && prep <= 0 && primary <= 0) continue;
+      if (!unprotectedBackline(bot, m, ps, problem, next, raid).length) changes.push({ plan: next, range, kill, prep, primary });
+    }
+  }
+  const attack = changes.filter((row) => row.kill > 0 || row.range > 0)
+    .sort((a, b) => b.kill - a.kill || b.range - a.range)[0];
+  const growth = changes.filter((row) => row.primary > 0 || row.prep > 0)
+    .sort((a, b) => b.primary - a.primary || b.prep - a.prep || b.range - a.range)[0];
+  return [...new Set([growth, attack].filter(Boolean))].map(({ plan }) => plan);
 }
 
 export function generate(bot, m, ps, problem, expired, raid = raidRedeploymentUids(bot, m, ps, problem),
@@ -725,7 +815,7 @@ export function generate(bot, m, ps, problem, expired, raid = raidRedeploymentUi
       const lanes = modelFor(problem, pieces, target + offset, 0);
       if (!lanes.length) break;
       const ranked = beamPlan(bot, pieces, lanes, watch, contactTarget,
-        { ...variant, forward, radius }, hasHeal, rangedPressure, expired);
+        { ...variant, forward, radius, frontlineGrowth: !problem.boss }, hasHeal, rangedPressure, expired);
       if (variant.growth > 0) {
         for (const entry of ranked) entry.value += 0.23 * variant.growth * bot.positionalGainForTraining(m, ps, entry.plan).layers;
         ranked.sort((a, b) => b.value - a.value);

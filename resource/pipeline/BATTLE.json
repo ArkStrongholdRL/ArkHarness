@@ -54,11 +54,11 @@
     "recognition": "And",
     "all_of": ["ArkRest", "ArkReadyText", "ArkRememberRound"],
     "box_index": 1,
-    "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 200, "post_delay": 200,
+    "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
     "rate_limit": 650,
     "timeout": 95000,
-    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "[Anchor]Battle.Started", "ArkConfirmReady"],
+    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "[Anchor]Battle.Started", "ArkReadyWaiting", "ArkConfirmReady"],
     "on_error": ["ArkBattleNotVerified"]
   },
   "ArkClickReady": {"action": "Click"},
@@ -69,16 +69,25 @@
       {"recognition": "OCR", "roi": [889, 441, 161, 85], "expected": "^确认$"}
     ],
     "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 200,
+    "action": "Click", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
     "rate_limit": 650,
     "timeout": 95000,
-    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "[Anchor]Battle.Started"],
+    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "[Anchor]Battle.Started", "ArkReadyWaiting"],
     "on_error": ["ArkBattleNotVerified"]
   },
   "ArkWaitBattle": {
     "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
     "rate_limit": 650, "timeout": 95000, "on_error": ["ArkBattleNotVerified"]
+  },
+  "Battle.MultiReadyWaiting": {
+    "recognition": "And", "all_of": ["ArkRestText", "Battle.CancelReadyText"]
+  },
+  "Battle.CancelReadyText": {
+    "recognition": "OCR", "roi": [1147, 94, 108, 39], "expected": "^取消准备$"
+  },
+  "ArkReadyWaiting": {
+    "recognition": "And", "all_of": ["Battle.MultiReadyWaiting", "ArkExpectedRound", "ArkSnapshot"]
   },
   "ArkBossTiming": {
     "enabled": false, "recognition": "Custom", "custom_recognition": "ArkNavigation",

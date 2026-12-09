@@ -1,4 +1,7 @@
 {
+  "Bounty.MultiTurn": {
+    "recognition": "OCR", "roi": [939, 24, 169, 42], "expected": "^当前轮到你决策$"
+  },
   "Bounty.Screen": {
     "recognition": "And",
     "all_of": [

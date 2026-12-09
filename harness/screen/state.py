@@ -8,7 +8,7 @@ from .read import integer
 
 PANELS = {"matchInfo", "enemyPreview", "bondDetail", "commandDetails", "directionPicker"}
 INSPECTIONS = {"inspect-info", "inspect-enemies", "inspect-bond"}
-BRIEFING_ACTIONS = ("inspect-briefing", "select-bond-group")
+BRIEFING_ACTIONS = ("inspect-briefing", "select-bond-group", "confirm-multi-briefing")
 BATTLE_ACTIONS = {"start-battle", "ready-battle", "wait-battle"}
 DRAFT_SCREENS = {"bountySelection", "equipmentSelection", "tacticSelection"}
 INTERRUPT_SCREENS = {"preparation", "leaveConfirm", "entrance", "abandonConfirm", "matchInterrupted"}
@@ -18,7 +18,9 @@ ENTRY_STATES = {
     "Lifecycle.Title": "title",
     "Lifecycle.GameHome": "gameHome",
     "Lifecycle.Entrance": "entrance",
+    "Lifecycle.MultiEntrance": "entrance",
     "Lifecycle.Difficulty": "difficultySelection",
+    "Lifecycle.PrivateRoom": "privateRoom",
     "Lifecycle.Briefing": "briefing",
     "Lifecycle.Strategy": "strategySelection",
     "Lifecycle.Squad": "squadSelection",
@@ -29,12 +31,15 @@ ENTRY_STATES = {
 }
 
 LiveScreen = Literal[
-    "briefing", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
-    "personalSelection", "equipmentSelection", "tacticSelection", "battle", "settlement", "matchEnded", "disconnect",
-    "title", "gameHome", "entrance", "operatorDetails", "matchInfo", "commandDetails", "bondDetail", "directionPicker", "unknown",
+    "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
+    "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
+    "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
+    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "unknown",
 ]
 LIVE_SCREENS: dict[str, LiveScreen] = {
     "briefing": "briefing",
+    "privateRoom": "privateRoom",
+    "strategySelection": "strategySelection",
     "squadSelection": "squadSelection",
     "bountySelection": "specialSelection",
     "equipmentSelection": "equipmentSelection",
@@ -47,6 +52,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
     "directionPicker": "directionPicker",
     "bondDetail": "bondDetail",
     "battle": "battle",
+    "readyWaiting": "readyWaiting",
     "settlement": "settlement",
     "matchInterrupted": "matchEnded",
     "matchCompleted": "matchEnded",
@@ -54,6 +60,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
     "title": "title",
     "gameHome": "gameHome",
     "entrance": "entrance",
+    "difficultySelection": "difficultySelection",
 }
 
 
@@ -72,9 +79,11 @@ def screen_snapshot(frame: Frame) -> dict:
             anchored = False
     if screen is None:
         screen = ENTRY_STATES.get(frame.first_hit("Screen.Lifecycle"))
+    if screen is None and frame.hit("Battle.MultiReadyWaiting"):
+        screen = "readyWaiting"
     current_round = None
     if screen is None or screen in {"preparation", "enemyPreview", "bondDetail", "commandDetails", "drag", "directionPicker",
-                                   *DRAFT_SCREENS, "battle", "settlement"}:
+                                   *DRAFT_SCREENS, "battle", "readyWaiting", "settlement"}:
         current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
     snapshot = {
         "screen": screen or ("roundHud" if current_round is not None else "unknown"),
@@ -105,7 +114,7 @@ def require_action(action: str, before: dict) -> None:
     if action in {"interrupt-match", "restart-match"} and screen in INTERRUPT_SCREENS:
         return
     if action == "wait-battle" and screen in DRAFT_SCREENS | RESULT_SCREENS | {
-        "battle", "settlement", "preparation", "disconnect", "roundHud", "unknown",
+        "battle", "readyWaiting", "settlement", "preparation", "disconnect", "roundHud", "unknown",
     }:
         return
     if action in BRIEFING_ACTIONS and screen == "briefing":

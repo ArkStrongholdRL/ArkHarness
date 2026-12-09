@@ -128,6 +128,21 @@ function chooseLiveBlueGate(E, m, ps, { wave, template, calibratedTiles, facings
   return reply('selected', { ...report, ...counts, board });
 }
 
+function stationaryLeaderBody(E, m, ps, wave) {
+  const spawn = wave.spawns.find(entry => entry.tag === 'boss');
+  const route = wave.routes[spawn?.routeIndex];
+  const hitArea = E.normHitArea(ps.gd.enemy(spawn?.enemyKey)?.hitArea);
+  if (!hitArea || !route?.start || !route.end || route.motion !== 'WALK' || route.checkpoints?.length
+    || !route.start.every((value, i) => value === route.end[i])
+    || !route.steps?.length || route.steps.some(step => step.t !== 'wait')) return null;
+  const [y, col] = route.start;
+  const field = m.deployFieldOf(ps);
+  const x = field === 'bossR' && col <= E.board.BOSS_MIRROR_COL / 2 ? E.board.BOSS_MIRROR_COL - col : col;
+  const tiles = E.bodyKeys({ x, y, hitArea, side: 'enemy' }).map(key =>
+    E.board.boardTileOf(field, Math.floor(key / E.simCols), key % E.simCols).join(','));
+  return tiles.length ? { tiles: new Set(tiles), strike: null } : null;
+}
+
 export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, facings }, boss9Only = false) {
   const started = performance.now();
   const expired = () => performance.now() - started >= BUDGET_MS;
@@ -135,7 +150,9 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
   const wave = m.bossGroupOf?.(ps)?.wave ?? m.bossWaves?.[0]?.wave;
   const reply = (status, fields = {}) => ({ ok: true, source: 'boss9', status, ...fields });
   if (!wave || wave.templateId !== template) return reply('template_mismatch');
-  if (!bot.fieldModel(m, ps, true).lead) {
+  const bodyModel = bot.fieldModel(m, ps, true);
+  const lead = bodyModel.lead ?? stationaryLeaderBody(E, m, ps, wave);
+  if (!lead) {
     return boss9Only ? reply('not_giant_boss') :
       chooseLiveBlueGate(E, m, ps, { wave, template, calibratedTiles, facings, expired });
   }
@@ -156,6 +173,7 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
   const native = typeof E.bot.createRehearsalSteps === 'function';
   const adapter = {
     ...bot,
+    fieldModel: (match, seat, body) => body ? { ...bodyModel, lead } : bot.fieldModel(match, seat),
     xCurrentPlanForTraining: () => currentPlan(bot, ps),
     xRehearseForTraining: native
       ? (m, ps, chosen, plans, seeds) => rehearse(bot, m, ps, chosen, plans, seeds, {

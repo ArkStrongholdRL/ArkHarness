@@ -1,0 +1,93 @@
+{
+  "Lifecycle.PrivateRoom": {
+    "recognition": "Or", "any_of": ["Multi.HostRoom", "Multi.GuestRoom"]
+  },
+  "Multi.HostRoom": {
+    "recognition": "And", "all_of": ["Multi.RoomLabel", "Multi.NoSearch"]
+  },
+  "Multi.GuestRoom": {
+    "recognition": "OCR", "roi": [87, 14, 230, 40], "expected": "同盟将自动销毁"
+  },
+  "Multi.RoomLabel": {
+    "recognition": "OCR", "roi": [826, 20, 99, 46], "expected": "^同盟密钥$"
+  },
+  "Multi.NoSearch": {
+    "recognition": "OCR", "roi": [590, 647, 140, 49], "expected": "^不搜寻队友$"
+  },
+  "Multi.PrivateOpen": {
+    "next": ["Lifecycle.Briefing", "Multi.LaunchPrivate", "Multi.ReadyGuest"],
+    "timeout": 180000, "rate_limit": 350
+  },
+  "Multi.LaunchPrivate": {
+    "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"],
+    "box_index": 2, "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Lifecycle.Briefing"], "timeout": 45000
+  },
+  "Multi.PrivateEnabled": {
+    "recognition": "ColorMatch", "roi": [978, 630, 100, 45], "method": 40,
+    "lower": [72, 120, 120], "upper": [104, 255, 255], "count": 500
+  },
+  "Multi.PrivateButton": {
+    "recognition": "OCR", "roi": [1048, 627, 183, 57], "expected": "^协议启动$"
+  },
+  "Multi.ReadyGuest": {
+    "recognition": "And", "all_of": ["Multi.GuestRoom", "Multi.GuestReadyButton"],
+    "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Lifecycle.Briefing"], "timeout": 180000, "rate_limit": 350
+  },
+  "Multi.GuestReadyButton": {
+    "recognition": "OCR", "roi": [1024, 628, 221, 56], "expected": "^准备就绪$"
+  },
+  "Multi.Open": {
+    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "Multi.OpenSearch", "Multi.SelectTab", "Multi.OpenEvent"],
+    "timeout": 8000
+  },
+  "Multi.OpenEvent": {
+    "recognition": "And", "all_of": ["Entry.EventFromHome"],
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Multi.OpenSearch", "Multi.SelectTab"], "timeout": 8000
+  },
+  "Multi.SelectTab": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Multi.OpenSearch"], "timeout": 5000
+  },
+  "Multi.Tab": {
+    "recognition": "OCR", "roi": [1061, 543, 165, 47], "expected": "^联合模拟$"
+  },
+  "Lifecycle.MultiEntrance": {
+    "recognition": "And", "all_of": ["Multi.Tab", "Multi.SearchButton"]
+  },
+  "Multi.SearchButton": {
+    "recognition": "OCR", "roi": [981, 607, 274, 91], "expected": "^搜寻队友$"
+  },
+  "Multi.OpenSearch": {
+    "recognition": "And", "all_of": ["Multi.Tab", "Multi.SearchButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Multi.StartSearch"], "timeout": 6000
+  },
+  "Multi.StartSearch": {
+    "recognition": "And", "all_of": ["Lifecycle.Difficulty", "Multi.SearchStart"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Lifecycle.Briefing"], "timeout": 180000, "rate_limit": 350
+  },
+  "Multi.SearchStart": {
+    "recognition": "OCR", "roi": [1006, 613, 263, 88], "expected": "^开始搜寻$"
+  },
+  "Multi.WaitStrategy": {
+    "next": ["Multi.StrategyTurn", "Lifecycle.Squad"], "timeout": 240000, "rate_limit": 350
+  },
+  "Multi.StrategyTurn": {
+    "recognition": "And", "all_of": ["Lifecycle.Strategy", "Multi.ChooseStrategy"]
+  },
+  "Multi.ChooseStrategy": {
+    "recognition": "OCR", "roi": [927, 14, 175, 48], "expected": "^请选择策略$"
+  },
+  "Multi.WaitBountyTurn": {
+    "next": ["Multi.BountyTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
+    "timeout": 120000, "rate_limit": 300
+  },
+  "Multi.BountyTurn": {
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"]
+  }
+}

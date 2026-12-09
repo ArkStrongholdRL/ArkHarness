@@ -38,5 +38,32 @@
   },
   "Briefing.AddonName": {
     "recognition": "OCR", "roi": [20, 560, 860, 120]
+  },
+  "Briefing.MultiRoster": {
+    "recognition": "OCR", "roi": [185, 132, 315, 42], "expected": "阵容不完整"
+  },
+  "Briefing.MultiMode": {
+    "recognition": "OCR", "roi": [124, 23, 104, 44],
+    "expected": "^(标准|险境|绝境|终极)模拟$"
+  },
+  "Briefing.MultiBondName": {"recognition": "OCR", "only_rec": true},
+  "Briefing.MultiBondRow": {"recognition": "OCR"},
+  "Briefing.MultiLeader": {"recognition": "OCR", "only_rec": true},
+  "Briefing.MultiIncompleteBadge": {
+    "recognition": "ColorMatch", "method": 40,
+    "lower": [0, 0, 155], "upper": [179, 50, 255], "count": 70
+  },
+  "Briefing.MultiReady": {"next": ["Briefing.MultiConfirm"], "timeout": 5000},
+  "Briefing.MultiConfirm": {
+    "recognition": "And", "all_of": ["Lifecycle.Briefing", "Entry.ReadyButton", "Briefing.MultiRead"],
+    "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Lifecycle.Strategy", "Briefing.MultiWaiting"], "timeout": 60000, "rate_limit": 300
+  },
+  "Briefing.MultiRead": {
+    "recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": "multiRead"
+  },
+  "Briefing.MultiWaiting": {
+    "recognition": "OCR", "roi": [995, 625, 257, 65], "expected": "取消准备|已就绪|等待"
   }
 }

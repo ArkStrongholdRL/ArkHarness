@@ -9,6 +9,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..execution import ShopLevelNotSent
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
@@ -459,7 +460,8 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
             before, price = previous["before"], previous["price"]
             raise RuntimeError(f"Shop {action} outcome is unverified after a click from {before} with price {price}")
         raise RuntimeError(f"Shop {action} outcome is unverified: The click did not complete")
-    raise RuntimeError(f"No {action} click was sent: The shop state, button or price was not verified")
+    error = ShopLevelNotSent if action == "level" else RuntimeError
+    raise error(f"No {action} click was sent: The shop state, button or price was not verified")
 
 
 def main() -> None:

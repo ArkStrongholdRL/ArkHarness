@@ -14,7 +14,7 @@ from maa.tasker import Tasker
 from ..wave import match_preview
 from .bounty import SLOTS as BOUNTY_SLOTS
 from .boss_timing import BossTiming
-from .briefing import choose_bond_group, inspect_briefing
+from .briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster, read_multi_bonds
 from .capture import OCR_RESOURCE, add_session_args, session
 from .commander import select as select_commander
 from .native import MIN_NAME_SCORE, Frame, recognition_data
@@ -101,7 +101,14 @@ class NavigationRecognition(CustomRecognition):
     def panel_result(self, frame: Frame, action: str, target: tuple):
         if self.action == action and self.reader is not None:
             try:
-                return self.AnalyzeResult(target, {"inspection": self.reader.read(frame)})
+                if action == "inspect-info" and is_multi_roster(frame, overlay=True):
+                    roster = read_multi_bonds(frame, self.reader, overlay=True)
+                    if roster is None:
+                        raise RuntimeError("The cooperative bond roster was incomplete or unreadable")
+                    inspection = {"match": {"bossId": roster["bossId"], "bondRoster": roster}}
+                else:
+                    inspection = self.reader.read(frame)
+                return self.AnalyzeResult(target, {"inspection": inspection})
             except (OSError, RuntimeError, ValueError) as error:
                 return self.AnalyzeResult(target, {"inspectionError": str(error)})
         return target
@@ -304,6 +311,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     battle_stop = recognition.action in BATTLE_ACTIONS and last in {
         "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected",
     }
+    battle_stop |= recognition.action == "ready-battle" and last == "ArkReadyWaiting"
     if not job.succeeded or (last != terminal and not opening_stop and not battle_stop) or recognition.snapshot is None:
         if recognition.action in DRAFT_ACTIONS:
             if any(node.name.endswith((".ClickSlot", ".ConfirmSlot")) and node.action is not None for node in steps):
@@ -416,12 +424,16 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             slot: int | None = None, bond_group: int | None = None, stop_at: str | None = None,
             battle_round: int | None = None, confirm_interrupt: bool = False,
             expected_round: int | None = None, scroll_preview: bool = False, expected_id: str | None = None,
-            commander_fallbacks: tuple[str, ...] = (), expected_groups: list[list[str]] | None = None,
+            commander_fallbacks: tuple[str, ...] = (),
+            expected_groups: list[list[str]] | None = None,
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None) -> dict:
     buttons = slots["buttons"]
-    if (action == "inspect-enemies" and inspection_reader is not None
+    if action == "ready-battle" and type(expected_round) is int and expected_round > 0:
+        # ArkReadyOnce recognizes the ready button and reads this round before clicking.
+        before = {"screen": "preparation", "round": expected_round, "canReady": True}
+    elif (action in {"inspect-enemies", "inspect-info"} and inspection_reader is not None
             and inspection_reader.stage_hint and type(expected_round) is int and expected_round > 0):
-        # ArkOpenEnemyPreview validates the preparation anchor and this round before sending input.
+        # Both panel-opening nodes check the preparation anchor and round before clicking.
         before = {"screen": "preparation", "round": expected_round, "canReady": True}
         stage_id = inspection_reader.stage_hint
     else:
@@ -469,6 +481,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         reader = Reader(catalog, slots)
         if action == "inspect-briefing":
             return inspect_briefing(tasker, reader)
+        if action == "confirm-multi-briefing":
+            return confirm_multi_briefing(tasker, reader)
         if bond_group is None:
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)

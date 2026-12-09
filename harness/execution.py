@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from .encode.encoder import ACT, HAND, TEMP, action_name
+from .encode.encoder import ACT, action_name
 
 if TYPE_CHECKING:
     from .checkpoint import GameState
@@ -81,8 +81,11 @@ class SaleNotSent(RuntimeError):
         self.stale_area = stale_area
 
 
-def mask_unverified_prep_actions(mask, own: dict, blocked_sales: list[list[int]],
-                                 blocked_hand_sales: list[list[int]]) -> list[dict]:
+class ShopLevelNotSent(RuntimeError):
+    """Upgrade verification failed before either upgrade click was sent."""
+
+
+def mask_unverified_prep_actions(mask, own: dict) -> list[dict]:
     """Restrict the policy to preparation targets the live executor can identify.
 
     Returns the legal actions it removed, each with its reason, for the decision log.
@@ -101,12 +104,6 @@ def mask_unverified_prep_actions(mask, own: dict, blocked_sales: list[list[int]]
             hide(ACT["BUY"] + index, "card unread")
         elif type(offer.get("price")) is not int:
             hide(ACT["BUY"] + index, "price unread")
-    for index, piece in enumerate(own["hand"]):
-        if piece and [piece["uid"], index] in blocked_hand_sales:
-            hide(ACT["SELL"] + index, "blocked hand sale")
-    for index, piece in enumerate(own["board"]):
-        if piece and [piece["uid"], piece["row"], piece["col"]] in blocked_sales:
-            hide(ACT["SELL"] + HAND + TEMP + index, "blocked board sale")
     return masked
 
 
@@ -132,6 +129,10 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     save()
     try:
         yield intent
+    except ShopLevelNotSent:
+        state.pending_action = None
+        save()
+        raise
     except SaleNotSent as error:
         state.pending_action = None
         if error.stale_area is not None:

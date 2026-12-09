@@ -15,7 +15,7 @@
     ],
     "box_index": 2,
     "action": "Click",
-    "pre_delay": 200,
+    "pre_delay": 0,
     "post_delay": 200,
     "max_hit": 1,
     "next": [
@@ -26,14 +26,14 @@
   "Equip.Pick": {
     "recognition": "And",
     "all_of": ["ArkRestText", "Shop.Expanded", "Equip.Before"],
-    "action": "TouchDown", "pre_delay": 200,
+    "action": "TouchDown", "pre_delay": 0,
     "post_delay": 300,
     "max_hit": 1,
     "next": ["Equip.Lift"],
     "on_error": ["Board.CancelMove"]
   },
   "Equip.Lift": {
-    "action": "TouchMove", "pre_delay": 200,
+    "action": "TouchMove", "pre_delay": 0,
     "post_delay": 450,
     "max_hit": 1,
     "next": ["Equip.Hover"],
@@ -43,7 +43,7 @@
   "Equip.Hover": {
     "recognition": "And",
     "all_of": ["Equip.ItemName", "Equip.DragHint"],
-    "action": "TouchMove", "pre_delay": 200,
+    "action": "TouchMove", "pre_delay": 0,
     "post_delay": 450,
     "max_hit": 1,
     "next": ["Equip.Drop"],
@@ -52,23 +52,23 @@
   },
   "Equip.Drop": {
     "recognition": "And",
-    "all_of": ["Equip.ItemName", "Equip.DragHint", "Equip.TargetHighlight"],
-    "action": "TouchUp", "pre_delay": 200, "post_delay": 200,
+    "all_of": ["Equip.DragHint", "Equip.TargetHighlight"],
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
     "next": ["Equip.Returned"],
     "timeout": 5000,
     "on_error": ["Board.CancelMove"]
   },
   "Equip.DropTracked": {
-    "action": "TouchUp", "pre_delay": 200, "post_delay": 200,
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
     "next": ["Equip.Returned"],
     "timeout": 5000
   },
   "Equip.HoverExpandedHand": {
     "recognition": "And",
-    "all_of": ["Equip.ItemName", "Equip.DragHint", "Shop.Expanded"],
-    "action": "TouchMove", "pre_delay": 200, "post_delay": 450,
+    "all_of": ["Equip.DragHint", "Shop.Expanded"],
+    "action": "TouchMove", "pre_delay": 0, "post_delay": 450,
     "max_hit": 1,
     "next": ["Equip.DropExpandedHand"],
     "timeout": 3000,
@@ -76,12 +76,12 @@
   },
   "Equip.DropExpandedHand": {
     "recognition": "And",
-    "all_of": ["Equip.ItemName", "Equip.DragHint", {
+    "all_of": ["Equip.DragHint", {
       "recognition": "Custom",
       "custom_recognition": "ArkEquip",
       "custom_recognition_param": "expandedHandHighlight"
     }],
-    "action": "TouchUp", "pre_delay": 200, "post_delay": 200,
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
     "next": ["Equip.Returned"],
     "timeout": 5000

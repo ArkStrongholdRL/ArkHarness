@@ -149,7 +149,15 @@ def shop_upgrade_price(frame: Frame, *, level: int | None = None) -> int | None:
               if level in ROMAN.values() else shop_upgrade_center(frame))
     if center is None:
         return None
-    return screen_integer(frame, "Screen.UpgradePrice", roi=[center - 13, 522, 26, 26])
+    roi = [center - 13, 522, 26, 26]
+    price = screen_integer(frame, "Screen.UpgradePrice", roi=roi)
+    if price is not None:
+        return price
+    # The badge rim can overwhelm the free-upgrade zero in the wider confirmation crop.
+    if (frame.text("Screen.UpgradePrice", roi=roi, min_score=MIN_NUMBER_SCORE) == "0"
+            and screen_integer(frame, "Screen.UpgradePrice", roi=[center - 11, 523, 22, 22]) == 0):
+        return 0
+    return None
 
 
 def shop_refresh_price(frame: Frame) -> int | None:
