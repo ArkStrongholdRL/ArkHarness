@@ -28,7 +28,7 @@ SCHEMA = {
         games=int, seed=int, policy=Path | None, overrides=bool, normal_layout=bool,
         save_battle_layout=bool,
         use_mumu=bool, stage=str | None, probe=bool, inspect_panels=bool, once=bool,
-        rescan_holdings=bool, holding_ids=dict,
+        rescan_holdings=bool, holding_ids=dict, multi=bool, loop=bool, restart=bool, entrance_only=bool,
     ),
     "hud": dict(
         enabled=bool,
@@ -90,7 +90,8 @@ def settings(section):
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):
-        values = {"save_battle_layout": False, **values}
+        values = {"save_battle_layout": False, "multi": False, "loop": False,
+                  "restart": False, "entrance_only": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_wait_seconds": 8, **values}
     _check_keys(values, schema, section)

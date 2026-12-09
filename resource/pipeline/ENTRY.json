@@ -1,4 +1,51 @@
 {
+  "Entry.LaunchSoloEntrance": {
+    "anchor": {"Entry.RequestedEntrance": "Entry.RouteSoloEntrance"}, "next": ["Entry.StartGame"]
+  },
+  "Entry.LaunchMultiEntrance": {
+    "anchor": {"Entry.RequestedEntrance": "Entry.RouteMultiEntrance"}, "next": ["Entry.StartGame"]
+  },
+  "Entry.NavigateSoloEntrance": {
+    "anchor": {"Entry.RequestedEntrance": "Entry.RouteSoloEntrance"}, "next": ["Entry.RouteSoloEntrance"]
+  },
+  "Entry.NavigateMultiEntrance": {
+    "anchor": {"Entry.RequestedEntrance": "Entry.RouteMultiEntrance"}, "next": ["Entry.RouteMultiEntrance"]
+  },
+  "Entry.StartGame": {
+    "action": "StartApp", "package": "com.hypergryph.arknights",
+    "post_delay": 1000, "next": ["[Anchor]Entry.RequestedEntrance"]
+  },
+  "Entry.RouteSoloEntrance": {
+    "next": ["Lifecycle.Entrance", "Entry.SwitchToSolo", "Entry.OpenRequestedEvent", "Entry.WakeForEntrance"],
+    "timeout": 45000, "rate_limit": 350
+  },
+  "Entry.RouteMultiEntrance": {
+    "next": ["Lifecycle.MultiEntrance", "Entry.SwitchToMulti", "Entry.OpenRequestedEvent", "Entry.WakeForEntrance"],
+    "timeout": 45000, "rate_limit": 350
+  },
+  "Entry.WakeForEntrance": {
+    "recognition": "And", "all_of": ["Lifecycle.Title"],
+    "action": "Click", "target": [640, 511], "max_hit": 1, "post_delay": 450,
+    "next": ["[Anchor]Entry.RequestedEntrance"], "timeout": 45000
+  },
+  "Entry.OpenRequestedEvent": {
+    "recognition": "And", "all_of": ["Entry.EventFromHome"],
+    "action": "Click", "max_hit": 1, "post_delay": 1000,
+    "next": ["[Anchor]Entry.RequestedEntrance"], "timeout": 20000
+  },
+  "Entry.SoloTab": {
+    "recognition": "OCR", "roi": [923, 527, 158, 64], "expected": "^个人模拟$"
+  },
+  "Entry.SwitchToSolo": {
+    "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
+    "action": "Click", "target": [990, 565], "max_hit": 2, "post_delay": 450,
+    "next": ["Lifecycle.Entrance", "Entry.SwitchToSolo"], "timeout": 6000
+  },
+  "Entry.SwitchToMulti": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
+    "action": "Click", "target": [1140, 565], "max_hit": 2, "post_delay": 450,
+    "next": ["Lifecycle.MultiEntrance", "Entry.SwitchToMulti"], "timeout": 6000
+  },
   "Entry.EnterLayout": {
     "anchor": {"Entry.ActiveRoute": "Entry.Route"},
     "next": ["Entry.Route"]
@@ -191,7 +238,7 @@
   "Lifecycle.Entrance": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [923, 527, 158, 64], "expected": "^个人模拟$"},
+      "Entry.SoloTab",
       {"recognition": "OCR", "roi": [978, 597, 291, 107], "expected": "独立模拟|当前回合\\s*[0-9]+"}
     ]
   },

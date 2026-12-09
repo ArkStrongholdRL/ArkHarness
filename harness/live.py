@@ -2517,6 +2517,15 @@ class Live:
                 else:
                     screen = self.observe()
                     self._shop_open = False
+                if start_new and not restart and screen in {"unknown", "title", "gameHome", "entrance"}:
+                    from .screen.flow import navigate_event_entrance
+
+                    try:
+                        navigate_event_entrance(self.tasker, multiplayer=getattr(self.a, "multi", False),
+                                                launch=screen == "unknown")
+                    except RuntimeError as error:
+                        raise Stop(str(error)) from error
+                    screen = "entrance"
                 if screen == "unknown":
                     raise Retry("screen not recognized")
                 if returning_home and screen != "matchEnded":
@@ -2623,6 +2632,8 @@ def validate_live_settings(options):
     error = None
     if options.games < 1:
         error = "games must be positive"
+    elif options.entrance_only and (options.start == "resume" or options.loop or options.restart or options.probe):
+        error = "entrance_only cannot be combined with resume, loop, restart or probe"
     elif any(not isinstance(entry, str) or not entry.strip()
              for pair in options.holding_ids.items() for entry in pair):
         error = "holding_ids must map slot strings to ID strings"
@@ -2649,18 +2660,26 @@ def main(live_type=None):
                        help="start a new match from the event entrance")
     modes.add_argument("--resume", dest="start", action="store_const", const="resume",
                        help="resume from the latest saved match")
-    modes.add_argument("--restart", dest="start", action="store_const", const="restart",
-                       help="return to the event entrance and start a new match")
-    parser.add_argument("--loop", action="store_true",
-                        help="keep starting new matches after settlement until stopped (auto mode)")
-    parser.add_argument("--multi", action="store_true", help="use joint simulation with the selected difficulty")
     parser.set_defaults(start="current")
     launch = parser.parse_args()
     a = settings("live")
-    a.start = launch.start
-    a.loop = launch.loop
-    a.multi = launch.multi
+    a.start = "restart" if launch.start == "new" and a.restart else launch.start
     validate_live_settings(a)
+    if a.entrance_only:
+        from maa.define import MaaAdbInputMethodEnum
+
+        from .screen.capture import MUMU_PATH, session
+        from .screen.flow import navigate_event_entrance
+
+        try:
+            screen = session(input_methods=MaaAdbInputMethodEnum.Maatouch,
+                             mumu=MUMU_PATH if a.use_mumu else None, log_dir=LOGS / "maa", save_on_error=True)
+            navigate_event_entrance(screen.tasker, multiplayer=a.multi, launch=True)
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"STOP: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
+        print("Opened joint simulation" if a.multi else "Opened solo simulation")
+        return
     if not a.overrides:
         live_type = Live
     elif live_type is None:

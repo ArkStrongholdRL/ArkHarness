@@ -53,6 +53,17 @@ DRAFT_SUBMIT_ENTRIES = {
     "select-tactic": "Tactic.Submit",
 }
 DRAFT_ACTIONS = DRAFT_SUBMIT_ENTRIES.keys()
+
+
+def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool = False) -> None:
+    mode = "Multi" if multiplayer else "Solo"
+    entry = f"Entry.{'Launch' if launch else 'Navigate'}{mode}Entrance"
+    terminal = "Lifecycle.MultiEntrance" if multiplayer else "Lifecycle.Entrance"
+    job = run_task(tasker, entry)
+    if not job.finished(terminal):
+        raise RuntimeError(f"Event entrance navigation stopped at {job.last or entry}")
+
+
 ERRORS = {
     "Entry.SavedMatch": "A saved match is displayed at the entrance; no opening input was sent",
     "ArkUnexpectedScreen": "Expected the preparation anchor or a supported panel for close-panel",

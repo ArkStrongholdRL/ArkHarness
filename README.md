@@ -42,7 +42,9 @@ uv run --with onnx python tools/build_digit_ocr.py
 
 从卫戍协议入口开新局时，加 `--new`。只检查设备和模型时，在 `config.yaml` 中设 `live.mode: observe`、`live.probe: true`。装备决策日志包含两段动作的编号、物品 UID、目标 UID 和执行回执。
 
-联合模拟的非房主先手动加入私人房，停在有「准备就绪」按钮的界面，再用 `python -m harness.live --multi --new` 启动。Harness 会点就绪，等房主启动后从简报继续。已经点过就绪也能从房间等待。
+在 `config.yaml` 设 `live.entrance_only: true`，运行 `python -m harness.live` 即可打开游戏并停在卫戍协议入口。`live.multi: false` 选「个人模拟」，`live.multi: true` 选「联合模拟」。
+
+联合模拟的非房主设置 `live.multi: true`，手动加入私人房后用 `python -m harness.live --new` 启动。Harness 会点就绪，等房主启动后从简报继续。已经点过就绪也能从房间等待。
 
 5647 维观测使用检查点定义的块布局。v8、装备和目标列按训练版 `spec.mjs` 与 `upper_equip.mjs` 计算。技能周期优先读 ScreenState 的实际技能索引，缺失时用目录默认值。招募特征按可见目录、调度等级和本局禁用盟约计算。决策日志记录 `trainingLegalActionIds` 和 `executableActionIds`，推理在两者交集内选动作。执行只放行可见装备架和有空装备栏的目标。
 
@@ -70,10 +72,10 @@ $run = '.\.venv\Scripts\python.exe'
 | 检查连接和模型 | 无参数，读取当前画面 | `mode: observe`、`probe: true` |
 | 自动开新局 | `--new` | `mode: auto`、`probe: false` |
 | 自动续跑 | `--resume` | `mode: auto`、`probe: false` |
-| 返回入口再开新局 | `--restart` | `mode: auto`、`probe: false` |
-| 循环挂卫戍协议 | `--loop` | `mode: auto`、`probe: false` |
+| 返回入口再开新局 | `--new` | `mode: auto`、`restart: true` |
+| 循环挂卫戍协议 | `--new` | `mode: auto`、`loop: true` |
 
-`--loop` 从游戏主界面或卫戍协议入口开局，每次结算后自动开下一局。中途接管已保存的对局用 `--resume --loop`。按 `Ctrl+C` 停止。
+`live.loop: true` 会在每次结算后继续开局。中途接管已保存对局时使用 `--resume`。按 `Ctrl+C` 停止。
 
 `paths.models` 指定新局候补权重的目录。`live.policy` 为空时，续档沿用存档模型，新局优先从该目录加载 `P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。只读探测会报告商店模板数量、屏幕目录和侧车预演能力。日志位于 `logs/live/`。
 

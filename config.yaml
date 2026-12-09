@@ -15,6 +15,10 @@ device:
 live:
   mode: auto        # observe / confirm / auto
   games: 1
+  multi: false       # true 选择联合模拟，false 选择个人模拟
+  loop: false        # 结算后继续开局
+  restart: false     # 使用 --new 时先结束旧对局
+  entrance_only: false # 打开游戏后停在卫戍协议的目标页签
   seed: 0
   policy: E:/ArkHarness/upper-20000034.pt
   overrides: false
