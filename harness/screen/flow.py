@@ -33,7 +33,7 @@ ENTRIES = {
     "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
     "close-panel": ("ArkClosePanel", "ArkReturnedRest"),
     "inspect-info": ("ArkInspectMatchInfo", "ArkReturnedRest"),
-    "inspect-enemies": ("ArkInspectEnemies", "ArkReturnedRest"),
+    "inspect-enemies": ("ArkInspectEnemies", "ArkCloseEnemyPreview"),
     "inspect-bond": ("ArkInspectBond", "ArkReturnedRest"),
     "start-battle": ("ArkStartBattle", "ArkReadySubmitted"),
     "ready-battle": ("ArkReadyBattle", "ArkReadySubmitted"),
@@ -278,6 +278,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     entry, terminal = ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "ArkInspectEnemiesScrolled"
+        terminal = "ArkCloseEnemyPreviewScrolled"
     if recognition.action == "enter-layout" and checkpoint is not None:
         entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad"}[checkpoint]
     ready_timeout = min(timeout_ms, READY_TRANSITION_MS) if recognition.action == "ready-battle" else timeout_ms
@@ -297,21 +298,13 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     with task_recognition(tasker, "ArkNavigation", recognition, ready_action=ready_action):
         job = run_task(tasker, entry, override)
         steps = job.nodes
-        if (recognition.action == "inspect-enemies" and not job.finished(terminal)
-                and any(node.name in {"ArkOpenEnemyPreview", "ArkOpenEnemyPreviewForScroll"}
-                        and node.action and node.action.success for node in steps)):
-            recovery = run_task(tasker, "ArkRecoverEnemyPreview")
-            if recovery.finished(terminal):
-                confirm = run_task(tasker, "ArkObserve")
-                recognition.collect_results(confirm.nodes)
-                if (confirm.finished("ArkSnapshot") and recognition.snapshot is not None
-                        and recognition.snapshot["screen"] == "preparation"
-                        and recognition.snapshot["round"] == recognition.expected_round):
-                    reached = next((node.name for node in reversed(steps) if node.completed), entry)
-                    raise RuntimeError(f"Enemy preview read stopped at {reached}; returned to preparation")
     recognition.collect_results(steps)
     last = job.last
     recognition.steps = job.names
+    if recognition.action == "inspect-enemies" and job.finished(terminal):
+        return
+    if recognition.action == "close-panel" and job.finished("ArkCloseEnemyPreview"):
+        return
     if submit_draft and job.finished("Draft.Submitted"):
         return
     if recognition.action in {"start-battle", "ready-battle"}:
@@ -568,6 +561,17 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         return {"before": before, "after": after, "steps": recognition.steps}
     if action in {"start-battle", "ready-battle"}:
         return {"startedRound": recognition.started_round, "submitted": True}
+    if action == "inspect-enemies":
+        inspection = recognition.inspection
+        if inspection is None:
+            raise RuntimeError(recognition.inspection_error or "Enemy preview frame was not read")
+        result = {"inspection": inspection, "submitted": True, "steps": recognition.steps,
+                  "kinds": inspection.pop("enemyKinds"), "ambiguousEnemyNames": inspection.pop("ambiguousEnemyNames")}
+        if inspection_reader is None:
+            result["wave"] = match_preview(inspection, stage_id, before["round"])
+        return result
+    if action == "close-panel" and recognition.steps[-1:] == ["ArkCloseEnemyPreview"]:
+        return {"submitted": True}
     require_return(action, before, after)
 
     if reader is not None:
@@ -579,12 +583,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             actual = {row["bondId"] for row in inspection["self"]["bonds"] or []}
             if not ids.intersection(actual):
                 raise RuntimeError("Bond detail did not match the requested bond; returned to preparation")
-        result = {"inspection": inspection, "after": after}
-        if action == "inspect-enemies":
-            result["kinds"] = inspection.pop("enemyKinds")
-            result["ambiguousEnemyNames"] = inspection.pop("ambiguousEnemyNames")
-            result["wave"] = match_preview(inspection, stage_id, before["round"])
-        return result
+        return {"inspection": inspection, "after": after}
     return after
 
 

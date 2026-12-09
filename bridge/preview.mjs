@@ -57,7 +57,8 @@ export function factionTypes(gd, names) {
 
 // match 'multiset' (default): kinds lists every preview row; 'set': only which kinds appear (a screen list that shows a
 // kind once, or is cut off after a few rows but names every kind)
-export function previewFromKinds(waves, gd, { round, bossId = null, kinds, factions = null, bounties = null, match = 'multiset' }) {
+export function previewFromKinds(waves, gd, { round, bossId = null, kinds, factions = null, bounties = null,
+  match = 'multiset', allowPartial = false }) {
   const allowed = factionTypes(gd, factions);
   const boss = round === gd.bossRound || (gd.hiddenRound && round === gd.hiddenRound);
   const solo = gd.isSolo !== false;
@@ -113,15 +114,38 @@ export function previewFromKinds(waves, gd, { round, bossId = null, kinds, facti
     }
     approx = all.length > 0;
   }
+  let partial = false;
+  if (!all.length && allowPartial && match === 'set') {
+    const screen = new Set(kinds);
+    let mostSeen = -1, fewestMissing = Infinity;
+    for (const { pv, w } of candidates) {
+      if (!pv.length) continue;
+      const keys = new Set(pv.map((e) => e.enemyKey));
+      const seenCount = [...keys].filter((key) => screen.has(key)).length;
+      const missingCount = keys.size - seenCount;
+      if (seenCount < mostSeen || (seenCount === mostSeen && missingCount > fewestMissing)) continue;
+      if (seenCount > mostSeen || missingCount < fewestMissing) {
+        mostSeen = seenCount;
+        fewestMissing = missingCount;
+        all = [];
+      }
+      if (all.length < 2 && !all.some((candidate) => candidate.pv.map(full).join(';') === pv.map(full).join(';'))) {
+        all.push({ pv, w });
+      }
+    }
+    partial = approx = all.length > 0;
+  }
   return { preview: all[0]?.pv ?? null, wave: all[0]?.w ?? null, candidates: all.length, distinct: all.length,
-    templateId: all[0]?.w.templateId ?? templateId, approx };
+    templateId: all[0]?.w.templateId ?? templateId, approx, partial };
 }
 
 /** A faction panel reading is a hint. Only a unique full reconstruction may override it. */
 export function previewForScreen(waves, gd, input) {
   const hinted = previewFromKinds(waves, gd, input);
-  if (!input.factions?.length || (hinted.preview && !hinted.approx)) return hinted;
-  const unfiltered = previewFromKinds(waves, gd, { ...input, factions: null });
-  return unfiltered.distinct === 1 && !unfiltered.approx
-    ? { ...unfiltered, factionFallback: true } : hinted;
+  if (input.factions?.length && (!hinted.preview || hinted.approx)) {
+    const unfiltered = previewFromKinds(waves, gd, { ...input, factions: null, allowPartial: !hinted.preview && input.allowPartial });
+    if (unfiltered.distinct === 1 && !unfiltered.approx) return { ...unfiltered, factionFallback: true };
+    if (!hinted.preview && input.allowPartial && unfiltered.preview) return { ...unfiltered, factionFallback: true };
+  }
+  return hinted;
 }

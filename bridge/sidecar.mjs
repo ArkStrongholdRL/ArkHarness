@@ -511,10 +511,11 @@ async function main() {
       }
       if (req.op === 'preview') {
         const gd = new E.GameData(E.data, liveMode(E, req.state?.config?.modeId ?? undefined).modeId);
-        const got = previewForScreen(E.waves, gd, { round: req.round, bossId: req.bossId ?? null, kinds: req.kinds || [], bounties: req.bounties || null, factions: req.factions || null, match: 'set' });
+        const got = previewForScreen(E.waves, gd, { round: req.round, bossId: req.bossId ?? null, kinds: req.kinds || [], bounties: req.bounties || null, factions: req.factions || null, match: 'set', allowPartial: req.allowPartial === true });
         if (!got.preview) { out({ id: req.id, ok: false, error: `no template pick matches round ${req.round} kinds ${(req.kinds || []).join(',')}` }); continue; }
         out({ id: req.id, ok: true, preview: got.preview.map(({ tag, start, ...e }) => e), approx: !!got.approx,
-          distinct: got.distinct, templateId: got.templateId, ...(got.factionFallback ? { factionFallback: true } : {}) });
+          distinct: got.distinct, templateId: got.templateId, ...(got.partial ? { partial: true } : {}),
+          ...(got.factionFallback ? { factionFallback: true } : {}) });
         continue;
       }
       if (req.op === 'killChance') {

@@ -286,6 +286,12 @@ class Reader:
         self.tokens = index_names(read_json(catalog / "tokens.json"))
         enemies = read_json(catalog / "enemies.json")
         self.enemies = index_names(enemies)
+        self.enemy_abilities = defaultdict(set)
+        for key, enemy in enemies.items():
+            for ability in enemy.get("abilities") or ():
+                text = clean(ability.get("text") or "")
+                if text:
+                    self.enemy_abilities[text].add(key)
         self.shop_names = {}
         self.shop_base_names = {"chess": {}, "item": {}}
         self.shop_catalog = {"chess": {}, "item": {}}
@@ -513,13 +519,15 @@ class Reader:
         for row in frame.rows("Screen.EnemyNames"):
             if row.score < MIN_NAME_SCORE:
                 continue
-            label = clean(row.text).lstrip("•·∙-")
-            label = match_name(label, self.enemies)
+            text = clean(row.text).lstrip("•·∙-")
+            label = match_name(text, self.enemies)
             candidates = self.enemies.get(label, [])
             if len(candidates) == 1:
                 kinds.add(candidates[0][0])
             elif candidates:
                 ambiguous[label] = sorted(key for key, _ in candidates)
+            elif len(ability_keys := self.enemy_abilities.get(text, ())) == 1:
+                kinds.update(ability_keys)
         return sorted(kinds), ambiguous
 
     @staticmethod

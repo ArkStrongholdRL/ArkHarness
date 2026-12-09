@@ -414,7 +414,7 @@ class Live:
             kinds, ambiguous, boss_id = resolve_leader_names(self.gd, rnd, kinds, ambiguous, boss_id)
         else:
             boss_id = self.state.boss_id or s["match"].get("bossId")
-        if ambiguous:
+        if ambiguous and leader:
             raise Stop(f"ambiguous enemy names in the preview: {ambiguous}")
         if leader:
             if not boss_id:
@@ -427,19 +427,17 @@ class Live:
         inputs = {"round": rnd, "bossId": boss_id, "bounties": bounties,
                   "factions": s["match"].get("factions")}
         try:
-            p = self.sc.request("preview", state, kinds=kinds, **inputs)
+            p = self.sc.request("preview", state, kinds=kinds, allowPartial=True, **inputs)
         except SidecarError as error:
-            if bounties or not str(error).startswith("preview: no template pick matches"):
-                raise
-            extra = self.flow("inspect-enemies", scroll_preview=True, **options)
-            kinds = sorted(set(kinds) | set(extra.get("kinds") or []))
-            p = self.sc.request("preview", state, kinds=kinds, **inputs)
-        if p.get("approx"):
-            print("preview: approximate match (kinds outside the template; bounty bookkeeping?)", flush=True)
-        if p.get("factionFallback"):
-            self.log({"screen": "preparation", "round": rnd, "decision": "preview faction fallback",
-                      "result": {"factions": inputs["factions"], "kinds": kinds, "template": p["templateId"]}})
+            if str(error).startswith("preview: no template pick matches"):
+                raise Stop(f"Round {rnd} has no usable enemy template for {self.gd.mode_id}: {kinds}") from error
+            raise
         self.state.preview, self.state.preview_round = p["preview"], rnd
+        self.log({"screen": "preparation", "round": rnd, "decision": "enemy preview",
+                  "result": {"kinds": kinds, "ambiguousNames": ambiguous, "template": p["templateId"],
+                             "enemyCounts": [(e["enemyKey"], e["count"]) for e in p["preview"]],
+                             "approx": bool(p.get("approx")), "partial": bool(p.get("partial")),
+                             "factionFallback": bool(p.get("factionFallback")), "factions": inputs["factions"]}})
         if leader:
             self.state.leader_template = p.get("templateId")
 
