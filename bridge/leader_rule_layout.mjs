@@ -183,6 +183,11 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
         rules.allowedTiles.has(tile)) ? placement.board(plan) : null };
     },
     xRehearseForTraining(match, seat, chosen, plans, seeds, salt, options) {
+      // BOSS10 places native plans before tactical ones. Solo has no prep
+      // countdown, so use its candidate budget for both scoring and confirmation.
+      if (match.gd.isSolo) {
+        return bot.xRehearseForTraining(match, seat, chosen, plans, seeds, salt, options);
+      }
       const rows = [];
       for (const plan of plans) {
         if (expired()) break;
