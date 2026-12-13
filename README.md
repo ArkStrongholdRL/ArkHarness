@@ -70,7 +70,8 @@ uv run --with onnx python tools/build_digit_ocr.py
 
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
-- **联合模拟**　非房主先设置 `live.multi: true`，手动加入私人房，再用 `--new`。脚本会就绪并等待房主开局。模型是否适用该模式需单独确认。
+- **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。续跑时保持同一份多人配置。
+- **多人结算**　自己被淘汰后脚本等待同盟结算。`passedRounds` 记录同盟通过回合数。达到设定局数后停留在结算页，可手动选择「回到同盟」。
 - **只进入活动**　运行 `python -m harness.live --entrance-only`，打开 `live.multi` 指定的页签后退出。
 
 ### 指定配置文件

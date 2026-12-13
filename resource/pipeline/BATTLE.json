@@ -1,5 +1,8 @@
 {
   "Battle.Active": {
+    "recognition": "Or", "any_of": ["Battle.InProgress", "Multi.Spectating"]
+  },
+  "Battle.InProgress": {
     "recognition": "And", "all_of": ["Battle.BadgeText", "Battle.BadgeColor", "ArkRoundNumber"]
   },
   "Battle.BadgeText": {
@@ -74,7 +77,7 @@
   },
   "ArkReadySubmitted": {"pre_delay": 0, "post_delay": 0},
   "ArkWaitBattle": {
-    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "next": ["Multi.Spectating", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
     "rate_limit": 650, "timeout": 95000, "on_error": ["ArkBattleWaitExpired"]
   },
   "Battle.MultiReadyWaiting": {
@@ -97,10 +100,13 @@
     ]
   },
   "ArkMatchEnded": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Interrupt.HomeText", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton", "ArkSnapshot"]
+  },
+  "Result.HomeButton": {
+    "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome"]
   },
   "Result.EndPanel": {
-    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted"]
+    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted", "Multi.Completed", "Multi.Interrupted"]
   },
   "Lifecycle.Completed": {
     "recognition": "And", "all_of": ["Result.CompleteText", "Interrupt.HomeText"]
@@ -116,7 +122,7 @@
     "next": ["Result.ReturnedHome", "Result.ClickHome"], "timeout": 6000
   },
   "Result.ClickHome": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Interrupt.HomeText"], "box_index": 1,
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
     "action": "Click", "max_hit": 1, "next": ["Result.ReturnedHome"], "timeout": 18000
   },
   "Result.ReturnedHome": {
