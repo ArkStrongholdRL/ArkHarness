@@ -47,6 +47,7 @@ def exercise(tasker, pending):
     live.choose_end_layout = lambda *args: ({}, {})
     live.execute_end_layout = lambda *args: calls.append("layout")
     live.ready_battle = lambda st: calls.append("ready")
+    live.io_battle = lambda: calls.append("battle_wait")
     expected = ["End.NextPlan", "Live.Yield"] if pending else [
         "End.NextPlan", "End.NextEquipment", "End.NextEquipment", "End.NextTemp", "End.NextTail", "Live.Yield"]
     entry = "Prep.End"
@@ -58,7 +59,7 @@ def exercise(tasker, pending):
         entry = "Live.Step"
     wanted = [("sell", 1), "layout", ("equip", 2)]
     if not pending:
-        wanted.extend([("equip", 3), ("destroy", 4), ("sell", 5), "ready"])
+        wanted.extend([("equip", 3), ("destroy", 4), ("sell", 5), "ready", "battle_wait"])
     if calls != wanted or live.state.end_round != (6 if pending else None):
         raise ValueError((calls, live.state.end_round))
 

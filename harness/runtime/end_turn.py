@@ -184,11 +184,14 @@ class LiveEndTurnMixin:
     def io_end_layout(self):
         e = self.end
         state, layout = self.choose_end_layout(e.st, e.plan, e.board, e.final, e.receipts)
-        e.receipts["rosterSource"] = ("leader" if e.board.get("deployField") == "bossLeft"
+        e.receipts["rosterSource"] = ("leader" if e.board.get("deployField") in ("bossLeft", "bossRight")
                                       else "normal-rule" if e.receipts.get("normalLayout", {}).get("model")
                                       else "legacy")
         e.receipts["rosterUids"] = [entry["uid"] for entry in layout.get("board", [])]
         self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts)
+        report = e.receipts.get("leaderModel") or e.receipts.get("normalLayout") or {}
+        if report.get("lpLoss") is not None and not report.get("executionFallback"):
+            self.events.emit("forecast", self.state.game, e.rnd, loss=report["lpLoss"], hp=e.st["self"].get("lp"))
 
     def after_preparation_actions(self, st, receipts, *, include_overflow=False):
         """Rebuild holdings from the tracker and carry forward verified funds."""
@@ -228,9 +231,10 @@ class LiveEndTurnMixin:
 
         rnd = st["match"]["round"]
         result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final]}
-        leader = board.get("deployField") == "bossLeft"
+        leader = board.get("deployField") in ("bossLeft", "bossRight")
         bonds = plan.get("bonds") if leader else None
         state = build_layout_state(self.track, st, [p["uid"] for p in final],
+                                   side="R" if board.get("deployField") == "bossRight" else None,
                                    boss_template=self.state.leader_template, tracked_bonds=bonds,
                                    require_bonds=bonds is not None)
         if leader:

@@ -22,6 +22,8 @@ class Broadcast:
         game, rnd = event.game, event.round
         if event.kind == "capabilities":
             self.outputs = frozenset(data["manifest"]["outputs"])
+        elif event.kind == "forecast":
+            self.hud.forecast(game, rnd, data["hp"], data["loss"])
         elif event.kind == "match_result":
             outcome = (data["result"] or {}).get("outcome")
             if outcome in ("completed", "interrupted"):

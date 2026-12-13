@@ -14,7 +14,7 @@ from harness.core.actions import ACT
 from harness.core.events import Events
 from harness.live import Live
 from harness.plugins.broadcast import Broadcast, CardVote
-from tools.obs_hud import Hud
+from tools.obs_hud import Hud, PrimaryPoll
 
 
 def check(value, msg):
@@ -108,6 +108,62 @@ def decision():
     check(live.decide(state, "card")[0] == expected, "closed vote source changed action")
 
 
+def forecast():
+    live = fake_live()
+    plugin = Broadcast.__new__(Broadcast)
+    with patch("tools.obs_hud.Thread.start"):
+        plugin.hud = Hud()
+    live.events.subscribe(plugin, "forecast", "phase")
+    live.end = SimpleNamespace(rnd=3, board={}, final=[], plan={}, st={"self": {"lp": 6}},
+                               receipts={"normalLayout": {"lpLoss": 2.5}})
+    live.choose_end_layout = lambda *args: ({}, {})
+    live.execute_end_layout = Mock()
+    live.io_end_layout()
+    live.publish("phase", phase="battle")
+    live.end.receipts = {"normalLayout": {"lpLoss": 5, "executionFallback": "rejected"}}
+    live.io_end_layout()
+    live.state.round = live.end.rnd = 4
+    live.publish("phase", phase="battle")
+    live.end.receipts = {"leaderModel": {"lpLoss": 0}}
+    live.io_end_layout()
+    live.events.close()
+    predicted = [event["stats"]["forecast"] for event in plugin.hud.pending]
+    first = {"round": 3, "hp": 6, "loss": 2.5}
+    check(predicted == [first, first, None, {"round": 4, "hp": 6, "loss": 0}], "forecast lifecycle")
+
+
+def next_primary():
+    from dataclasses import asdict
+    from harness.adapters.lifted import LiftedBackend, ROUTES
+
+    backend = LiftedBackend(SimpleNamespace(spec={"dataId": "test"}))
+    with patch("tools.obs_hud.Thread.start"):
+        hud = Hud()
+    poll = hud.primary = PrimaryPoll(dict(zip(ROUTES, ("乌萨斯", "莱塔尼亚", "炎", "维多利亚", "谢拉格", "叙拉古"),
+                                              strict=True)))
+    check(poll.take() is None and not hud.cast_vote("炎", 1), "first game must use default order")
+    poll.start()
+    card = hud.start_vote(2, [{"label": "A"}, {"label": "B"}], 0, None)
+    check(hud.cast_vote("#2", 1) and hud.cast_vote("炎", 1), "concurrent votes")
+    check(not hud.cast_vote("炎", 1) and not hud.cast_vote("炎！", 1), "invalid or duplicate vote")
+    check(hud.cast_vote("叙拉古", 1) and hud.cast_vote("炎", 2), "change vote")
+    check(hud.cast_vote("叙拉古", 3) and hud.cast_vote("维多利亚", 4), "other voters")
+    check(card.counts == [0, 1] and not card.finished, "card vote changed")
+    check(backend.primary_order(None) == list(ROUTES), "current game changed")
+    vote = poll.take()
+    check(list(vote["counts"].values()) == [0, 0, 1, 1, 0, 2], "tally")
+    poll.start()
+    check(poll.take() is None, "old votes leaked into following game")
+    state = GameState(**json.loads(json.dumps(asdict(GameState(primary_vote=vote)))))
+    view = backend.model_view({"self": {}, "config": {}}, state)
+    check(view["config"]["primaryOrder"][:3] == ["siracusaShip", "yanShip", "victoriaShip"], "restored order")
+    briefing = {"match": {"bondChoice": {"groups": [["ursusShip"], ["yanShip"]]},
+                          "disabledBonds": ["siracusaShip", "yanShip"]}}
+    result = backend.opening_bond_choice(briefing, 0, SimpleNamespace(bond_unavailable=lambda *_: False), vote=vote)
+    check(result["group"] == 1 and result["bond"] == "yanShip", "disabled winner or incorrect group")
+    hud.close()
+
+
 def replay():
     import time
     with TemporaryDirectory() as root:
@@ -125,5 +181,7 @@ def replay():
 if __name__ == "__main__":
     isolation()
     decision()
+    forecast()
+    next_primary()
     replay()
     print("Broadcast snapshots, backpressure, disconnect, sparse votes and result replay passed")

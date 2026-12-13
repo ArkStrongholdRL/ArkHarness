@@ -24,9 +24,10 @@ class ShopCommands:
         self._shop_open = True
 
     def io_upgrade(self):
+        from ..screen.shop import change_shop
         self.reader.shop_level_hint = self.state.shop_level
         with device_action(self.state, self.save, "level"):
-            result = self._level(ACT["LEVEL"], self.observed)
+            result = self._record_level(change_shop(self.tasker, self.reader, "level"))
         self.log({"screen": "prep", "round": self.state.round, "decision": "shop level recovery", "result": result})
 
     def remove_visible(self, op, uid, round_number, stage_id):
@@ -132,16 +133,18 @@ class ShopCommands:
         return r
 
     def _level(self, action, st):
-        from ..screen.shop import change_shop
-        receipt = change_shop(self.tasker, self.reader, "level")
+        from ..screen.shop import submit_shop_control
+        return self._record_level(submit_shop_control(self.tasker, "level", st))
+
+    def _record_level(self, receipt):
         self.state.shop_level = self.reader.shop_level_hint = receipt["after"]["level"]
         self.state.shop_level_uncertain = False
         self.state.shop_level_round = receipt["after"]["round"]
         return receipt
 
     def _refresh(self, action, st):
-        from ..screen.shop import change_shop
-        receipt = change_shop(self.tasker, self.reader, "refresh")
+        from ..screen.shop import submit_shop_control
+        receipt = submit_shop_control(self.tasker, "refresh", st)
         if receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
         return receipt

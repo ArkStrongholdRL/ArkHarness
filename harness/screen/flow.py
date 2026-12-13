@@ -254,6 +254,8 @@ class NavigationRecognition(CustomRecognition):
                 snapshot["round"] = self.started_round
             stage = None
             if snapshot["screen"] == "preparation":
+                if self.action == "observe":
+                    snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":

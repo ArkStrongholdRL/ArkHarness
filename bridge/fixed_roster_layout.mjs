@@ -185,12 +185,15 @@ export function searchFixedRosterLayout({ bot, m, ps, problem, rules, initialPla
   const final = recovery ? recoverGroundGateLayout({ bot, m, ps, problem, rules, placement, raid,
     selected, trial, seeds: screenSeeds, accept: preserveSafety,
     pressure: checkSafety ? lateWavePressure : 1.5, ...recovery }) : selected;
+  // All finalists already have a cached native trial for every screen seed.
+  const losses = screenSeeds.map(seed => trial(final, seed)?.lp ?? null);
   const lateSafety = checkSafety ? {
     pressure: lateWavePressure,
-    nativeLpLoss: screenSeeds.map(seed => trial(final, seed)?.lp ?? null),
+    nativeLpLoss: losses,
     pressureLpLoss: screenSeeds.map(seed => trial(final, seed, lateWavePressure)?.lp ?? null),
   } : undefined;
   return { plan: final.plan, family: final.family, recovery: final.recovery,
+    lpLoss: losses.every(Number.isFinite) ? losses.reduce((a, b) => a + b, 0) / losses.length : null,
     candidates: candidates.length + (final.gateCandidates ?? 0), battles, lateSafety };
 }
 
@@ -267,7 +270,8 @@ export function chooseFixedNormalLayout({ bot, m, ps, policy, rules, egirRules, 
       prepEndLayers: plan => prepare(plan)?.prep ?? {} } : undefined;
     const selected = searchFixedRosterLayout({ bot, m, ps, problem: input, rules, initialPlan, rehearse, createRng, egir,
       recovery: { paths, calibrated } });
-    return { ...report, source, version, candidates: selected.candidates, rehearsals: selected.battles,
+    return { ...report, source, version, lpLoss: selected.lpLoss ?? null,
+      candidates: selected.candidates, rehearsals: selected.battles,
       candidateSource: selected.family, gateRecovery: selected.recovery, lateSafety: selected.lateSafety,
       board: [...selected.plan].map(([uid, tile]) =>
         ({ uid, to: tile.split(',').map(Number), dir: selected.plan.dirOf(uid) })) };

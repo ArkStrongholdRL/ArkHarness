@@ -10,7 +10,8 @@ from .local.ppo20_contract import NEWSIM_DATA_ID
 
 SHA256 = "036c55ba599611a670e5e4cd43f8295fe362e094df7ec66ebc75fae4a3a8b800"
 BAND = "band_bonus"
-ROUTES = ("ursusShip", "lethaniaShip")
+CHECKPOINT_ROUTES = ("ursusShip", "lethaniaShip")
+ROUTES = (*CHECKPOINT_ROUTES, "yanShip", "victoriaShip", "kjeragShip", "siracusaShip")
 
 
 class LiftedPolicy(Policy):
@@ -28,18 +29,21 @@ class LiftedPolicy(Policy):
                 or spec.get("dim") != 6185 or spec.get("actions") != 263
                 or len(spec.get("bonds", [])) != 26 or spec.get("upperEquip") is not True
                 or upper.get("version") != "dynamic-upper-v1" or upper.get("baseActions") != 175
-                or tuple(upper.get("order", ())) != ROUTES
+                or tuple(upper.get("order", ())) != CHECKPOINT_ROUTES
                 or (commands.get("action0"), commands.get("count")) != (189, 74)):
             raise ValueError("Lifted requires the 6185 × 263 dynamic-upper-v1 training contract")
 
 
 class LiftedBackend(LocalPolicyBackend):
+    primary_routes = ROUTES
+
     def __init__(self, policy, *, gd=None):
         super().__init__(policy)
         self.log_subdir = "lifted"
         self.engine_options.update(boss10_budget=16, allow_direct=False)
         self.capabilities = replace(self.capabilities, adapter="lifted", commander="fixed",
-                                    bond_group="ordered", regulation=(20, 20))
+                                    bond_group="ordered", regulation=(20, 20),
+                                    controls=(*self.capabilities.controls, "primaryVote"))
         if gd is not None:
             self.configure(gd)
             self.check_width()
@@ -48,18 +52,27 @@ class LiftedBackend(LocalPolicyBackend):
         return {**super().probe_info(), "backend": "lifted", "commander": BAND,
                 "routes": list(ROUTES), "secondary": "paired"}
 
-    def opening_bond_choice(self, state, highlighted, rules):
+    @staticmethod
+    def primary_order(vote):
+        counts = (vote or {}).get("counts", {})
+        return sorted(ROUTES, key=lambda key: -counts.get(key, 0))
+
+    def decorate_screen_state(self, st, state):
+        super().decorate_screen_state(st, state)
+        st["config"]["primaryOrder"] = self.primary_order(state.primary_vote)
+
+    def opening_bond_choice(self, state, highlighted, rules, *, vote=None):
         match = state["match"]
         groups = match["bondChoice"]["groups"]
         # The unselected group in the preview changes when we select the other group.
         fixed = set(match.get("disabledBonds") or []).difference(*groups)
         choices = (highlighted, 1 - highlighted) if highlighted in (0, 1) else (0, 1)
-        for bond in ROUTES:
+        for bond in self.primary_order(vote):
             for i in choices:
                 disabled = sorted(fixed.union(groups[1 - i]))
                 if bond not in disabled and not rules.bond_unavailable(bond, disabled):
                     return {"group": i, "bond": bond, "disabledBonds": disabled}
-        raise Stop("Neither Lifted opening route is available")
+        raise Stop("No preferred Lifted opening route is available")
 
     def commander_options(self, state, game, rules, seed, rng):
         name = self.gd.band(BAND)["name"]

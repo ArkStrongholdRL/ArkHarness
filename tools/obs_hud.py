@@ -125,6 +125,56 @@ def parse_vote_choice(text):
     return None
 
 
+class PrimaryPoll:
+    """One ballot per viewer, independent of timed card votes."""
+
+    def __init__(self, labels):
+        self.labels = labels
+        self.by_name = {label: key for key, label in labels.items()}
+        self.lock = Lock()
+        self.dirty = Event()
+        self.active = False
+        self.voters = {}
+        self.counts = dict.fromkeys(labels, 0)
+
+    def start(self):
+        with self.lock:
+            self.active = True
+            self.dirty.set()
+
+    def cast(self, text, user):
+        if not isinstance(text, str) or not isinstance(user, (str, int)) or not user:
+            return False
+        key = self.by_name.get(text.strip())
+        if not key:
+            return False
+        with self.lock:
+            previous = self.voters.get(user)
+            if not self.active or previous == key:
+                return False
+            if previous:
+                self.counts[previous] -= 1
+            self.voters[user] = key
+            self.counts[key] += 1
+            self.dirty.set()
+            return True
+
+    def snapshot(self):
+        with self.lock:
+            return [{"name": label, "count": self.counts[key]} for key, label in self.labels.items()] if self.active else []
+
+    def take(self):
+        with self.lock:
+            if not self.active:
+                return None
+            self.active = False
+            result = {"counts": self.counts} if self.voters else None
+            self.voters.clear()
+            self.counts = dict.fromkeys(self.labels, 0)
+            self.dirty.set()
+            return result
+
+
 class VoteSession:
     def __init__(self, vote_id, rnd, options, ai_index, ai_prob, seconds=8.0, control=False):
         self.vote_id = vote_id
@@ -202,10 +252,12 @@ class Hud:
         self._vote_lock = Lock()
         self._vote_seq = 0
         self.vote = None
+        self.primary = None
         self.game = self.round = self.last_phase = None
         self.total_refreshes = self.consecutive_refreshes = self.low_hp_rounds = 0
         self.round_hp_known = False
         self.hp_history = []
+        self.prediction = None
         self.value_history = []
         self.wins = self.losses = self.win_streak = self.best_streak = 0
         self._result_day = date.today()
@@ -295,6 +347,7 @@ class Hud:
             self.hp_history = []
             self.value_history = []
         if rnd != self.round:
+            self.prediction = None
             self.round = rnd
             self.consecutive_refreshes = 0
             self.round_hp_known = False
@@ -321,6 +374,7 @@ class Hud:
             "totalRefreshes": self.total_refreshes,
             "lowHpRounds": self.low_hp_rounds,
             "hpHistory": list(self.hp_history),
+            "forecast": self.prediction,
             "valueHistory": list(self.value_history),
             "session": {
                 "wins": self.wins,
@@ -407,6 +461,8 @@ class Hud:
         return ai_action
 
     def cast_vote(self, choice, user=None):
+        if self.primary and self.primary.cast(choice, user):
+            return True
         idx = parse_vote_choice(choice)
         if idx is None:
             return False
@@ -431,6 +487,11 @@ class Hud:
             self.consecutive_refreshes += 1
         elif ACT["BUY"] <= action < ACT["SELL"]:
             self.consecutive_refreshes = 0
+
+    def forecast(self, game, rnd, hp, loss):
+        self._observe(game, rnd, hp)
+        self.prediction = {"round": rnd, "hp": hp, "loss": round(loss, 1)}
+        self.pending.append({"type": "forecast", "stats": self._stats()})
 
     def phase(self, game, rnd, phase, message):
         key = (game, rnd, phase)
@@ -610,7 +671,11 @@ class Hud:
             await ws.prepare(request)
             queue = asyncio.Queue(maxsize=1)
             clients[ws] = queue
-            if latest is not None:
+            if self.primary:
+                initial = json.loads(latest) if latest else {"type": "primary_poll"}
+                initial["nextPrimary"] = self.primary.snapshot()
+                queue.put_nowait(json.dumps(initial, ensure_ascii=False))
+            elif latest is not None:
                 queue.put_nowait(latest)
 
             async def send():
@@ -684,10 +749,11 @@ class Hud:
                                 if msg.type != web.WSMsgType.BINARY:
                                     continue
                                 for pkt in unpack_packets(msg.data):
-                                    if pkt.get("cmd") == "DANMU_MSG":
+                                    if pkt.get("cmd", "").split(":")[0] == "DANMU_MSG":
                                         info = pkt.get("info") or []
                                         text = info[1] if len(info) > 1 else ""
-                                        user = info[2][1] if len(info) > 2 and isinstance(info[2], list) else None
+                                        sender = info[2] if len(info) > 2 and isinstance(info[2], list) else []
+                                        user = next((value for value in sender[:2] if value), None)
                                         self.cast_vote(text, user=user)
                         finally:
                             hb.cancel()
@@ -728,20 +794,28 @@ class Hud:
                         continue
                     waiting = update
                     latest = None
-                if not clients or (waiting is None and not self.pending):
+                changed = self.primary and self.primary.dirty.is_set()
+                if not clients or (waiting is None and not self.pending and not changed):
                     await asyncio.sleep(.025)
                     continue
                 if waiting is not None:
                     item, waiting = waiting, None
-                else:
+                elif self.pending:
                     item = self.pending.popleft()
+                else:
+                    item = {"type": "primary_poll"}
                 if isinstance(item, Event):
                     await asyncio.gather(*(queue.join() for queue in tuple(clients.values())))
                     item.set()
                     continue
                 try:
                     event = item if isinstance(item, dict) else await asyncio.to_thread(self._decision, *item)
-                    latest = json.dumps(event, ensure_ascii=False, allow_nan=False)
+                    if self.primary:
+                        self.primary.dirty.clear()
+                        event = {**event, "nextPrimary": self.primary.snapshot()}
+                    message = json.dumps(event, ensure_ascii=False, allow_nan=False)
+                    if event["type"] != "primary_poll":
+                        latest = message
                 except Exception:
                     LOG.exception("Could not build OBS HUD event")
                     continue
@@ -749,7 +823,7 @@ class Hud:
                     if queue.full():
                         queue.get_nowait()
                         queue.task_done()
-                    queue.put_nowait(latest)
+                    queue.put_nowait(message)
         finally:
             if danmaku_task:
                 danmaku_task.cancel()
@@ -762,17 +836,23 @@ class Hud:
 
 
 def mock(hud):
+    hud.primary = PrimaryPoll({name: name for name in ("乌萨斯", "莱塔尼亚", "炎", "维多利亚", "谢拉格", "叙拉古")})
     for step in range(1, 10**9):
         game, rnd = 1 + (step - 1) // 32, 1 + ((step - 1) // 8) % 4
         hp = 4 if rnd >= 3 else 12
         if step % 32 == 1:
+            hud.primary.take()
+            hud.primary.start()
             hud.phase(game, 1, "new_game", "新对局")
         elif step % 32 == 0:
             hud.record_result(won=(game % 3 != 0))
         elif step % 8 in (0, 7):
             phase, label = ("battle", "开战") if step % 8 == 7 else ("settlement", "结算")
+            if phase == "battle":
+                hud.forecast(game, rnd, hp, (0, 3.5, 1, 4)[rnd - 1])
             hud.phase(game, rnd, phase, f"第 {rnd} 回合{label}")
         else:
+            hud.cast_vote(random.choice(list(hud.primary.labels)), user=f"mock-{step}")
             hud._observe(game, rnd, hp)
             win_prob = (.62, .48, .21, .74)[(rnd - 1) % 4]
             hud._record_value(rnd, win_prob)

@@ -20,6 +20,7 @@ class GameState:
     stage_id: str | None = None
     deploy_cap_floor: int = 0
     bond_choice: dict | None = None
+    primary_vote: dict | None = None
     addon_disabled_bonds: list[str] | None = None  # solo: add-ons off at match start, from the briefing row (None: unknown)
     incomplete_bonds: list[str] | None = None
     lp0: int | None = None
@@ -63,7 +64,7 @@ class GameState:
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
 
-    def arm_prep_clock(self, rnd, entered_at, seconds):
+    def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
         if not seconds or seconds <= 0:
             self._deadline = None
             return
@@ -73,6 +74,10 @@ class GameState:
             self.prep_expires_at = time.time() + (self._deadline - time.perf_counter())
         elif self._deadline is None:
             self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
+        # Joining mid-round can only shorten the table or saved deadline.
+        if observed_end is not None and observed_end < self._deadline:
+            self._deadline = observed_end
+            self.prep_expires_at = time.time() + (observed_end - time.perf_counter())
 
     def check_prep_time(self, action):
         if self._deadline is not None and self._deadline - time.perf_counter() <= 3:

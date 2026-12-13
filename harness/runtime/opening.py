@@ -43,7 +43,10 @@ class LiveOpeningMixin:
         s = {"config": cfg, "match": {"round": 0, "disabledBonds": merge_disabled_bonds(b.get("disabledBonds"), addon_off),
                                      "bossId": b.get("bossId"),
                                      "bondChoice": {"groups": groups, "picked": None}}, "self": opening_view(self.gd)}
-        opening = self.opening_bond_choice(s, b.get("previewSelected"))
+        vote = self.primary_poll.take() if self.primary_poll else None
+        highlighted = b.get("previewSelected")
+        opening = (self.backend.opening_bond_choice(s, highlighted, self.rules, vote=vote)
+                   if vote else self.opening_bond_choice(s, highlighted))
         group = opening["group"]
         s["match"]["bondChoice"] = {"groups": groups, "picked": group}
         s["match"]["disabledBonds"] = opening["disabledBonds"]
@@ -54,7 +57,7 @@ class LiveOpeningMixin:
             name = next(iter(passive), None)
         if not name:
             raise Stop("No catalog commander is available")
-        self.state = GameState(game=game, pending_opening={
+        self.state = GameState(game=game, primary_vote=vote, pending_opening={
             "groups": groups, "group": group, "priorityBond": opening["bond"],
             "band": band, "name": name, "passive": passive, "weights": bw,
             "addonDisabled": addon_off, "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
@@ -92,6 +95,7 @@ class LiveOpeningMixin:
         self.use_mode(briefing["modeId"])
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
+                               primary_vote=self.primary_poll.take() if self.primary_poll else None,
                                incomplete_bonds=briefing["incompleteBonds"])
         self.track = Track(self.gd, legacy_equip_snapshot=False)
         self.state.pending_opening = {"modeId": self.gd.mode_id}
@@ -150,10 +154,13 @@ class LiveOpeningMixin:
                   "action": {"mode": self.gd.mode_id, "band": self.state.band_id,
                              "requestedBand": opening.get("band"), "weights": opening.get("weights"),
                              "group": opening.get("group"), "priorityBond": opening.get("priorityBond"),
+                             "primaryVote": self.state.primary_vote,
                              "disabledAddon": self.state.addon_disabled_bonds,
                              "incompleteBonds": self.state.incomplete_bonds}})
         self.save()
         self.events.emit("phase", self.state.game, 1, phase="new_game")
+        if self.primary_poll:
+            self.primary_poll.start()
 
     def opening_bond_choice(self, state, highlighted):
         return self.backend.opening_bond_choice(state, highlighted, self.rules)

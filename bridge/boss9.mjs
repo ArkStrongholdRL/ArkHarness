@@ -213,6 +213,7 @@ export function chooseBoss9Layout(bot, m, ps, options = {}) {
     if (rows?.length !== seeds.length || !rows.every(row => row &&
       Number.isFinite(row.boss) && Number.isFinite(row.leaks))) return [];
     return [{ plan, boss: average(rows, 'boss'), leaks: average(rows, 'leaks'),
+      lpLoss: rows.reduce((sum, row) => sum + Math.min(ps.lp, m.gd.lpCapPerRound, row.lpc ?? row.leaks), 0) / rows.length,
       buffRuns: rows.filter(row => Number.isFinite(row.firstBuff)).length,
       firstBuff: rows.every(row => Number.isFinite(row.firstBuff)) ? average(rows, 'firstBuff') : null,
       seconds: rows.every(row => Number.isFinite(row.seconds)) ? average(rows, 'seconds') : null,

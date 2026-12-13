@@ -90,6 +90,18 @@
     "action": "Click", "pre_delay": 0, "post_delay": 350,
     "next": ["Shop.Submitted"]
   },
+  "Shop.UpgradeKnown": {
+    "action": "Click", "pre_delay": 0, "post_delay": 100,
+    "next": ["Shop.UpgradeKnownConfirm"]
+  },
+  "Shop.UpgradeKnownConfirm": {
+    "action": "Click", "pre_delay": 0, "post_delay": 400,
+    "next": ["Shop.Submitted"]
+  },
+  "Shop.RefreshKnown": {
+    "action": "Click", "target": [1190, 458], "pre_delay": 0, "post_delay": 450,
+    "next": ["Shop.Submitted"]
+  },
   "Shop.Level": {
     "next": ["Shop.ConfirmLevel", "Shop.ClickControl"],
     "timeout": 4000

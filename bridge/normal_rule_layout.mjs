@@ -994,6 +994,7 @@ function choose(bot, m, ps, calibratedTiles, direct, fixedWork) {
       ...(prep.byBond ? { prepGrowthByBond: prep.byBond } : {}),
       frontline: frontlineDeployment(bot, m, ps, input, selected.plan, raid),
       stress: selected.checks[STRESS], growth: selected.checks[screeningPressure],
+      lpLoss: selected.checks[screeningPressure].loss,
       ...(probeControl ? { heavyLanes: heavyCoverage(selected.plan) } : {}),
       ...(selected.checks[CONTROL_PROBE] ? { controlProbe: selected.checks[CONTROL_PROBE] } : {}),
       survival: Object.fromEntries(Object.entries(selected.checks).filter(([band]) => band !== CONTROL_PROBE)),

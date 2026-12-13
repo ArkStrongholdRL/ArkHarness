@@ -306,7 +306,8 @@ class LiveLedgerMixin:
         if len(predicted) != 1 or predicted[0].id != elite:
             raise Stop(f"Round {self.state.round}: drag candidates {list(sources)} disagree with the ledger for {elite}")
         board = self.board_calibration(self.observed["match"]["stageId"])
-        tile = resolve_drag_source(self.tasker, board, tuple(map(as_tile, sources)), self.gd.tier_of(elite))
+        tile = resolve_drag_source(self.tasker, board, tuple(map(as_tile, sources)), self.gd.tier_of(elite),
+                                   facings=tuple(sources.values()))
         self.track.move(predicted[0].uid, tile, sources[tile_key(tile)])
 
     def io_merge_record(self, source):
@@ -354,10 +355,26 @@ class LiveLedgerMixin:
 
     def io_read_plan(self):
         self._read_plan = self.holdings_plan(self.observed)
-        _, plan, grants = self._read_plan
+        previous, plan, grants = self._read_plan
+        self.facts.update(roundGap=previous is not None and 0 < previous < self.state.round - 1,
+                          deployKnown=type(self.observed["self"].get("deployCount")) is int,
+                          bandKnown=bool(self.gd.band(self.state.band_id)))
         self.facts.update(grants=grants, grantOnly=plan == {
             "hand": "operator grant at prep start", "temp": "a merge could return equipped items",
             "board": "fielded operator could merge"})
+
+    def io_interval_plan(self):
+        """Encode the union of scheduled holding changes for the requested interval."""
+        previous, _, _ = self._read_plan
+        rnd = self.state.round
+        deployed = self.observed["self"]["deployCount"]
+        areas = {}
+        grants = 0
+        for turn in range(previous + 1, rnd + 1):
+            changes, count = prep_read_details(self.track, self.state.band_id, turn, turn - 1, deployed)
+            areas.update({area: f"round {turn}: {reason}" for area, reason in changes.items()})
+            grants += count
+        self._read_plan = (rnd - 1, areas, grants)
 
     def io_grant(self):
         gain = self.read_direct_hand_gain(self.observed)

@@ -24,6 +24,7 @@ export function chooseBlueGateLayout(bot, m, ps, generate, fieldTile, {
       !Number.isFinite(row.boss) || !Number.isFinite(row.leaks))) return [];
     const mean = key => rows.reduce((sum, row) => sum + row[key], 0) / rows.length;
     return [{ plan: candidate.plan, contact: candidate.contact, boss: mean('boss'),
+      lpLoss: rows.reduce((sum, row) => sum + Math.min(ps.lp, m.gd.lpCapPerRound, row.lpc ?? row.leaks), 0) / rows.length,
       leaks: mean('leaks') }];
   });
   ranked.sort((a, b) => b.boss - a.boss || a.leaks - b.leaks);

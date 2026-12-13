@@ -344,7 +344,7 @@
     "pre_delay":0,"post_delay":0,"next":["Opening.Squad"],"timeout":300
   },
   "Opening.Squad": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LiveSquad"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["squad"],
     "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Opening.WaitPrep"],"timeout":300
   },
   "Opening.WaitPrep": {

@@ -1,0 +1,76 @@
+{
+  "stageId": "act3autochess_m10",
+  "deployField": "bossRight",
+  "groundGeometry": "board.m02.bossRight.json",
+  "views": {
+    "normal": {
+      "status": "shared",
+      "heightCorrection": [
+        {
+          "row": 10,
+          "col": 3,
+          "dx": -3,
+          "dy": -13
+        },
+        {
+          "row": 11,
+          "col": 3,
+          "dx": -3,
+          "dy": -13
+        },
+        {
+          "row": 12,
+          "col": 3,
+          "dx": -3,
+          "dy": -13
+        }
+      ]
+    },
+    "drag": {
+      "status": "shared",
+      "heightCorrection": [
+        {
+          "row": 10,
+          "col": 3,
+          "dx": -3,
+          "dy": -13
+        },
+        {
+          "row": 11,
+          "col": 3,
+          "dx": -3,
+          "dy": -13
+        },
+        {
+          "row": 12,
+          "col": 3,
+          "dx": -3,
+          "dy": -13
+        }
+      ]
+    },
+    "shopExpanded": {
+      "status": "shared",
+      "heightCorrection": [
+        {
+          "row": 10,
+          "col": 3,
+          "dx": -3,
+          "dy": -12
+        },
+        {
+          "row": 11,
+          "col": 3,
+          "dx": -3,
+          "dy": -12
+        },
+        {
+          "row": 12,
+          "col": 3,
+          "dx": -3,
+          "dy": -12
+        }
+      ]
+    }
+  }
+}

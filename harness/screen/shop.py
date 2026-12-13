@@ -14,7 +14,7 @@ from .shop_audit import report_shop
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import (
-    CATALOG, Reader, ScreenRecognition, expanded_shop_level, screen_integer,
+    CATALOG, SHOP_UPGRADE_CENTERS, Reader, ScreenRecognition, expanded_shop_level, screen_integer,
     shop_frozen,
     shop_confirm_box, shop_refresh_price, shop_reward_choices, shop_reward_phase, shop_upgrade_center, shop_upgrade_price,
 )
@@ -306,7 +306,7 @@ class ShopControlRecognition(CustomRecognition):
                 return None
         else:
             price = shop_upgrade_price(frame) if self.action == "level" else shop_refresh_price(frame)
-            if price is None or (self.action == "level" and price <= 0):
+            if price is None:
                 return reject(f"The {self.action} price was unreadable")
         return self.AnalyzeResult(tuple(labels[0].box), {"before": state, "price": price})
 
@@ -327,6 +327,28 @@ class ShopControlRecognition(CustomRecognition):
             previous = 1 if center >= 340 else displayed - 1
         prior = {"before": {**state, "level": previous}, "price": price}
         return self.AnalyzeResult(tuple(labels[0].box), prior)
+
+def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
+    """Translate a decision from the expanded shop observation into a Pipeline task."""
+    own = state["self"]
+    shop = own["shop"]
+    level = shop["level"]
+    before = {"round": state["match"]["round"], "level": level, "funds": own["funds"]}
+    override = {}
+    if action == "level":
+        entry = "Shop.UpgradeKnown"
+        x = SHOP_UPGRADE_CENTERS[2 if level == 1 else 1 if level <= 3 else 0]
+        override = {entry: {"target": [x, 662]}, "Shop.UpgradeKnownConfirm": {"target": [x, 673]}}
+        price = shop.get("upgradePrice")
+    else:
+        entry = "Shop.RefreshKnown"
+        price = shop.get("refreshPrice")
+    if not run_task(tasker, entry, override).finished("Shop.Submitted"):
+        raise RuntimeError(f"Shop {action} input did not complete")
+    after = {**before, "level": level + (action == "level"),
+             "funds": before["funds"] - price if price is not None else None}
+    return {"action": action, "before": before, "after": after, "clicked": True}
+
 
 def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None) -> dict:
     if action not in CONTROLS or (action == "freeze" and type(frozen) is not bool):

@@ -18,11 +18,13 @@ class Capabilities:
     supply: str = "rules"
     self_plan: bool = True
     regulation: tuple[int, int] = (10, 20)
+    squad_picks: tuple[str, ...] = ()
 
     def describe(self):
         return dict(adapter=self.adapter, inputs=list(self.inputs), outputs=list(self.outputs),
                     commands=list(self.commands), controls=list(self.controls),
-                    opening=dict(commander=self.commander, bondGroup=self.bond_group),
+                    opening=dict(commander=self.commander, bondGroup=self.bond_group,
+                                 squadPicks=list(self.squad_picks)),
                     rewardSlots=self.reward_slots, supply=self.supply, selfPlan=self.self_plan,
                     regulation=list(self.regulation))
 

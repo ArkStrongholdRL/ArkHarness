@@ -148,7 +148,9 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
     while True:
         leaving_owners = {piece.uid for piece in shadow.board.values()
                           if piece.kind == "chess" and piece.uid not in targets}
-        excess = [piece.uid for piece in sorted(shadow.board.values(), key=lambda p: p.kind != "token")
+        # Benching an outgoing operator frees deployment capacity. Taking a summon
+        # first can consume the last hand slot while the incoming operator is blocked.
+        excess = [piece.uid for piece in sorted(shadow.board.values(), key=lambda p: p.kind != "chess")
                   if piece.uid not in targets and piece.id != MONSTR_PROSTHESIS
                   and (piece.kind != "token" or piece.owner not in leaving_owners)]
         pending = [uid for uid in profile_order if not at_destination(shadow._loc_by_uid(uid), targets[uid])]

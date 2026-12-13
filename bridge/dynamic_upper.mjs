@@ -74,14 +74,17 @@ export async function loadDynamicUpper(enginePath) {
     const initialized = rosterKnown && ctx.planReady && plans.primaryPlanReady(m, own.bandId);
     const tracked = state.self.policyPlan?.P;
     let primary = null;
-    if (initialized && lifted && m.gd.isSolo) {
-      primary = options.order.find(id => candidates.some(c => c.id === id && c.playable));
-    } else if (initialized) {
+    if (initialized && lifted) {
+      // Runtime priorities are independent of the checkpoint's training metadata.
+      const order = state.config.primaryOrder ?? options.order;
+      primary = order.find(id => candidates.some(c => c.id === id && c.playable));
+    }
+    if (initialized && !primary && !(lifted && m.gd.isSolo)) {
       primary = plans.availablePrimaryBonds(m, ps.gd, [tracked]).has(tracked)
         ? tracked : plans.openPrimary(candidates, options);
     }
     if (lifted && m.gd.isSolo && (!primary || own.bandId !== 'band_bonus')) {
-      throw new Error('Lifted requires Fuzou and a playable Ursus or Leithanien plan');
+      throw new Error('Lifted requires Fuzou and a playable primary plan');
     }
     const policyPlan = initialized ? plans.currentPlan(m, ps, primary, owned, options.secondary) : null;
     syncPlan(m, ps, policyPlan);

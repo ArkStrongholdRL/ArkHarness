@@ -18,7 +18,7 @@ from PIL import Image
 from .bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
 from ..catalog import NEWSIM_VERSION
 from ..config import settings
-from .capture import add_session_args, session
+from .capture import add_session_args, save_board_sample, session
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, OfflineController, completed_data
 from .names import match_name
 from .shop_audit import report_shop
@@ -406,6 +406,7 @@ class Reader:
             expanded = self.read_shop(frame, shop, mode, incomplete)
             if scene == "preparation":
                 self.read_deployment(frame, own, match["stageId"], expanded)
+                save_board_sample(frame, match["stageId"])
             leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
             own["bonds"] = self.read_bonds(frame, scene, leader=leader)
             if own["bonds"] is not None:

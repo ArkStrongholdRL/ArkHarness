@@ -308,7 +308,13 @@
   "Prep.ReadPlan": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["read_plan"],
-    "pre_delay":0,"post_delay":0,"next":["Grant.Collapse","Prep.Holdings"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.CarryInterval","Grant.Collapse","Prep.Holdings"],"timeout":300
+  },
+  "Prep.CarryInterval": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact",
+    "custom_recognition_param":{"multi":true,"roundGap":true,"deployKnown":true,"deployDelta":false,"dirty":false,"bandKnown":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["interval_plan"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Holdings"],"timeout":300
   },
   "Grant.Collapse": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"grants":1,"dirty":false,"grantOnly":true},

@@ -183,6 +183,11 @@ class DeployRecognition(CustomRecognition):
         return self.AnalyzeResult((x, y, 1, 1), {"round": current_round})
 
 
+def field_facing(field: str, facing: str) -> str:
+    """Convert between own-board and screen directions. Mirroring is its own inverse."""
+    return {"LEFT": "RIGHT", "RIGHT": "LEFT"}.get(facing, facing) if field == "bossRight" else facing
+
+
 def facing_override(facing: str) -> dict:
     if facing not in FACING_OFFSETS:
         raise ValueError("A valid facing direction is required")
@@ -212,16 +217,18 @@ def completed_facing_swipes(nodes) -> int:
 
 
 def resolve_drag_source(tasker: Tasker, board: dict, candidates: tuple[tuple[int, int], tuple[int, int]],
-                        tier: int) -> tuple[int, int]:
-    """Supply the two calibrated ROIs to MaaFW and consume its source selection."""
+                        tier: int, *, facings: tuple[str | None, str | None]) -> tuple[int, int]:
+    """Bind each recorded tile's tier badge and facing marker to its MaaFW branch."""
     templates = [f"board/board-operator-tier-{tier}.png", f"shop/shop-card-tier-{tier}.png"]
     override = {}
-    for branch, tile in zip(("First", "Second"), candidates):
+    for branch, tile, facing in zip(("First", "Second"), candidates, facings, strict=True):
         x, y = tile_point(board, *tile, view_name="normal")
-        override[f"Board.DragSource{branch}"] = {
+        override[f"Board.DragSource{branch}Tier"] = {
             "roi": [x - 55, y - 115, 47, 57],
             "template": templates,
         }
+        if facing in FACING_MARKERS:
+            override[f"Board.DragSource{branch}Facing"] = {"roi": facing_marker_roi((x, y), facing)}
     job = run_task(tasker, "Board.ResolveDragSource", override)
     if job.finished("Board.DragSourceOpenShop"):
         for branch, tile in zip(("First", "Second"), candidates):
@@ -244,7 +251,8 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     if (row, col) not in deployment_tiles(stages[stage], field, include_changed=False):
         raise ValueError(f"Tile ({row}, {col}) is outside the {field} deployable area of {stage}")
     x, y = tile_point(board, row, col)
-    direction = facing_override(facing)
+    physical = field_facing(field, facing)
+    direction = facing_override(physical)
     normal_target = tile_point(board, row, col, view_name="normal")
     source_x, source_y = source
     recognition = DeployRecognition(stage, source, name, (x, y), normal_target, facing,

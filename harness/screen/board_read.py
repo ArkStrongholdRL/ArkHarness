@@ -12,7 +12,7 @@ from maa.tasker import Tasker
 
 from ..planning.layout import MONSTR_PROSTHESIS
 from .capture import add_session_args, session
-from .deploy import FACING_MARKERS, deployment_tiles, matches_facing, read_board, tile_point
+from .deploy import FACING_MARKERS, deployment_tiles, field_facing, matches_facing, read_board, tile_point
 from .native import Frame, completed_data
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import CATALOG, ROOT, Reader, chess_identity, screen_integer
@@ -43,14 +43,14 @@ class BoardReadRecognition(CustomRecognition):
         point = self.points[tile]
         visible = tuple(direction for direction in FACING_MARKERS if matches_facing(frame, point, direction))
         if visible:
-            return visible
+            return tuple(field_facing(self.field, direction) for direction in visible)
         # A sprite can hide the main arrow while leaving its lower wing or upper tip visible.
         x, y = point
         fragments = (
             ("RIGHT", [x + 24, y + 8, 19, 24], 50),
             ("UP", [x - 16, y - 33, 22, 21], 10),
         )
-        return tuple(direction for direction, roi, count in fragments
+        return tuple(field_facing(self.field, direction) for direction, roi, count in fragments
                      if frame.hit("Board.FacingMarker", roi=roi, count=count))
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:

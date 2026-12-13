@@ -36,6 +36,7 @@ SCHEMA = {
         enabled=bool,
         danmaku_room=int | None,
         danmaku_control=bool,
+        danmaku_primary=bool,
         danmaku_wait_seconds=int,
     ),
 }
@@ -91,7 +92,8 @@ def settings(section):
                   "save_battle_layout": False, "multi": False, "loop": False,
                   "restart": False, **values}
     elif section == "hud" and isinstance(values, dict):
-        values = {"danmaku_room": None, "danmaku_control": False, "danmaku_wait_seconds": 8, **values}
+        values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
+                  "danmaku_wait_seconds": 8, **values}
     _check_keys(values, schema, section)
     return SimpleNamespace(**{
         key: _value(values[key], expected, f"{section}.{key}")

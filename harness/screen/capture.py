@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -129,6 +130,28 @@ def recognize(tasker: Tasker, image: ndarray, params: JOCR) -> list[OCRResult]:
     if detail is None or not detail.nodes or detail.nodes[0].recognition is None:
         raise RuntimeError("MaaFramework did not return OCR results")
     return detail.nodes[0].recognition.filtered_results
+
+
+def save_board_sample(frame, stage_id: str | None) -> None:
+    """Persist the original observation once, without requesting another frame."""
+    if not stage_id or Path(stage_id).name != stage_id:
+        return
+    path = SAMPLES / "empty-board" / f"{stage_id}.png"
+    try:
+        if path.exists() or not frame.hit("Sample.EmptyBoard") or frame.stage_id() != stage_id:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        output = path.open("xb")
+        try:
+            with output:
+                Image.fromarray(frame.image[:, :, ::-1]).save(output, format="PNG")
+        except (OSError, ValueError):
+            path.unlink(missing_ok=True)
+            raise
+    except FileExistsError:
+        pass
+    except (OSError, RuntimeError, ValueError):
+        logging.getLogger(__name__).warning("Could not save %s", path, exc_info=True)
 
 
 def save_sample(root: Path, screen: str, round_number: int | None, note: str, image: ndarray) -> dict:

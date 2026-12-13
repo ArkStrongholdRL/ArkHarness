@@ -24,7 +24,7 @@ def main():
     from harness.adapters.strong import StrongBackend
     strong = StrongBackend(SimpleNamespace())
     manifest = json.loads(json.dumps(strong.capabilities.describe()))
-    if (manifest["opening"] != dict(commander="model", bondGroup="model") or manifest["controls"]
+    if (manifest["opening"] != dict(commander="model", bondGroup="model", squadPicks=[]) or manifest["controls"]
             or manifest["outputs"] != ["selectedProbability"]):
         raise ValueError(manifest)
     if "harness.adapters.local.encoder" in sys.modules:
@@ -35,6 +35,10 @@ def main():
             raise ValueError(action)
 
     from harness.adapters.local import LocalPolicyBackend
+    from harness.adapters.lifted import LiftedBackend
+    lifted = LiftedBackend(SimpleNamespace(spec={"dataId": "test"}))
+    if set(lifted.capabilities.controls) != {"cardVote", "primaryVote"}:
+        raise ValueError(lifted.capabilities)
     ppo = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test"}))
     r4 = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test", "upperEquip": True,
                                                   "dynamicUpper": {}, "limits": {"REWARDS": 6}}))

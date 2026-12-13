@@ -1,4 +1,20 @@
 {
+  "Sample.EmptyBoard": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "OCR", "roi": [400, 17, 120, 31], "only_rec": true, "expected": "^回合\\s*1$"},
+      {"recognition": "Or", "any_of": [
+        {"recognition": "And", "all_of": [
+          "Shop.ExpandText",
+          {"recognition": "OCR", "roi": [1248, 453, 27, 27], "only_rec": true, "model": "digits", "color_filter": "OCR.LightText", "expected": "^8$"}
+        ]},
+        {"recognition": "And", "all_of": [
+          "Shop.CollapseText",
+          {"recognition": "OCR", "roi": [1248, 377, 27, 27], "only_rec": true, "model": "digits", "color_filter": "OCR.LightText", "expected": "^8$"}
+        ]}
+      ]}
+    ]
+  },
   "Screen.Drag": {
     "recognition": "Or",
     "any_of": ["Screen.DragIcon", "Board.SellText"]

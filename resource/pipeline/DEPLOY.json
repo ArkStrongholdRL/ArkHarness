@@ -8,21 +8,42 @@
     "pre_delay": 0, "post_delay": 0, "next": ["Board.PickHand"]
   },
   "Board.ResolveDragSource": {
-    "next": ["Board.DragSourceCloseShop"], "timeout": 0
+    "next": ["Board.DragSourceCloseShop", "Board.DragSourceBoard"], "timeout": 0
   },
   "Board.DragSourceCloseShop": {
     "recognition": "And", "all_of": ["ArkRestText", "Shop.CollapseText"], "box_index": 1,
     "action": "Click", "post_delay": 350,
     "next": ["Board.DragSourceAmbiguous", "Board.DragSourceFirst", "Board.DragSourceSecond"], "timeout": 0
   },
+  "Board.DragSourceBoard": {
+    "recognition": "And", "all_of": ["ArkRestText", "Shop.ExpandText"],
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Board.DragSourceAmbiguous", "Board.DragSourceFirst", "Board.DragSourceSecond"], "timeout": 0
+  },
   "Board.DragSourceAmbiguous": {
     "recognition": "And", "all_of": ["Board.DragSourceFirst", "Board.DragSourceSecond"]
   },
   "Board.DragSourceFirst": {
-    "recognition": "TemplateMatch", "threshold": 0.85, "next": ["Board.DragSourceOpenShop"]
+    "recognition": "Or", "any_of": ["Board.DragSourceFirstTier", "Board.DragSourceFirstFacing"],
+    "next": ["Board.DragSourceOpenShop"]
+  },
+  "Board.DragSourceFirstTier": {
+    "recognition": "TemplateMatch", "threshold": 0.85
+  },
+  "Board.DragSourceFirstFacing": {
+    "recognition": "ColorMatch", "method": 40, "roi": [0, 0, 1, 1],
+    "lower": [16, 235, 235], "upper": [20, 255, 255], "count": 60
   },
   "Board.DragSourceSecond": {
-    "recognition": "TemplateMatch", "threshold": 0.85, "next": ["Board.DragSourceOpenShop"]
+    "recognition": "Or", "any_of": ["Board.DragSourceSecondTier", "Board.DragSourceSecondFacing"],
+    "next": ["Board.DragSourceOpenShop"]
+  },
+  "Board.DragSourceSecondTier": {
+    "recognition": "TemplateMatch", "threshold": 0.85
+  },
+  "Board.DragSourceSecondFacing": {
+    "recognition": "ColorMatch", "method": 40, "roi": [0, 0, 1, 1],
+    "lower": [16, 235, 235], "upper": [20, 255, 255], "count": 60
   },
   "Board.DragSourceOpenShop": {
     "action": "Click", "target": [1180, 675], "post_delay": 350

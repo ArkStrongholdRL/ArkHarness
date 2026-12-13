@@ -1,7 +1,7 @@
 {
   "Draft.Phase": {
     "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
-    "timeout": 7000, "rate_limit": 250, "post_delay": 0
+    "timeout": 10000, "rate_limit": 250, "post_delay": 0
   },
   "Draft.MultiPhase": {
     "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],

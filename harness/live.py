@@ -57,6 +57,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.a = a
         self.events = Events()
         self.choice_source = None
+        self.primary_poll = None
         self.mode = a.mode
         backend_name = getattr(a, "backend", None) or "local"
         paths = settings("paths")
@@ -141,7 +142,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.state.round is not None and self.state.round in (self.gd.boss_round, self.gd.hidden_round):
             board = self.leader_calibration(stage_id)
             if board is None:
-                raise Stop(f"no solo leader preparation calibration for {stage_id}")
+                raise Stop(f"no leader preparation calibration for {stage_id}")
             return board
         directory = ROOT / "calib"
         for name in (f"board_{stage_id}.json", f"board.{stage_id.rsplit('_', 1)[-1]}.json", "board.json"):
@@ -157,10 +158,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
         if stage_id not in self.stages:
             return None
-        path = ROOT / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.bossLeft.json"
+        field = "bossRight" if getattr(self, "_observation", {}).get("bossRight") else "bossLeft"
+        path = ROOT / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.{field}.json"
         if path.is_file():
             board = read_board(path)
-            if board["stageId"] == stage_id and board.get("deployField") == "bossLeft":
+            if board["stageId"] == stage_id and board.get("deployField") == field:
                 return board
         return None
 
@@ -491,17 +493,18 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return action, row
 
     # ---------- match start ----------
-    def start_prep_timer(self, rnd, entered_at):
+    def start_prep_timer(self, rnd, entered_at, remaining=None):
         key = (self.state.game, rnd)
-        if type(rnd) is not int or rnd < 1:
+        if type(rnd) is not int or str(rnd) not in self.gd.mode["rounds"]:
             return
         if self._prep_timer is None or self._prep_timer[0] != key:
             self._prep_timer = (key, entered_at)
         if self.acting() and self.state.mode_id in MULTI_MODES:
             seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
-            previous = self.state.clock_round
-            self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds)
-            if previous != self.state.clock_round:
+            previous = self.state.prep_expires_at
+            observed_end = entered_at + remaining if remaining is not None else None
+            self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds, observed_end=observed_end)
+            if previous != self.state.prep_expires_at:
                 self.save()
 
     def io_read(self):
@@ -691,7 +694,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         entered_at = time.perf_counter()
         screen = self.observe()
         if screen == "preparation":
-            self.start_prep_timer(self._observation.get("round"), entered_at)
+            self.start_prep_timer(self._observation.get("round"), entered_at, self._observation.get("prepSeconds"))
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
                           jointOpening=(self.state.pending_opening or {}).get("modeId") in MULTI_MODES,
                           noMode=self.state.mode_id is None, reconnecting=self.state.reconnecting,
@@ -715,9 +718,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._match_start_owed = True
         self.facts["start"] = "current"
 
-    def io_phase_entry(self, entry):
+    def io_squad(self):
+        import re
+        picks = self.backend.capabilities.squad_picks
+        self.io_phase_entry("Entry.LiveSquad", {
+            f"Entry.SquadPick{i}": {"enabled": True, "expected": [f"^{re.escape(name)}$"]}
+            for i, name in enumerate(picks, 1)
+        })
+
+    def io_phase_entry(self, entry, override=None):
         from .screen.session import run
-        result = run(self.tasker, entry)
+        result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
         if not result.succeeded:
             raise Stop(f"Could not enter {entry}")
@@ -772,6 +783,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.live_bridge import dispatch
         if self.resume_doc is not None:
             self.resume(self.resume_doc)
+            if self.primary_poll and not self.state.pending_opening:
+                self.primary_poll.start()
         self._games, self._completed = games, 0
         self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm", acting=self.acting(),
@@ -869,7 +882,8 @@ def main(live_type=None, *, launch=None):
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
         from .plugins import attach
-        live.choice_source = attach(live.events, live.log_dir, live.newsim)
+        routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
+        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes)
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games))
     except KeyboardInterrupt:

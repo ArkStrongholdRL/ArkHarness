@@ -113,8 +113,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         (screen.get("config") or {}).get("bossRound") or track.gd.boss_round,
         (screen.get("config") or {}).get("hiddenRound") or track.gd.hidden_round,
     ) if round_number is not None}
-    if leader and calibration.get("deployField") != "bossLeft":
-        raise ValueError("The solo leader round requires its own left-field calibration")
+    if leader and calibration.get("deployField") not in ("bossLeft", "bossRight"):
+        raise ValueError("The leader round requires a leader field calibration")
     if not leader and calibration.get("deployField", "normal") != "normal":
         raise ValueError("The normal round requires normal field calibration")
     if not all(calibration["views"].get(view) for view in ("normal", "drag")):
