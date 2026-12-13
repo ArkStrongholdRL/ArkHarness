@@ -22,7 +22,7 @@ from .core.shop_derive import refresh_price, upgrade_price
 from .core.checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint
 from .decision import checkpoint_backend, create_decision_backend
 from .core.actions import HAND, TEMP, Ctx
-from .core.execution import device_action, recover_action
+from .core.execution import PrepCutoff, device_action, recover_action
 from .config import CONFIG, settings
 from .core.errors import Stop
 from .core.events import Events
@@ -480,17 +480,26 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     # ---------- match start ----------
     def start_prep_timer(self, rnd, entered_at):
         key = (self.state.game, rnd)
-        if type(rnd) is int and (self._prep_timer is None or self._prep_timer[0] != key):
+        if type(rnd) is not int:
+            return
+        if self._prep_timer is None or self._prep_timer[0] != key:
             self._prep_timer = (key, entered_at)
+        if self.acting() and self.state.mode_id in MULTI_MODES:
+            seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
+            previous = self.state.clock_round
+            self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds)
+            if previous != self.state.clock_round:
+                self.save()
 
     def io_read(self):
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read()
         rnd = s["match"]["round"]
-        self.start_prep_timer(rnd, self._prep_start)
         self.state.round = rnd
         self.use_mode(s["config"].get("modeId"))
+        self.start_prep_timer(rnd, self._prep_start)
+        self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
         shop = s["self"]["shop"]
         pending = self.state.pending_mimic_recruit or {}
@@ -561,6 +570,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
     def io_decide(self):
+        self.state.check_prep_time("decide")
         self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
         self.facts.update(command=self.command["name"])
@@ -644,7 +654,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     # ---------- waiting ----------
     def io_snapshot(self):
         self._shop_open = False
+        entered_at = time.perf_counter()
         screen = self.observe()
+        if screen == "preparation":
+            self.start_prep_timer(self._observation.get("round"), entered_at)
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
                           jointOpening=(self.state.pending_opening or {}).get("modeId") in MULTI_MODES,
                           noMode=self.state.mode_id is None, reconnecting=self.state.reconnecting,
@@ -695,6 +708,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                      leader=rnd is not None and rnd in (self.gd.boss_round, self.gd.hidden_round))
 
     def io_battle(self):
+        self.state.disarm_prep_clock()
         rnd = self.state.round
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
@@ -732,7 +746,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             while True:
                 pending = self.state.pending_equipment_reward or {}
                 self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
-                terminal = dispatch(self, "Live.Step", self.facts)
+                try:
+                    terminal = dispatch(self, "Live.Step", self.facts)
+                except PrepCutoff as cutoff:
+                    self.state.round = self.state.clock_round
+                    self.state.prep_round = self.state.end_round = None
+                    self.save()
+                    row = {"screen": "preparation", "round": self.state.round,
+                           "decision": "prep cutoff", "skipped": str(cutoff)}
+                    if self.a.save_battle_layout:
+                        row["battleLayout"] = {"stageId": self.state.stage_id,
+                                               "board": self.track.to_screen()["self"]["board"]}
+                    self.log(row)
+                    terminal = dispatch(self, "Live.BattleWait", self.facts)
                 if terminal == "Live.Done":
                     return 0
                 self.facts["previous"] = terminal

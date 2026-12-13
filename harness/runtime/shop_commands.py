@@ -9,12 +9,14 @@ from ..core.errors import Stop, Unsupported
 
 class ShopCommands:
     def io_shop(self, expanded):
+        self.state.check_prep_time("shop")
         from ..screen.shop import set_shop_open
         view = set_shop_open(self.tasker, expanded)
         self._collapsed = None if expanded else view["after"]
         self._shop_open = expanded
 
     def io_shop_entry(self, entry):
+        self.state.check_prep_time(entry)
         from ..screen.session import run
         result = run(self.tasker, entry)
         if not result.succeeded:

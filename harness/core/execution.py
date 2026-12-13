@@ -139,17 +139,28 @@ def recover_action(state: "GameState") -> PendingAction | None:
     return action
 
 
+class PrepCutoff(Exception):
+    """The next input has not been sent. Completed receipts remain valid."""
+
+
 @contextmanager
 def device_action(state: "GameState", save: Callable[[], None], action: str,
                   areas: tuple[str, ...] = ()) -> Iterator[PendingAction]:
     """Save before input and after the receipt and its bookkeeping are applied."""
     if state.pending_action is not None:
         raise RuntimeError("An earlier device action still needs recovery")
+    state.check_prep_time(action)
     intent: PendingAction = {"action": action, "round": state.round, "areas": list(areas)}
     state.pending_action = intent
     save()
     try:
         yield intent
+    except PrepCutoff:
+        # A layout batch can reach the deadline between committed steps.
+        state.layout_before = None
+        state.pending_action = None
+        save()
+        raise
     except ShopLevelNotSent:
         state.pending_action = None
         save()

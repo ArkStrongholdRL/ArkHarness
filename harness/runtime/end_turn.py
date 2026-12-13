@@ -284,6 +284,7 @@ class LiveEndTurnMixin:
         rnd = st["match"]["round"]
 
         def remember_step(step):
+            self.state.check_prep_time("layout step")
             self.state.layout_step = {"round": rnd, "stageId": board["stageId"], "uid": step.uid,
                                       "id": self.track._loc_by_uid(step.uid)["piece"].id,
                                       "source": step.source, "target": step.target, "handSlot": step.hand_slot}

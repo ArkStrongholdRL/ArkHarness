@@ -1,10 +1,11 @@
 """The live match checkpoint and its atomic on-disk representation."""
 
 import json
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .execution import PendingAction
+from .execution import PendingAction, PrepCutoff
 from .track import Piece, Track
 
 
@@ -23,6 +24,8 @@ class GameState:
     incomplete_bonds: list[str] | None = None
     lp0: int | None = None
     prep_round: int | None = None  # the round whose prep start ran
+    clock_round: int | None = None
+    prep_expires_at: float | None = None
     actions: int = 0
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
@@ -55,6 +58,27 @@ class GameState:
     dirty_rack_slot: int | None = None
     reconnecting: bool = False
     pending_opening: dict | None = None
+
+    # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
+    _deadline = None
+
+    def arm_prep_clock(self, rnd, entered_at, seconds):
+        if not seconds or seconds <= 0:
+            self._deadline = None
+            return
+        if self.clock_round != rnd or self.prep_expires_at is None:
+            self.clock_round = rnd
+            self._deadline = entered_at + seconds
+            self.prep_expires_at = time.time() + (self._deadline - time.perf_counter())
+        elif self._deadline is None:
+            self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
+
+    def check_prep_time(self, action):
+        if self._deadline is not None and self._deadline - time.perf_counter() <= 3:
+            raise PrepCutoff(action)
+
+    def disarm_prep_clock(self):
+        self._deadline = None
 
 
 def load_checkpoint(path: Path) -> dict:
