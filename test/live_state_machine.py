@@ -89,6 +89,24 @@ def equipment(tasker):
             raise ValueError(receipt)
 
 
+def preview_routes(tasker):
+    for rnd, bounties, expected in [(1, [], False), (3, ["draft"], True), (15, [], True)]:
+        live = Live.__new__(Live)
+        live.tasker = tasker
+        live.state = GameState(round=rnd)
+        live.gd = SimpleNamespace(boss_round=15, hidden_round=16)
+        live.track = SimpleNamespace(active_bounties=lambda current: bounties)
+        live.facts = dict(previewed=False, acting=False, command="buy", once=True, expanded=True)
+        calls = []
+        live.io_preview_panel = lambda scroll: calls.append(scroll)
+        live.io_preview_encode = lambda: calls.append("encode")
+        live.io_plan = lambda: calls.append("plan")
+        live.io_decide = live.io_observe_only = lambda: None
+        terminal = dispatch(live, "Prep.Preview", live.facts)
+        if terminal != "Live.Done" or calls != [expected, "encode", "plan"]:
+            raise ValueError((rnd, calls, terminal))
+
+
 def draft_rounds():
     live = Live.__new__(Live)
     live.state = GameState(round=8, holdings_round=8, preview_round=8)
@@ -106,6 +124,7 @@ if __name__ == "__main__":
     controller.set_screenshot_use_raw_size(True)
     controller.post_connection().wait()
     screen = session(controller=controller, log_dir=Path("debug/live-state-machine").resolve())
+    preview_routes(screen.tasker)
     opening(screen.tasker)
     draft_routes(screen.tasker)
     equipment(screen.tasker)

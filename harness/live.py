@@ -389,15 +389,21 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.backend.decorate_screen_state(st, self.state)
         return st
 
-    def preview(self, s: dict):
-        """Once per round: the enemy kinds from the preview panel → the full preview rebuilt from the template."""
-        rnd = s["match"]["round"]
-        if self.state.preview_round == rnd:
-            return
-        leader = rnd in (self.gd.boss_round, self.gd.hidden_round)
-        bounties = self.track.active_bounties(rnd)
-        options = {"inspection_reader": self.reader, "expected_round": rnd}
-        r = self.flow("inspect-enemies", scroll_preview=leader or bool(bounties), **options)
+    def io_preview(self):
+        rnd = self.state.round
+        self._preview_start = time.perf_counter()
+        self._bounties = self.track.active_bounties(rnd)
+        self.facts.update(leaderPreview=rnd in (self.gd.boss_round, self.gd.hidden_round),
+                          bountyPreview=bool(self._bounties))
+
+    def io_preview_panel(self, scroll):
+        self._panel = self.flow("inspect-enemies", scroll_preview=scroll, inspection_reader=self.reader,
+                                expected_round=self.state.round)
+
+    def io_preview_encode(self):
+        rnd = self.state.round
+        leader = self.facts["leaderPreview"]
+        r, s, bounties = self._panel, self.observed, self._bounties
         kinds = r.get("kinds") or []
         ambiguous = r.get("ambiguousEnemyNames") or {}
         panel_match = (r.get("inspection") or {}).get("match", {})
@@ -523,10 +529,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._preview_ms = 0
         self.save()
 
-    def io_preview(self):
-        start = time.perf_counter()
-        self.preview(self.observed)
-        self._preview_ms = round((time.perf_counter() - start) * 1000)
+    def io_preview_elapsed(self):
+        self._preview_ms = round((time.perf_counter() - self._preview_start) * 1000)
 
     def io_plan(self):
         rnd = self.state.round

@@ -135,7 +135,7 @@
   "Prep.Preview": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previewed":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["preview"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Plan"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Preview.Leader","Preview.Bounty","Preview.Standard"],"timeout":300
   },
   "Prep.Plan": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["plan"],
