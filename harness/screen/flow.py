@@ -28,7 +28,7 @@ from .state import (
 
 
 ENTRIES = {
-    "observe": ("ArkObserve", "ArkSnapshot"),
+    "observe": ("ArkObserve", "ArkObservedScreen"),
     "enter-layout": ("Entry.EnterLayout", "ArkReturnedRest"),
     "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
     "close-panel": ("ArkClosePanel", "ArkReturnedRest"),

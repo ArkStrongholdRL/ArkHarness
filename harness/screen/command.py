@@ -15,32 +15,10 @@ from .session import run as run_task, task_recognition
 from .read import CATALOG, clean, index_names, read_json, screen_integer
 
 
-def identify_commander(tasker, gd):
-    """Bind the available selection portraits to MaaFW's preparation HUD matcher."""
-    from PIL import Image
-    from .capture import OCR_RESOURCE
-    from .commander import portrait_template
-
-    images = OCR_RESOURCE / "image"
-    cache = images / "commander-hud"
-    cache.mkdir(exist_ok=True)
-    nodes = {}
-    for band in gd.band_ids():
-        source = images / portrait_template(gd.band(band)["name"])
-        if not source.is_file():
-            continue
-        path = cache / f"{band}.png"
-        if not path.exists() or source.stat().st_mtime_ns > path.stat().st_mtime_ns:
-            with Image.open(source) as portrait:
-                portrait.resize((56, 56)).save(path)
-        nodes[f"Command.Hud.{band}"] = {"template": path.relative_to(images).as_posix()}
-    if not nodes or not tasker.resource.post_image(images).wait().succeeded:
-        raise RuntimeError("Commander portrait templates unavailable")
-    base = read_json(OCR_RESOURCE / "pipeline/COMMAND.json")["Command.Portrait"]
-    override = {name: {**base, **params} for name, params in nodes.items()}
-    override["Command.Identify"] = {"next": list(nodes)}
-    job = run_task(tasker, "Command.Identify", override)
-    return job.last.split(".")[-1] if job.finished(*nodes) else None
+def identify_commander(tasker):
+    """Read the matched portrait ID from the MaaFW task result."""
+    job = run_task(tasker, "Command.Identify")
+    return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
 
 
 def command_choice_names(catalog: Path) -> dict[str, str]:

@@ -16,11 +16,6 @@
   "Command.Panel": {
     "recognition": "And", "all_of": ["Command.View", "Command.Title"]
   },
-  "Command.Identify": {"timeout": 300, "rate_limit": 100},
-  "Command.Portrait": {
-    "recognition": "TemplateMatch", "template": "commander-hud/band_ioleta.png",
-    "roi": [1190, 194, 80, 80], "threshold": 0.85
-  },
   "Command.Name": {"recognition": "OCR", "roi": [763, 157, 320, 42]},
   "Command.Title": {"recognition": "OCR", "roi": [764, 197, 335, 31], "expected": "^[【\\[].+[】\\]]$"},
   "Command.Body": {"recognition": "OCR", "roi": [765, 225, 351, 77], "order_by": "Vertical"},

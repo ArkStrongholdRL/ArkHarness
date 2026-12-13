@@ -737,7 +737,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
 
     def command_band(self):
         from .screen.command import identify_commander
-        band = identify_commander(self.tasker, self.gd)
+        band = identify_commander(self.tasker)
         if not band:
             raise Stop("No commander portrait matched on the preparation HUD")
         return band
@@ -1022,17 +1022,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
                         raise Stop("observe mode does not start a match; open one by hand")
                 else:
                     raise Unsupported(f"screen {screen}")
-            except Stop as e:
+            except (RuntimeError, ValueError) as e:
                 screenshot = self.screenshot("stop")
                 self.save()
                 self.log({"screen": screen, "decision": "stop", "error": str(e), "screenshot": screenshot})
                 print(f"STOP: {e}", flush=True)
                 return 2
-            except (RuntimeError, ValueError) as e:
-                self._shop_open = False
-                self.log({"screen": screen, "round": self.state.round, "decision": "retry",
-                          "error": f"{type(e).__name__}: {e}"})
-                print(f"RETRY: {e}", flush=True)
         return 0
 
 
