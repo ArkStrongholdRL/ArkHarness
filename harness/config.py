@@ -106,13 +106,3 @@ def settings(section):
         key: _value(values[key], expected, f"{section}.{key}")
         for key, expected in schema.items()
     })
-
-
-def require_config_only():
-    if sys.argv[1:]:
-        message = f"Set launch options in {CONFIG}."
-        if sys.argv[1:] in (["-h"], ["--help"]):
-            print(message)
-            raise SystemExit(0)
-        print(message, file=sys.stderr)
-        raise SystemExit(2)

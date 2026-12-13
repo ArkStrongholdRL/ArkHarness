@@ -21,7 +21,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 ### 2. 配置设备和模型
 
-编辑项目根目录的 [config.yaml](config.yaml)。仓库里的盘符、地址和路径是示例，按本机安装位置填写。
+默认读取项目根目录的 [config.yaml](config.yaml)。仓库里的盘符、地址和路径是示例，按本机安装位置填写。
 
 | 设置 | 用途 |
 | --- | --- |
@@ -70,6 +70,17 @@ uv run --with onnx python tools/build_digit_ocr.py
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
 - **联合模拟**　非房主先设置 `live.multi: true`，手动加入私人房，再用 `--new`。脚本会就绪并等待房主开局。模型是否适用该模式需单独确认。
 - **只进入活动**　设置 `live.entrance_only: true`，关闭 `loop`、`restart`、`probe`，无参数启动。进入后将 `entrance_only` 恢复为 `false`。
+
+### 指定配置文件
+
+用 `--config` 为本次运行选择一份完整的 YAML 配置。文件路径相对当前工作目录，也支持绝对路径。配置内的相对路径仍以项目根目录为基准。优先级依次为 `--config`、环境变量 `ARK_HARNESS_CONFIG`、根目录的 `config.yaml`。
+
+例如，本地已有 `models/config.r4.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
+
+```powershell
+& ./.venv/Scripts/python.exe -B -m harness.catalog --config models/config.r4.yaml
+& ./.venv/Scripts/python.exe -B -m harness.live --config models/config.r4.yaml --new
+```
 
 ### 续跑与排查
 

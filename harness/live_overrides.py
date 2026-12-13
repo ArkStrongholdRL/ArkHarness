@@ -1,5 +1,9 @@
 """Commander, economy and facing rules enabled by the live CLI."""
 
+if __name__ == "__main__":
+    from .launch import parse_launch
+    launch = parse_launch(live=True)
+
 from .actions import ACT, SHOP, TEMP, action_name
 from .execution import device_action
 from .live import NEWSIM_TRAINING_COMMANDERS, Live, main
@@ -109,4 +113,4 @@ class LiveOverrides(Live):
 
 
 if __name__ == "__main__":
-    main(live_type=LiveOverrides)
+    main(LiveOverrides, launch=launch)

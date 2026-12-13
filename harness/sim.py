@@ -25,8 +25,12 @@ from pathlib import Path
 
 import numpy as np
 
+if __name__ == "__main__":
+    from .launch import parse_launch
+    parse_launch()
+
 from .catalog import load
-from .config import CONFIG, require_config_only, settings
+from .config import CONFIG, settings
 from .encode.encoder import ACT, CARDS, FC, FK, PERSONAL, Ctx, Encoder
 from .encode.plan import Plan
 from .policy import CKPT, ENGINE, Policy
@@ -328,7 +332,6 @@ class Driver:
 
 
 def main():
-    require_config_only()
     a = settings("sim")
     if a.matches < 1 or a.procs < 1:
         raise SystemExit(f"{CONFIG}: sim.matches and sim.procs must be positive")

@@ -2,11 +2,17 @@
 
 import json
 import random
-import argparse
 import sys
 import time
 from uuid import uuid4
 from pathlib import Path
+
+if __name__ == "__main__":
+    from .launch import parse_launch
+
+    launch = parse_launch(live=True)
+    from .live import main as cli
+    raise SystemExit(cli(launch=launch))
 
 from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
@@ -775,17 +781,12 @@ def validate_live_settings(options):
         raise SystemExit(f"{CONFIG}: live: {error}")
 
 
-def main(live_type=None):
-    parser = argparse.ArgumentParser(description="Run the live ArkHarness using config.yaml.")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--new", dest="start", action="store_const", const="new",
-                       help="start a new match from the event entrance")
-    modes.add_argument("--resume", dest="start", action="store_const", const="resume",
-                       help="resume from the latest saved match")
-    parser.add_argument("--backend", choices=("local", "mcp"), default=None,
-                        help="override live.backend (local policy inference or MCP tool call)")
-    parser.set_defaults(start="current")
-    launch = parser.parse_args()
+def main(live_type=None, *, launch=None):
+    if launch is None:
+        from .launch import parse_launch
+        launch = parse_launch(live=True)
+        if launch.config and launch.config.expanduser().resolve() != CONFIG.resolve():
+            raise SystemExit("Select --config before importing harness.live")
     a = settings("live")
     if launch.backend is not None:
         a.backend = launch.backend
@@ -836,8 +837,3 @@ def main(live_type=None):
         live.events.close()
         live.backend.close()
         live.sc.close()
-
-
-if __name__ == "__main__":
-    from .live import main as cli
-    cli()

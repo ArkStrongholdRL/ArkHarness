@@ -1,5 +1,9 @@
 """Run the simulator until the ordinary shop template pool is covered and verified."""
 
+if __name__ == "__main__":
+    from harness.launch import parse_launch
+    launch = parse_launch(live=True)
+
 import json
 
 import numpy as np
@@ -99,4 +103,4 @@ class Collector(Live):
 
 
 if __name__ == "__main__":
-    main(Collector)
+    main(Collector, launch=launch)
