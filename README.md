@@ -6,7 +6,10 @@
 
 明日方舟「卫戍协议」规程Harness。Windows + MuMu + MaaFramework。
 
-还不算非常完整，目前只按照自己的需求完善了模板，接入其他模型可以修改调用点`live.py`
+[项目目录与文档](docs/README.md) · [模型与权重](models/README.md) · [Strong 接入](docs/hyouv-fuzou/README.md)
+
+新增模型请从 [适配器接口](harness/adapters/contract.py) 和 [选择入口](harness/decision.py) 开始。
+
 ## 首次准备
 
 需要 MuMu、ADB、Node.js、uv。在 [config.yaml](config.yaml) 中填写本机的 `paths` 和 `device`。相对路径以项目根目录为基准。ADB 地址也在 `device.address` 中设置。
