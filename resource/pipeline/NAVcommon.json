@@ -1,8 +1,17 @@
 {
   "ArkObserve": {
-    "next": ["ArkSnapshot"],
-    "timeout": 6000,
-    "on_error": ["ArkUnexpectedScreen"]
+    "next": ["ArkObservedScreen"],
+    "timeout": 4500, "rate_limit": 250
+  },
+  "ArkObservedScreen": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "Or", "any_of": [
+        "Screen.Scene", "Screen.Lifecycle", "Battle.MultiReadyWaiting", "Screen.MatchInfoPanel",
+        "Screen.OperatorDetailsVisible", "Board.FacingCancelIcon"
+      ]},
+      "ArkSnapshot"
+    ]
   },
   "ArkClosePanel": {
     "next": ["ArkReturnedRest", "ArkCloseMatchInfo", "ArkCloseEnemyPreview", "ArkCloseBondDetail", "Command.ClosePanel", "ArkCancelFacing"],

@@ -1,0 +1,39 @@
+{
+  "Rack.Start": {
+    "pre_delay":0,"post_delay":0,"next":["Rack.Open","Rack.Read"],"timeout":300
+  },
+  "Rack.Open": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"expanded":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["expand"],
+    "pre_delay":0,"post_delay":0,"next":["Rack.Read"],"timeout":300
+  },
+  "Rack.Read": {
+    "pre_delay":0,"post_delay":0,"next":["Rack.EmptySlots","Rack.Single","Rack.Slots"],"timeout":300
+  },
+  "Rack.EmptySlots": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"skipBare":true,"multiple":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["bare"],
+    "pre_delay":0,"post_delay":0,"next":["Rack.Slots","Rack.Exit"],"timeout":300
+  },
+  "Rack.Single": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"skipBare":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["slots",true],
+    "pre_delay":0,"post_delay":0,"next":["Rack.Exit"],"timeout":300
+  },
+  "Rack.Slots": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"slots":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["slots",false],
+    "pre_delay":0,"post_delay":0,"next":["Rack.Exit"],"timeout":300
+  },
+  "Rack.Exit": {
+    "pre_delay":0,"post_delay":0,"next":["Rack.Restore","Rack.Done"],"timeout":300
+  },
+  "Rack.Restore": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"restore":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["restore"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Rack.Done": {
+    "pre_delay":0,"post_delay":0
+  }
+}

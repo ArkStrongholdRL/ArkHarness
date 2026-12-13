@@ -1,4 +1,28 @@
 {
+  "BattleRead.Inspect": {
+    "next": ["BattleRead.Spectating", "BattleRead.Pick"],
+    "timeout": 600, "pre_delay": 0, "post_delay": 0
+  },
+  "BattleRead.Spectating": {
+    "recognition": "And", "all_of": ["Multi.Spectating"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "BattleRead.Pick": {
+    "enabled": false,
+    "recognition": "Or", "any_of": ["BattleRead.Counter", "Battle.LeaderActive"],
+    "action": "Click", "pre_delay": 0, "post_delay": 400,
+    "next": ["BattleRead.Details"], "timeout": 700
+  },
+  "BattleRead.Counter": {
+    "recognition": "And", "all_of": [
+      "ArkRoundNumber",
+      {"recognition": "OCR", "roi": [615, 13, 85, 32], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"}
+    ]
+  },
+  "BattleRead.Details": {
+    "recognition": "And", "all_of": ["Board.CarriedName", "Board.OperatorLevel"],
+    "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 400
+  },
   "BoardRead.Scan": {
     "next": ["BoardRead.Reset", "BoardRead.CloseShop", "BoardRead.Anchor"], "timeout": 1200, "rate_limit": 180,
     "pre_delay": 0, "post_delay": 0
@@ -44,12 +68,6 @@
     "pre_delay": 0, "post_delay": 0
   },
   "BoardRead.Inspect": {"next": ["BoardRead.Pick"], "timeout": 3500},
-  "BoardRead.MergeCandidates": {"next": ["BoardRead.MergeMarkers"], "timeout": 650, "rate_limit": 100},
-  "BoardRead.MergeMarkers": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkBoardRead",
-    "custom_recognition_param": "mergeCandidates"
-  },
   "BoardRead.Pick": {
     "recognition": "Custom",
     "custom_recognition": "ArkBoardRead",
@@ -79,9 +97,9 @@
     "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "empty"
   },
   "BoardRead.MonstrProsthesis": {
-    "recognition": "TemplateMatch", "template": "monstr-prosthesis.png", "threshold": 0.88
+    "recognition": "TemplateMatch", "template": "board/monstr-prosthesis.png", "threshold": 0.88
   },
   "BoardRead.MonstrProsthesisTip": {
-    "recognition": "TemplateMatch", "template": "monstr-prosthesis-tip.png", "threshold": 0.90
+    "recognition": "TemplateMatch", "template": "board/monstr-prosthesis-tip.png", "threshold": 0.90
   }
 }

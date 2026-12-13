@@ -31,13 +31,23 @@ class EquipmentChoice(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         rnd = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
-        if self.replace_on is not None or kind in {"cancel", "noDialog"}:
+        if self.replace_on is not None:
             return self.replacement(frame, kind, rnd, argv)
         heading = frame.rows("Bounty.NameLeft", roi=[100, 18, 1080, 220], expected=self.heading_pattern)
         selection = completed_data(argv.task_detail.nodes, "EquipChoice.Pick") if kind != "pick" else None
         if len(heading) != 1 or rnd not in (None, self.round):
             return None
         body = frame.rows("Bounty.NameLeft", roi=[104, 170, 1072, 405])
+        if kind == "commands":
+            rows = []
+            for row in body:
+                title = clean(row.text).strip("【】[]")
+                if title in self.options and row.score >= 0.9:
+                    rows.append((row.box[0], title, self.options[title]))
+            if len(rows) not in (2, 3) or len({row[2] for row in rows}) != len(rows):
+                return None
+            return self.AnalyzeResult((0, 0, 1, 1), {"cards": [
+                {"title": title, "effectId": key} for _, title, key in sorted(rows)]})
         if kind == "pick":
             for title, item_id in self.options.items():
                 matches = [row for row in body if clean(row.text).strip("【】[]") == title and row.score >= 0.9]
@@ -57,14 +67,8 @@ class EquipmentChoice(CustomRecognition):
         if not frame.hit("ArkRestText"):
             return None
         opened = frame.hit("EquipChoice.ReplaceTitle")
-        if kind == "noDialog":
-            return (0, 0, 1, 1) if not opened else None
         if not opened or rnd != self.round:
             return None
-        if kind == "cancel":
-            return (0, 0, 1, 1) if any(frame.hit(node, roi=button)
-                                       for _, button in REPLACEMENT_COLUMNS
-                                       for node in ("EquipChoice.ReplaceButton", "EquipChoice.ReplaceConfirm")) else None
         if kind == "confirm":
             selection = completed_data(argv.task_detail.nodes, "EquipChoice.Pick")
             if selection is not None:
@@ -89,6 +93,19 @@ class EquipmentChoice(CustomRecognition):
         return None
 
 
+COMMAND_HEADINGS = ("更换指令", "选择指令", "指令选择")
+
+
+def command_options(tasker, catalog, rnd):
+    from .command import command_choice_names
+    recognition = EquipmentChoice(COMMAND_HEADINGS, command_choice_names(catalog), rnd)
+    with task_recognition(tasker, "ArkEquipChoice", recognition):
+        job = run_task(tasker, "EquipChoice.ReadCommands")
+    if not job.finished("EquipChoice.Commands"):
+        raise RuntimeError("Command options unreadable")
+    return completed_data(job.nodes, "EquipChoice.Commands")["cards"]
+
+
 def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: dict[str, str],
                             expected_round: int, *, replace_on: str | None = None) -> dict:
     recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on)
@@ -98,12 +115,3 @@ def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: 
     if not job.finished("EquipChoice.Confirm", "EquipChoice.Submitted") or selection is None:
         raise RuntimeError(f"Equipment choice input did not complete for {' / '.join(headings)}")
     return {"id": selection["id"], "round": expected_round}
-
-
-def cancel_equipment_replacement(tasker: Tasker, expected_round: int) -> bool:
-    recognition = EquipmentChoice((), {}, expected_round)
-    with task_recognition(tasker, "ArkEquipChoice", recognition):
-        job = run_task(tasker, "EquipChoice.Recover")
-    if not job.finished("EquipChoice.CancelReplacement", "EquipChoice.NoReplacement"):
-        raise RuntimeError("The equipment cancellation input did not complete")
-    return any(node.name == "EquipChoice.CancelReplacement" and node.completed for node in job.nodes)

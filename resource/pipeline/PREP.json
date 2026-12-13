@@ -4,6 +4,10 @@
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "preparation"
   },
+  "Screen.PrepSeconds": {
+    "recognition": "OCR", "roi": [1096, 21, 101, 54], "only_rec": true,
+    "model": "digits", "expected": "^[0-9]{1,3}$"
+  },
   "Screen.PrepHud": {
     "recognition": "And",
     "all_of": ["ArkRestText", "ArkReadyText"]
@@ -21,10 +25,15 @@
   },
   "ArkRoundNumber": {
     "recognition": "OCR",
-    "roi": [400, 17, 120, 31],
+    "roi": [443, 21, 74, 24],
     "only_rec": true,
-    "expected": "^回合\\s*[0-9]+$",
-    "replace": [["^回?合\\s*[?？]{1,2}$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
+    "expected": "^回合\\s*([1-9]|1[0-5])$",
+    "replace": [["^回?合\\s*([?？]|[?？2]{2})$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
+  },
+  "Screen.BossRight": {
+    "recognition": "TemplateMatch", "roi": [720, 285, 155, 165],
+    "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
+    "threshold": 0.82
   },
   "ArkExpectedRound": {
     "recognition": "Custom",

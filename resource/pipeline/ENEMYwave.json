@@ -10,7 +10,7 @@
   "ArkOpenEnemyPreview": {
     "recognition": "And",
     "all_of": ["ArkEnemyPreviewButton", "ArkRest", "ArkExpectedRound"],
-    "action": "Click", "pre_delay": 0,
+    "action": "LongPress", "duration": 100, "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 350,
     "next": ["ArkCloseEnemyPreview"],
@@ -26,7 +26,7 @@
   "ArkOpenEnemyPreviewForScroll": {
     "recognition": "And",
     "all_of": ["ArkEnemyPreviewButton", "ArkRest", "ArkExpectedRound"],
-    "action": "Click", "pre_delay": 0,
+    "action": "LongPress", "duration": 100, "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 350,
     "next": ["ArkScrollEnemyPreview"],
@@ -64,8 +64,8 @@
     "recognition": "And",
     "all_of": [
       "Screen.EnemyPreviewButton",
-      {"recognition": "TemplateMatch", "template": "enemy-preview-top-right.png", "roi": [1153, 63, 26, 12], "threshold": 0.88},
-      {"recognition": "TemplateMatch", "template": "enemy-preview-bottom-right.png", "roi": [1153, 467, 26, 10], "threshold": 0.88}
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-top-right.png", "roi": [1153, 63, 26, 12], "threshold": 0.88},
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-bottom-right.png", "roi": [1153, 467, 26, 10], "threshold": 0.88}
     ]
   },
   "Screen.EnemyPanelScrolled": {
@@ -84,7 +84,7 @@
   },
   "Screen.EnemyPanelIcon": {
     "recognition": "TemplateMatch",
-    "template": "enemy-header-icon.png",
+    "template": "enemy/enemy-header-icon.png",
     "roi": [765, 75, 33, 38],
     "threshold": 0.87
   },

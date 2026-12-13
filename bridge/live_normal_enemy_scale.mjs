@@ -52,7 +52,10 @@ export function applyRegulation20EnemyScale(gd, round) {
   const original = gd.enemyScale.bind(gd);
   gd.enemyScale = requested => {
     const base = original(requested);
-    return requested === round ? { ...base, ...scale } : base;
+    if (requested !== round) return base;
+    // A training round marker makes the spawn code replace the explicit table.
+    const { solo20Round, ...rest } = base;
+    return { ...rest, ...scale };
   };
   return { ...scale, basis: 'Regulation 20 user correction table' };
 }

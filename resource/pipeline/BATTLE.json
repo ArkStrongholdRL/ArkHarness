@@ -1,10 +1,26 @@
 {
   "Battle.Active": {
-    "recognition": "And", "all_of": ["Battle.BadgeText", "Battle.BadgeColor", "ArkRoundNumber"]
+    "recognition": "Or", "any_of": ["Battle.InProgress", "Multi.Spectating"]
   },
-  "Battle.BadgeText": {
-    "recognition": "OCR", "roi": [609, 10, 99, 35],
-    "expected": "^开始作战$|^[0-9]+\\s*/\\s*[0-9]+$"
+  "Battle.InProgress": {
+    "recognition": "And", "all_of": [
+      {"recognition": "Or", "any_of": [
+        {"recognition": "And", "all_of": ["Battle.BadgeTop", "Battle.BadgeBottom"]},
+        "Battle.StartBanner"
+      ]},
+      "ArkRoundNumber"
+    ]
+  },
+  "Battle.StartBanner": {
+    "recognition": "OCR", "roi": [609, 10, 99, 35], "expected": "^开始作战$"
+  },
+  "Battle.BadgeTop": {
+    "recognition": "ColorMatch", "roi": [573, 9, 134, 6], "method": 40,
+    "lower": [8, 85, 135], "upper": [36, 255, 255], "count": 100
+  },
+  "Battle.BadgeBottom": {
+    "recognition": "ColorMatch", "roi": [573, 45, 134, 6], "method": 40,
+    "lower": [8, 85, 135], "upper": [36, 255, 255], "count": 100
   },
   "Battle.BadgeColor": {
     "recognition": "ColorMatch", "roi": [571, 7, 142, 44], "method": 40,
@@ -74,8 +90,26 @@
   },
   "ArkReadySubmitted": {"pre_delay": 0, "post_delay": 0},
   "ArkWaitBattle": {
-    "next": ["ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
-    "rate_limit": 650, "timeout": 95000, "on_error": ["ArkBattleWaitExpired"]
+    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam", "Battle.Wave", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "rate_limit": 650, "timeout": 95000
+  },
+  "Battle.WaitingForTeam": {
+    "recognition": "And", "all_of": ["Battle.MultiReadyWaiting"],
+    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+  },
+  "Battle.Wave": {
+    "recognition": "Or", "any_of": ["Battle.InProgress", "Battle.LeaderActive"],
+    "next": ["Multi.Spectating", "Battle.JointDefense", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+  },
+  "Battle.JointDefense": {
+    "recognition": "Or", "any_of": [
+      {"recognition": "OCR", "roi": [592, 10, 101, 38], "only_rec": true, "expected": "^联防开始$"},
+      {"recognition": "OCR", "roi": [607, 327, 180, 59], "only_rec": true, "expected": "^联防阶段$"}
+    ],
+    "next": ["Multi.Spectating", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
     "recognition": "And", "all_of": ["ArkRestText", "Battle.CancelReadyText"]
@@ -97,10 +131,13 @@
     ]
   },
   "ArkMatchEnded": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Interrupt.HomeText", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton", "ArkSnapshot"]
+  },
+  "Result.HomeButton": {
+    "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome"]
   },
   "Result.EndPanel": {
-    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted"]
+    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted", "Multi.Completed", "Multi.Interrupted"]
   },
   "Lifecycle.Completed": {
     "recognition": "And", "all_of": ["Result.CompleteText", "Interrupt.HomeText"]
@@ -116,7 +153,7 @@
     "next": ["Result.ReturnedHome", "Result.ClickHome"], "timeout": 6000
   },
   "Result.ClickHome": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Interrupt.HomeText"], "box_index": 1,
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
     "action": "Click", "max_hit": 1, "next": ["Result.ReturnedHome"], "timeout": 18000
   },
   "Result.ReturnedHome": {
@@ -140,6 +177,5 @@
   },
   "ArkStartedRound": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "startedRound"
-  },
-  "ArkBattleWaitExpired": {"action": "StopTask"}
+  }
 }

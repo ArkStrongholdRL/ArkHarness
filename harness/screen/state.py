@@ -28,6 +28,8 @@ ENTRY_STATES = {
     "Lifecycle.AbandonConfirm": "abandonConfirm",
     "Lifecycle.Interrupted": "matchInterrupted",
     "Lifecycle.Completed": "matchCompleted",
+    "Multi.Interrupted": "matchInterrupted",
+    "Multi.Completed": "matchCompleted",
 }
 
 LiveScreen = Literal[
@@ -77,8 +79,10 @@ def screen_snapshot(frame: Frame) -> dict:
         elif anchored and frame.hit("Screen.OperatorDetailsVisible"):
             screen = "operatorDetails"
             anchored = False
+    lifecycle = None
     if screen is None:
-        screen = ENTRY_STATES.get(frame.first_hit("Screen.Lifecycle"))
+        lifecycle = frame.first_hit("Screen.Lifecycle")
+        screen = ENTRY_STATES.get(lifecycle)
     if screen is None and frame.hit("Battle.MultiReadyWaiting"):
         screen = "readyWaiting"
     current_round = None
@@ -90,14 +94,17 @@ def screen_snapshot(frame: Frame) -> dict:
         "round": current_round,
         "canReady": anchored,
     }
+    if anchored and current_round in (14, 15):
+        snapshot["bossRight"] = frame.hit("Screen.BossRight")
     if screen in {"battle", "settlement"} and current_round is None and frame.hit("Battle.LeaderActive"):
         snapshot["leaderBattle"] = True
     if screen == "entrance":
         snapshot["savedRound"] = integer(frame.text("Entry.ResumeSoloText"), r"当前回合([0-9]+)")
-    if screen == "matchInterrupted":
-        snapshot["result"] = {"outcome": "interrupted", "passedRounds": integer(frame.text("Result.PassedRounds"))}
-    if screen == "matchCompleted":
-        snapshot["result"] = {"outcome": "completed", "passedRounds": integer(frame.text("Result.CompletedRounds"))}
+    if screen in RESULT_SCREENS:
+        outcome = "completed" if screen == "matchCompleted" else "interrupted"
+        rounds = {"Lifecycle.Completed": "Result.CompletedRounds", "Lifecycle.Interrupted": "Result.PassedRounds",
+                  "Multi.Completed": "Multi.PassedRounds", "Multi.Interrupted": "Multi.PassedRounds"}
+        snapshot["result"] = {"outcome": outcome, "passedRounds": integer(frame.text(rounds[lifecycle]))}
     return snapshot
 
 

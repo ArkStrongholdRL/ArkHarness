@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="76" viewBox="0 0 1120 76">
+<style>text{font-family:"Microsoft YaHei","PingFang SC",sans-serif;font-weight:bold;fill:#f6f2e7}.mono{font-family:Consolas,monospace;letter-spacing:2px;fill:#65e3ce}.hint{font-weight:400;fill:#cbdbdb}</style>
+<path d="M0 0H1120V58L1102 76H0Z" fill="#101b20" stroke="none"/><path d="M0 0H91L69 76H0Z" fill="#56ddc4" stroke="none"/><text x="17" y="51" style="fill:#10252b;font:italic bold 36px Consolas,monospace">01</text><text x="109" y="51" font-size="34" class="" text-anchor="start">快速启动</text><text x="282" y="49" font-size="21" class="mono" text-anchor="start">QUICK START</text><path d="M550 39H1030" fill="none" stroke="#36565a"/><path d="M1044 49L1055 27H1066L1055 49ZM1062 49L1073 27H1084L1073 49Z" fill="#ffb466" stroke="none"/>
+</svg>

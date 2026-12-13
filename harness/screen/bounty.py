@@ -7,9 +7,10 @@ from .native import Frame
 
 
 SLOTS = ("Left", "Center", "Right")
+MULTI_SLOTS = 6
 TITLE = r"^(悬赏·[一-鿿]+)[I|]*$"
 DESCRIPTION = (
-    r"为自身(下场|接下来两场)(?:作战|战斗)添加([0-9]+)[只个](.+?)[,，](?=将其|若|但不)"
+    r"为自身(下场|接下来两场)(?:作战|战斗)添加([0-9]+)[只个](.+?)[,，]?(?=将其|若|但不)"
 )
 
 
@@ -46,14 +47,15 @@ class BountyCatalog:
                 self.cards.setdefault(key, []).append(card)
 
     def offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        suffix = SLOTS[slot]
         multi = frame.hit("Bounty.MultiTurn")
-        title_roi = {"roi": [277 + 342 * slot, 127, 180, 63]} if multi else {}
-        desc_roi = {"roi": [180 + 342 * slot, 202, 276, 114]} if multi else {}
-        names = sorted(frame.rows(f"Bounty.Name{suffix}", **title_roi), key=lambda row: (row.box[1], row.box[0]))
+        if not multi and slot >= len(SLOTS):
+            return None
+        title = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{SLOTS[slot]}"
+        desc = f"Bounty.MultiDescription{slot}" if multi else f"Bounty.Description{SLOTS[slot]}"
+        names = sorted(frame.rows(title), key=lambda row: (row.box[1], row.box[0]))
         if not names or not (name := family("".join(row.text for row in names))):
             return None
-        rows = frame.rows(f"Bounty.Description{suffix}", **desc_roi)
+        rows = frame.rows(desc)
         description = "".join(text_key(row.text) for row in sorted(rows, key=lambda row: (row.box[1], row.box[0])))
         enemy = enemy_description(description)
         if enemy is None:

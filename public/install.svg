@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="162" height="46" viewBox="0 0 162 46">
+  <title>下载说明</title>
+  <rect x="22" y="5" width="139" height="36" rx="6" fill="#ffca76" stroke="#cd9146"/>
+  <g stroke="#132c35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#26585c" d="M3 25 26 14l23 11v7L26 44 3 32Z"/>
+    <path fill="#173b45" d="M26 37 49 25v7L26 44Z"/>
+    <path fill="#70dfcb" d="M3 25 26 14l23 11-23 12Z"/>
+    <path fill="#275157" d="M9 25l17-8 17 8-17 9Z"/><path d="M26 3v19m-7-7 7 7 7-7" fill="none" stroke="#142a32" stroke-width="8"/><path d="M26 3v19m-7-7 7 7 7-7" fill="none" stroke="#ffbc59" stroke-width="4"/>
+  </g>
+  <text x="61" y="30" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-weight="bold" font-size="20" fill="#142b32">下载说明</text>
+</svg>

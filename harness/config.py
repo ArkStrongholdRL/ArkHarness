@@ -23,28 +23,22 @@ except ModuleNotFoundError as error:
 
 SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
-    "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default")),
+    "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
+                   controller=("adb", "win32")),
     "live": dict(
         mode=("observe", "confirm", "auto"),
         backend=("local", "mcp"),
         mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
-        games=int, seed=int, policy=Path | None, overrides=bool, normal_layout=bool,
-        save_battle_layout=bool,
-        use_mumu=bool, stage=str | None, probe=bool, inspect_panels=bool, once=bool,
-        rescan_holdings=bool, holding_ids=dict, multi=bool, loop=bool, restart=bool, entrance_only=bool,
-        board_occupancy_model=Path | None,
+        games=int, policy=Path | None, overrides=bool,
+        save_battle_layout=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
     ),
+    "recording": dict(enabled=bool),
     "hud": dict(
         enabled=bool,
         danmaku_room=int | None,
         danmaku_control=bool,
+        danmaku_primary=bool,
         danmaku_wait_seconds=int,
-    ),
-    "sim": dict(
-        obs=("env", "full", "info"), matches=int, seed=int, procs=int, policy=Path | None,
-        zeroed=list, kc=("live", "engine"), rebuild=bool, legacy_off=bool,
-        b7_truth_holdings=bool, b7_engine_rng=bool, b7_legacy_end=bool,
-        b7_legacy_start=bool, b7_end_compare=bool, out=Path | None,
     ),
 }
 
@@ -56,6 +50,7 @@ def _read_config():
     except (OSError, ValueError, yaml.YAMLError) as error:
         raise SystemExit(f"{CONFIG}: {error}") from error
     if isinstance(data, dict):
+        data.setdefault("recording", {"enabled": True})
         data.setdefault("hud", {"enabled": False})
     _check_keys(data, SCHEMA, "")
     return data
@@ -91,26 +86,19 @@ def _value(value, expected, key):
 def settings(section):
     schema = SCHEMA[section]
     values = _read_config()[section]
+    if section == "device" and isinstance(values, dict):
+        values = {"controller": "adb", **values}
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):
         values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
                   "save_battle_layout": False, "multi": False, "loop": False,
-                  "restart": False, "entrance_only": False, "board_occupancy_model": None, **values}
+                  "restart": False, **values}
     elif section == "hud" and isinstance(values, dict):
-        values = {"danmaku_room": None, "danmaku_control": False, "danmaku_wait_seconds": 8, **values}
+        values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
+                  "danmaku_wait_seconds": 8, **values}
     _check_keys(values, schema, section)
     return SimpleNamespace(**{
         key: _value(values[key], expected, f"{section}.{key}")
         for key, expected in schema.items()
     })
-
-
-def require_config_only():
-    if sys.argv[1:]:
-        message = f"Set launch options in {CONFIG}."
-        if sys.argv[1:] in (["-h"], ["--help"]):
-            print(message)
-            raise SystemExit(0)
-        print(message, file=sys.stderr)
-        raise SystemExit(2)

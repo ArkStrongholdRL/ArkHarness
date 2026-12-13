@@ -8,7 +8,6 @@ import base64
 from datetime import date
 import json
 import logging
-import math
 from pathlib import Path
 import random
 import re
@@ -18,9 +17,8 @@ from threading import Event, Lock, Thread
 import time
 import zlib
 
-import numpy as np
 
-from harness.encode.encoder import ACT, FC
+from harness.core.actions import ACT, owned
 
 LOG = logging.getLogger(__name__)
 PORT = 8765
@@ -61,8 +59,11 @@ def _at(rows, index):
     return (rows[index] or {}) if index < len(rows) else {}
 
 
-def describe(action, state, encoder):
-    own, match, gd = state["self"], state["match"], encoder.gd
+def describe(action, state, gd):
+    if action in (200, 201, 202, 203, 204):
+        return ("move", "equip", "destroy", "command", "commandChoice")[action - 200], (
+            "调整站位", "使用装备", "销毁道具", "使用指令", "选择指令")[action - 200]
+    own, match = state["self"], state["match"]
     shop = own.get("shop") or {}
     if action < ACT["BUY"]:
         kind, label = (
@@ -81,7 +82,7 @@ def describe(action, state, encoder):
         return "buy", f"{'买入道具' if item else '买入'} {name}{fee}"
     if action < ACT["REWARD"]:
         index = action - ACT["SELL"]
-        piece = _at(encoder.owned(own), index)
+        piece = _at(owned(own), index)
         rec = gd.chess(piece.get("id")) or gd.item(piece.get("id")) or {}
         return "sell", f"卖出 {rec.get('name') or f'第 {index + 1} 格'}"
     if action < ACT["PERSONAL"]:
@@ -95,23 +96,7 @@ def describe(action, state, encoder):
         card = _at((source or {}).get("cards") or [], index)
         verb = "接取悬赏" if card.get("kind") == "bounty" else "选机变卡"
         return "card", f"{verb} {card.get('name') or f'第 {index + 1} 张'}"
-    rec = gd.band(_at(encoder.vocab.band_list, action - ACT["BAND"])) or {}
-    return "band", f"选择指挥官 {rec.get('name') or '候选'}"
-
-
-def ranked_actions(logits, mask, limit=3):
-    legal = np.flatnonzero(mask)
-    scores = logits[legal].astype(np.float64)
-    finite = np.isfinite(scores)
-    legal, scores = legal[finite], scores[finite]
-    if not legal.size:
-        return []
-    weights = np.exp(scores - scores.max())
-    probabilities = weights / weights.sum()
-    order = np.argsort(-probabilities, kind="stable")
-    if limit is not None:
-        order = order[:limit]
-    return [(int(legal[i]), float(probabilities[i])) for i in order]
+    return "other", "模型动作"
 
 
 def decision_tags(top, stats, hp):
@@ -138,6 +123,56 @@ def parse_vote_choice(text):
         if m:
             return int(m.group(1)) - 1
     return None
+
+
+class PrimaryPoll:
+    """One ballot per viewer, independent of timed card votes."""
+
+    def __init__(self, labels):
+        self.labels = labels
+        self.by_name = {label: key for key, label in labels.items()}
+        self.lock = Lock()
+        self.dirty = Event()
+        self.active = False
+        self.voters = {}
+        self.counts = dict.fromkeys(labels, 0)
+
+    def start(self):
+        with self.lock:
+            self.active = True
+            self.dirty.set()
+
+    def cast(self, text, user):
+        if not isinstance(text, str) or not isinstance(user, (str, int)) or not user:
+            return False
+        key = self.by_name.get(text.strip())
+        if not key:
+            return False
+        with self.lock:
+            previous = self.voters.get(user)
+            if not self.active or previous == key:
+                return False
+            if previous:
+                self.counts[previous] -= 1
+            self.voters[user] = key
+            self.counts[key] += 1
+            self.dirty.set()
+            return True
+
+    def snapshot(self):
+        with self.lock:
+            return [{"name": label, "count": self.counts[key]} for key, label in self.labels.items()] if self.active else []
+
+    def take(self):
+        with self.lock:
+            if not self.active:
+                return None
+            self.active = False
+            result = {"counts": self.counts} if self.voters else None
+            self.voters.clear()
+            self.counts = dict.fromkeys(self.labels, 0)
+            self.dirty.set()
+            return result
 
 
 class VoteSession:
@@ -217,10 +252,12 @@ class Hud:
         self._vote_lock = Lock()
         self._vote_seq = 0
         self.vote = None
+        self.primary = None
         self.game = self.round = self.last_phase = None
         self.total_refreshes = self.consecutive_refreshes = self.low_hp_rounds = 0
         self.round_hp_known = False
         self.hp_history = []
+        self.prediction = None
         self.value_history = []
         self.wins = self.losses = self.win_streak = self.best_streak = 0
         self._result_day = date.today()
@@ -234,6 +271,13 @@ class Hud:
         self.thread = Thread(target=self._run, args=(port,), daemon=True, name="obs-hud")
         self.thread.start()
         Thread(target=self._poll_now_playing, daemon=True, name="obs-hud-media").start()
+
+    def flush(self, timeout=1.0):
+        """Drain final browser updates at shutdown, with a deadline for disconnected clients."""
+        if self.thread.is_alive() and not self.stopped.is_set():
+            done = Event()
+            self.pending.append(done)
+            done.wait(timeout)
 
     def close(self):
         self.stopped.set()
@@ -303,6 +347,7 @@ class Hud:
             self.hp_history = []
             self.value_history = []
         if rnd != self.round:
+            self.prediction = None
             self.round = rnd
             self.consecutive_refreshes = 0
             self.round_hp_known = False
@@ -329,6 +374,7 @@ class Hud:
             "totalRefreshes": self.total_refreshes,
             "lowHpRounds": self.low_hp_rounds,
             "hpHistory": list(self.hp_history),
+            "forecast": self.prediction,
             "valueHistory": list(self.value_history),
             "session": {
                 "wins": self.wins,
@@ -381,20 +427,17 @@ class Hud:
             self.pending.append(self.vote.start_event())
             return self.vote
 
-    def await_card_vote(self, rnd, state, mask, capture, ai_action):
+    def await_card_vote(self, rnd, state, actions, probabilities, ai_action):
         own, match = state["self"], state["match"]
         source = match.get("sp") if ai_action >= ACT["CARD"] else own.get("personalChoice")
-        cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
-        if len(cards) < 2:
-            return ai_action
         base = ACT["CARD"] if ai_action >= ACT["CARD"] else ACT["PERSONAL"]
-        ai_idx = max(0, min(len(cards) - 1, ai_action - base))
-        ai_prob = None
-        if capture:
-            for act_id, prob in ranked_actions(capture[0][0], mask):
-                if act_id == ai_action:
-                    ai_prob = prob
-                    break
+        options = [(base + i, card) for i, card in enumerate(((source or {}).get("cards") or [])[:3])
+                   if card and base + i in actions]
+        if len(options) < 2 or ai_action not in dict(options):
+            return ai_action
+        ai_idx = next(i for i, (action, _) in enumerate(options) if action == ai_action)
+        cards = [card for _, card in options]
+        ai_prob = probabilities.get(ai_action)
         opts = [{"label": c.get("name") or f"选项 {i + 1}",
                  "kind": "bounty" if c.get("kind") == "bounty" else "card"}
                 for i, c in enumerate(cards)]
@@ -412,12 +455,14 @@ class Hud:
         if total <= 0:
             return ai_action
         dm_idx = int(max(range(len(session.counts)), key=lambda i: session.counts[i]))
-        candidate = base + dm_idx
-        if 0 <= candidate < len(mask) and mask[candidate]:
+        candidate = options[dm_idx][0]
+        if candidate in actions:
             return int(candidate)
         return ai_action
 
     def cast_vote(self, choice, user=None):
+        if self.primary and self.primary.cast(choice, user):
+            return True
         idx = parse_vote_choice(choice)
         if idx is None:
             return False
@@ -443,6 +488,11 @@ class Hud:
         elif ACT["BUY"] <= action < ACT["SELL"]:
             self.consecutive_refreshes = 0
 
+    def forecast(self, game, rnd, hp, loss):
+        self._observe(game, rnd, hp)
+        self.prediction = {"round": rnd, "hp": hp, "loss": round(loss, 1)}
+        self.pending.append({"type": "forecast", "stats": self._stats()})
+
     def phase(self, game, rnd, phase, message):
         key = (game, rnd, phase)
         if key != self.last_phase:
@@ -451,39 +501,30 @@ class Hud:
             self.pending.append({"type": "phase_change", "gameIndex": game, "round": rnd,
                                  "phase": phase, "message": message, "stats": self._stats()})
 
-    @staticmethod
-    def _extract_win_prob(capture):
-        if not capture or len(capture) < 2:
-            return None
-        val = float(np.asarray(capture[1]).reshape(-1)[0])
-        if not math.isfinite(val):
-            return None
-        clamped = max(-10.0, min(10.0, val))
-        return 1.0 / (1.0 + math.exp(-clamped))
-
-    def decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen):
+    def decision(self, game, state, phase, gd, metrics, chosen):
         rnd, hp = state["match"]["round"], state["self"].get("lp")
         self._observe(game, rnd, hp)
-        win_prob = self._extract_win_prob(capture)
+        win_prob = metrics.get("winProbability")
         self._record_value(rnd, win_prob)
         self.last_phase = (game, rnd, phase)
-        self.pending.append((game, state, phase, encoder, plan, obs, mask, capture, chosen,
+        self.pending.append((game, state, phase, gd, metrics, chosen,
                              self._stats(), time.time_ns() // 1_000_000))
 
-    def _bounty(self, state, phase, encoder, obs, chosen):
+    def _bounty(self, state, phase, gd, metrics, chosen):
         own, match = state["self"], state["match"]
         if phase == "card":
             cards = (match.get("sp") or {}).get("cards") or []
             offers = [(i, c) for i, c in enumerate(cards) if c and c.get("kind") == "bounty"]
             if offers:
                 i, card = next(((i, c) for i, c in offers if chosen == ACT["CARD"] + i), offers[0])
-                chance = float(obs[encoder.blocks["cards"][0] + i * FC + 10])
+                chances = metrics.get("bountyChances", ())
+                chance = chances[i] if i < len(chances) else None
                 return {"active": True, "cardName": card.get("name") or "悬赏", "killChance": chance}
         active = own.get("bounties") or []
         if not active:
             return {"active": False}
         card = active[-1]["card"]
-        enemy = encoder.gd.enemy(card.get("enemyKey")) or {}
+        enemy = gd.enemy(card.get("enemyKey")) or {}
         chance = None
         if match.get("stageId") and own.get("nextEnemies"):
             from harness.sidecar import Sidecar
@@ -498,12 +539,15 @@ class Hud:
                 LOG.debug("HUD bounty estimate unavailable", exc_info=True)
         return {"active": True, "cardName": f"悬赏 · {enemy.get('name') or '目标'}", "killChance": chance}
 
-    def _decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, stats, ts):
+    def _decision(self, game, state, phase, gd, metrics, chosen, stats, ts):
         own, match = state["self"], state["match"]
-        probs = ranked_actions(capture[0][0], mask, limit=None) if capture else []
+        probs = metrics.get("actionProbabilities", ())
+        probability = metrics.get("selectedProbability")
         top = []
+        if not probs and probability is not None:
+            probs = [(chosen, probability)]
         for action, probability in probs[:3]:
-            kind, label = describe(action, state, encoder)
+            kind, label = describe(action, state, gd)
             top.append({"actionId": action, "label": label, "kind": kind,
                         "prob": probability, "chosen": action == chosen})
         shop_probs = {"slots": {}, "chosen": None}
@@ -530,19 +574,17 @@ class Hud:
             "boss": sum(int(e.get("count") or 0) for e in enemies if e.get("boss")),
             "total": sum(int(e.get("count") or 0) for e in enemies),
         }
-        primary = None
-        plan_obs = obs[encoder.dim:]
-        if plan_obs[0]:
-            primary = plan.bond_ids[int(plan_obs[1:1 + len(plan.bond_ids)].argmax())]
-        bond = (encoder.gd.bond(primary) or {}).get("name")
-        layers = next((x.get("layers") for x in own.get("bonds") or [] if x.get("bondId") == primary), None)
+        primary = metrics.get("primaryBond")
+        bond = (gd.bond(primary) or {}).get("name")
+        primary_layers = None
         hp = own.get("lp")
         if phase == "card" and not self.danmaku_control:
             source = match.get("sp") if chosen >= ACT["CARD"] else own.get("personalChoice")
-            cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
-            if len(cards) >= 2:
-                base = ACT["CARD"] if chosen >= ACT["CARD"] else ACT["PERSONAL"]
-                ai_idx = max(0, min(len(cards) - 1, chosen - base))
+            base = ACT["CARD"] if chosen >= ACT["CARD"] else ACT["PERSONAL"]
+            options = [(base + i, card) for i, card in enumerate(((source or {}).get("cards") or [])[:3]) if card]
+            if len(options) >= 2 and chosen in dict(options):
+                ai_idx = next(i for i, (action, _) in enumerate(options) if action == chosen)
+                cards = [card for _, card in options]
                 ai_prob = next((t["prob"] for t in top if t["actionId"] == chosen), None)
                 opts = [{"label": c.get("name") or f"选项 {i + 1}",
                          "kind": "bounty" if c.get("kind") == "bounty" else "card"}
@@ -553,9 +595,9 @@ class Hud:
             {
                 "row": piece.get("row"),
                 "col": piece.get("col"),
-                "name": (encoder.gd.chess(piece.get("id")) or {}).get("name") or "",
-                "golden": bool(encoder.gd.is_golden(piece.get("id"))),
-                "tier": encoder.gd.tier_of(piece.get("id")),
+                "name": (gd.chess(piece.get("id")) or {}).get("name") or "",
+                "golden": bool(gd.is_golden(piece.get("id"))),
+                "tier": gd.tier_of(piece.get("id")),
             }
             for piece in (own.get("board") or [])
             if piece and piece.get("row") is not None and piece.get("col") is not None
@@ -565,12 +607,14 @@ class Hud:
             bid = entry.get("bondId")
             if not bid:
                 continue
+            if bid == primary:
+                primary_layers = entry.get("layers")
             count = int(entry.get("count") or 0)
             tier = int(entry.get("tier") or 0)
             layers = int(entry.get("layers") or 0)
             if count <= 0 and tier <= 0 and layers <= 0:
                 continue
-            rec = encoder.gd.bond(bid) or {}
+            rec = gd.bond(bid) or {}
             bonds.append({
                 "id": bid,
                 "name": rec.get("name") or bid,
@@ -585,13 +629,13 @@ class Hud:
             "game": {"gameIndex": game, "round": match["round"], "phase": phase, "hp": hp,
                      "gold": own.get("funds"), "shopLevel": (own.get("shop") or {}).get("level"),
                      "bossRevealed": bool(match.get("bossId")), "winProb": win_prob},
-            "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": layers},
-            "bounty": self._bounty(state, phase, encoder, obs, chosen),
+            "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": primary_layers},
+            "bounty": self._bounty(state, phase, gd, metrics, chosen),
             "board": board,
             "bonds": bonds[:6],
             "shopProbs": shop_probs,
             "threats": threats,
-            "topK": top, "selectedLabel": describe(chosen, state, encoder)[1], "stats": stats,
+            "topK": top, "selectedLabel": describe(chosen, state, gd)[1], "stats": stats,
             "tags": decision_tags(top, stats, hp),
         }
 
@@ -629,13 +673,21 @@ class Hud:
             await ws.prepare(request)
             queue = asyncio.Queue(maxsize=1)
             clients[ws] = queue
-            if latest is not None:
+            if self.primary:
+                initial = json.loads(latest) if latest else {"type": "primary_poll"}
+                initial["nextPrimary"] = self.primary.snapshot()
+                queue.put_nowait(json.dumps(initial, ensure_ascii=False))
+            elif latest is not None:
                 queue.put_nowait(latest)
 
             async def send():
                 try:
                     while True:
-                        await asyncio.wait_for(ws.send_str(await queue.get()), timeout=2)
+                        message = await queue.get()
+                        try:
+                            await asyncio.wait_for(ws.send_str(message), timeout=2)
+                        finally:
+                            queue.task_done()
                 except (TimeoutError, ConnectionError):
                     await ws.close()
 
@@ -699,10 +751,11 @@ class Hud:
                                 if msg.type != web.WSMsgType.BINARY:
                                     continue
                                 for pkt in unpack_packets(msg.data):
-                                    if pkt.get("cmd") == "DANMU_MSG":
+                                    if pkt.get("cmd", "").split(":")[0] == "DANMU_MSG":
                                         info = pkt.get("info") or []
                                         text = info[1] if len(info) > 1 else ""
-                                        user = info[2][1] if len(info) > 2 and isinstance(info[2], list) else None
+                                        sender = info[2] if len(info) > 2 and isinstance(info[2], list) else []
+                                        user = next((value for value in sender[:2] if value), None)
                                         self.cast_vote(text, user=user)
                         finally:
                             hb.cancel()
@@ -737,25 +790,42 @@ class Hud:
             while not self.stopped.is_set():
                 self.finish_vote_if_due()
                 while not clients and self.pending:
-                    waiting = self.pending.popleft()
+                    update = self.pending.popleft()
+                    if isinstance(update, Event):
+                        update.set()
+                        continue
+                    waiting = update
                     latest = None
-                if not clients or (waiting is None and not self.pending):
+                changed = self.primary and self.primary.dirty.is_set()
+                if not clients or (waiting is None and not self.pending and not changed):
                     await asyncio.sleep(.025)
                     continue
                 if waiting is not None:
                     item, waiting = waiting, None
-                else:
+                elif self.pending:
                     item = self.pending.popleft()
+                else:
+                    item = {"type": "primary_poll"}
+                if isinstance(item, Event):
+                    await asyncio.gather(*(queue.join() for queue in tuple(clients.values())))
+                    item.set()
+                    continue
                 try:
                     event = item if isinstance(item, dict) else await asyncio.to_thread(self._decision, *item)
-                    latest = json.dumps(event, ensure_ascii=False, allow_nan=False)
+                    if self.primary:
+                        self.primary.dirty.clear()
+                        event = {**event, "nextPrimary": self.primary.snapshot()}
+                    message = json.dumps(event, ensure_ascii=False, allow_nan=False)
+                    if event["type"] != "primary_poll":
+                        latest = message
                 except Exception:
                     LOG.exception("Could not build OBS HUD event")
                     continue
                 for queue in clients.values():
                     if queue.full():
                         queue.get_nowait()
-                    queue.put_nowait(latest)
+                        queue.task_done()
+                    queue.put_nowait(message)
         finally:
             if danmaku_task:
                 danmaku_task.cancel()
@@ -768,17 +838,23 @@ class Hud:
 
 
 def mock(hud):
+    hud.primary = PrimaryPoll({name: name for name in ("乌萨斯", "莱塔尼亚", "炎", "维多利亚", "谢拉格", "叙拉古")})
     for step in range(1, 10**9):
         game, rnd = 1 + (step - 1) // 32, 1 + ((step - 1) // 8) % 4
         hp = 4 if rnd >= 3 else 12
         if step % 32 == 1:
+            hud.primary.take()
+            hud.primary.start()
             hud.phase(game, 1, "new_game", "新对局")
         elif step % 32 == 0:
             hud.record_result(won=(game % 3 != 0))
         elif step % 8 in (0, 7):
             phase, label = ("battle", "开战") if step % 8 == 7 else ("settlement", "结算")
+            if phase == "battle":
+                hud.forecast(game, rnd, hp, (0, 3.5, 1, 4)[rnd - 1])
             hud.phase(game, rnd, phase, f"第 {rnd} 回合{label}")
         else:
+            hud.cast_vote(random.choice(list(hud.primary.labels)), user=f"mock-{step}")
             hud._observe(game, rnd, hp)
             win_prob = (.62, .48, .21, .74)[(rnd - 1) % 4]
             hud._record_value(rnd, win_prob)

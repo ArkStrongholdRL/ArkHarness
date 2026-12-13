@@ -8,65 +8,68 @@ from time import perf_counter
 from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
-from ..prep_holdings import AREAS
-from ..track import HAND, TEMP, Track
+from ..core.track import AREAS, HAND, TEMP, Track
 from .board_read import read_board_tiles
 from .capture import add_session_args, session
 from .deploy import read_board
 from .equipment_read import read_equipment_slots
-from .hand import HandSlotUnread, read_hand
+from .hand import read_hand
 from .read import CATALOG, Reader
+from .live_bridge import dispatch
 from .shop import set_shop_open
+
+
+class HoldingsRead:
+    """One observation request. HOLDINGS owns the order and view changes."""
+
+    def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open):
+        self.tasker, self.reader, self.board = tasker, reader, board
+        self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
+        self.view = view
+        self.phases = [view] if view else []
+        self.hand = self.field = self.temp = None
+        self.facts = {area: area in areas for area in AREAS}
+        self.facts.update(boardView=bool(areas & {"board", "hand"}),
+                          collapsed=bool(view and not view["expanded"]),
+                          expanded=bool(view and view["expanded"]),
+                          restore=bool(keep_open or (view and view["expanded"])))
+
+    def io_view(self, expanded):
+        transition = set_shop_open(self.tasker, expanded)
+        self.view = transition["after"]
+        self.phases.append(self.view)
+        self.facts.update(expanded=expanded, collapsed=not expanded,
+                          restore=self.facts["restore"] or transition["clicked"])
+
+    def io_hand(self):
+        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons)
+        self.phases.append(self.hand)
+
+    def io_board(self):
+        self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout)
+        self.phases.append(self.field)
+
+    def io_items(self):
+        hud = (self.view["round"], self.view["funds"]) if self.facts["expanded"] else None
+        self.temp = read_equipment_slots(self.tasker, self.reader, self.rack_slots, skip_bare=True, expanded_hud=hud)
+        self.phases.append(self.temp)
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False, search_board: tuple[tuple[int, int], ...] | None = None,
-                  allow_full: bool = False, occupancy_model: Path | None = None,
-                  keep_unread_hand: bool = False, keep_unread_board: bool = False) -> dict:
+                  keep_shop_open: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
-    hand = field = temp = None
-    hand_error = None
-    board_error = None
-    phases = [shop_view] if shop_view else []
-    restore = keep_shop_open or bool(shop_view and shop_view["expanded"])
-    if areas & {"hand", "board"} and (shop_view is None or shop_view["expanded"]):
-        transition = set_shop_open(tasker, False)
-        restore = restore or transition["clicked"]
-        shop_view = transition["after"]
-        phases.append(shop_view)
-    try:
-        if "hand" in areas:
-            try:
-                hand = read_hand(tasker, reader, skip_bare=True, known_summons=known_summons)
-                phases.append(hand)
-            except HandSlotUnread as error:
-                if not keep_unread_hand:
-                    raise
-                hand_error = str(error)
-        if "board" in areas:
-            try:
-                field = read_board_tiles(tasker, reader, board, known_layout=known_layout, search_hints=search_board,
-                                         occupancy_model=occupancy_model, allow_full=allow_full)
-                phases.append(field)
-            except RuntimeError as error:
-                if not keep_unread_board:
-                    raise
-                board_error = str(error)
-    finally:
-        if restore and (shop_view is None or not shop_view["expanded"]):
-            shop_view = set_shop_open(tasker, True)["after"]
-            phases.append(shop_view)
-    if "temp" in areas:
-        hud = (shop_view["round"], shop_view["funds"]) if shop_view and shop_view["expanded"] else None
-        temp = read_equipment_slots(tasker, reader, rack_slots, skip_bare=True, expanded_hud=hud)
-        phases.append(temp)
+    request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
+                           shop_view, keep_shop_open)
+    dispatch(request, "Holdings.Start", request.facts)
+    hand, field, temp = request.hand, request.field, request.temp
+    shop_view, phases = request.view, request.phases
     if len({(part["round"], part["funds"]) for part in phases}) != 1:
         raise RuntimeError("Round or funds changed during the holdings scan")
     if hand and (hand["stageId"] != board["stageId"] or field and hand["remaining"] != field["remaining"]):
@@ -74,7 +77,6 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],
             "remaining": field["remaining"] if field else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
-            "handError": hand_error, "boardError": board_error,
             "rackSlots": rack_slots,
             "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
@@ -82,12 +84,10 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 
-def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int,
-                       confirmed_ids: dict[str, str] | None = None) -> dict:
+def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
-    confirmed_ids = confirmed_ids or {}
     old = {**{f"hand:{i}": piece for i, piece in enumerate(track.hand) if piece is not None},
            **{f"temp:{i}": piece for i, piece in enumerate(track.temp[:TEMP]) if piece is not None},
            **{f"board:{key}": piece for key, piece in track.board.items()}}
@@ -119,8 +119,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int,
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)
 
-    for key in confirmed_ids.keys() - rows.keys():
-        issues.append(f"{key}: supplied ID has no observed occupant")
     identities = {key: (piece.kind, piece.id, None) for key, piece in old.items()
                   if scan[key.split(":", 1)[0]] is None}
     if scan["temp"] is not None and scan.get("rackSlots") is not None:
@@ -130,12 +128,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int,
     for key, (kind, row) in rows.items():
         candidates = set(row["candidateIds"])
         exact = row["id"]
-        if key in confirmed_ids:
-            supplied = confirmed_ids[key]
-            if supplied != exact and (exact is not None or supplied not in candidates):
-                issues.append(f"{key}: supplied ID disagrees with the observed identity")
-                continue
-            exact = supplied
         if exact is None and key in old and old[key].kind == kind and old[key].id in candidates:
             exact = old[key].id
             inferred.append(key)
@@ -197,7 +189,7 @@ def main() -> None:
         screen_session = session(args.adb, args.address, args.ocr_resource,
                                  input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
         tasker, reader = screen_session.tasker, screen_session.reader
-        result = scan_holdings(tasker, reader, read_board(args.board), allow_full=True)
+        result = scan_holdings(tasker, reader, read_board(args.board))
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")

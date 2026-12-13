@@ -14,13 +14,13 @@
     "lower": [0, 0, 32], "upper": [179, 40, 128], "count": 300
   },
   "VideoActions.EmptySlot": {
-    "recognition": "TemplateMatch", "template": "video-shop-empty-slot.png", "threshold": 0.82
+    "recognition": "TemplateMatch", "template": "video/video-shop-empty-slot.png", "threshold": 0.82
   },
   "VideoActions.FreezeName": {
     "recognition": "OCR", "roi": [995, 465, 130, 39], "expected": "^(冻结|解冻|解除冻结)$"
   },
-  "VideoActions.ShopLevel1": {"recognition": "TemplateMatch", "template": "video-shop-level-1.png", "threshold": 0.88},
-  "VideoActions.ShopLevel2": {"recognition": "TemplateMatch", "template": "video-shop-level-2.png", "threshold": 0.88},
-  "VideoActions.ShopLevel3": {"recognition": "TemplateMatch", "template": "video-shop-level-3.png", "threshold": 0.88},
-  "VideoActions.ShopLevel4": {"recognition": "TemplateMatch", "template": "video-shop-level-4.png", "threshold": 0.88}
+  "VideoActions.ShopLevel1": {"recognition": "TemplateMatch", "template": "video/video-shop-level-1.png", "threshold": 0.88},
+  "VideoActions.ShopLevel2": {"recognition": "TemplateMatch", "template": "video/video-shop-level-2.png", "threshold": 0.88},
+  "VideoActions.ShopLevel3": {"recognition": "TemplateMatch", "template": "video/video-shop-level-3.png", "threshold": 0.88},
+  "VideoActions.ShopLevel4": {"recognition": "TemplateMatch", "template": "video/video-shop-level-4.png", "threshold": 0.88}
 }

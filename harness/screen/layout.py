@@ -6,12 +6,87 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
-from ..layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
-from ..track import Track
-from .deploy import deploy, move_board
+from ..planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
+from ..core.errors import Unsupported
+from ..core.track import Track
+from .deploy import deploy
 from .read import Reader
+from .live_bridge import dispatch
 from .session import run_sequence
 from .withdraw import WithdrawNotSent, withdraw_board
+
+
+class Motion:
+    """Translate the selected pipeline operation to a calibrated device command."""
+
+    def __init__(self, tasker, reader, board, track, uid, to, direction, rnd, board_open,
+                 *, name=None, hand_swap=True):
+        self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
+        self.uid, self.to, self.direction = uid, to, direction
+        self.loc = track._loc_by_uid(uid)
+        if not self.loc:
+            raise Unsupported(f"No visible move source for UID {uid}")
+        self.name = name or self.display_name(self.loc["piece"])
+        self.options = dict(expected_round=rnd, board_open=board_open, stage_confirmed=True,
+                            summon=self.loc["piece"].kind == "token")
+        self.hand_swap = hand_swap
+        self.placed = False
+        occupant = track.hand[to["idx"]] if to["area"] == "hand" else None
+        self.facts = dict(source=self.loc["area"], destination=to["area"],
+                          occupied=bool(occupant and occupant.kind == "chess"))
+
+    def send(self, on_placement):
+        dispatch(self, "Motion.Send", self.facts)
+        if self.placed and on_placement is not None:
+            on_placement(self.receipt)
+
+    def display_name(self, piece):
+        return (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name")
+
+    def io_swap(self):
+        # A swap uses the hand operator as the physical drag source.
+        row, col = as_tile(self.loc["key"])
+        self.direction = self.loc["piece"].dir or "RIGHT"
+        piece = self.track.hand[self.to["idx"]]
+        self.uid, self.name = piece.uid, self.display_name(piece)
+        self.loc = self.track._loc_by_uid(self.uid)
+        self.to = dict(area="board", row=row, col=col)
+        self.options["summon"] = False
+        self.facts.update(source="hand", destination="board")
+
+    def io_withdraw(self):
+        self.receipt = withdraw_board(self.tasker, self.reader.slots, self.board, self.name,
+                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid), **self.options)
+        self.track.bench(self.uid)
+        self.op = "bench"
+
+    def io_deploy(self):
+        tile = self.to["row"], self.to["col"]
+        self.receipt = deploy(self.tasker, self.reader.slots, self.board, self.reader.stages,
+                              self.loc["idx"], self.name, *tile, self.direction, **self.options)
+        self.placed = self.track.move(self.uid, tile, self.direction, hand_swap=self.hand_swap)
+        self.op = "deploy"
+
+    def io_shift(self):
+        from .deploy import place_operator, tile_point
+
+        tile = self.to["row"], self.to["col"]
+        row, col = as_tile(self.loc["key"])
+        source = tile_point(self.board, row, col, view_name="normal")
+        self.receipt = place_operator(self.tasker, self.board, self.reader.stages, source, self.name,
+                                      *tile, self.direction, from_board=True, **self.options)
+        self.receipt.update(fromRow=row, fromCol=col)
+        self.placed = self.track.move(self.uid, tile, self.direction)
+        self.op = "move"
+
+    def io_invalid(self):
+        raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
+
+
+def execute_model_move(tasker, reader, board, track, action, rnd, *, board_open=False, on_placement=None):
+    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd, board_open)
+    motion.send(on_placement)
+    return motion.receipt
 
 
 class LayoutUnverified(RuntimeError):
@@ -25,7 +100,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                    screen: dict, state: dict, result: dict, *,
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
-                   on_step: Callable[[], None] | None = None) -> dict:
+                   on_step: Callable[[], None] | None = None,
+                   on_placement: Callable[[dict], None] | None = None) -> dict:
     """Dispatch the planned moves and update the tracker from the input receipts."""
     start = perf_counter()
     match = screen["match"]
@@ -37,8 +113,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         (screen.get("config") or {}).get("bossRound") or track.gd.boss_round,
         (screen.get("config") or {}).get("hiddenRound") or track.gd.hidden_round,
     ) if round_number is not None}
-    if leader and calibration.get("deployField") != "bossLeft":
-        raise ValueError("The solo leader round requires its own left-field calibration")
+    if leader and calibration.get("deployField") not in ("bossLeft", "bossRight"):
+        raise ValueError("The leader round requires a leader field calibration")
     if not leader and calibration.get("deployField", "normal") != "normal":
         raise ValueError("The normal round requires normal field calibration")
     if not all(calibration["views"].get(view) for view in ("normal", "drag")):
@@ -70,31 +146,18 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         name = names[step.uid]
         if before_step:
             before_step(step)
-        if step.target is None:
-            try:
-                receipt = withdraw_board(screen_tasks, reader.slots, calibration, name, *step.source, step.hand_slot,
-                                         expected_round=current_round, stage_confirmed=True,
-                                         summon=loc["piece"].kind == "token", board_open=bool(receipts))
-            except WithdrawNotSent:
-                if on_step:
-                    on_step()
-                raise
-            track.bench(step.uid)
-            operation = "bench"
-        elif step.source is None:
-            receipt = deploy(screen_tasks, reader.slots, calibration, reader.stages, step.hand_slot,
-                             name, *step.target, step.direction, expected_round=current_round,
-                             stage_confirmed=True, board_open=bool(receipts))
-            track.move(step.uid, step.target, step.direction)
-            operation = "deploy"
-        else:
-            receipt = move_board(screen_tasks, calibration, reader.stages, name, *step.source,
-                                 *step.target, step.direction, expected_round=current_round,
-                                 stage_confirmed=True, board_open=bool(receipts))
-            track.move(step.uid, step.target, step.direction)
-            operation = "move"
-        receipts.append({"op": operation, "uid": step.uid, "ms": round((perf_counter() - action_start) * 1000),
-                         "receipt": receipt})
+        to = (dict(area="hand", idx=step.hand_slot) if step.target is None else
+              dict(area="board", row=step.target[0], col=step.target[1]))
+        motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
+                        bool(receipts), name=name, hand_swap=False)
+        try:
+            motion.send(on_placement)
+        except WithdrawNotSent:
+            if on_step:
+                on_step()
+            raise
+        receipts.append({"op": motion.op, "uid": step.uid, "ms": round((perf_counter() - action_start) * 1000),
+                         "receipt": motion.receipt})
         if on_step:
             on_step()
     try:

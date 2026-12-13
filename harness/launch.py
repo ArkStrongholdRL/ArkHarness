@@ -1,0 +1,27 @@
+"""Parse CLI options before importing device, policy or sidecar settings."""
+import argparse
+import os
+from pathlib import Path
+
+
+def parse_launch(*, live=False):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--config", type=Path, metavar="FILE",
+                        help="YAML file relative to the working directory (default: ARK_HARNESS_CONFIG or config.yaml)")
+    if live:
+        modes = parser.add_mutually_exclusive_group()
+        modes.add_argument("--new", dest="start", action="store_const", const="new",
+                           help="start a new match from the event entrance")
+        modes.add_argument("--resume", dest="start", action="store_const", const="resume",
+                           help="resume from the latest saved match")
+        modes.add_argument("--probe", dest="start", action="store_const", const="probe",
+                           help="inspect the current screen and model without device input, then exit")
+        modes.add_argument("--entrance-only", dest="start", action="store_const", const="entrance",
+                           help="open the selected event tab and exit")
+        parser.add_argument("--backend", choices=("local", "mcp"),
+                            help="override live.backend for this run")
+        parser.set_defaults(start="current")
+    args = parser.parse_args()
+    if args.config is not None:
+        os.environ["ARK_HARNESS_CONFIG"] = str(args.config.expanduser().resolve())
+    return args

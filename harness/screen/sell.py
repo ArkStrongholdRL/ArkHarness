@@ -8,7 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..execution import SaleNotSent
+from ..core.execution import SaleNotSent
 from .capture import add_session_args, session
 from .deploy import has_facing_marker, read_board, tile_point
 from .native import Frame, completed_data

@@ -9,7 +9,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
-from ..execution import EquipmentDragUncleared
+from ..core.execution import EquipmentDragUncleared
 from .board_read import read_board_tiles
 from .capture import add_session_args, session
 from .deploy import read_board, tile_point

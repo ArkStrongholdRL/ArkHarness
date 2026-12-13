@@ -10,8 +10,8 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..wave import match_preview
-from .bounty import SLOTS as BOUNTY_SLOTS
+from ..core.wave import match_preview
+from .bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .boss_timing import BossTiming
 from .briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster, read_multi_bonds
 from .capture import OCR_RESOURCE, add_session_args, session
@@ -21,14 +21,14 @@ from .names import match_name
 from .read import CATALOG, ROOT, Reader, clean, integer, read_json, read_screen
 from .session import run as run_task, task_recognition
 from .state import (
-    BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, LIVE_SCREENS, RESULT_SCREENS, LiveScreen,
+    BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, RESULT_SCREENS,
     require_action, require_return,
     screen_snapshot,
 )
 
 
 ENTRIES = {
-    "observe": ("ArkObserve", "ArkSnapshot"),
+    "observe": ("ArkObserve", "ArkObservedScreen"),
     "enter-layout": ("Entry.EnterLayout", "ArkReturnedRest"),
     "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
     "close-panel": ("ArkClosePanel", "ArkReturnedRest"),
@@ -46,12 +46,7 @@ ENTRIES = {
     "select-tactic": ("Tactic.Select", "Draft.Submitted"),
     "recover-match": ("Recovery.Route", "Recovery.Returned"),
 }
-DRAFT_SUBMIT_ENTRIES = {
-    "select-bounty": "Bounty.MultiSelect",
-    "select-equipment": "Supply.Submit",
-    "select-tactic": "Tactic.Submit",
-}
-DRAFT_ACTIONS = DRAFT_SUBMIT_ENTRIES.keys()
+DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
 
 
 def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool = False) -> None:
@@ -259,6 +254,8 @@ class NavigationRecognition(CustomRecognition):
                 snapshot["round"] = self.started_round
             stage = None
             if snapshot["screen"] == "preparation":
+                if self.action == "observe":
+                    snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
@@ -273,7 +270,7 @@ class NavigationRecognition(CustomRecognition):
 
 
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int, *,
-                   checkpoint: str | None = None, scroll_preview: bool = False, submit_draft: bool = False,
+                   checkpoint: str | None = None, scroll_preview: bool = False, draft_entry: str | None = None,
                    launch: bool = False) -> None:
     entry, terminal = ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
@@ -283,18 +280,24 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         if launch and checkpoint == "briefing":
             entry = "Entry.LaunchSoloBriefing"
         else:
-            entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad"}[checkpoint]
+            entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad",
+                     "afterCommander": "Entry.AfterCommander", "afterCommanderSquad": "Entry.AfterCommanderSquad"}[checkpoint]
     ready_timeout = min(timeout_ms, READY_TRANSITION_MS) if recognition.action == "ready-battle" else timeout_ms
     override = {
         "ArkReadyOnce": {"timeout": ready_timeout},
         "ArkConfirmReady": {"timeout": ready_timeout},
         "ArkWaitBattle": {"timeout": timeout_ms},
     }
-    if submit_draft:
-        entry = DRAFT_SUBMIT_ENTRIES[recognition.action]
+    if draft_entry:
+        entry = draft_entry
+    if recognition.action == "select-bounty":
+        row, col = divmod(recognition.bounty[0], len(BOUNTY_SLOTS))
+        x = 317 + 342 * col
+        y = 483
         if entry == "Bounty.MultiSelect":
-            slot, _ = recognition.bounty
-            override["Bounty.MultiConfirm"] = {"roi": [173 + 342 * slot, 307, 289, 62]}
+            y = 338 + 297 * row
+            override["Bounty.MultiConfirm"] = {"roi": [x - 144, y - 31, 289, 62]}
+        override["Bounty.SendConfirm"] = {"target": [x, y]}
     if recognition.boss_timing is not None:
         override["ArkBossTiming"] = {"enabled": True}
     ready_action = ReadyAction(recognition) if recognition.action in {"start-battle", "ready-battle"} else None
@@ -309,7 +312,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action == "close-panel" and job.finished(
             "ArkCloseEnemyPreview", "ArkCloseMatchInfo", "ArkCloseBondDetail", "Command.ClosePanel"):
         return
-    if (submit_draft or recognition.action in DRAFT_ACTIONS) and job.finished("Draft.Submitted"):
+    if recognition.action in DRAFT_ACTIONS and job.finished("Draft.Submitted"):
         return
     if recognition.action in {"start-battle", "ready-battle"}:
         if job.finished("ArkReadySubmitted") and recognition.started_round is not None:
@@ -356,16 +359,6 @@ def observe_snapshot(tasker: Tasker) -> dict:
     return recognition.snapshot
 
 
-# Regions the waits watch. CENTER_ROI avoids the countdown (top right) and the latency readout (top left). SHOP_CARDS_ROI is
-# the union of every card box in calib/slots.json shop layouts (the reward cards slide into this row).
-CENTER_ROI = (200, 120, 880, 480)
-SHOP_CARDS_ROI = (135, 520, 951, 184)
-
-
-def observe_screen(tasker: Tasker) -> LiveScreen:
-    return LIVE_SCREENS.get(observe_snapshot(tasker)["screen"], "unknown")
-
-
 def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeout_ms: int, *,
                  commander: str | None, resource_path: Path, stop_at: str | None,
                  bond_group: int | None, commander_fallbacks: tuple[str, ...] = (),
@@ -406,7 +399,8 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeo
             raise RuntimeError("At commander selection; pass --commander with the displayed name to continue")
         result["commander"] = select_commander(tasker, slots["commander"], commander, resource_path=resource_path,
                                                fallback_names=commander_fallbacks, catalog=catalog)
-        run_navigation(tasker, recognition, timeout_ms, checkpoint=stop_at)
+        run_navigation(tasker, recognition, timeout_ms,
+                       checkpoint="afterCommanderSquad" if stop_at == "squadSelection" else "afterCommander")
         result["steps"].extend(recognition.steps)
         screen = recognition.snapshot["screen"]
 
@@ -419,6 +413,19 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeo
     return result
 
 
+def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
+    """Enter the native result wait with the round from the ready receipt or battle entry."""
+    action = "wait-battle"
+    recognition = NavigationRecognition(buttons, action, None, None)
+    recognition.started_round = battle_round
+    recognition.boss_timing = boss_timing
+    run_navigation(tasker, recognition, timeout_ms)
+    require_return(action, {"round": battle_round}, recognition.snapshot)
+    if boss_timing is not None:
+        boss_timing.finish(recognition.snapshot)
+    return {"startedRound": battle_round, "after": recognition.snapshot}
+
+
 def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str | None,
             timeout_ms: int, *, commander: str | None = None, resource_path: Path = OCR_RESOURCE,
             slot: int | None = None, bond_group: int | None = None, stop_at: str | None = None,
@@ -427,7 +434,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             commander_fallbacks: tuple[str, ...] = (),
             expected_groups: list[list[str]] | None = None,
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
-            draft_card: dict | None = None, launch: bool = False) -> dict:
+            draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False) -> dict:
     buttons = slots["buttons"]
     if action == "enter-layout" and launch and stop_at == "briefing":
         before = {"screen": "unknown", "round": None, "canReady": False}
@@ -511,18 +518,12 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             None, battle_round, battle_round + 1)
         if not (before["round"] == battle_round or before.get("leaderBattle") or transition):
             raise RuntimeError("The current battle round does not match the requested round")
-        recognition = NavigationRecognition(buttons, action, None, None)
-        recognition.started_round = battle_round
-        recognition.boss_timing = boss_timing
-        run_navigation(tasker, recognition, timeout_ms)
-        require_return(action, {"round": battle_round}, recognition.snapshot)
-        if boss_timing is not None:
-            boss_timing.finish(recognition.snapshot)
-        return {"startedRound": battle_round, "after": recognition.snapshot}
+        return wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing)
 
     if action in DRAFT_ACTIONS:
-        if type(slot) is not int or not 0 <= slot < len(BOUNTY_SLOTS):
-            raise ValueError("Card selection requires a zero-based slot from left to right")
+        capacity = MULTI_SLOTS if draft_entry == "Bounty.MultiSelect" else len(BOUNTY_SLOTS)
+        if type(slot) is not int or not 0 <= slot < capacity:
+            raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:
             if before["round"] not in (None, expected_round):
                 raise RuntimeError("The card draft round differs from the live match")
@@ -545,17 +546,9 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
                 raise RuntimeError("The requested draft offer could not be read; no input was sent")
         card_id = card["id"]
         recognition = NavigationRecognition(buttons, action, None, reader, before["round"], bounty=(slot, card_id))
-        submit_draft = draft_card is not None
-        run_navigation(tasker, recognition, timeout_ms, submit_draft=submit_draft)
-        after = recognition.snapshot
-        if recognition.steps[-1:] == ["Draft.Submitted"]:
-            return {"slot": slot, "cardId": card_id, "card": card, "round": before["round"],
-                    "before": before, "submitted": True, "steps": recognition.steps}
-        require_return(action, before, after)
-        if after["round"] is None:
-            raise RuntimeError("Card confirmation returned to preparation, but the round was unreadable")
-        return {"slot": slot, "cardId": card_id, "card": card, "round": after["round"],
-                "before": before, "after": after, "steps": recognition.steps}
+        run_navigation(tasker, recognition, timeout_ms, draft_entry=draft_entry)
+        return {"slot": slot, "cardId": card_id, "card": card, "round": before["round"],
+                "before": before, "submitted": True, "steps": recognition.steps}
 
     reader = (inspection_reader or Reader(catalog, slots)) if action in INSPECTIONS else None
     recognition = NavigationRecognition(buttons, action, bond, reader, before["round"])

@@ -1,0 +1,54 @@
+{
+  "Merge.Resume": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Merge.Next"},
+    "pre_delay":0,"post_delay":0,"next":["Prep.Merge"],"timeout":300
+  },
+  "Merge.Tracked": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"sourceCount":1},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["merge_record","tracked purchases"],
+    "pre_delay":0,"post_delay":0,"next":["Merge.Next","Prep.State"],"timeout":300
+  },
+  "Merge.Pair": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"sourceCount":2},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["merge_source"],
+    "pre_delay":0,"post_delay":0,"next":["Merge.Record"],"timeout":300
+  },
+  "Merge.Invalid": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Expected one or two known merge sources"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Merge.Record": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["merge_record","MaaFW drag source"],
+    "pre_delay":0,"post_delay":0,"next":["Merge.Next","Prep.State"],"timeout":300
+  },
+  "Merge.Next": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"merges":true},
+    "pre_delay":0,"post_delay":0
+  },
+  "Delta.Candidates": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"handDirty":true,"lostCount":1,"deltaHud":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["delta_candidates"],
+    "pre_delay":0,"post_delay":0,"next":["Delta.None","Delta.Collapse","Delta.Ambiguous"],"timeout":300
+  },
+  "Delta.None": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pairCount":0},
+    "pre_delay":0,"post_delay":0,"next":["Delta.Record"],"timeout":300
+  },
+  "Delta.Ambiguous": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Multiple possible merge pairs in ledger"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Delta.Collapse": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pairCount":1},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop",false],
+    "pre_delay":0,"post_delay":0,"next":["Delta.Inspect"],"timeout":300
+  },
+  "Delta.Inspect": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["delta_inspect"],
+    "pre_delay":0,"post_delay":0,"next":["Delta.Record"],"timeout":300
+  },
+  "Delta.Record": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["delta_record"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Init"],"timeout":300
+  }
+}

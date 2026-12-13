@@ -26,7 +26,7 @@
   },
   "Screen.BondPanel": {
     "recognition": "TemplateMatch",
-    "template": "bond-members-icon.png",
+    "template": "bond/bond-members-icon.png",
     "roi": [330, 199, 29, 31],
     "threshold": 0.88
   },
@@ -41,7 +41,7 @@
   },
   "Screen.BondRing": {
     "recognition": "TemplateMatch",
-    "template": ["bond-ring-left.png", "bond-ring-active-left.png"],
+    "template": ["bond/bond-ring-left.png", "bond/bond-ring-active-left.png"],
     "roi": [200, 64, 880, 49],
     "threshold": [0.79, 0.77],
     "order_by": "Horizontal"
@@ -59,7 +59,7 @@
   },
   "Leader.BondRing": {
     "recognition": "TemplateMatch",
-    "template": ["bond-ring-left.png", "bond-ring-active-left.png"],
+    "template": ["bond/bond-ring-left.png", "bond/bond-ring-active-left.png"],
     "roi": [200, 64, 880, 49],
     "threshold": [0.79, 0.77],
     "order_by": "Horizontal"

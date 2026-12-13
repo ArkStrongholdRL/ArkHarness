@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -66,6 +67,10 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
         if slots is None:
             slots = read_json(SAMPLES.parent / "calib/slots.json")
         reader = Reader(catalog, slots)
+    if controller is None and _device.controller == "win32":
+        from .win32 import connect_window
+
+        controller = connect_window()
     if controller is None:
         controller = connect(adb_path, address, input_methods=input_methods, mumu=mumu)
     tasker = load_ocr(controller, resource_path) if resource_path is not None else None
@@ -91,7 +96,7 @@ def connect(adb_path: Path, address: str, *,
     return controller
 
 
-def capture(controller: AdbController) -> ndarray:
+def capture(controller: Controller) -> ndarray:
     job = controller.post_screencap().wait()
     if not job.succeeded:
         raise RuntimeError("MaaFramework screenshot failed")
@@ -108,7 +113,7 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
             raise RuntimeError(f"OCR file missing: {model_dir / name}")
     if resource_path.resolve() == OCR_RESOURCE.resolve() and not all(
             (model_dir / "digits" / name).is_file() for name in ("det.onnx", "rec.onnx", "keys.txt")):
-        raise RuntimeError("Digit OCR missing. Run: uv run --with onnx python tools/build_digit_ocr.py")
+        raise RuntimeError("Digit OCR missing. Run: uv run --locked --group ocr python tools/build_digit_ocr.py")
     resource = Resource()
     # Almost every recognition is a small ROI: the auto/DirectML provider costs ~60 ms per call regardless of size, CPU ~15 ms
     # Full-screen OCR is faster with DirectML. device.ocr_provider: default lets MaaFramework choose.
@@ -129,6 +134,28 @@ def recognize(tasker: Tasker, image: ndarray, params: JOCR) -> list[OCRResult]:
     if detail is None or not detail.nodes or detail.nodes[0].recognition is None:
         raise RuntimeError("MaaFramework did not return OCR results")
     return detail.nodes[0].recognition.filtered_results
+
+
+def save_board_sample(frame, stage_id: str | None) -> None:
+    """Persist the original observation once, without requesting another frame."""
+    if not stage_id or Path(stage_id).name != stage_id:
+        return
+    path = SAMPLES / "empty-board" / f"{stage_id}.png"
+    try:
+        if path.exists() or not frame.hit("Sample.EmptyBoard") or frame.stage_id() != stage_id:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        output = path.open("xb")
+        try:
+            with output:
+                Image.fromarray(frame.image[:, :, ::-1]).save(output, format="PNG")
+        except (OSError, ValueError):
+            path.unlink(missing_ok=True)
+            raise
+    except FileExistsError:
+        pass
+    except (OSError, RuntimeError, ValueError):
+        logging.getLogger(__name__).warning("Could not save %s", path, exc_info=True)
 
 
 def save_sample(root: Path, screen: str, round_number: int | None, note: str, image: ndarray) -> dict:

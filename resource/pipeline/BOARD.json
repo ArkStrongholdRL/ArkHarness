@@ -1,11 +1,27 @@
 {
+  "Sample.EmptyBoard": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "OCR", "roi": [400, 17, 120, 31], "only_rec": true, "expected": "^回合\\s*1$"},
+      {"recognition": "Or", "any_of": [
+        {"recognition": "And", "all_of": [
+          "Shop.ExpandText",
+          {"recognition": "OCR", "roi": [1248, 453, 27, 27], "only_rec": true, "model": "digits", "color_filter": "OCR.LightText", "expected": "^8$"}
+        ]},
+        {"recognition": "And", "all_of": [
+          "Shop.CollapseText",
+          {"recognition": "OCR", "roi": [1248, 377, 27, 27], "only_rec": true, "model": "digits", "color_filter": "OCR.LightText", "expected": "^8$"}
+        ]}
+      ]}
+    ]
+  },
   "Screen.Drag": {
     "recognition": "Or",
     "any_of": ["Screen.DragIcon", "Board.SellText"]
   },
   "Screen.DragIcon": {
     "recognition": "TemplateMatch",
-    "template": "drag-sell-icon.png",
+    "template": "deploy/drag-sell-icon.png",
     "roi": [1163, 548, 50, 51],
     "threshold": 0.88
   },
@@ -23,22 +39,22 @@
   "Screen.StageM02Expanded": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m02-expanded-rocks.png", "roi": [565, 96, 142, 58], "threshold": 0.90},
-      {"recognition": "TemplateMatch", "template": "stage-m02-expanded-pit.png", "roi": [711, 310, 150, 71], "threshold": 0.90}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m02-expanded-rocks.png", "roi": [565, 96, 142, 58], "threshold": 0.90},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m02-expanded-pit.png", "roi": [711, 310, 150, 71], "threshold": 0.90}
     ]
   },
   "Screen.StageM02Normal": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m02-normal-rocks.png", "roi": [598, 124, 157, 63], "threshold": 0.90},
-      {"recognition": "TemplateMatch", "template": "stage-m02-normal-pit.png", "roi": [773, 393, 183, 82], "threshold": 0.90}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m02-normal-rocks.png", "roi": [598, 124, 157, 63], "threshold": 0.90},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m02-normal-pit.png", "roi": [773, 393, 183, 82], "threshold": 0.90}
     ]
   },
   "Screen.StageM06": {
     "recognition": "Or",
     "any_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m06-expanded.png", "roi": [498, 188, 148, 143], "threshold": 0.90},
-      {"recognition": "TemplateMatch", "template": "stage-m06-normal.png", "roi": [505, 246, 153, 153], "threshold": 0.90}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m06-expanded.png", "roi": [498, 188, 148, 143], "threshold": 0.90},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m06-normal.png", "roi": [505, 246, 153, 153], "threshold": 0.90}
     ]
   },
   "Screen.StageM04": {
@@ -48,15 +64,15 @@
   "Screen.StageM04Expanded": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m04-left-crates.png", "roi": [430, 125, 68, 86], "threshold": 0.92},
-      {"recognition": "TemplateMatch", "template": "stage-m04-right-crate.png", "roi": [769, 125, 94, 85], "threshold": 0.92}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m04-left-crates.png", "roi": [430, 125, 68, 86], "threshold": 0.92},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m04-right-crate.png", "roi": [769, 125, 94, 85], "threshold": 0.92}
     ]
   },
   "Screen.StageM04Normal": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m04-normal-left.png", "roi": [434, 158, 170, 68], "threshold": 0.88},
-      {"recognition": "TemplateMatch", "template": "stage-m04-normal-right.png", "roi": [839, 158, 83, 94], "threshold": 0.91}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m04-normal-left.png", "roi": [434, 158, 170, 68], "threshold": 0.88},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m04-normal-right.png", "roi": [839, 158, 83, 94], "threshold": 0.91}
     ]
   },
   "Screen.StageM12": {
@@ -72,42 +88,42 @@
   },
   "Screen.StageM05Expanded": {
     "recognition": "And", "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m05-expanded-planter.png", "roi": [636, 272, 78, 95], "threshold": 0.89},
-      {"recognition": "TemplateMatch", "template": "stage-m05-expanded-balloons.png", "roi": [766, 166, 77, 85], "threshold": 0.89}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m05-expanded-planter.png", "roi": [636, 272, 78, 95], "threshold": 0.89},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m05-expanded-balloons.png", "roi": [766, 166, 77, 85], "threshold": 0.89}
     ]
   },
   "Screen.StageM05Normal": {
     "recognition": "And", "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m05-normal-planter.png", "roi": [680, 340, 88, 107], "threshold": 0.89},
-      {"recognition": "TemplateMatch", "template": "stage-m05-normal-balloons.png", "roi": [837, 222, 82, 92], "threshold": 0.89}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m05-normal-planter.png", "roi": [680, 340, 88, 107], "threshold": 0.89},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m05-normal-balloons.png", "roi": [837, 222, 82, 92], "threshold": 0.89}
     ]
   },
   "Screen.StageM09Expanded": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m09-expanded-ice.png", "roi": [194, 207, 99, 114], "threshold": 0.87},
-      {"recognition": "TemplateMatch", "template": "stage-m09-expanded-crate.png", "roi": [836, 176, 99, 86], "threshold": 0.87}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m09-expanded-ice.png", "roi": [194, 207, 99, 114], "threshold": 0.87},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m09-expanded-crate.png", "roi": [836, 176, 99, 86], "threshold": 0.87}
     ]
   },
   "Screen.StageM09Normal": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m09-normal-ice.png", "roi": [181, 232, 100, 129], "threshold": 0.87},
-      {"recognition": "TemplateMatch", "template": "stage-m09-normal-crate.png", "roi": [915, 221, 107, 96], "threshold": 0.87}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m09-normal-ice.png", "roi": [181, 232, 100, 129], "threshold": 0.87},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m09-normal-crate.png", "roi": [915, 221, 107, 96], "threshold": 0.87}
     ]
   },
   "Screen.StageM12Expanded": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m12-expanded-fence.png", "roi": [633, 195, 90, 143], "threshold": 0.86},
-      {"recognition": "TemplateMatch", "template": "stage-m12-expanded-flowerbed.png", "roi": [773, 237, 90, 101], "threshold": 0.86}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m12-expanded-fence.png", "roi": [633, 195, 90, 143], "threshold": 0.86},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m12-expanded-flowerbed.png", "roi": [773, 237, 90, 101], "threshold": 0.86}
     ]
   },
   "Screen.StageM12Normal": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "TemplateMatch", "template": "stage-m12-normal-fence.png", "roi": [675, 232, 98, 180], "threshold": 0.86},
-      {"recognition": "TemplateMatch", "template": "stage-m12-normal-flowerbed.png", "roi": [841, 300, 109, 109], "threshold": 0.86}
+      {"recognition": "TemplateMatch", "template": "stage/stage-m12-normal-fence.png", "roi": [675, 232, 98, 180], "threshold": 0.86},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m12-normal-flowerbed.png", "roi": [841, 300, 109, 109], "threshold": 0.86}
     ]
   },
   "Screen.DeployExpanded": {
@@ -126,13 +142,13 @@
     "model": "digits",
     "color_filter": "OCR.LightText"
   },
-  "Screen.StageM10Normal": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage-m10-normal-a.png", "roi": [594, 116, 174, 80], "threshold": 0.9}]},
-  "Screen.StageM10Expanded": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage-m10-expanded-a.png", "roi": [342, 176, 174, 80], "threshold": 0.9}]},
+  "Screen.StageM10Normal": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage/stage-m10-normal-a.png", "roi": [594, 116, 174, 80], "threshold": 0.9}]},
+  "Screen.StageM10Expanded": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage/stage-m10-expanded-a.png", "roi": [342, 176, 174, 80], "threshold": 0.9}]},
   "Screen.StageM10": {"recognition": "Or", "any_of": ["Screen.StageM10Expanded", "Screen.StageM10Normal"]},
-  "Screen.StageM03Normal": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage-m03-normal-a.png", "roi": [738, 260, 174, 80], "threshold": 0.9}]},
-  "Screen.StageM03Expanded": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage-m03-expanded-a.png", "roi": [690, 188, 184, 88], "threshold": 0.9}, {"recognition": "TemplateMatch", "template": "stage-m03-expanded-b.png", "roi": [414, 248, 174, 80], "threshold": 0.9}]},
+  "Screen.StageM03Normal": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage/stage-m03-normal-a.png", "roi": [738, 260, 174, 80], "threshold": 0.9}]},
+  "Screen.StageM03Expanded": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage/stage-m03-expanded-a.png", "roi": [690, 188, 184, 88], "threshold": 0.9}, {"recognition": "TemplateMatch", "template": "stage/stage-m03-expanded-b.png", "roi": [414, 248, 174, 80], "threshold": 0.9}]},
   "Screen.StageM03": {"recognition": "Or", "any_of": ["Screen.StageM03Expanded", "Screen.StageM03Normal"]},
-  "Screen.StageM11Normal": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage-m11-normal-a.png", "roi": [786, 236, 174, 80], "threshold": 0.9}, {"recognition": "TemplateMatch", "template": "stage-m11-normal-b.png", "roi": [582, 260, 174, 80], "threshold": 0.9}]},
-  "Screen.StageM11Expanded": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage-m11-expanded-a.png", "roi": [546, 236, 184, 88], "threshold": 0.9}, {"recognition": "TemplateMatch", "template": "stage-m11-expanded-b.png", "roi": [318, 260, 174, 80], "threshold": 0.9}]},
+  "Screen.StageM11Normal": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage/stage-m11-normal-a.png", "roi": [786, 236, 174, 80], "threshold": 0.9}, {"recognition": "TemplateMatch", "template": "stage/stage-m11-normal-b.png", "roi": [582, 260, 174, 80], "threshold": 0.9}]},
+  "Screen.StageM11Expanded": {"recognition": "And", "all_of": [{"recognition": "TemplateMatch", "template": "stage/stage-m11-expanded-a.png", "roi": [546, 236, 184, 88], "threshold": 0.9}, {"recognition": "TemplateMatch", "template": "stage/stage-m11-expanded-b.png", "roi": [318, 260, 174, 80], "threshold": 0.9}]},
   "Screen.StageM11": {"recognition": "Or", "any_of": ["Screen.StageM11Expanded", "Screen.StageM11Normal"]}
 }

@@ -15,6 +15,12 @@ from .session import run as run_task, task_recognition
 from .read import CATALOG, clean, index_names, read_json, screen_integer
 
 
+def identify_commander(tasker):
+    """Read the matched portrait ID from the MaaFW task result."""
+    job = run_task(tasker, "Command.Identify")
+    return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
+
+
 def command_choice_names(catalog: Path) -> dict[str, str]:
     effects = read_json(catalog / "effects.json")
     bands = read_json(catalog / "bands.json")

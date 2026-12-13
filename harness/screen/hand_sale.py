@@ -8,7 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..execution import SaleNotSent
+from ..core.execution import SaleNotSent
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition

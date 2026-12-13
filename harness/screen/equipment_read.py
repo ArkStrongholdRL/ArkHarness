@@ -11,6 +11,7 @@ from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
 from .capture import add_session_args, session
+from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .read import CATALOG, Reader, catalog_identity, screen_integer
 from .session import run as run_task, run_sequence, task_recognition
@@ -63,6 +64,56 @@ class EquipmentReadRecognition(CustomRecognition):
         return None
 
 
+class RackRead:
+    def __init__(self, tasker, reader, selected, skip_bare, hud):
+        self.tasker, self.reader, self.selected, self.hud = tasker, reader, selected, hud
+        self.observations = []
+        self.facts = dict(expanded=hud is not None, restore=False, skipBare=skip_bare,
+                          multiple=len(selected) > 1, slots=True)
+
+    def io_expand(self):
+        view = set_shop_open(self.tasker, True)
+        self.hud = view["after"]["round"], view["after"]["funds"]
+        self.facts.update(restore=view["clicked"])
+
+    def io_restore(self):
+        set_shop_open(self.tasker, False)
+
+    def io_bare(self):
+        recognition = EquipmentReadRecognition(self.reader, self.hud)
+        with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
+            job = run_task(self.tasker, "EquipmentRead.ScanBare")
+        scan = completed_data(job.nodes, "EquipmentRead.BareSlots")
+        if not job.succeeded or scan is None:
+            raise RuntimeError("Equipment rack entry unavailable")
+        bare = set(self.selected).intersection(scan["empty"])
+        self.observations.extend(empty_slot_row(slot) for slot in bare)
+        self.selected = [slot for slot in self.selected if slot not in bare]
+        self.facts.update(slots=bool(self.selected))
+
+    def io_slots(self, check_slot):
+        rack = self.reader.slots["equipment"]
+        centers = rack["centersByView"]["shopExpanded"]
+        dx, dy = rack["liftOffset"]
+        recognition = EquipmentReadRecognition(self.reader, self.hud)
+
+        def inspect_slot(screen_tasks, slot):
+            recognition.bare_slot = slot if check_slot else None
+            x, y = centers[slot]
+            job = run_task(screen_tasks, "EquipmentRead.ScanSlot", {
+                "EquipmentRead.Pick": {"target": [x, y]},
+                "EquipmentRead.Lift": {"target": [x + dx, y + dy]},
+            })
+            result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.Held", "EquipmentRead.Empty")
+            if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.Release") or result is None:
+                raise RuntimeError(f"Equipment slot {slot} could not be read")
+            self.observations.append({"screenSlot": slot, **result})
+
+        with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
+            run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
+                         name="EquipmentRead.InspectSequence")
+
+
 def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
                          skip_bare: bool = False, expanded_hud: tuple[int, int] | None = None) -> dict:
     """Lift and cancel at the requested screen slots, then restore the original shop view."""
@@ -74,41 +125,10 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     if len(set(selected)) != len(selected):
         raise ValueError("Equipment slots must be unique")
 
-    observations = []
-    view = None
-    try:
-        if expanded_hud is None:
-            view = set_shop_open(tasker, True)
-            expanded_hud = (view["after"]["round"], view["after"]["funds"])
-        current_round, funds = expanded_hud
-        recognition = EquipmentReadRecognition(reader, (current_round, funds))
-        dx, dy = rack["liftOffset"]
-        with task_recognition(tasker, "ArkEquipmentRead", recognition):
-            check_slot = skip_bare
-            if skip_bare and len(selected) > 1:
-                job = run_task(tasker, "EquipmentRead.ScanBare")
-                scan = completed_data(job.nodes, "EquipmentRead.BareSlots")
-                if job.succeeded and scan is not None:
-                    check_slot = False
-                    bare = set(selected).intersection(scan["empty"])
-                    observations.extend(empty_slot_row(slot) for slot in bare)
-                    selected = [slot for slot in selected if slot not in bare]
-            def inspect_slot(screen_tasks, slot):
-                recognition.bare_slot = slot if check_slot else None
-                x, y = centers[slot]
-                job = run_task(screen_tasks, "EquipmentRead.ScanSlot", {
-                    "EquipmentRead.Pick": {"target": [x, y]},
-                    "EquipmentRead.Lift": {"target": [x + dx, y + dy]},
-                })
-                result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.Held", "EquipmentRead.Empty")
-                if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.Release") or result is None:
-                    raise RuntimeError(f"Equipment slot {slot} could not be read")
-                observations.append({"screenSlot": slot, **result})
-            run_sequence(tasker, [partial(inspect_slot, slot=slot) for slot in selected], name="EquipmentRead.InspectSequence")
-    finally:
-        if view is not None and view["clicked"]:
-            set_shop_open(tasker, False)
-    observations.sort(key=lambda row: row["screenSlot"])
+    request = RackRead(tasker, reader, selected, skip_bare, expanded_hud)
+    dispatch(request, "Rack.Start", request.facts)
+    current_round, funds = request.hud
+    observations = sorted(request.observations, key=lambda row: row["screenSlot"])
     return {"round": current_round, "funds": funds, "slots": observations}
 
 

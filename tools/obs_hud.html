@@ -538,6 +538,11 @@
     height: 100vh;
     background: transparent;
     overflow: hidden;
+    font-family: "Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    --mono-font: Consolas,"Microsoft YaHei UI",monospace;
+    --cyan: #57e3d1;
+    --amber: #ffc16f;
+    --text-dim: #a8b9c9;
   }
   body.deck .hud,
   body.deck .ticker-bar,
@@ -556,7 +561,7 @@
 
   .deck-topbar {
     grid-area: topbar;
-    background: rgba(11, 14, 20, 0.96);
+    background: #0a1119;
     border-bottom: 1px solid rgba(56, 189, 248, 0.25);
     display: flex;
     align-items: center;
@@ -573,6 +578,8 @@
     color: var(--text-dim);
     font-weight: 700;
     white-space: nowrap;
+    border-left: 4px solid var(--cyan);
+    padding-left: 12px;
   }
   .deck-brand strong {
     color: var(--text);
@@ -606,12 +613,16 @@
     display: flex;
     align-items: center;
     gap: 20px;
+    flex: 1;
+    justify-content: space-between;
+    max-width: 620px;
   }
   .deck-metric {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
+    align-items: flex-start;
     line-height: 1.15;
+    gap: 3px;
   }
   .deck-metric span {
     font-size: 12px;
@@ -620,18 +631,16 @@
     font-weight: 700;
   }
   .deck-metric b {
-    font-size: 22px;
+    font-size: clamp(16px,1.23vw,23px);
     font-weight: 800;
     color: var(--text);
     font-family: var(--mono-font);
   }
   .deck-metric b.cyan { color: var(--cyan); }
-  .deck-metric b.amber { color: var(--amber); }
-  .deck-metric b.red { color: var(--red); }
 
   .deck-bottombar {
     grid-area: bottombar;
-    background: rgba(11, 14, 20, 0.96);
+    background: #0a1119;
     border-top: 1px solid rgba(56, 189, 248, 0.25);
     border-right: 1px solid rgba(56, 189, 248, 0.18);
     display: grid;
@@ -643,24 +652,23 @@
   }
   .deck-bot-card {
     height: 100%;
-    background: rgba(20, 26, 36, 0.72);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 6px;
-    padding: 8px 12px;
+    background: #111c27;
+    border: 1px solid #253748;
+    border-radius: 7px;
+    padding: 10px 16px;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 5px;
+    gap: 7px;
     min-width: 0;
   }
   .deck-bot-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 10px;
+    font-size: 14px;
     font-weight: 700;
-    letter-spacing: 0.8px;
-    color: var(--text-muted);
+    color: #b2c3d3;
   }
   .deck-music-main {
     display: flex;
@@ -669,16 +677,16 @@
     min-width: 0;
   }
   .deck-music-badge {
-    width: 30px;
-    height: 30px;
+    width: clamp(36px, 4.7vh, 52px);
+    height: clamp(36px, 4.7vh, 52px);
     border-radius: 6px;
-    background: rgba(251, 113, 133, 0.16);
-    border: 1px solid rgba(251, 113, 133, 0.45);
-    color: #fb7185;
+    background: rgba(87, 227, 209, 0.16);
+    border: 1px solid rgba(87, 227, 209, 0.45);
+    color: var(--cyan);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 16px;
+    font-size: 24px;
     font-weight: 800;
     flex-shrink: 0;
   }
@@ -689,7 +697,7 @@
     gap: 2px;
   }
   .deck-music-title {
-    font-size: 14px;
+    font-size: clamp(16px, 1.9vh, 21px);
     font-weight: 800;
     color: var(--text);
     white-space: nowrap;
@@ -697,42 +705,24 @@
     text-overflow: ellipsis;
   }
   .deck-music-artist {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--text-dim);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .deck-music-title.idle { color: var(--text-muted); font-weight: 600; }
-  .deck-health-head,
-  .deck-health-reading,
-  .deck-health-rounds {
-    display: flex;
-    align-items: center;
-  }
-  .deck-health-head,
-  .deck-health-rounds { justify-content: space-between; }
-  .deck-health-head { gap: 8px; font-size: 15px; font-weight: 700; }
-  .deck-health-reading { align-items: baseline; gap: 8px; font-family: var(--mono-font); }
-  .deck-health-value { font-size: 26px; line-height: 1; color: var(--cyan); }
-  .deck-health-delta { font-size: 13px; color: var(--text-dim); }
-  .deck-health-value.low, .deck-health-delta.loss { color: var(--red); }
-  .deck-health-plot {
-    width: 100%;
-    height: 32px;
-  }
-  .deck-health-rounds {
-    padding: 0 6px;
-    font: 12px/1 var(--mono-font);
+  .deck-music-title.idle {
     color: var(--text-dim);
+    font-weight: 600;
   }
-  .deck-health-empty {
-    display: grid;
-    place-items: center;
-    min-height: 44px;
-    font-size: 13px;
-    color: var(--text-dim);
-  }
+  .forecast { --signal: var(--cyan); }
+  .forecast.loss { --signal: #ffbb65; }
+  .forecast.danger { --signal: #ff7485; }
+  #dk-loss { font: 800 clamp(29px, 3.6vh, 43px)/1.1 var(--mono-font); color:var(--signal); }
+  .loss-track { background:#2a3742; height:7px; display:flex; overflow:hidden; border-radius:2px; }
+  .loss-track i { background:var(--cyan); }
+  .loss-track em { background:var(--signal); }
+  .loss-track > * { transition:width 220ms ease; }
   .deck-bot-kpis {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -744,9 +734,13 @@
     flex-direction: column;
     gap: 4px;
   }
-  .deck-kpi span { font-size: 16px; color: var(--text-dim); font-weight: 600; }
+  .deck-kpi span {
+    font-size: 14px;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
   .deck-kpi b {
-    font-size: 30px;
+    font-size: clamp(21px,2.6vh,30px);
     font-weight: 800;
     color: var(--text);
     font-family: var(--mono-font);
@@ -903,28 +897,9 @@
     transition: width 220ms ease;
   }
 
-  /* 威胁雷达徽章 */
-  .threat-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .threat-badge {
-    font-size: 12px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 3px;
-    background: rgba(251, 113, 133, 0.14);
-    border: 1px solid rgba(251, 113, 133, 0.40);
-    color: #fda4af;
-  }
-  .threat-badge.fly { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #7dd3fc; }
-  .threat-badge.boss { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
-
   .deck-sidebar {
     grid-area: sidebar;
-    background: rgba(11, 14, 20, 0.94);
+    background: #0a1119;
     backdrop-filter: blur(12px);
     display: flex;
     flex-direction: column;
@@ -932,40 +907,20 @@
     padding: 12px 14px 10px;
     gap: 10px;
   }
-  .deck-side-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--cyan);
-    letter-spacing: 1px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border-dim);
-  }
-  .deck-rec {
-    display: inline-flex; align-items: center; gap: 5px;
-    color: var(--red); font-size: 12px; letter-spacing: 1.2px;
-  }
-  .deck-rec i {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--red); display: inline-block;
-    animation: deckPulse 1.2s ease-in-out infinite;
-  }
-
   .deck-decision-box {
-    background: rgba(20, 26, 36, 0.72);
-    border: 1px solid rgba(56, 189, 248, 0.22);
-    padding: 10px 12px;
+    background: #111c27;
+    border: 1px solid #253748;
+    padding: 13px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 9px;
+    border-radius: 7px;
   }
   .deck-label-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12px;
+    font-size: 14px;
     letter-spacing: 0.6px;
     color: var(--text-dim);
     font-weight: 700;
@@ -996,54 +951,18 @@
     margin-top: 2px;
   }
 
-  .deck-board-box {
-    background: rgba(20, 26, 36, 0.55);
-    border: 1px solid var(--border-dim);
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  .poll-main { margin: 8px 0; }
+  #dk-leader { font-size:25px; font-weight:800; color:#ffd082; }
+  #dk-poll-summary { display:none; }
+  body.deck #dk-poll-summary { display:flex; }
+  body.deck .primary-poll {
+    padding:12px; background:linear-gradient(105deg,#29241f,#171e25 85%);
+    border:1px solid #544333; border-radius:7px;
   }
-  .deck-bonds {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 5px;
-  }
-  .deck-bond-chip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 9px;
-    border-radius: 4px;
-    background: rgba(15, 20, 28, 0.85);
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    font-size: 13px;
-    gap: 6px;
-  }
-  .deck-bond-chip.active {
-    border-color: rgba(34, 211, 238, 0.45);
-    background: rgba(34, 211, 238, 0.10);
-  }
-  .deck-bond-chip.primary {
-    border-color: rgba(245, 158, 11, 0.70);
-    background: rgba(245, 158, 11, 0.14);
-  }
-  .deck-bond-name {
-    font-weight: 700;
-    color: var(--text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .deck-bond-val {
-    font-family: var(--mono-font);
-    font-weight: 800;
-    font-size: 13px;
-    color: var(--cyan);
-    flex-shrink: 0;
-  }
-  .deck-bond-chip.primary .deck-bond-val { color: #fcd34d; }
-
+  body.deck .primary-poll header { font-size:14px; color:#f9dfb3; }
+  body.deck .primary-poll span { font-size:13px; border-radius:3px; padding:4px 6px; }
+  body.deck .primary-poll b { color:#b9c4cf; }
+  body.deck .primary-poll .leading b { color:#ffd082; }
   .deck-stream-box {
     flex: 1;
     min-height: 0;
@@ -1057,78 +976,91 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 4px;
     font-family: var(--mono-font);
+    mask-image: linear-gradient(black calc(100% - 30px),transparent);
   }
   .deck-stream-row {
     display: grid;
     grid-template-columns: 3ch 4ch minmax(0, 1fr) 6ch;
     align-items: center;
     gap: 8px;
-    min-height: 44px;
-    font-size: 16px;
-    padding: 8px 7px;
+    min-height: 38px;
+    font-size: 14px;
+    padding: 6px;
     background: rgba(255, 255, 255, 0.03);
-    border-left: 2px solid rgba(34, 211, 238, 0.45);
+    border-left: 2px solid transparent;
+    flex-shrink: 0;
   }
   .deck-stream-row .rnd { color: var(--text-dim); font-weight: 700; }
   .deck-stream-row .gold { color: var(--amber); font-weight: 700; }
   .deck-stream-row .act {
-    color: var(--text); font-size: 20px; font-weight: 700;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .deck-stream-row .prob { color: var(--cyan); text-align: right; font-weight: 700; }
-
-  .deck-prompt {
-    padding-top: 6px;
-    border-top: 1px solid var(--border-dim);
-    font-size: 13px;
-    color: var(--text-dim);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .deck-music {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex: 1;
-  }
-  .deck-music-icon {
-    color: #fb7185;
-    font-weight: 800;
-    flex-shrink: 0;
-  }
-  .deck-music-track {
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: var(--text);
-    font-weight: 600;
   }
-  .deck-music-track.idle {
-    color: var(--text-muted);
-    font-weight: 400;
+  .deck-stream-row .prob {
+    color: var(--cyan);
+    text-align: right;
+    font-weight: 700;
+    font-size: 13px;
   }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  .primary-poll {
+    padding: 9px 11px;
+    background: rgba(11, 19, 29, .93);
+    border-left: 2px solid var(--cyan);
+    font-size: 12px;
+  }
+  .primary-poll header, .primary-poll span {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .primary-poll header { color: var(--cyan); margin-bottom: 6px; }
+  #primary-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .primary-poll span { padding: 3px 6px; background: #ffffff0a; }
+  .primary-poll b { color: var(--cyan); }
+  .primary-poll .leading { background: var(--amber-soft); color: #fde68a; }
+  .primary-poll .leading b { color: inherit; }
+  body.bar .primary-poll { grid-column: 1 / -1; grid-row: 3; }
+  body.overlay .primary-poll {
+    position: fixed; right: 12px; top: 12%; width: 322px; z-index: 10;
+  }
+  .deck-author { font-size:14px; font-weight:500; margin-left:5px; }
+  .deck-stream-row:first-child { border-color:var(--cyan); background:#132e35; }
+  .deck-sidebar .cand.top1 .cand-label { color:var(--text); font-weight:700; }
+  .deck-sidebar .deck-cands:not(:has(.cand:not([hidden]))) { display:none; }
+  .deck-kpi + .deck-kpi { border-left:1px solid #263748; }
+  @media (min-height: 920px) {
+    .deck-metric span, .deck-bot-head, .deck-kpi span, .deck-label-row,
+    body.deck .primary-poll header { font-size: 16px; }
+    .deck-stream-row { min-height: 43px; font-size: 16px; }
+    .deck-stream-row .act { font-size: 18px; }
+    .deck-stream-row .prob, body.deck .primary-poll span, .deck-sidebar .cand-label,
+    .deck-sidebar .cand-prob { font-size: 15px; }
+    .deck-sidebar .cand { height: 32px; }
+    body.deck .primary-poll span { padding: 6px; }
+    #dk-leader { font-size: 29px; }
+  }
+  @media (max-height: 820px) {
+    .deck-bot-card { padding:6px 10px; gap:3px; }
+    .deck-decision-box { padding:9px; gap:5px; }
+    .deck-sidebar { gap:8px; }
   }
 </style>
 
 <div class="deck-shell">
   <header class="deck-topbar">
     <div class="deck-brand">
-      <span><strong>ArkHarness@Harcochen</strong></span>
+      <span><strong>ArkHarness</strong> <span class="deck-author">@Harcochen</span></span>
     </div>
     <div class="deck-metrics">
       <div class="deck-metric"><span>主盟约</span><b id="dk-plan" class="cyan">—</b></div>
-      <div class="deck-metric"><span>回合</span><b id="dk-round" class="cyan">R—</b></div>
-      <div class="deck-metric"><span>生命</span><b id="dk-hp">—</b></div>
-      <div class="deck-metric"><span>资金</span><b id="dk-gold" class="amber">—</b></div>
-      <div class="deck-metric"><span>商店</span><b id="dk-shop">LV —</b></div>
       <div class="deck-metric"><span>运行时长</span><b id="dk-uptime">00:00:00</b></div>
       <div class="deck-metric"><span>时间</span><b id="dk-clock">--:--:--</b></div>
     </div>
@@ -1145,56 +1077,36 @@
       <div class="deck-music-main">
         <div class="deck-music-badge">♪</div>
         <div class="deck-music-meta">
-          <div id="dk-music-title" class="deck-music-title idle">—</div>
+          <div id="dk-music-title" class="deck-music-title idle">暂无播放</div>
           <div id="dk-music-artist" class="deck-music-artist"></div>
         </div>
       </div>
     </div>
 
-    <div class="deck-bot-card">
-      <div class="deck-health-head">
-        <span>生命走势</span>
-        <div class="deck-health-reading">
-          <b id="dk-health-value" class="deck-health-value">—</b>
-          <span id="dk-health-delta" class="deck-health-delta" hidden></span>
-        </div>
-      </div>
-      <span id="dk-health-empty" class="deck-health-empty">等待生命数据</span>
-      <svg id="dk-health-plot" class="deck-health-plot" viewBox="0 0 260 32" preserveAspectRatio="none" aria-hidden="true" hidden>
-        <line x1="0" y1="28" x2="260" y2="28" stroke="rgba(148,163,184,0.25)" stroke-dasharray="3 3" />
-        <polygon id="dk-health-area" points="" fill="rgba(34,211,238,0.13)" />
-        <polyline id="dk-health-line" points="" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
-        <circle id="dk-health-dot" cx="0" cy="0" r="2.5" fill="#22d3ee" />
-      </svg>
-      <div id="dk-health-rounds" class="deck-health-rounds" hidden>
-        <span id="dk-health-first"></span>
-        <span id="dk-health-last"></span>
-      </div>
-    </div>
+    <section class="deck-bot-card forecast" id="dk-forecast">
+      <div class="deck-bot-head"><span>预测扣血</span></div>
+      <b id="dk-loss">—</b>
+      <div class="loss-track" aria-hidden="true"><i id="dk-safe"></i><em id="dk-risk"></em></div>
+    </section>
 
     <div class="deck-bot-card">
       <div class="deck-bot-head">
-        <span></span>
+        <span>今日战绩</span>
         <span id="dk-bot-bounty" style="color:var(--cyan)"></span>
       </div>
       <div class="deck-bot-kpis">
         <div class="deck-kpi"><span>胜场</span><b id="dk-bot-wins" style="color:var(--cyan)">0</b></div>
         <div class="deck-kpi"><span>负场</span><b id="dk-bot-losses">0</b></div>
         <div class="deck-kpi"><span>连胜</span><b id="dk-bot-streak" style="color:var(--amber)">0</b></div>
-        <div class="deck-kpi"><span>总 D</span><b id="dk-bot-totald">0</b></div>
+        <div class="deck-kpi"><span>胜率</span><b id="dk-rate">—</b></div>
       </div>
     </div>
   </footer>
 
   <aside class="deck-sidebar">
-    <div class="deck-side-head">
-      <span>PRTS</span>
-      <span class="deck-rec"><i></i>REC</span>
-    </div>
-
     <section class="deck-decision-box">
       <div class="deck-label-row">
-        <span></span>
+        <span>当前决策</span>
         <span id="dk-winprob">预测胜率 —</span>
       </div>
       <div id="dk-action" class="deck-action-main">—</div>
@@ -1206,32 +1118,16 @@
         <div class="pk-bar"><div id="dk-pk-fill" class="pk-fill"></div></div>
       </div>
       <div id="dk-cands" class="deck-cands"></div>
-      <div id="dk-threats" class="threat-row"></div>
-    </section>
-
-    <section class="deck-board-box">
-      <div class="deck-label-row">
-        <span></span>
-        <span id="dk-deploy-count"></span>
-      </div>
-      <div id="dk-bonds" class="deck-bonds"></div>
     </section>
 
     <section class="deck-stream-box">
       <div class="deck-label-row">
-        <span></span>
-        <span id="dk-record">0W-0L</span>
+        <span>操作记录</span>
+        <span id="dk-refreshes">本局刷新 0</span>
       </div>
       <div id="dk-stream" class="deck-stream-list"></div>
     </section>
 
-    <footer class="deck-prompt">
-      <div class="deck-music">
-        <span class="deck-music-icon">♪</span>
-        <span id="dk-music" class="deck-music-track idle"></span>
-      </div>
-      <span id="dk-refreshes" style="flex-shrink:0">D: 0</span>
-    </footer>
   </aside>
 </div>
 
@@ -1267,6 +1163,11 @@
     </div>
   </header>
 
+  <section id="primary-poll" class="primary-poll" hidden>
+    <header><strong>下一局主盟约</strong></header>
+    <div class="poll-main" id="dk-poll-summary"><strong id="dk-leader"></strong></div>
+    <div id="primary-options"></div>
+  </section>
   <section id="decision" class="decision">
     <div class="sec-bar">
       <span id="sec-title" class="sec-title">PRTS // 策略概率</span>
@@ -1306,7 +1207,7 @@
 
   <footer id="stats" class="stats">
     <div id="cell-streak" class="stat-cell"><span>连 D</span><b id="streak">0</b></div>
-    <div class="stat-cell"><span>总 D</span><b id="total">0</b></div>
+    <div class="stat-cell"><span>总刷新</span><b id="total">0</b></div>
     <div class="stat-cell"><span>锁血</span><b id="low-rounds">0</b></div>
   </footer>
 </div>
@@ -1332,6 +1233,27 @@
   const el = id => document.getElementById(id);
   const text = (id, value) => { el(id).textContent = value; };
   const hud = el("hud");
+  const poll = el("primary-poll");
+  if (layoutMode === "deck") document.querySelector(".deck-stream-box").before(poll);
+  if (layoutMode === "overlay") document.body.append(poll);
+  let previousPoll = "";
+  function renderPrimary(options) {
+    const snapshot = JSON.stringify(options);
+    if (snapshot === previousPoll) return;
+    previousPoll = snapshot;
+    poll.hidden = !options.length;
+    const best = Math.max(0, ...options.map(o => o.count));
+    const leaders = options.filter(o => best && o.count === best);
+    text("dk-leader", leaders[0]?.name ?? "等待投票");
+    el("primary-options").replaceChildren(...options.map(({name, count}) => {
+      const cell = document.createElement("span");
+      if (count && count === best) cell.className = "leading";
+      const value = document.createElement("b");
+      value.textContent = count;
+      cell.append(name, value);
+      return cell;
+    }));
+  }
 
   const quipPool = {
     TILT_REFRESH: [
@@ -1666,9 +1588,16 @@
     return false;
   }
 
+  function primaryLabel(plan, fallback) {
+    if (!plan.primaryBondName) return fallback;
+    return plan.layers == null ? plan.primaryBondName : `${plan.primaryBondName} · ${plan.layers}层`;
+  }
+
   function render(event) {
+    if (event.nextPrimary) renderPrimary(event.nextPrimary);
+    if (event.type === "primary_poll") return;
     updateStats(event.stats);
-    if (event.type === "stats") {
+    if (event.type === "stats" || event.type === "forecast") {
       deckRender(event);
       return;
     }
@@ -1719,9 +1648,7 @@
       game.shopLevel == null ? "" : `Lv.${game.shopLevel}`,
     ].filter(Boolean).join(" · "));
 
-    text("plan", plan.primaryBondName
-      ? `${plan.primaryBondName} · ${plan.layers ?? "—"}层`
-      : "未锁定主盟约");
+    text("plan", primaryLabel(plan, "未锁定主盟约"));
 
     hud.classList.toggle("attention", tags.includes("CLOSE_CALL") || tags.includes("TILT_REFRESH"));
     hud.classList.toggle("danger", tags.includes("LOW_HP"));
@@ -1736,6 +1663,7 @@
       const entry = topK[i];
       node.hidden = !entry;
       if (!entry) return;
+      node.classList.toggle("top1", Boolean(entry.chosen));
       node.querySelector(".cand-label").textContent = entry.label;
       node.querySelector(".cand-prob").textContent = percent(entry.prob);
       setBar(node.querySelector(".cand-fill"), entry.prob);
@@ -1782,28 +1710,18 @@
       const data = await res.json();
       const titleEl = el("dk-music-title");
       const artistEl = el("dk-music-artist");
-      const stateEl = el("dk-music-state");
-      const sideNode = el("dk-music");
       if (data && data.title) {
         if (titleEl) {
           titleEl.textContent = data.title;
           titleEl.classList.remove("idle");
         }
         if (artistEl) artistEl.textContent = data.artist || "";
-        if (sideNode) {
-          sideNode.textContent = data.artist ? `${data.title} - ${data.artist}` : data.title;
-          sideNode.classList.remove("idle");
-        }
       } else {
         if (titleEl) {
-          titleEl.textContent = "—";
+          titleEl.textContent = "暂无播放";
           titleEl.classList.add("idle");
         }
         if (artistEl) artistEl.textContent = "";
-        if (sideNode) {
-          sideNode.textContent = "";
-          sideNode.classList.add("idle");
-        }
       }
     } catch (_) {}
   }
@@ -1868,53 +1786,36 @@
     host.innerHTML = parts.join("");
   }
 
-  function renderDeckBonds(bonds = [], deployedCount = 0) {
-    const host = el("dk-bonds");
-    if (!host) return;
-    text("dk-deploy-count", deployedCount ? `${deployedCount} 已部署` : "");
-    host.innerHTML = bonds.map(b => {
-      const cls = b.primary ? "primary" : (b.tier > 0 ? "active" : "");
-      const val = b.layers ? `${b.layers}层` : `${b.count}人`;
-      return `<div class="deck-bond-chip ${cls}"><span class="deck-bond-name">${b.name}</span><span class="deck-bond-val">${val}</span></div>`;
-    }).join("");
-  }
-
   function deckRender(event) {
     if (!activeDeck) return;
     const stats = event.stats || {};
     const sess = stats.session || {};
-    text("dk-record", `${sess.wins ?? 0}W-${sess.losses ?? 0}L`);
     text("dk-bot-wins", String(sess.wins ?? 0));
     text("dk-bot-losses", String(sess.losses ?? 0));
     text("dk-bot-streak", String(sess.streak ?? 0));
-    text("dk-bot-totald", String(stats.totalRefreshes ?? 0));
-    text("dk-refreshes", `D: ${stats.totalRefreshes ?? 0}`);
-    renderDeckHealth(stats.hpHistory || []);
+    const matches = (sess.wins ?? 0) + (sess.losses ?? 0);
+    text("dk-rate", matches ? percent(sess.wins / matches) : "—");
+    text("dk-refreshes", `本局刷新 ${stats.totalRefreshes ?? 0}`);
+    renderForecast(stats, event.game?.round ?? event.round);
 
     if (event.type === "phase_change") {
-      const isBattle = event.phase === "battle";
-      if (event.round) text("dk-round", `R${event.round}`);
-      if (isBattle) {
-        text("dk-action", "战斗中…");
-        renderShopOverlay(null);
-      } else if (event.phase === "new_game") {
+      deckCands.forEach(node => node.hidden = true);
+      el("dk-pk").hidden = true;
+      renderShopOverlay(null);
+      text("dk-action", event.message || "等待决策");
+      if (event.phase === "new_game") {
+        text("dk-plan", "未锁定");
+        text("dk-winprob", "预测胜率 —");
+        text("dk-bot-bounty", "");
         deckStream.length = 0;
-        el("dk-stream").innerHTML = "";
-        renderDeckBonds([], 0);
-        renderShopOverlay(null);
-        text("dk-action", "—");
+        el("dk-stream").replaceChildren();
       }
       return;
     }
 
     if (event.type !== "decision") return;
-    const { game = {}, plan = {}, board = [], bonds = [], topK = [], shopProbs = null, threats = {}, bounty = {}, selectedLabel } = event;
-    text("dk-round", `R${game.round ?? "?"}`);
-    text("dk-hp", game.hp ?? "—");
-    el("dk-hp").className = (game.hp != null && game.hp <= 5) ? "red" : "";
-    text("dk-gold", game.gold ?? "—");
-    text("dk-shop", game.shopLevel != null ? `LV ${game.shopLevel}` : "LV —");
-    text("dk-plan", plan.primaryBondName ? `${plan.primaryBondName} · ${plan.layers ?? 0}层` : "未锁定");
+    const { game = {}, plan = {}, topK = [], shopProbs = null, bounty = {}, selectedLabel } = event;
+    text("dk-plan", primaryLabel(plan, "未锁定"));
     text("dk-winprob", game.winProb != null ? `预测胜率 ${percent(game.winProb)}` : "预测胜率 —");
 
     const chosen = topK.find(x => x.chosen) || topK[0];
@@ -1930,22 +1831,16 @@
       el("dk-pk-fill").style.width = `${ratio.toFixed(1)}%`;
     }
 
-    const threatBadges = [];
-    if (threats.boss) threatBadges.push(`<span class="threat-badge boss">☠ BOSS ×${threats.boss}</span>`);
-    if (threats.elite) threatBadges.push(`<span class="threat-badge">★ 精英 ×${threats.elite}</span>`);
-    if (threats.fly) threatBadges.push(`<span class="threat-badge fly">✈ 空军 ×${threats.fly}</span>`);
-    el("dk-threats").innerHTML = threatBadges.join("");
-
     deckCands.forEach((node, i) => {
       const entry = topK[i];
       node.hidden = !entry;
       if (!entry) return;
+      node.classList.toggle("top1", Boolean(entry.chosen));
       node.querySelector(".cand-label").textContent = entry.label;
       node.querySelector(".cand-prob").textContent = percent(entry.prob);
       setBar(node.querySelector(".cand-fill"), entry.prob);
     });
 
-    renderDeckBonds(bonds, board.length);
     renderShopOverlay(shopProbs, game.shopLevel);
     text("dk-bot-bounty", bounty.active ? `${bounty.cardName || "悬赏"} ${percent(bounty.killChance)}` : "");
 
@@ -1966,42 +1861,18 @@
     `).join("");
   }
 
-  function renderDeckHealth(history) {
-    const latest = history.at(-1);
-    const previous = history.at(-2);
-    const value = el("dk-health-value");
-    const delta = el("dk-health-delta");
-    value.textContent = latest?.hp ?? "—";
-    value.classList.toggle("low", Boolean(latest && latest.hp <= 5));
-    delta.hidden = !previous;
-    el("dk-health-empty").hidden = Boolean(latest);
-    el("dk-health-plot").toggleAttribute("hidden", !latest);
-    el("dk-health-rounds").hidden = !latest;
-    if (!latest) return;
-
-    if (previous) {
-      const change = latest.hp - previous.hp;
-      const difference = change > 0 ? `+${change}` : String(change);
-      delta.textContent = change === 0 ? `与 R${previous.round} 持平` : `较 R${previous.round} ${difference}`;
-      delta.classList.toggle("loss", change < 0);
-    }
-
-    const firstRound = history[0].round;
-    const span = latest.round - firstRound;
-    const maxHp = Math.max(20, ...history.map(point => point.hp));
-    const baseline = 28;
-    const points = history.map(point => [
-      span ? 6 + ((point.round - firstRound) / span) * 248 : 254,
-      baseline - (Math.max(0, point.hp) / maxHp) * 24,
-    ]);
-    const line = points.map(point => point.join(",")).join(" ");
-    const [x, y] = points.at(-1);
-    el("dk-health-line").setAttribute("points", line);
-    el("dk-health-area").setAttribute("points", `${points[0][0]},${baseline} ${line} ${x},${baseline}`);
-    el("dk-health-dot").setAttribute("cx", x);
-    el("dk-health-dot").setAttribute("cy", y);
-    text("dk-health-first", span ? `R${firstRound}` : "");
-    text("dk-health-last", `R${latest.round}`);
+  function renderForecast(stats, round) {
+    const f = stats.forecast;
+    const known = Number.isFinite(f?.loss) && (round == null || round === f.round);
+    const hp = known ? f.hp : null;
+    const loss = known ? Math.abs(f.loss) : 0;
+    const fraction = hp > 0 ? Math.min(1, loss / hp) : 0;
+    const box = el("dk-forecast");
+    box.classList.toggle("loss", loss > 0);
+    box.classList.toggle("danger", fraction === 1);
+    text("dk-loss", known ? String(loss) : "—");
+    el("dk-safe").style.width = (hp > 0 ? (1-fraction)*100 : 0) + "%";
+    el("dk-risk").style.width = fraction*100 + "%";
   }
 
   let delay = 250;
@@ -2016,6 +1887,7 @@
       catch (error) { console.error("HUD event", error); }
     };
     ws.onclose = () => {
+      renderPrimary([]);
       el("decision").classList.add("dimmed");
       text("phase", "连接中断 · 重连中");
       setTimeout(connect, delay);

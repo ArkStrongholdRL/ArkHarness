@@ -74,6 +74,36 @@
   "Multi.SearchStart": {
     "recognition": "OCR", "roi": [1006, 613, 263, 88], "expected": "^开始搜寻$"
   },
+  "Multi.ResultHome": {
+    "recognition": "OCR", "roi": [854, 641, 124, 57], "expected": "^返回主页$"
+  },
+  "Multi.Interrupted": {
+    "recognition": "And", "all_of": [
+      {"recognition": "OCR", "roi": [18, 650, 201, 66], "expected": "^模拟中断$"},
+      "Multi.ResultHome"
+    ]
+  },
+  "Multi.Completed": {
+    "recognition": "And", "all_of": [
+      {"recognition": "OCR", "roi": [18, 650, 201, 66], "expected": "^模拟完成$"},
+      "Multi.ResultHome"
+    ]
+  },
+  "Multi.PassedRounds": {
+    "recognition": "OCR", "roi": [267, 646, 101, 66], "only_rec": true,
+    "expected": "^[0-9]+$", "model": "digits"
+  },
+  "Multi.Spectating": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "ColorMatch", "roi": [482, 598, 105, 36], "method": 40,
+       "lower": [70, 130, 105], "upper": [98, 255, 255], "count": 2900},
+      {"recognition": "ColorMatch", "roi": [727, 598, 70, 36], "method": 40,
+       "lower": [70, 130, 105], "upper": [98, 255, 255], "count": 2000}
+    ],
+    "next": ["ArkMatchEnded", "ArkDisconnected", "ArkRestAfterBattle"],
+    "timeout": 1800000, "rate_limit": 1500, "post_delay": 0
+  },
   "Multi.WaitStrategy": {
     "next": ["Multi.StrategyTurn", "Lifecycle.Squad", "Screen.PrepHud", "Multi.OpeningExited"],
     "timeout": 90000, "rate_limit": 650
@@ -87,7 +117,11 @@
     "any_of": ["Lifecycle.MultiEntrance", "Lifecycle.PrivateRoom", "Result.EndPanel", "Recovery.Notice"]
   },
   "Multi.StrategyTurn": {
-    "recognition": "And", "all_of": ["Lifecycle.Strategy", "Multi.ChooseStrategy"]
+    "recognition": "And", "all_of": ["Lifecycle.Strategy", "Multi.ChooseStrategy", "Multi.StrategyGridVisible"]
+  },
+  "Multi.StrategyGridVisible": {
+    "recognition": "ColorMatch", "roi": [1218, 96, 3, 605], "method": 40,
+    "lower": [0, 0, 135], "upper": [180, 60, 255], "count": 105
   },
   "Multi.ChooseStrategy": {
     "recognition": "OCR", "roi": [927, 14, 175, 48], "expected": "^请选择策略$"

@@ -1,113 +1,45 @@
-![ArkHarness 封面：卫戍协议强化学习](public/hero.png)
+<a href="guide/README.md"><img src="public/hero.png" alt="ArkHarness · 明日方舟卫戍协议" width="100%"></a>
 
-![Windows](https://img.shields.io/badge/platform-Windows-0078D4)
-![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![MaaFramework](https://img.shields.io/badge/powered%20by-MaaFramework-5865F2)
+<p align="center">
+  <a href="guide/README.md#下载说明"><img src="public/install.svg" alt="下载说明" height="42"></a>
+  <a href="guide/README.md#首次准备"><img src="public/models.svg" alt="使用指南" height="42"></a>
+  <a href="guide/README.md#llm-接入"><img src="public/guides.svg" alt="LLM 接入" height="42"></a>
+  <a href="https://github.com/ArkStrongholdRL/ArkHarness/issues"><img src="public/issues.svg" alt="问题反馈" height="42"></a>
+</p>
 
-明日方舟「卫戍协议」规程Harness。Windows + MuMu + MaaFramework。
+<p align="center">
+  <strong>ArkHarness · 《明日方舟》「卫戍协议」AI 自动化框架</strong>
+</p>
 
-还不算非常完整，目前只按照自己的需求完善了模板，接入其他模型可以修改调用点`live.py`
-## 首次准备
+- **多人联合模拟** 单人、联合模拟都支持！
+- **自动决策**　内置强化学习模型，根据商店、手牌和棋盘决定买谁、何时刷新或升级。亦可使用MCP协议供大模型接入！
+- **插件化架构**　自己训练了模型？只需写好适配器即可直接接入，无需重复造轮子！
 
-需要 MuMu、ADB、Node.js、uv。在 [config.yaml](config.yaml) 中填写本机的 `paths` 和 `device`。相对路径以项目根目录为基准。ADB 地址也在 `device.address` 中设置。
+<img src="public/start.svg" alt="01 快速启动" width="100%">
 
-```powershell
-uv venv --python 3.12
-uv pip install -r requirements-screen.txt
-uv pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-$run = '.\.venv\Scripts\python.exe'
-& $run -X utf8 -m harness.catalog
-```
 
-把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`。已有匹配的 `data/catalog.json` 可跳过导出。
+<img src="public/multi.svg" alt="02 联合模拟" width="100%">
 
-实机动作失败后会重新识别当前界面，再从该界面继续。程序按需重读受影响的手牌、装备架和战场。重连后会重读三个区域，也可以用 `live.rescan_holdings: true` 在启动时请求全盘扫描。
+将 `live.multi` 设为 `true`，手动创建或加入私人房。房主和队员都用上面的 `--new` 命令，启动顺序如下。
 
-放好 OCR 文件后生成数字专用识别资源。更新原始 OCR 模型后重新运行这一步。
+1. **房主** 直接启动脚本，自动等全体准备就绪
+2. **队员** 进房后直接运行脚本，等待房主开局
 
-```powershell
-uv run --with onnx python tools/build_digit_ocr.py
-```
+![联合模拟准备阶段](public/multiplayer.png)
 
-## 启动
+<img src="public/adapters.svg" alt="03 扩展开发" width="100%">
 
-运行 V3_1_1 规程 20 时，在 `live.policy` 填写与 V3_1_1 匹配的上层权重，在 `paths.newsim_engine` 填写对应的引擎目录，再运行 `python -m harness.catalog` 导出目录。导出时会校验两个训练词表哈希，实机识别和 Node 侧车也从该引擎读取 V3_1_1 数据。
+想改变 AI 的下棋策略，可以接入新的决策模型。想记录下每回合的选择，也可以写一个插件，订阅核心发出的决策和结算事件。
 
-默认以 `auto` 模式运行。
+![ArkHarness 架构图](public/architecture.svg)
 
-```powershell
-& ./.venv/Scripts/python.exe -B -m harness.live
-```
+- **开发插件**　在入口用 `events.subscribe` 注册订阅者，按需监听决策（`decision`）、阶段变化（`phase`）或结算（`match_result`）等信息。示例的[首领录像插件](harness/plugins/recording.py)展示了如何根据对局事件开始和结束录像。
+- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，将模型输出翻译成游戏指令。可参考已有的两个适配器的实现。
+- **接入大模型**　提供 [MCP 适配器](harness/adapters/mcp.py)。配合[RAG](tools/guide_rag/README.md)，为大模型提供手把手攻略教学！
 
-从卫戍协议入口开新局时，加 `--new`。只检查设备和模型时，在 `config.yaml` 中设 `live.mode: observe`、`live.probe: true`。装备决策日志包含两段动作的编号、物品 UID、目标 UID 和执行回执。
+---
 
-在 `config.yaml` 设 `live.entrance_only: true`，运行 `python -m harness.live` 即可打开游戏并停在卫戍协议入口。`live.multi: false` 选「个人模拟」，`live.multi: true` 选「联合模拟」。
+欢迎[提交问题](https://github.com/ArkStrongholdRL/ArkHarness/issues)或贡献代码。
 
-联合模拟的非房主设置 `live.multi: true`，手动加入私人房后用 `python -m harness.live --new` 启动。Harness 会点就绪，等房主启动后从简报继续。已经点过就绪也能从房间等待。
-
-5647 维观测使用检查点定义的块布局。v8、装备和目标列按训练版 `spec.mjs` 与 `upper_equip.mjs` 计算。技能周期优先读 ScreenState 的实际技能索引，缺失时用目录默认值。招募特征按可见目录、调度等级和本局禁用盟约计算。决策日志记录 `trainingLegalActionIds` 和 `executableActionIds`，推理在两者交集内选动作。执行只放行可见装备架和有空装备栏的目标。
-
-当前实机读取使用目录里的默认技能装配。`normal_layout: true` 时，V3_1_1 普通回合使用引擎战斗预演。新版第 5–6 轮的敌人强度按 `game06` 和 `game07` 的实机开战阵型暂定校准，适用于预演。日志记录模拟漏怪、阵亡和校准来源。实机掉血以读屏为准。
-
-启用 `live.overrides` 时，已有的经营规则会生效。评估模型自身的动作时可设 `live.overrides: false`。续跑旧局时，把 `live.policy` 设为 `null` 可沿用存档记录的权重。
-
-MuMu 设为 1280×720，进入「卫戍协议」入口。
-
-先用 `config.yaml` 中填写的 ADB 路径和地址建立连接。例如：
-
-```powershell
-& 'D:\ADB\platform-tools\adb.exe' connect 127.0.0.1:16384
-```
-
-在 `config.yaml` 的 `live` 段设置运行参数，启动方式由命令行指定。
-
-```powershell
-$run = '.\.venv\Scripts\python.exe'
-& $run -X utf8 -m harness.live --resume
-```
-
-| 用途 | 启动参数 | `live` 设置 |
-| --- | --- | --- |
-| 检查连接和模型 | 无参数，读取当前画面 | `mode: observe`、`probe: true` |
-| 自动开新局 | `--new` | `mode: auto`、`probe: false` |
-| 自动续跑 | `--resume` | `mode: auto`、`probe: false` |
-| 返回入口再开新局 | `--new` | `mode: auto`、`restart: true` |
-| 循环挂卫戍协议 | `--new` | `mode: auto`、`loop: true` |
-
-`live.loop: true` 会在每次结算后继续开局。中途接管已保存对局时使用 `--resume`。按 `Ctrl+C` 停止。
-
-`paths.models` 指定新局候补权重的目录。`live.policy` 为空时，续档沿用存档模型，新局优先从该目录加载 `P14-model-81M.pt`，缺少时使用 `paths.fallback_policy`。只读探测会报告商店模板数量、屏幕目录和侧车预演能力。日志位于 `logs/live/`。
-
-实机以 `mode: auto` 运行且启用 `normal_layout: true` 时，普通回合使用校准格位和战斗预演选阵。提案和回退原因记录在 `logs/live/<game>/decisions.jsonl` 的 `normal layout` 条目里。如果提案无法执行且备用阵型违反地图规则，程序会在点击准备就绪前停止。
-
-实验性的零预演直出需要另外准备 V3_1_1 引擎、匹配权重和 `rollout.mjs` 及其依赖。引擎须导出 `xPlaceProblemForTraining` 和 `normalTrainingPlacement`。用 `ARK_DIRECT_ROLLOUT_MODEL` 指定权重绝对路径，用 `ARK_DIRECT_ROLLOUT_MODULE` 指定模块路径。Sidecar 在启动时校验模型哈希和引擎版本，实验档仅用于普通回合。
-
-将 `live.save_battle_layout` 设为 `true` 后，每回合点击准备就绪前会把跟踪器里的最终站位、朝向和装备写到同一日志的 `starting battle` 条目，字段名为 `battleLayout`。
-
-离线模拟读取 `sim` 段。商店模板采集读取 `live` 段，使用 `mode: auto`、`overrides: true` 和 `probe: false`。
-
-V3_1_1 的商店按角色身份复用旧头像，识别结果返回新版目录 ID。新采集保存在 `resource/image/portrait/newsim/`。覆盖报告 `debug/shop-portrait-audit.json` 按当前目录列出缺失的名称和 ID。
-
-```powershell
-& $run -X utf8 -m harness.sim
-& $run -X utf8 -m tools.collect_shop_portraits
-```
-
-离线评测的 Node 入口和首领回放脚本位于 `test/`。首领回放可用 `node test/replay_boss.mjs logs/live/game12 14` 启动。
-
-回放 NEWSIM 对局时，将 `ARK_ENGINE` 指向 `paths.newsim_engine` 并设置 `ARK_ENGINE_VERSION=act3autochess@V3_1_1`。规程 20 第 14 回合 `boss_11` 的重放按 `game08` 校准共享血池，输出会标明倍率和结束时的首领剩余血量。
-
-## OBS 直播 HUD
-
-在项目根目录安装 HUD 依赖。实战 HUD 由 `config.yaml` 的 `hud.enabled` 控制。设为 `true` 后照常启动 `harness.live`。
-
-```powershell
-uv pip install 'aiohttp>=3.12,<4'
-$run = '.\.venv\Scripts\python.exe'
-```
-
-在直播姬添加浏览器素材，或在 OBS 添加浏览器源。URL 填 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
-侧栏会显示模型的前三个合法动作及其概率、盟约层数、悬赏估计和本次运行中确认的刷新与锁血统计。
-
-离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。
+ArkHarness 采用 [GPL-3.0-only](LICENSE) 许可证。

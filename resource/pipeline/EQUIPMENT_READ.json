@@ -1,4 +1,8 @@
 {
+  "EquipChoice.ReadCommands": {"next": ["EquipChoice.Commands"], "timeout": 1500},
+  "EquipChoice.Commands": {
+    "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "commands"
+  },
   "EquipChoice.Start": {
     "next": ["EquipChoice.Pick"],
     "timeout": 4500
@@ -31,17 +35,6 @@
   },
   "EquipChoice.ReplaceConfirm": {
     "recognition": "OCR", "expected": "^确认销毁$"
-  },
-  "EquipChoice.Recover": {
-    "next": ["EquipChoice.CancelReplacement", "EquipChoice.NoReplacement"], "timeout": 3500
-  },
-  "EquipChoice.CancelReplacement": {
-    "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "cancel",
-    "action": "Click", "target": [1231, 189], "max_hit": 1,
-    "post_delay": 250, "timeout": 1800
-  },
-  "EquipChoice.NoReplacement": {
-    "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "noDialog"
   },
   "EquipmentRead.ScanBare": {"next": ["EquipmentRead.BareSlots"], "timeout": 650, "pre_delay": 0, "post_delay": 0},
   "EquipmentRead.BareSlots": {

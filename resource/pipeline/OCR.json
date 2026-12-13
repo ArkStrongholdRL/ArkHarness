@@ -11,6 +11,12 @@
     "lower": [15, 110, 160],
     "upper": [43, 255, 255]
   },
+  "OCR.RefreshPrice": {
+    "recognition": "ColorMatch",
+    "method": 40,
+    "lower": [[15, 110, 160], [0, 0, 165]],
+    "upper": [[43, 255, 255], [179, 70, 255]]
+  },
   "OCR.RedText": {
     "recognition": "ColorMatch",
     "method": 40,

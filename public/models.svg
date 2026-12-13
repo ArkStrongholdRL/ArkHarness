@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="162" height="46" viewBox="0 0 162 46">
+  <title>使用指南</title>
+  <rect x="22" y="5" width="139" height="36" rx="6" fill="#f5f1e6" stroke="#9caeaa"/>
+  <g stroke="#132c35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#26585c" d="M3 25 26 14l23 11v7L26 44 3 32Z"/>
+    <path fill="#173b45" d="M26 37 49 25v7L26 44Z"/>
+    <path fill="#70dfcb" d="M3 25 26 14l23 11-23 12Z"/>
+    <path fill="#fff4d9" d="M9 5Q18 3 26 8Q34 3 43 5V24Q34 22 26 28Q18 22 9 24Z"/><path d="M26 8V27M14 11l7 2M14 16l7 2M31 13l7-2M31 18l7-2" fill="none"/>
+  </g>
+  <text x="61" y="30" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-weight="bold" font-size="20" fill="#142b32">使用指南</text>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="162" height="46" viewBox="0 0 162 46">
+  <title>LLM 接入</title>
+  <rect x="22" y="5" width="139" height="36" rx="6" fill="#f5f1e6" stroke="#9caeaa"/>
+  <g stroke="#132c35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#26585c" d="M3 25 26 14l23 11v7L26 44 3 32Z"/>
+    <path fill="#173b45" d="M26 37 49 25v7L26 44Z"/>
+    <path fill="#70dfcb" d="M3 25 26 14l23 11-23 12Z"/>
+    <path fill="#ffbc59" d="M26 2Q28 14 40 16Q28 18 26 30Q24 18 12 16Q24 14 26 2Z"/><path fill="#fff4d9" d="M40 1L42 6L47 8L42 10L40 15L38 10L33 8L38 6Z"/>
+  </g>
+  <text x="61" y="30" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-weight="bold" font-size="20" fill="#142b32">LLM 接入</text>
+</svg>

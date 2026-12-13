@@ -1,5 +1,9 @@
 """Run the simulator until the ordinary shop template pool is covered and verified."""
 
+if __name__ == "__main__":
+    from harness.launch import parse_launch
+    launch = parse_launch(live=True)
+
 import json
 
 import numpy as np
@@ -78,7 +82,8 @@ class Collector(Live):
             print(f"Template coverage {self.present}/{len(self.pool)}", flush=True)
         return report
 
-    def prep(self):
+    def io_read(self):
+        super().io_read()
         present = len(self.pool) - len(self.missing_templates())
         if present == len(self.pool):
             report = self.report_coverage(verify=True)
@@ -86,32 +91,16 @@ class Collector(Live):
                 raise ValueError(f"MFW could not load templates {report['loadFailed']}")
             if report["loaded"] == len(self.pool):
                 print(f"MFW verified all {report['loaded']} shop templates", flush=True)
-                return True
+                self.facts["collected"] = True
         elif present != self.present:
             self.report_coverage()
-        return super().prep()
 
     def run(self, games):
-        """Continue across match ends. Allow one fresh re-observation per failed round."""
-        retried = None
-        while True:
-            status = super().run(None)
-            if status != 3:
-                if status != 0:
-                    self.report_coverage(verify=True)
-                return status
-            checkpoint = (self.state.game, self.state.round)
-            if checkpoint == retried or self.observe() not in {
-                "preparation", "battle", "settlement", "disconnect", "matchEnded",
-            }:
-                self.report_coverage(verify=True)
-                return status
-            retried = checkpoint
-            self.a.start = "current"
-            self._retries.clear()
-            self._shop_open = self._prep_chain = False
-            print(f"Collection recheck at game {checkpoint[0]} round {checkpoint[1]}", flush=True)
+        status = super().run(None)
+        if status:
+            self.report_coverage(verify=True)
+        return status
 
 
 if __name__ == "__main__":
-    main(Collector)
+    main(Collector, launch=launch)

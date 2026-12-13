@@ -1,0 +1,31 @@
+"""Composition root for optional subscribers. No device or decision backend is passed in."""
+import logging
+
+from ..config import settings
+
+LOG = logging.getLogger(__name__)
+
+
+def attach(events, log_dir, newsim, primary_routes=()):
+    if settings("recording").enabled:
+        try:
+            from ..screen.recording import start_clip
+            from .recording import BossClips
+            events.subscribe(BossClips(log_dir, start_clip), "phase", "boss_timing", "match_result",
+                             shutdown_timeout=50)
+        except Exception:
+            LOG.exception("Boss recording unavailable")
+    config = settings("hud")
+    if not config.enabled:
+        return None, None
+    try:
+        from .broadcast import Broadcast, CardVote
+        plugin = Broadcast(config, log_dir, newsim)
+        events.subscribe(plugin, "capabilities", "decision", "phase", "receipt", "match_result", "forecast")
+        if config.danmaku_primary and primary_routes:
+            from tools.obs_hud import PrimaryPoll
+            plugin.hud.primary = PrimaryPoll({key: plugin.catalog.bond(key)["name"] for key in primary_routes})
+        return CardVote(plugin.hud) if config.danmaku_control else None, plugin.hud.primary
+    except Exception:
+        LOG.exception("Broadcast unavailable")
+    return None, None

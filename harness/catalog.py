@@ -154,9 +154,9 @@ def load(path: Path = CATALOG) -> GameData:
 def main():
     import subprocess
 
-    from .config import require_config_only, settings
-
-    require_config_only()
+    from .launch import parse_launch
+    parse_launch()
+    from .config import settings
     paths = settings("paths")
     exporter = ["node", str(ROOT / "tools/export_catalog.mjs")]
     if paths.newsim_engine is not None:
