@@ -5,11 +5,12 @@ using System.Windows.Forms;
 
 class ArkHarness {
     [STAThread]
-    static int Main() {
+    static int Main(string[] args) {
+        bool smoke = args.Length == 1 && args[0] == "--smoke";
         string root = AppDomain.CurrentDomain.BaseDirectory;
         try {
             var start = new ProcessStartInfo(Path.Combine(root, "runtime", "pythonw.exe"),
-                "-B -X utf8 -m tools.launcher");
+                "-B -X utf8 -m tools.launcher" + (smoke ? " --smoke" : ""));
             start.UseShellExecute = false;
             start.WorkingDirectory = root;
             start.CreateNoWindow = true;
@@ -23,12 +24,12 @@ class ArkHarness {
                 child.WaitForExit();
                 if (child.ExitCode != 0) {
                     File.WriteAllText(Path.Combine(logs, "startup.log"), error);
-                    MessageBox.Show("启动失败，请检查 logs\\startup.log。", "ArkHarness");
+                    if (!smoke) MessageBox.Show("启动失败，请检查 logs\\startup.log。", "ArkHarness");
                 }
                 return child.ExitCode;
             }
         } catch (Exception e) {
-            MessageBox.Show(e.Message, "ArkHarness");
+            if (!smoke) MessageBox.Show(e.Message, "ArkHarness");
             return 1;
         }
     }

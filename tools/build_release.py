@@ -1,4 +1,4 @@
-"""Build the Windows application ZIP from a committed tree, without local settings."""
+"""Build the source ZIP from a committed tree, without local settings."""
 
 import argparse
 import hashlib
@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 FILES = [
     "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "README.md",
+    "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
     "public/hero.png", "public/*.svg", "models/README.md", "models/strong/README.md", "models/lifted/README.md",
     "models/r4/README.md", "guide/README.md", "public/multiplayer.png",
     "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json",
@@ -39,7 +40,7 @@ def main():
         parser.error(f"tag {args.tag} does not match pyproject.toml ({tag})")
 
     DIST.mkdir(exist_ok=True)
-    target = DIST / f"ArkHarness-{tag}-windows-x64.zip"
+    target = DIST / f"ArkHarness-{tag}-source.zip"
     pending = target.with_suffix(".zip.tmp")
     git("archive", "--format=zip", "--prefix=ArkHarness/", f"--output={pending}", commit, "--", *FILES)
     with zipfile.ZipFile(pending, "a") as bundle:

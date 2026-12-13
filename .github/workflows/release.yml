@@ -1,4 +1,4 @@
-name: Windows release
+name: Source release
 
 on:
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: ArkHarness-windows-x64
+          name: ArkHarness-source
           path: dist/*.zip*
           if-no-files-found: error
 
@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ArkHarness-windows-x64
+          name: ArkHarness-source
           path: dist
       - name: Create draft release
         env:

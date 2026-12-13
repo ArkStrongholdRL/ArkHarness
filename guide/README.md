@@ -21,7 +21,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 ### 2. 配置设备和模型
 
-默认读取项目根目录的 [config.yaml](../config.yaml)。仓库里的盘符、地址和路径是示例，按本机安装位置填写。
+默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
 
 | 设置 | 用途 |
 | --- | --- |
@@ -112,7 +112,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 如果想让大模型决定下一步操作，需要准备一个提供 `decide_action` 工具的 MCP 决策服务。使用内置本地模型时可以跳过这一节。
 
-在 [config.yaml](../config.yaml) 已有的 `live` 段中设置 `backend: mcp`，并将 `mcp_command` 填为启动本地 stdio 服务的命令。使用 HTTP JSON-RPC 服务时改填 `mcp_url`。然后按[启动](#启动)中的步骤开局。
+在 `config.yaml` 已有的 `live` 段中设置 `backend: mcp`，并将 `mcp_command` 填为启动本地 stdio 服务的命令。使用 HTTP JSON-RPC 服务时改填 `mcp_url`。然后按[启动](#启动)中的步骤开局。
 
 [适配器](../harness/adapters/mcp.py)会把对局状态和候选动作 `legalActions` 发给决策服务。服务可从中选一个动作，将它的 `id` 作为 `actionId` 返回。需要查阵容时，可给大模型客户端另接[攻略检索服务](../tools/guide_rag/README.md)，该服务只负责查询攻略。
 
@@ -135,6 +135,21 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 
 ## 开发与扩展
 
-依赖在 [pyproject.toml](../pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。`python tools/build_release.py` 从当前提交构建 Windows ZIP 和 SHA256 文件。推送与项目版本匹配的 `vX.Y.Z` 标签后，[发布工作流](../.github/workflows/release.yml) 会创建 GitHub Release 草稿。
+依赖在 [pyproject.toml](../pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。
+
+### Windows 便携包
+
+玩家下载文件名以 `-windows-x64-portable.zip` 结尾的压缩包即可。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+
+本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。先准备好两个模型、OCR、识别模板、游戏数据和两个引擎目录，再从仓库根目录执行
+
+```powershell
+uv sync --locked
+.\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --strong ..\ArkHarness-engine\hyouv-strong-v070
+```
+
+构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。它会在打包前和重新解压后分别检查启动器、两个模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。
+
+`python tools/build_release.py` 从已提交的源码生成 `-source.zip`。推送与项目版本匹配的 `vX.Y.Z` 标签后，[发布工作流](../.github/workflows/release.yml) 会创建包含源码包的 GitHub Release 草稿。公开发布前需另行上传同版本的便携包和对应的校验文件。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../resource/image/) · [MaaFW Pipeline](../resource/pipeline/)
