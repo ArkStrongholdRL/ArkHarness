@@ -736,11 +736,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
                 self.state.actions = actions
 
     def command_band(self):
-        from .screen.command import inspect_command
-        c = inspect_command(self.tasker, self.catalog_dir)
-        if not c.get("bandId"):
-            raise Stop("band not known and not readable from the command panel")
-        return c["bandId"]
+        from .screen.command import identify_commander
+        band = identify_commander(self.tasker, self.gd)
+        if not band:
+            raise Stop("No commander portrait matched on the preparation HUD")
+        return band
 
     def owned(self, i):
         """Owned row i in the encoder's order (hand 0-9, temp 10-14, board in reading order)."""

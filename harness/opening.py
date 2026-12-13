@@ -305,6 +305,9 @@ class LiveOpeningMixin:
                     elif buff["key"] == "single_special_choice_gloden_equip_chess":
                         self.state.tactic_upgrades["item"] = count
             else:
+                # The solo Pipeline receipt carries the slot and ID only.
+                # Use the full offer already read for this decision.
+                rec["card"] = card
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]
         self.log({**row, "decision": "tactic draft" if tactic else row["decision"], "result": rec})
