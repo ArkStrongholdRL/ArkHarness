@@ -4,8 +4,8 @@ if __name__ == "__main__":
     from .launch import parse_launch
     launch = parse_launch(live=True)
 
-from .actions import ACT, SHOP, TEMP, action_name
-from .execution import device_action
+from .core.actions import ACT, SHOP, TEMP, action_name
+from .core.execution import device_action
 from .live import NEWSIM_TRAINING_COMMANDERS, Live, main
 
 

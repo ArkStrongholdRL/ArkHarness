@@ -33,10 +33,10 @@ from .catalog import load
 from .config import CONFIG, settings
 from .encode.encoder import ACT, CARDS, FC, FK, PERSONAL, Ctx, Encoder
 from .encode.plan import Plan
-from .policy import CKPT, ENGINE, Policy
-from .rules import Rules
+from .adapters.policy import CKPT, ENGINE, Policy
+from .planning.rules import Rules
 from .sidecar import Sidecar
-from .track import Track, screen_snapshot
+from .core.track import Track, screen_snapshot
 
 ROOT = Path(__file__).resolve().parent.parent
 # fields the live screen cannot give; in 'info' mode they stay 0 (extend with whatever phase A cannot read)

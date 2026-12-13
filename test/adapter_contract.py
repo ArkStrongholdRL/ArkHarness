@@ -3,7 +3,7 @@ import json
 import sys
 from types import SimpleNamespace
 
-from harness.actions import ACT, Ctx
+from harness.core.actions import ACT, Ctx
 from harness.decision import create_decision_backend
 from harness.live import Rules, load
 
@@ -17,7 +17,7 @@ def main():
     if result.command != {"name": "freeze", "frozen": False}:
         raise ValueError(result)
     leaked = set(sys.modules).intersection({
-        "harness.encode.encoder", "harness.policy", "harness.adapters.strong", "harness.adapters.local"})
+        "harness.encode.encoder", "harness.adapters.policy", "harness.adapters.strong", "harness.adapters.local"})
     if leaked:
         raise ValueError(leaked)
 

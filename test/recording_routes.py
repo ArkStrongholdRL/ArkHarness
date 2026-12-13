@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from harness.events import Events
+from harness.core.events import Events
 from harness.plugins.recording import BossClips
 from harness.plugins import attach
 from types import SimpleNamespace

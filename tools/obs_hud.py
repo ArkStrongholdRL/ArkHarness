@@ -18,7 +18,7 @@ import time
 import zlib
 
 
-from harness.actions import ACT, owned
+from harness.core.actions import ACT, owned
 
 LOG = logging.getLogger(__name__)
 PORT = 8765

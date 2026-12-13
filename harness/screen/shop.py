@@ -8,7 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..execution import ShopLevelNotSent
+from ..core.execution import ShopLevelNotSent
 from .capture import add_session_args, session
 from .shop_audit import report_shop
 from .native import Frame, completed_data

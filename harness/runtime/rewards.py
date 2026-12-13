@@ -2,17 +2,17 @@
 
 from types import SimpleNamespace
 
-from .actions import TEMP
-from .execution import (EQUIPMENT_MUTATIONS, MIMIC_RECRUIT, PROJECTION_IMMEDIATE,
+from ..core.actions import TEMP
+from ..core.execution import (EQUIPMENT_MUTATIONS, MIMIC_RECRUIT, PROJECTION_IMMEDIATE,
                         PROJECTIONS, device_action, equipment_execution, mimic_recruitment)
-from .ledger import Stop, Unsupported
+from ..core.errors import Stop, Unsupported
 
 
 class LiveRewardMixin:
     """Equipment execution, reward resolution, mimicry recruit, and reconnect helpers for Live."""
 
     def apply_equipment(self, operation, board, rnd, *, screen_tasks=None):
-        from .screen.live_bridge import dispatch
+        from ..screen.live_bridge import dispatch
 
         item_uid, target_uid = operation["item"], operation["target"]
         source, target = self.track._loc_by_uid(item_uid), self.track._loc_by_uid(target_uid)
@@ -107,19 +107,19 @@ class LiveRewardMixin:
             e.receipt["promotionRound"] = due
 
     def io_equip_board(self):
-        from .screen.equip import equip_to_board
+        from ..screen.equip import equip_to_board
         e = self._equipment
         row, col = map(int, e.target["key"].split(","))
         e.receipt = equip_to_board(e.tasker, self.reader, e.board, e.slot, e.name, row, col,
                                    e.carrier, **e.options)
 
     def io_equip_hand(self):
-        from .screen.equip import equip_to_hand
+        from ..screen.equip import equip_to_hand
         e = self._equipment
         e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name, **e.options)
 
     def io_replace(self):
-        from .screen.equip_choice import choose_equipment_dialog
+        from ..screen.equip_choice import choose_equipment_dialog
         e = self._equipment
         choose_equipment_dialog(e.tasker, ("替换装备", "装备替换", "请选择要替换的装备"),
                                 {self.name(e.replace.id): e.replace.id}, e.options["expected_round"],
@@ -137,7 +137,7 @@ class LiveRewardMixin:
         self.save()
 
     def io_mimic_read(self):
-        from .screen.hand import read_hand
+        from ..screen.hand import read_hand
         pending = self.state.pending_mimic_recruit
         read = read_hand(self.tasker, self.reader, [pending["handSlot"]], skip_bare=True)
         piece = read["slots"][0]
@@ -156,7 +156,7 @@ class LiveRewardMixin:
                   "result": {"id": cid, "handSlot": pending.get("handSlot")}})
 
     def io_command_options(self):
-        from .screen.equip_choice import command_options
+        from ..screen.equip_choice import command_options
         self.options = command_options(self.tasker, self.catalog_dir, self.state.round)
 
     def io_command_decide(self):
@@ -168,7 +168,7 @@ class LiveRewardMixin:
         self.offer = self.options[self.command["slot"]]
 
     def io_command_submit(self):
-        from .screen.equip_choice import COMMAND_HEADINGS, choose_equipment_dialog
+        from ..screen.equip_choice import COMMAND_HEADINGS, choose_equipment_dialog
         pending = self.state.pending_equipment_reward
         with device_action(self.state, self.save, "command reward", ("temp",)):
             receipt = choose_equipment_dialog(self.tasker, COMMAND_HEADINGS,
@@ -179,14 +179,14 @@ class LiveRewardMixin:
         self.log({**self.row, "result": receipt})
 
     def io_reward_entry(self):
-        from .screen.shop import wait_shop_reward
+        from ..screen.shop import wait_shop_reward
         kind = self.facts["rewardKind"] or "chess"
         self.observed = wait_shop_reward(self.tasker, self.reader, self.observed, self.gd.mode, kind)
         if self.observed is None:
             raise Stop(f"No {kind} reward entry")
 
     def io_reward_decide(self):
-        from .screen.read import shop_reward_choices
+        from ..screen.read import shop_reward_choices
 
         st = self.model_state = self.screen_state(self.observed)
         shop = st["self"]["shop"]
@@ -202,7 +202,7 @@ class LiveRewardMixin:
         self.offer = shop["rewardOffer"]["slots"][index]
 
     def io_reward_submit(self, decision, consume_target):
-        from .screen.shop import pick_reward
+        from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
         rnd, reward_kind = self.state.round, self.facts["rewardKind"] or "chess"
         action, row, st = self.action, self.row, self.model_state

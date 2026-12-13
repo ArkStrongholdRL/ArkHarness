@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 
-WAVE_TABLES = Path(__file__).resolve().parents[1] / "data" / "wave_tables.json"
+WAVE_TABLES = Path(__file__).resolve().parents[2] / "data" / "wave_tables.json"
 
 
 def resolve_leader_names(gd, round_number, kinds, ambiguous, boss_id):

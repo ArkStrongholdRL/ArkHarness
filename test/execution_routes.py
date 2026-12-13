@@ -10,7 +10,7 @@ from harness.screen.capture import session
 from harness.screen.holdings import scan_holdings
 from harness.screen.layout import execute_model_move
 from harness.screen.native import OfflineController
-from harness.track import Piece, Track
+from harness.core.track import Piece, Track
 
 
 def offline():

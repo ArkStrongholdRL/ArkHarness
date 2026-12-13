@@ -5,7 +5,7 @@ pickBondGroup) for a solo seat. Only the solo case is derived here; a multiplaye
 disabled set from.
 """
 
-from .catalog import GameData
+from ..catalog import GameData
 
 HARMONY_BOND = "maniShip"
 DEPUTY_BOND = "deputShip"

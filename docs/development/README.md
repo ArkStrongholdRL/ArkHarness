@@ -1,5 +1,19 @@
 # 开发与离线验证
 
+## Harness 目录
+
+实机从 [live.py](../../harness/live.py) 启动。查找某次操作时，先在 [Pipeline](../../resource/pipeline/) 找到入口和分支，再按节点对应的指令查 `runtime/` 和 `screen/`。
+
+| 目录 | 职责 |
+| --- | --- |
+| [core](../../harness/core/) | 对局状态、持仓、观测推导、动作记录、存档和事件。共享定义放在这里，避免从实机流程导入。 |
+| [runtime](../../harness/runtime/) | 连接实机会话和 Pipeline，按开局、商店、奖励、账本、回合结束拆分处理函数。 |
+| [screen](../../harness/screen/) | MaaFW 截图、识别、坐标转换和设备指令绑定。界面分流与等待由 Pipeline 控制。 |
+| [planning](../../harness/planning/) | 布阵规划、候选排序和本地规则。实际拖动在 [screen/layout.py](../../harness/screen/layout.py)。 |
+| [adapters](../../harness/adapters/) 与 [encode](../../harness/encode/) | 各模型的观测和动作翻译、本地推理与特征编码。 |
+| [plugins](../../harness/plugins/) | 订阅核心事件的直播、录像插件。 |
+| [video](../../harness/video/) | 离线录像解析和标注页面。原有 `-m harness.video_actions` 和 `-m harness.video_briefing` 命令保留。 |
+
 ## 模型适配器与插件
 
 [适配器接口](../../harness/adapters/contract.py)把对局观测、动作指令和可选指标分开。观察模式的 `probe` 输出在 `adapter` 字段提供当前适配器声明。启动时 core 先注册插件，再通过 `capabilities` 事件发送同一份声明，插件从 `event.data()["manifest"]` 读取。

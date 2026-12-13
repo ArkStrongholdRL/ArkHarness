@@ -25,9 +25,10 @@ merges, pool stock, bond effects, random gifts (reported in `unpredicted`).
 
 from dataclasses import dataclass, field
 
-from .catalog import GameData
+from ..catalog import GameData
 from .actions import ACT, BOARD, HAND, SHOP, TEMP
 
+AREAS = ("hand", "temp", "board")
 TOKEN_MAX = 9
 
 

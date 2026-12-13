@@ -7,6 +7,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.modes import MODE_BY_LABEL
 from .names import match_name
 from .native import MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
@@ -17,13 +18,6 @@ GROUP_REGIONS = ([22, 130, 423, 447], [445, 130, 444, 447])
 # The briefing layout is fixed: page title, enemy leader name, core bond names. Reading just these beats a full-screen OCR.
 BRIEFING_TEXT_ROIS = ([400, 10, 320, 50], [915, 295, 345, 140], [15, 240, 875, 235])
 LOG = logging.getLogger(__name__)
-
-MULTI_MODES = {
-    "标准模拟": "mode_multi_funny",
-    "险境模拟": "mode_multi_normal",
-    "绝境模拟": "mode_multi_hard",
-    "终极模拟": "mode_multi_abyss",
-}
 
 
 def is_multi_roster(frame: Frame, *, overlay: bool = False) -> bool:
@@ -118,7 +112,7 @@ class BriefingRecognition(CustomRecognition):
         multi_roster = self.group is None and kind in {"read", "multiRead"} and is_multi_roster(frame)
         if multi_roster:
             label = clean(frame.text("Briefing.MultiMode"))
-            mode = MULTI_MODES.get(label)
+            mode = MODE_BY_LABEL.get(label)
             if mode is None:
                 self.multi_read_error = f"Joint briefing difficulty was not recognized: {label!r}"
                 return None

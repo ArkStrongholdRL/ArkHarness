@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from .layout import as_tile, plan_layout
-from .track import Track
+from ..core.track import Track
 
 
 GENERATOR = "layout_gen_v4.pt"

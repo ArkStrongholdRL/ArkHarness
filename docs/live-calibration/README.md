@@ -35,7 +35,7 @@
 按 run_id、round、开战次数关联，再核对 modeId、stageId、bossId、template。重复报文按请求关联键和事件序号去重，保留原记录引用。没有可靠键时标记疑似重复。相同强化 ID 可以合法叠加，禁止按值去重。分开标注客户端上报、服务端独立计算、服务端回显、画面和模拟器。回显只算同一份证据。
 
 - 从 starting battle.battleLayout 取 board、stageId、rngState、rngStateAfter。R14 从 boss replay input 的 state.config、match、self、unread 补齐。核对两份盘面，不一致时标注差异并排除精确回放。布局随机状态不能当作实机战斗种子。leader layout.result.boss 只作预演记录。
-- 按 harness/end_turn.py 和 harness/screen/boss_timing.py 的语义，同一次 startedAt、endedAt 的多条 end 合并，保留后补 outcome。以事件字段为准，外层 t 是写日志时间。startedAt 是首次观测，录像文件名和 recording started 只用于定位文件。
+- 按 harness/runtime/end_turn.py 和 harness/screen/boss_timing.py 的语义，同一次 startedAt、endedAt 的多条 end 合并，保留后补 outcome。以事件字段为准，外层 t 是写日志时间。startedAt 是首次观测，录像文件名和 recording started 只用于定位文件。
 - 主机秒转 Unix 毫秒。用至少两个相隔较远的倒计时跳变或明确同源事件拟合 host_s = a + b × video_pts_s，另留中间锚点检验。稀疏日志无法提供跳变时，取录像 PTS 为局内时间轴，只报告主机偏移区间。独立设备时钟另做对齐。服务端事件时间、请求发出、响应到达分别保留。批量结算包中的事件须按内嵌时间展开，无时间只做回合汇总。
 - 建议留出锚点误差 ≤0.5 秒才做逐秒比较。只有整数计时或帧缺失时报告区间，超限则降级到分段统计。归零、清池、结算页出现分别标注。缺少归零证据时加时字段保持未知。
 

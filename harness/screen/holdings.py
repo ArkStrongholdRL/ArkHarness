@@ -8,8 +8,7 @@ from time import perf_counter
 from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
-from ..prep_holdings import AREAS
-from ..track import HAND, TEMP, Track
+from ..core.track import AREAS, HAND, TEMP, Track
 from .board_read import read_board_tiles
 from .capture import add_session_args, session
 from .deploy import read_board

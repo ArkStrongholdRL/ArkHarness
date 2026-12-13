@@ -7,12 +7,12 @@ from unittest.mock import patch
 import numpy as np
 
 from harness.catalog import NEWSIM_CATALOG, load
-from harness.checkpoint import GameState
+from harness.core.checkpoint import GameState
 from harness.live import Live
 from harness.screen.capture import session
 from harness.screen.live_bridge import dispatch
 from harness.screen.native import OfflineController
-from harness.track import Track
+from harness.core.track import Track
 
 
 class Trace:

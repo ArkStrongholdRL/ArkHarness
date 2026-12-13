@@ -2,7 +2,7 @@
 from .adapters import STRONG_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
-from .ledger import Stop
+from .core.errors import Stop
 
 
 def __getattr__(name):
@@ -17,7 +17,7 @@ def _checkpoint_types(path):
         from .adapters.strong import StrongPolicy, StrongBackend
         return StrongPolicy, StrongBackend
     from .adapters.local import LocalPolicyBackend
-    from .policy import Policy
+    from .adapters.policy import Policy
     return Policy, LocalPolicyBackend
 
 

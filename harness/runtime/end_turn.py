@@ -4,16 +4,16 @@ import time
 from collections import deque
 from types import SimpleNamespace
 
-from .checkpoint import snapshot_holdings
-from .execution import EQUIPMENT_MUTATIONS, device_action
-from .ledger import Stop, Unsupported
+from ..core.checkpoint import snapshot_holdings
+from ..core.execution import EQUIPMENT_MUTATIONS, device_action
+from ..core.errors import Stop, Unsupported
 
 
 class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
 
     def boss_clock(self, rnd):
-        from .screen.boss_timing import BossTiming
+        from ..screen.boss_timing import BossTiming
 
         if rnd is None or rnd not in (self.gd.boss_round, self.gd.hidden_round):
             return None
@@ -56,7 +56,7 @@ class LiveEndTurnMixin:
         if not self.a.save_battle_layout:
             return
         from PIL import Image
-        from .screen.capture import capture
+        from ..screen.capture import capture
 
         rnd = self.state.round
         layout = {"stageId": receipt["stageId"], "board": self.track.to_screen()["self"]["board"]}
@@ -115,7 +115,7 @@ class LiveEndTurnMixin:
         return ops
 
     def io_end_plan(self):
-        from .layout import calibrated_layout_tiles
+        from ..planning.layout import calibrated_layout_tiles
 
         e = self.end
         cmd = self.rules.command_end(e.st)
@@ -200,7 +200,7 @@ class LiveEndTurnMixin:
         return self.screen_state({**st, "self": own}, include_overflow=include_overflow, holdings_changed=True)
 
     def choose_leader_layout(self, screen, projected, board, state):
-        from .layout import calibrated_layout_tiles, plan_layout
+        from ..planning.layout import calibrated_layout_tiles, plan_layout
 
         calibrated = calibrated_layout_tiles(board)
         own = {**screen["self"], **{key: projected[key] for key in ("board", "hand", "temp", "bonds")}}
@@ -223,7 +223,7 @@ class LiveEndTurnMixin:
 
     def choose_end_layout(self, st, plan, board, final, receipts):
         """Select a calibrated formation from the sidecar plan."""
-        from .layout import build_layout_state, calibrated_layout_tiles, plan_layout
+        from ..planning.layout import build_layout_state, calibrated_layout_tiles, plan_layout
 
         rnd = st["match"]["round"]
         result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final]}
@@ -279,7 +279,7 @@ class LiveEndTurnMixin:
 
     def execute_end_layout(self, st, board, final, state, layout, receipts):
         """Submit preparation operations and persist each completed placement."""
-        from .screen.layout import execute_layout
+        from ..screen.layout import execute_layout
 
         rnd = st["match"]["round"]
 
@@ -339,7 +339,7 @@ class LiveEndTurnMixin:
         self.facts.update(hasToken=bool(self.end.tokens))
 
     def io_end_token(self):
-        from .screen.deploy import deployment_tiles
+        from ..screen.deploy import deployment_tiles
 
         e = self.end
         target = e.tokens.popleft()
@@ -368,7 +368,7 @@ class LiveEndTurnMixin:
         e.receipts.setdefault("skippedSummons", []).append({**e.token[0], "reason": reason.format(device=e.device)})
 
     def io_end_drop(self):
-        from .screen.deploy import deploy
+        from ..screen.deploy import deploy
 
         e = self.end
         target, tile, (slot, summon) = e.token

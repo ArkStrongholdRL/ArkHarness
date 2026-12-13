@@ -2,10 +2,9 @@
 
 from collections import Counter
 
-from .track import TEMP, Track, rightmost_free
+from ..core.track import AREAS, TEMP, Track, rightmost_free
 
 
-AREAS = ("hand", "temp", "board")
 CHESS_GRANTS = {"SERVER_POOL_CHAR", "SERVER_MOST_BOND"}
 ITEM_GRANTS = {
     "SERVER_GAIN_EQUIP", "SERVER_GAIN_RANDOM_EQUIP", "SERVER_GAIN_RANDOM_EQUIP_CHESS_IN_POOL",

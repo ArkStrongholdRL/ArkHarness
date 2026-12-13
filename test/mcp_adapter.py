@@ -1,8 +1,8 @@
 """Offline MCP protocol checks."""
 import json
-from harness.actions import ACT, Ctx
+from harness.core.actions import ACT, Ctx
 from harness.decision import create_decision_backend
-from harness.ledger import Stop
+from harness.core.errors import Stop
 
 
 def main():

@@ -6,7 +6,7 @@ refreshPrice is the economy's refreshPrice, or 0 while a free refresh is held (p
 command discounts (bandCommandEffects.js onGain, the upgrade discount) are not derived.
 """
 
-from .catalog import GameData
+from ..catalog import GameData
 
 DEFAULT_MAX_SHOP_LEVEL = 6  # gamedata.js DEFAULTS.maxShopLevel
 DEFAULT_REFRESH_PRICE = 1  # gamedata.js DEFAULTS.refreshPrice

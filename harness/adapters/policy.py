@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .config import settings
-from .encode.ppo20_contract import NEWSIM_DATA_ID, PPO20_DATA_IDS, validate_checkpoint_spec
-from .encode.ppo20_model import PPO20Net
+from ..config import settings
+from ..encode.ppo20_contract import NEWSIM_DATA_ID, PPO20_DATA_IDS, validate_checkpoint_spec
+from ..encode.ppo20_model import PPO20Net
 
 _paths = settings("paths")
 ENGINE = _paths.engine

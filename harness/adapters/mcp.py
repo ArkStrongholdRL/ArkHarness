@@ -5,8 +5,8 @@ import subprocess
 import time
 import urllib.request
 
-from ..actions import ACT, HAND, action_name, owned
-from ..ledger import Stop
+from ..core.actions import ACT, HAND, action_name, owned
+from ..core.errors import Stop
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS, indexed_command
 
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from aiohttp import ClientSession
 
-from harness.events import Events
+from harness.core.events import Events
 from harness.plugins.broadcast import Broadcast
 from tools.obs_hud import Hud
 

@@ -8,10 +8,10 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from harness.checkpoint import GameState
+from harness.core.checkpoint import GameState
 from harness.decision import LocalPolicyBackend
 from harness.encode.encoder import ACT
-from harness.events import Events
+from harness.core.events import Events
 from harness.live import Live
 from harness.plugins.broadcast import Broadcast, CardVote
 from tools.obs_hud import Hud
@@ -85,7 +85,7 @@ def decision():
     broken = Mock()
     broken.on_event.side_effect = RuntimeError("disconnect")
     live.events.subscribe(broken, "decision")
-    with patch("harness.events.LOG.exception") as report:
+    with patch("harness.core.events.LOG.exception") as report:
         actual, row = live.decide(state, "card")
         check(expected == actual and row["commandId"], "display changed command")
         for _ in range(2):

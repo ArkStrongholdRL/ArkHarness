@@ -6,15 +6,16 @@ import time
 import numpy as np
 
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from ..actions import ACT, Ctx, action_name as base_action_name
-from ..dynamic_upper import encode_dynamic
+from ..core.actions import ACT, Ctx, action_name as base_action_name
+from .dynamic_upper import encode_dynamic
 from ..encode.encoder import Encoder, FC
 from ..encode.plan import Plan
 from ..encode.ppo20_contract import NEWSIM_DATA_ID
 from ..encode.ppo20_encoder import PPO20Encoder
-from ..execution import mask_unverified_prep_actions
-from ..ledger import Retry, Stop
-from ..policy import Policy
+from ..core.execution import mask_unverified_prep_actions
+from ..core.errors import Retry, Stop
+from ..core.modes import MULTI_MODES
+from .policy import Policy
 
 
 def ranked_actions(logits, mask):
@@ -115,8 +116,6 @@ class LocalPolicyBackend(DecisionBackend):
 
     def encode_r4(self, st: dict, ctx: Ctx, *, sc, state, acting: bool, save,
                   selected_uid=None, training_mask=None):
-        from ..opening import MULTI_MODES
-
         bond_choice = st["match"].get("bondChoice") or {}
         in_multi = (st.get("config") or {}).get("modeId") in MULTI_MODES
         plan_ready = (isinstance(st["match"].get("drawnDisabledBonds"), list) if in_multi

@@ -10,7 +10,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..layout import MONSTR_PROSTHESIS
+from ..planning.layout import MONSTR_PROSTHESIS
 from .capture import add_session_args, session
 from .deploy import FACING_MARKERS, deployment_tiles, matches_facing, read_board, tile_point
 from .native import Frame, completed_data

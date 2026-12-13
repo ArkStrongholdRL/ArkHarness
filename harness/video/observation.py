@@ -1,7 +1,7 @@
 """Read the visible pre-decision shop state of a 1280×720 multiplayer replay."""
 
-from .screen.native import MIN_NAME_SCORE
-from .screen.read import clean, screen_integer
+from ..screen.native import MIN_NAME_SCORE
+from ..screen.read import clean, screen_integer
 
 
 COLUMNS = (186, 330, 474, 618, 762, 906, 1050)

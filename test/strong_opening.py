@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from harness.catalog import NEWSIM_CATALOG, load
-from harness.checkpoint import GameState
+from harness.core.checkpoint import GameState
 from harness.config import settings
 from harness.live import Live
 from harness.strong import WEIGHT, StrongBackend, StrongPolicy, opening_view

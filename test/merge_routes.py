@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from harness.ledger import Stop
+from harness.core.errors import Stop
 from harness.live import Live
 from harness.screen.live_bridge import dispatch
 from .execution_routes import offline

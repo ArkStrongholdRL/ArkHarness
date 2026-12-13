@@ -3,7 +3,7 @@
 from copy import copy, deepcopy
 from dataclasses import dataclass
 
-from .track import Track
+from ..core.track import Track
 
 
 DIRECTIONS = {"UP", "RIGHT", "DOWN", "LEFT"}

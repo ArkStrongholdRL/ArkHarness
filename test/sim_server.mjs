@@ -1,7 +1,7 @@
 // B6 / B7 offline loop, engine side: runs solo:ABYSS@20 matches in the engine (SPEnv policy mode, P7's training options:
 // natPlan order, rehearsal 0) and hands every policy decision to the Python driver (harness/sim.py) over stdio.
 // Default (B6): legacy still runs inside the engine (prep start steps, END layout); this checks the decision chain only.
-// --legacy-off (B7): the engine runs no legacy step for the policy seat; Python decides them (harness/rules.py, the Node
+// --legacy-off (B7): the engine runs no legacy step for the policy seat; Python decides them (harness/planning/rules.py, the Node
 // sidecar bridge/sidecar.mjs) and the engine executes them as intents: the start of every prep (commands, pager; the
 // command draft pick stays the engine's random draw, as in legacy) and the END flow (layout, equipment, battle marks,
 // temp). The operations name Python's own uids; they are mapped to engine pieces by position, as the live clicks are.

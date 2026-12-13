@@ -4,9 +4,9 @@ import math
 import re
 from collections import Counter
 
-from ..bond_derive import _granted_by_morph
-from ..execution import MIMIC_RECRUIT, PROJECTIONS, equipment_execution, mimic_recruitment
-from ..track import rightmost_free
+from ..core.bond_derive import _granted_by_morph
+from ..core.execution import MIMIC_RECRUIT, PROJECTIONS, equipment_execution, mimic_recruitment
+from ..core.track import rightmost_free
 from .encoder import Encoder, HAND, TEMP, num
 from .ppo20_contract import validate_checkpoint_spec
 

@@ -6,8 +6,9 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
-from ..layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
-from ..track import Track
+from ..planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
+from ..core.errors import Unsupported
+from ..core.track import Track
 from .deploy import deploy
 from .read import Reader
 from .live_bridge import dispatch
@@ -20,8 +21,6 @@ class Motion:
 
     def __init__(self, tasker, reader, board, track, uid, to, direction, rnd, board_open,
                  *, name=None, hand_swap=True):
-        from ..ledger import Unsupported
-
         self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
         self.uid, self.to, self.direction = uid, to, direction
         self.loc = track._loc_by_uid(uid)
@@ -81,7 +80,6 @@ class Motion:
         self.op = "move"
 
     def io_invalid(self):
-        from ..ledger import Unsupported
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 

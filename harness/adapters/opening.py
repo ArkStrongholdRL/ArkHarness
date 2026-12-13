@@ -1,6 +1,6 @@
 """Opening observations and the explicit rule strategy for adapters without a draft head."""
-from ..actions import HAND, TEMP
-from ..shop_derive import refresh_price, upgrade_price
+from ..core.actions import HAND, TEMP
+from ..core.shop_derive import refresh_price, upgrade_price
 
 NEWSIM_TRAINING_COMMANDERS = ("band_jesica", "band_takecare", "band_bonus")
 NEWSIM_COMMANDER_SOURCE = "newsim-training-band-rule"

@@ -1,8 +1,8 @@
 """Public adapter contract. Fields name capabilities, never training feature offsets."""
 from copy import deepcopy
 from dataclasses import dataclass
-from ..actions import ACT, action_name, owned
-from ..ledger import Stop
+from ..core.actions import ACT, action_name, owned
+from ..core.errors import Stop
 
 
 @dataclass(frozen=True)

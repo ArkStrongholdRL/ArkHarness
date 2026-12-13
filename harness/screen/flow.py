@@ -10,7 +10,7 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..wave import match_preview
+from ..core.wave import match_preview
 from .bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .boss_timing import BossTiming
 from .briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster, read_multi_bonds

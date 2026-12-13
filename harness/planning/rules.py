@@ -36,8 +36,8 @@ import copy
 import math
 import re
 
-from .catalog import GameData, load
-from .encode.plan import NAT_PLAN, Plan
+from ..catalog import GameData, load
+from ..encode.plan import NAT_PLAN, Plan
 
 PAGER_BAND = "band_jesica"
 PAGER_BOND = "kjeragShip"
