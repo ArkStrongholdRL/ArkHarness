@@ -9,10 +9,10 @@ from pathlib import Path
 import numpy as np
 from maa.custom_recognition import CustomRecognition
 
-from ..screen.capture import session
-from ..screen.native import Frame, MIN_NAME_SCORE, OfflineController, completed_data
-from ..screen.read import CATALOG, clean
-from ..screen.session import run, task_recognition
+from ...screen.capture import session
+from ...screen.native import Frame, MIN_NAME_SCORE, OfflineController, completed_data
+from ...screen.read import CATALOG, clean
+from ...screen.session import run, task_recognition
 
 
 WIDTH, HEIGHT = 1280, 720

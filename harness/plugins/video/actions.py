@@ -12,10 +12,10 @@ from pathlib import Path
 import numpy as np
 from maa.custom_recognition import CustomRecognition
 
-from ..screen.capture import session
-from ..screen.native import Frame, OfflineController, completed_data
-from ..screen.read import CATALOG, clean, read_json, screen_integer
-from ..screen.session import run, task_recognition
+from ...screen.capture import session
+from ...screen.native import Frame, OfflineController, completed_data
+from ...screen.read import CATALOG, clean, read_json, screen_integer
+from ...screen.session import run, task_recognition
 from .briefing import sample_frame
 from .observation import COLUMNS, observation_coverage, read_identity, read_round, read_shop_observation, same_visible_shop
 

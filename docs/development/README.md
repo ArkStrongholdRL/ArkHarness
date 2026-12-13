@@ -12,8 +12,8 @@
 | [planning](../../harness/planning/) | 布阵规划、候选排序和本地规则。实际拖动在 [screen/layout.py](../../harness/screen/layout.py)。 |
 | [adapters](../../harness/adapters/) | 适配器接口、Strong 和 MCP 的观测与动作翻译。 |
 | [adapters/local](../../harness/adapters/local/) | 本地 PPO / R4 推理、特征编码和权重规格校验。用 `python -m harness.adapters.local.ppo20_contract <checkpoint> <encoder_spec>` 核对 PPO20 规格。 |
-| [plugins](../../harness/plugins/) | 订阅核心事件的直播、录像插件。 |
-| [video](../../harness/video/) | 离线录像解析和标注页面。原有 `-m harness.video_actions` 和 `-m harness.video_briefing` 命令保留。 |
+| [plugins](../../harness/plugins/) | 直播和 BOSS 录像插件通过订阅核心事件运行。 |
+| [plugins/video](../../harness/plugins/video/) | 离线录像解析和标注工具，按需运行，不订阅对局事件。保留 `-m harness.video_actions` 和 `-m harness.video_briefing` 两个入口。 |
 
 ## 模型适配器与插件
 
