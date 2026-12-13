@@ -13,11 +13,11 @@ ArkHarness 在 Windows 上通过 MaaFramework 操作 MuMu 模拟器。它可以�
 ### 1. 安装依赖
 
 ```powershell
-uv venv --python 3.12
-uv pip install -r requirements-screen.txt
-uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+uv sync --locked
 $run = '.\.venv\Scripts\python.exe'
 ```
+
+首次同步会创建项目虚拟环境，按 [uv.lock](uv.lock) 安装 Windows x64、Python 3.12 对应的依赖，包含 CPU 版 PyTorch 和 HUD。已有自行安装的依赖需要保留时，使用 `uv sync --locked --inexact`。发布包解压后在含有 `pyproject.toml` 的目录执行同样的命令。
 
 ### 2. 配置设备和模型
 
@@ -42,7 +42,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 ```powershell
 & $run -X utf8 -m harness.catalog
-uv run --with onnx python tools/build_digit_ocr.py
+uv run --locked --group ocr python tools/build_digit_ocr.py
 ```
 
 切换引擎或数据版本后重新导出目录。更换 OCR 模型后重新生成数字识别资源。
@@ -105,12 +105,7 @@ uv run --with onnx python tools/build_digit_ocr.py
 
 ## 直播与录像
 
-HUD 是直播画面上显示胜负、模型动作和概率的面板。由 `config.yaml` 的 `hud.enabled` 控制。启用前先安装依赖，再照常启动脚本。
-
-```powershell
-uv pip install 'aiohttp>=3.12,<4'
-$run = '.\.venv\Scripts\python.exe'
-```
+HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同步时已安装所需依赖。关闭 `config.yaml` 的 `hud.enabled` 后，可以用 `uv sync --locked --no-group hud` 跳过 HUD 依赖。
 
 在直播姬添加浏览器素材，或在 OBS 添加浏览器源。URL 填 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
 本地 PPO 提供前三个合法动作和概率。Strong 提供选中动作及其概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
@@ -122,5 +117,7 @@ $run = '.\.venv\Scripts\python.exe'
 离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。
 
 ## 开发与扩展
+
+依赖在 [pyproject.toml](pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。构建 Windows ZIP 和创建 GitHub Release 草稿请参阅[打包发布](docs/release/README.md)。
 
 [模型适配器与插件](docs/development/README.md) · [模板和样本](docs/development/README.md#模板和样本) · [离线回放](docs/development/README.md#布阵与回放) · [项目目录](docs/README.md)

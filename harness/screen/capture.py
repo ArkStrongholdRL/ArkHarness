@@ -108,7 +108,7 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
             raise RuntimeError(f"OCR file missing: {model_dir / name}")
     if resource_path.resolve() == OCR_RESOURCE.resolve() and not all(
             (model_dir / "digits" / name).is_file() for name in ("det.onnx", "rec.onnx", "keys.txt")):
-        raise RuntimeError("Digit OCR missing. Run: uv run --with onnx python tools/build_digit_ocr.py")
+        raise RuntimeError("Digit OCR missing. Run: uv run --locked --group ocr python tools/build_digit_ocr.py")
     resource = Resource()
     # Almost every recognition is a small ROI: the auto/DirectML provider costs ~60 ms per call regardless of size, CPU ~15 ms
     # Full-screen OCR is faster with DirectML. device.ocr_provider: default lets MaaFramework choose.

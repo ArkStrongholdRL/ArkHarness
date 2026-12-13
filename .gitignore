@@ -48,6 +48,8 @@ config/maa_pi_config.json
 .mypy_cache/
 .ruff_cache/
 *.egg-info/
+/dist/
+/build/
 
 # Env / secrets
 .env
