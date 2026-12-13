@@ -193,9 +193,6 @@ class StrongBackend(DecisionBackend):
                 return name
         return action_name(action)
 
-    def prep_command(self, action, row, state):
-        return self.decode(row["strong"], state)
-
     def decode(self, prediction, state):
         params = dict(prediction["action"])
         verb = params.pop("t")
@@ -236,6 +233,8 @@ class StrongBackend(DecisionBackend):
 
     def decide(self, st, kind, *, ctx, sc, state, telemetry=None, preview=None, **kwargs):
         start = time.perf_counter()
+        if kind == "command":
+            self.command_draft(st, st["self"]["commandDraft"]["cards"])
         frame = self.frame(st, kind, sc)
         if preview:
             frame["own"]["nextEnemies"] = [

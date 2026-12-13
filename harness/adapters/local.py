@@ -100,7 +100,7 @@ class LocalPolicyBackend(DecisionBackend):
 
     def encode_r4(self, st: dict, ctx: Ctx, *, sc, state, acting: bool, save,
                   selected_uid=None, training_mask=None):
-        from .opening import MULTI_MODES
+        from ..opening import MULTI_MODES
 
         bond_choice = st["match"].get("bondChoice") or {}
         in_multi = (st.get("config") or {}).get("modeId") in MULTI_MODES
@@ -216,7 +216,7 @@ class LocalPolicyBackend(DecisionBackend):
         if kind == "target":
             command = self.target_command(a, st, selected_uid)
         elif kind == "card":
-            command = dict(name="card", slot=a - ACT["CARD"])
+            command = self.card_command(a)
         elif kind == "reward" or only is not None:
             command = dict(name="reward", slot=a - ACT["REWARD"])
         else:

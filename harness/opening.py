@@ -4,15 +4,12 @@ import time
 
 from .bond_derive import merge_disabled_bonds
 from .checkpoint import GameState
-from .encode.encoder import ACT
 from .execution import device_action
 from .ledger import Retry, Stop
 from .track import Track
-from .strong import opening_view
+from .adapters.opening import NEWSIM_TRAINING_COMMANDERS, opening_view
 
 MULTI_MODES = {"mode_multi_funny", "mode_multi_normal", "mode_multi_hard", "mode_multi_abyss"}
-NEWSIM_TRAINING_COMMANDERS = ("band_jesica", "band_takecare", "band_bonus")
-NEWSIM_COMMANDER_SOURCE = "newsim-training-band-rule"
 
 
 class LiveOpeningMixin:
@@ -158,46 +155,10 @@ class LiveOpeningMixin:
         self.events.emit("phase", self.state.game, 1, phase="new_game")
 
     def opening_bond_choice(self, state, highlighted):
-        if hasattr(self.policy, "opening"):
-            match = state["match"]
-            groups = match["bondChoice"]["groups"]
-            # The unhighlighted group is only disabled in the UI preview.
-            base = set(match["disabledBonds"]).difference(*groups)
-            info = {**state, "match": {**match, "disabledBonds": sorted(base)}}
-            actions = [dict(t="g.bondGroup", idx=i) for i in range(len(groups))]
-            actions.append(dict(t="g.infoReady"))
-            choice = self.policy.opening(info, "INFO_CHECK", actions)
-            group = highlighted if choice["t"] == "g.infoReady" else choice["idx"]
-            if group not in (0, 1):
-                raise Stop("Cannot resolve the selected briefing group")
-            return {"group": group, "bond": None, "disabledBonds": sorted(base.union(groups[1 - group]))}
-        return self.rules.opening_bond_choice(state, highlighted)
+        return self.backend.opening_bond_choice(state, highlighted, self.rules)
 
     def opening_commander_options(self, state, game):
-        if hasattr(self.policy, "opening"):
-            allowed = self.gd.band_ids()
-            actions = [dict(t="g.band", bandId=key) for key in allowed]
-            band = self.policy.opening(state, "BAND_DRAFT", actions)["bandId"]
-            return band, {self.gd.band(band)["name"]: band}, {"source": "strong", "allowed": allowed, "pairs": []}
-        if self.newsim:
-            # Live matches do not expose the simulator seed. Use a reproducible match sequence.
-            ids = NEWSIM_TRAINING_COMMANDERS
-            offset = abs(self.a.seed + game) % len(ids)
-            allowed = set(self.gd.band_ids())
-            ordered = [band for band in ids[offset:] + ids[:offset] if band in allowed] or sorted(allowed)
-            options = {self.gd.band(band)["name"]: band for band in ordered}
-            return ordered[0], options, {"source": NEWSIM_COMMANDER_SOURCE, "allowed": ordered,
-                                         "rotation": offset, "forced": ordered[0], "pairs": []}
-        weights = self.rules.band_weights(state)
-        band = weights.get("forced") or self.rules.band_pick(weights, self.rng)
-        scores = dict(weights["pairs"])
-        passive = {}
-        for key in sorted(self.gd.band_ids(), key=lambda key: scores.get(key, 1), reverse=True):
-            info = self.gd.band(key)
-            skills = info.get("skills") or []
-            if scores.get(key, 1) > 0 and skills and all(skill.get("type") == "PASSIVE" for skill in skills):
-                passive[info["name"]] = key
-        return band, passive, weights
+        return self.backend.commander_options(state, game, self.rules, self.a.seed, self.rng)
 
     def opening_commander_fallbacks(self, options):
         return tuple(options) if self.mode == "auto" else ()
@@ -235,7 +196,7 @@ class LiveOpeningMixin:
         if not any(cards) or (kind == "tactic" and not all(cards)):
             raise Retry(f"The {kind} cards could not be read")
         self.action, self.row = self.decide(st, "card")
-        self.offer, self.model_state = cards[self.action - ACT["CARD"]], st
+        self.offer, self.model_state = cards[self.command["slot"]], st
 
     def io_draft_submit(self, kind, entry):
         st, row, card = self.model_state, self.row, self.offer
@@ -280,7 +241,7 @@ class LiveOpeningMixin:
         self.start_prep_timer(rnd, entered_at)
         self.apply_round_promotions(rnd)
         decision = {"screen": "equipmentSelection", "round": rnd, "decision": "supply draft"}
-        if self.dynamic_upper or hasattr(self.policy, "opening"):
+        if self.backend.capabilities.supply == "model":
             s["match"]["round"] = rnd
             s["match"]["stageId"] = self.state.stage_id
             st = self.screen_state(s)
@@ -289,7 +250,7 @@ class LiveOpeningMixin:
                 cards[offer["idx"]] = {**offer, "kind": "item", "price": 0}
             st["match"].update(sp={"cards": cards, "taken": {}}, spRound=True)
             action, row = self.decide(st, "card")
-            offer = cards[action - ACT["CARD"]]
+            offer = cards[self.command["slot"]]
             decision = {**row, **decision}
         else:
             offer = max(offers, key=lambda card: (

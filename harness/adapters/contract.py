@@ -1,7 +1,8 @@
 """Public adapter contract. Fields name capabilities, never training feature offsets."""
+from copy import deepcopy
 from dataclasses import dataclass
 from ..actions import ACT, action_name, owned
-from ..ledger import Stop, Unsupported
+from ..ledger import Stop
 
 
 @dataclass(frozen=True)
@@ -101,8 +102,26 @@ class DecisionBackend:
         from .opening import rule_commander
         return rule_commander(self.gd, state, game, rules, seed, rng, self.newsim)
 
-    def command_draft(self, state, options):
-        raise Unsupported("This adapter has no command draft action")
+    def model_view(self, st, state):
+        view = deepcopy(st)
+        self.decorate_screen_state(view, state)
+        return view
+
+    def reward_view(self, st, choices):
+        capacity = self.capabilities.reward_slots
+        slots = [None] * (capacity or len(choices))
+        screen_slots = {}
+        for i, (slot, offer) in enumerate(choices):
+            index = i if capacity is None else slot
+            if not 0 <= index < len(slots):
+                raise Stop(f"Reward slot {slot} is outside the adapter action space")
+            slots[index] = offer
+            screen_slots[index] = slot
+        st["self"]["shop"].update(slots=[], rewardOffer={"slots": slots})
+        return ("reward" if capacity else "prep"), slice(ACT["REWARD"], ACT["PERSONAL"]), screen_slots
+
+    def card_command(self, action):
+        return dict(name="card", slot=action - ACT["CARD"])
 
     def decide(self, st, kind, **kwargs) -> Prediction:
         raise NotImplementedError

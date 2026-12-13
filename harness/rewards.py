@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from .encode.encoder import ACT, TEMP
+from .actions import TEMP
 from .execution import (EQUIPMENT_MUTATIONS, MIMIC_RECRUIT, PROJECTION_IMMEDIATE,
                         PROJECTIONS, device_action, equipment_execution, mimic_recruitment)
 from .ledger import Stop, Unsupported
@@ -160,16 +160,12 @@ class LiveRewardMixin:
         self.options = command_options(self.tasker, self.catalog_dir, self.state.round)
 
     def io_command_decide(self):
-        from .strong import StrongPolicy
-        if not isinstance(self.policy, StrongPolicy):
-            raise Unsupported("This policy has no command draft action")
+        if "commandChoice" not in self.backend.capabilities.commands:
+            raise Unsupported("This adapter has no command draft action")
         st = self.screen_state(self.state.pending_equipment_reward["observation"])
-        costs = {skill["effectId"]: skill.get("cost") for band in self.gd.raw["bands"].values()
-                 for skill in band.get("skills") or []}
-        st["self"]["commandDraft"] = {"cards": [
-            {**card, "cost": costs.get(card["effectId"])} for card in self.options]}
+        st["self"]["commandDraft"] = {"cards": self.options}
         _, self.row = self.decide(st, "command")
-        self.offer = self.options[self.row["strong"]["action"]["idx"]]
+        self.offer = self.options[self.command["slot"]]
 
     def io_command_submit(self):
         from .screen.equip_choice import COMMAND_HEADINGS, choose_equipment_dialog
@@ -191,7 +187,6 @@ class LiveRewardMixin:
 
     def io_reward_decide(self):
         from .screen.read import shop_reward_choices
-        from .strong import StrongPolicy
 
         st = self.model_state = self.screen_state(self.observed)
         shop = st["self"]["shop"]
@@ -200,21 +195,11 @@ class LiveRewardMixin:
                                       reward_phase=bool(shop.get("rewardPending")))
         if not choices:
             raise Stop(f"No readable {kind} reward slots")
-        indexed = self.dynamic_upper or isinstance(self.policy, StrongPolicy)
-        if indexed:
-            offers = [None] * (self.policy.spec["limits"]["REWARDS"] if self.dynamic_upper else 6)
-            for slot, offer in choices:
-                if slot >= len(offers):
-                    raise Stop(f"Reward slot {slot} is outside the policy action space")
-                offers[slot] = offer
-        else:
-            offers = [offer for _, offer in choices]
-        shop.update(slots=[], rewardOffer={"slots": offers})
-        self.action, self.row = self.decide(st, "reward" if indexed else "prep",
-                                            only=slice(ACT["REWARD"], ACT["PERSONAL"]))
-        index = self.action - ACT["REWARD"]
-        self.reward_slot = index if indexed else choices[index][0]
-        self.offer = offers[index]
+        phase, only, screen_slots = self.backend.reward_view(st, choices)
+        self.action, self.row = self.decide(st, phase, only=only)
+        index = self.command["slot"]
+        self.reward_slot = screen_slots[index]
+        self.offer = shop["rewardOffer"]["slots"][index]
 
     def io_reward_submit(self, decision, consume_target):
         from .screen.shop import pick_reward

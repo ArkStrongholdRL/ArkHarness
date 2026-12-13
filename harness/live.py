@@ -14,8 +14,8 @@ from .bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_ch
 from .shop_commands import ShopCommands
 from .shop_derive import refresh_price, upgrade_price
 from .checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint
-from .decision import create_decision_backend
-from .encode.encoder import ACT, HAND, TEMP, Ctx
+from .decision import checkpoint_backend, create_decision_backend
+from .actions import HAND, TEMP, Ctx
 from .execution import device_action, recover_action
 from .config import CONFIG, settings
 from .events import Events
@@ -24,7 +24,6 @@ from .ledger import LiveLedgerMixin, Stop
 from .opening import LiveOpeningMixin, MULTI_MODES, NEWSIM_TRAINING_COMMANDERS
 from .rewards import LiveRewardMixin
 from .policy import CKPT
-from .strong import StrongPolicy, live_policy
 from .rules import Rules
 from .sidecar import Sidecar, SidecarError
 from .track import Track
@@ -43,26 +42,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
 
     @property
-    def policy(self):
-        return getattr(self.backend, "policy", None)
-
-    @property
-    def enc(self):
-        return getattr(self.backend, "enc", None)
-
-    @property
-    def plan(self):
-        return getattr(self.backend, "plan", None)
-
-    @property
-    def beta(self) -> bool:
-        return self.backend.beta
-
-    @property
-    def dynamic_upper(self) -> bool:
-        return self.backend.dynamic_upper
-
-    @property
     def newsim(self) -> bool:
         return self.backend.newsim
 
@@ -73,33 +52,29 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.mode = a.mode
         backend_name = getattr(a, "backend", None) or "local"
         requested = a.policy.resolve() if a.policy and backend_name == "local" else None
-        explicit_policy = live_policy(requested) if requested else None
-        is_dynamic_upper = "dynamicUpper" in getattr(explicit_policy, "spec", {})
-        self.log_dir = LOGS / "r4" if is_dynamic_upper else LOGS
-        if isinstance(explicit_policy, StrongPolicy):
-            self.log_dir = LOGS / "strong"
+        explicit = checkpoint_backend(requested) if requested else None
+        self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
         self.resume_doc = self.read_checkpoint() if a.start == "resume" else None
         if a.start == "resume" and self.resume_doc is None:
             raise Stop(f"No saved match found in {self.log_dir}")
         saved_policy = Path(self.resume_doc.get("policy", CKPT)).resolve() if self.resume_doc else None
         if backend_name == "local" and requested is not None and saved_policy is not None and requested != saved_policy:
-            hint = "Select the saved R4 weight" if is_dynamic_upper else "Set live.policy to null to resume with it"
-            raise Stop(f"Saved match uses {saved_policy}. {hint}")
+            raise Stop(f"Saved match uses {saved_policy}. Select the saved weight to resume.")
         paths = settings("paths")
         self.models_dir = paths.models
         live_ckpt = self.models_dir / "P14-model-81M.pt"
         default_policy = live_ckpt if live_ckpt.is_file() else CKPT.resolve()
-        policy = explicit_policy or (live_policy(saved_policy or default_policy)
-                                     if backend_name == "local" else None)
-        self.backend = create_decision_backend(
-            policy,
-            backend=backend_name,
-            mcp_handler=getattr(a, "mcp_handler", None),
-            mcp_command=getattr(a, "mcp_command", None),
-            mcp_url=getattr(a, "mcp_url", None),
-            mcp_tool=getattr(a, "mcp_tool", "decide_action"),
-            newsim=bool(getattr(a, "newsim", False)),
-        )
+        if backend_name == "local":
+            self.backend = explicit or checkpoint_backend(saved_policy or default_policy)
+        else:
+            self.backend = create_decision_backend(
+                backend=backend_name,
+                mcp_handler=getattr(a, "mcp_handler", None),
+                mcp_command=getattr(a, "mcp_command", None),
+                mcp_url=getattr(a, "mcp_url", None),
+                mcp_tool=getattr(a, "mcp_tool", "decide_action"),
+                newsim=bool(getattr(a, "newsim", False)),
+            )
         self.newsim_engine = paths.newsim_engine if self.newsim else None
         if self.newsim and self.newsim_engine is None:
             raise Stop("Set paths.newsim_engine to the V3_1_1 engine and run python -m harness.catalog")
@@ -112,15 +87,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.state = GameState()
         self.initial_holding_ids = dict(a.holding_ids)
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
-        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, dynamic_upper=self.dynamic_upper)
+        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, dynamic_upper=self.backend.dynamic_upper)
                    if self.newsim else Sidecar())
         try:
             self.engine_info = self.sc.request("capabilities", {})
             expected_version = (self.gd.raw.get("config", {}).get("version") or {}).get("id")
             if expected_version and self.engine_info["version"] != expected_version:
                 raise Stop(f"Sidecar version {self.engine_info['version']} differs from catalog {expected_version}")
-            if self.dynamic_upper:
-                self.sc.request("dynamicContract", {}, contract=self.policy.spec)
+            self.backend.bind_engine(self.sc)
             self._connect()
         except Exception:
             self.sc.close()
@@ -318,7 +292,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def probe(self) -> dict:
         """Check the real device and available prerequisites with zero input."""
         snapshot = self.flow("observe")
-        result = {"screen": snapshot, "supportedRegulation": [20, 20] if self.beta else [10, 20],
+        result = {"screen": snapshot, "supportedRegulation": list(self.backend.capabilities.regulation),
+                  "adapter": self.backend.capabilities.describe(),
                   "engine": {key: self.engine_info[key] for key in (
                       "version", "normalRehearsal", "normalLayout", "enginePath", "dataPack", "botSha256", "directModel"
                   ) if key in self.engine_info},
@@ -335,7 +310,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 result["calibration"] = self.board_calibration(stage)["stageId"]
             except Stop as error:
                 result["calibrationError"] = str(error)
-            result["modeSupported"] = (result["mode"] == "mode_single_20" if self.beta
+            result["modeSupported"] = (result["mode"] == "mode_single_20" if self.backend.capabilities.regulation == (20, 20)
                                        else result["mode"] in LIVE_MODES)
         return result
 
@@ -397,7 +372,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 ]
             S["bonds"] = fill_unread_bonds(S["bonds"], derive_bonds(S["board"], self.gd, S["hand"]))
         S["botSelf"] = self.state.bot_self
-        self.backend.decorate_screen_state(st, self.state)
         return st
 
     def io_preview(self):
@@ -480,20 +454,27 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         rnd = st["match"].get("round")
         self.events.emit("observation", self.state.game, rnd, command_id, state=st, phase=kind)
         telemetry = {} if self.events.wants("decision") or self.choice_source else None
-        action, row = self.backend.decide(
-            st, kind, ctx=self._ctx(kind), preview=self.state.preview, sc=self.sc, state=self.state,
+        view = self.backend.model_view(st, self.state)
+        prediction = self.backend.decide(
+            view, kind, ctx=self._ctx(kind), preview=self.state.preview, sc=self.sc, state=self.state,
             acting=self.acting(), save=self.save, telemetry=telemetry,
             overrides=bool(getattr(self.a, "overrides", False)),
             preferred_fn=self.preferred_prep_action, only=only, selected_uid=selected_uid,
         )
+        action, row = prediction
+        self.command = prediction.command
+        if self.command["name"] == "end":
+            self.model_state = view
         row["commandId"] = command_id
         if self.choice_source and telemetry.get("allowChoice") and self.acting():
             original = action
             action, source = self.choice_source.choose(st, telemetry, original)
+            self.command = self.backend.card_command(action)
             row.update(proposedActionId=original, actionId=action, action=self.backend.action_name(action),
                        decisionSource=source)
+        row["command"] = self.command
         self.events.emit("decision", self.state.game, rnd, command_id, phase=kind, state=st,
-                         action=action, telemetry=telemetry)
+                         action=action, command=self.command, telemetry=telemetry)
         return action, row
 
     # ---------- match start ----------
@@ -558,10 +539,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_plan(self):
         rnd = self.state.round
-        st = self.screen_state(self.observed)
+        st = self.backend.model_view(self.screen_state(self.observed), self.state)
         self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
                                  sc=self.sc, state=self.state, acting=self.acting(), save=self.save)
-        self.state.bot_self = None if isinstance(self.policy, StrongPolicy) else self.sc.request("selfPlan", st)["botSelf"]
+        self.state.bot_self = None if not self.backend.capabilities.self_plan else self.sc.request("selfPlan", st)["botSelf"]
         self.facts["expanded"] = self._shop_open
         self.state.prep_round = rnd
         self.log({"screen": "preparation", "round": rnd, "decision": "prep start",
@@ -582,8 +563,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_decide(self):
         self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
-        self.command = self.backend.prep_command(self.action, self.row, st)
-        self.row["command"] = self.command
         self.facts.update(command=self.command["name"])
 
     def io_target(self):
@@ -595,8 +574,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         finally:
             if not self.acting():
                 self.state.actions -= 1
-        self.command = self.backend.target_command(action, self.model_state, uid)
-        self.row["command"] = self.command
         self.facts.update(cancel=self.command["name"] == "cancel", command=self.command["name"])
 
     def io_cancel(self):
@@ -644,7 +621,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.begin_end(self.model_state, self.row)
 
     def io_end_resume(self):
-        self.begin_end(self.screen_state(self.observed, preparation=True),
+        self.begin_end(self.backend.model_view(self.screen_state(self.observed, preparation=True), self.state),
                       {"screen": "prep", "round": self.state.round, "decision": "end recovery"})
 
     def command_band(self):
@@ -849,6 +826,7 @@ def main(live_type=None):
             return
         from .plugins import attach
         live.choice_source = attach(live.events, live.log_dir, live.newsim)
+        live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games))
     except KeyboardInterrupt:
         raise SystemExit(130) from None

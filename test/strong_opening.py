@@ -22,6 +22,8 @@ def main():
 
     policy = StrongPolicy(settings("paths").models / WEIGHT)
     live = Live.__new__(Live)
+    live.a = SimpleNamespace(seed=0)
+    live.rules = live.rng = None
     live.gd = gd
     live.backend = StrongBackend(policy)
     live.backend.configure(gd)

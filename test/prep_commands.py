@@ -41,7 +41,7 @@ def main():
         ("g.ready", {}, dict(name="ready"), "ready"),
     ]:
         raw = dict(t=verb, **args)
-        command = strong.prep_command(0, {"strong": dict(action=raw)}, state)
+        command = strong.decode(dict(action=raw), state)
         if command != expected or raw["t"] != verb:
             raise ValueError(command)
         port.check(command, "decide " + method)
