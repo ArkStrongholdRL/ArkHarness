@@ -656,9 +656,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.flow("interrupt-match", confirm_interrupt=True)
         self.facts["start"] = "new"
 
-    def io_multi_launch(self):
-        from .screen.flow import navigate_event_entrance
-        navigate_event_entrance(self.tasker, multiplayer=True, launch=self.facts["screen"] == "unknown")
+    def io_multi_launch(self, entry):
+        from .screen.session import run
+        job = run(self.tasker, entry)
+        if not job.finished("Lifecycle.MultiEntrance"):
+            raise Stop(f"Multiplayer entrance stopped at {job.last or entry}")
         self.facts["screen"] = "entrance"
 
     def io_begin(self):

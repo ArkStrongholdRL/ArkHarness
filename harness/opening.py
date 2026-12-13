@@ -18,8 +18,15 @@ NEWSIM_COMMANDER_SOURCE = "newsim-training-band-rule"
 class LiveOpeningMixin:
     """Match start, multiplayer opening, commander selection, and combat drafts for Live."""
 
-    def io_enter_briefing(self):
-        self.flow("enter-layout", stop_at="briefing", launch=self.facts["screen"] == "unknown")
+    def io_enter_briefing(self, entry):
+        from .screen.flow import NavigationRecognition
+        from .screen.session import run, task_recognition
+
+        navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
+        with task_recognition(self.tasker, "ArkNavigation", navigation):
+            job = run(self.tasker, entry)
+        if not job.finished("Entry.BriefingCheckpoint"):
+            raise Stop(f"Briefing stopped at {job.last or entry}")
         self.facts["screen"] = "briefing"
 
     def io_read_briefing(self):
