@@ -180,6 +180,17 @@ class StrongBackend(DecisionBackend):
                 return name
         return action_name(action)
 
+    def prep_command(self, action, row, state):
+        prediction = row["strong"]
+        params = dict(prediction["action"])
+        verb = params.pop("t")
+        name = "level" if verb == "g.levelUp" else verb.removeprefix("g.")
+        if name == "freeze":
+            params["frozen"] = not state["self"]["shop"].get("frozen")
+        if "replaceSlot" in prediction:
+            params["replaceSlot"] = prediction["replaceSlot"]
+        return dict(name=name, **params)
+
     def frame(self, st, kind, sc):
         pub = {**st["config"], **st["match"]}
         own = st["self"].copy()

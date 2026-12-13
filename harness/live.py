@@ -554,15 +554,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_decide(self):
         self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
-        self.native = self.row.get("strong", {}).get("action", {})
-        command = self.native.get("t") or self.policy_action_name(self.action).rstrip("0123456789")
-        upper = self.beta and not self.native and self.action >= self.policy.spec["act"]["UPPER_EQUIP"]
-        self.facts.update(command=command, upper=upper)
+        self.command = self.backend.prep_command(self.action, self.row, st)
+        self.row["command"] = self.command
+        self.facts.update(command=self.command["name"])
 
     def io_target(self):
-        starts = self.policy.spec["act"]
-        owned = self.enc.owned(self.model_state["self"])
-        uid = owned[self.action - starts["UPPER_EQUIP"]]["uid"]
+        uid = self.command["itemUid"]
         self.log({**self.row, "itemUid": uid, "result": "selected"})
         self.state.actions += 1
         try:
@@ -570,10 +567,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         finally:
             if not self.acting():
                 self.state.actions -= 1
-        self.facts.update(cancel=action == starts["END"], command="g.equip")
-        self.native = {"t": "g.equip", "itemUid": uid}
-        if action != starts["END"]:
-            self.native["targetUid"] = owned[action - starts["UPPER_TARGET"]]["uid"]
+        self.command = self.backend.target_command(action, self.model_state, uid)
+        self.row["command"] = self.command
+        self.facts.update(cancel=self.command["name"] == "cancel", command=self.command["name"])
 
     def io_cancel(self):
         self._receipt("cancelled")
@@ -582,7 +578,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({**self.row, "result": "observe: not executed"})
 
     def io_confirm(self):
-        input(f"round {self.state.round}: {self.native or self.policy_action_name(self.action)}. Enter to continue: ")
+        input(f"round {self.state.round}: {self.command}. Enter to continue: ")
 
     def _receipt(self, result):
         if self.acting():
@@ -595,15 +591,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "battle"
 
     def io_destroy(self):
-        self._receipt([self.remove_visible("destroy", self.native["uid"], self.state.round,
+        self._receipt([self.remove_visible("destroy", self.command["uid"], self.state.round,
                                            self.model_state["match"]["stageId"])])
 
     def io_equip(self):
-        operation = {"item": self.native["itemUid"], "target": self.native["targetUid"]}
-        prediction = self.row.get("strong", {})
-        if "replaceSlot" in prediction:
+        operation = {"item": self.command["itemUid"], "target": self.command["targetUid"]}
+        if "replaceSlot" in self.command:
             carrier = self.track._loc_by_uid(operation["target"])["piece"]
-            operation["replace"] = carrier.items[prediction["replaceSlot"]].uid
+            operation["replace"] = carrier.items[self.command["replaceSlot"]].uid
         board = self.board_calibration(self.model_state["match"]["stageId"])
         self._receipt(self.apply_equipment(operation, board, self.state.round))
 
@@ -611,7 +606,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.layout import execute_model_move
         board = self.board_calibration(self.model_state["match"]["stageId"])
         with device_action(self.state, self.save, "layout", ("hand", "board")):
-            receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.native, self.state.round,
+            receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.command, self.state.round,
                                          board_open=not self._shop_open)
             self._shop_open = False
             self.state.tracked_deploy_count_round = self.state.round

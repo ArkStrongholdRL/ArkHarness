@@ -42,6 +42,20 @@ class DecisionBackend:
     def action_name(self, action: int) -> str:
         return base_action_name(action)
 
+    def prep_command(self, action, row, state):
+        """Translate a policy index into the parameters accepted by the execution graph."""
+        name = self.action_name(action).rstrip("0123456789")
+        if name == "sell":
+            piece = Encoder.owned(state["self"])[action - ACT["SELL"]]
+            if not piece:
+                raise Stop("Empty sale source")
+            return dict(name=name, uid=piece["uid"])
+        if name == "buy":
+            return dict(name=name, slot=action - ACT["BUY"])
+        if name == "freeze":
+            return dict(name=name, frozen=True)
+        return dict(name=name)
+
     def checkpoint_ref(self):
         return CKPT.resolve()
 
@@ -111,6 +125,19 @@ class LocalPolicyBackend(DecisionBackend):
             if action >= starts["UPPER_EQUIP"]:
                 return f"upper_equip{action - starts['UPPER_EQUIP']}"
         return base_action_name(action)
+
+    def prep_command(self, action, row, state):
+        if self.beta and action >= self.policy.spec["act"]["UPPER_EQUIP"]:
+            slot = action - self.policy.spec["act"]["UPPER_EQUIP"]
+            return dict(name="selectEquipment", itemUid=self.enc.owned(state["self"])[slot]["uid"])
+        return super().prep_command(action, row, state)
+
+    def target_command(self, action, state, item_uid):
+        starts = self.policy.spec["act"]
+        if action == starts["END"]:
+            return dict(name="cancel")
+        target = self.enc.owned(state["self"])[action - starts["UPPER_TARGET"]]
+        return dict(name="equip", itemUid=item_uid, targetUid=target["uid"])
 
     def encode_r4(self, st: dict, ctx: Ctx, *, sc, state, acting: bool, save,
                   selected_uid=None, training_mask=None):

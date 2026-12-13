@@ -156,7 +156,7 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Target","Prep.Observe","Prep.Confirm","Prep.OpenForCommand","Prep.Dispatch"],"timeout":300
   },
   "Prep.Target": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"upper":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":"selectEquipment"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["target"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Cancel","Prep.Observe","Prep.Confirm","Prep.OpenForCommand","Prep.Dispatch"],"timeout":300
   },
@@ -179,22 +179,22 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Equip","Prep.Move","Prep.Ready","Prep.Destroy","Prep.End","Prep.Buy","Prep.Level","Prep.Refresh","Prep.Sell","Prep.Freeze","Live.Unhandled"],"timeout":300
   },
   "Prep.Equip": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":"g.equip","acting":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["equip","g.equip"],"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
   },
   "Prep.Move": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":"g.move","acting":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["move","g.move"],"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["move"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Once","Prep.BoardNext"],"timeout":300
   },
   "Prep.Ready": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":"g.ready","acting":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["ready","g.ready"],"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["ready"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Once","Live.BattleWait"],"timeout":300
   },
   "Prep.Destroy": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":"g.destroy","acting":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["destroy","g.destroy"],"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["destroy"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
   },
@@ -231,7 +231,7 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
   },
   "Prep.OpenForCommand": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Prep.BoardNext","command":["buy","level","refresh","freeze","g.buy","g.levelUp","g.refresh","g.freeze","g.equip","g.destroy"]},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Prep.BoardNext","command":["buy","level","refresh","freeze","equip","destroy","g.buy","g.levelUp","g.refresh","g.freeze","g.equip","g.destroy"]},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_entry","Shop.OpenFromBoard"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Dispatch"],"timeout":300
   },

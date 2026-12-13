@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from .encode.encoder import ACT, TEMP
 from .execution import device_action
 from .ledger import Stop, Unsupported
-from .strong import StrongPolicy
 
 
 class ShopCommands:
@@ -83,12 +82,13 @@ class ShopCommands:
         self._receipt(receipt)
 
     def io_buy(self):
-        self._submit_shop(self._buy)
+        self._submit_shop(lambda action, st: self._buy(action, st, slot=self.command["slot"]))
 
     def io_sell(self):
-        piece = self.track._owned()[self.action - ACT["SELL"]]
-        if not piece:
+        loc = self.track._loc_by_uid(self.command["uid"])
+        if not loc:
             raise Stop("Empty sale source")
+        piece = loc["piece"]
         receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"])
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
         self.note_track_gifts()
@@ -101,12 +101,12 @@ class ShopCommands:
         self._submit_shop(self._refresh)
 
     def io_freeze(self):
-        self._submit_shop(self._freeze)
+        self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
 
-    def _buy(self, a, st):
+    def _buy(self, a, st, *, slot=None):
         from .screen import shop
         sh, rnd = st["self"]["shop"], st["match"]["round"]
-        i = a - ACT["BUY"]
+        i = a - ACT["BUY"] if slot is None else slot
         slots = sh.get("slots") or []
         sl = slots[i] if i < len(slots) else None
         if not sl or not sl.get("id") or type(sl.get("price")) is not int:
@@ -148,9 +148,8 @@ class ShopCommands:
             self.hud.confirmed(action)
         return receipt
 
-    def _freeze(self, action, st):
+    def _freeze(self, action, st, *, frozen=True):
         from .screen.shop import change_shop
-        frozen = not st["self"]["shop"].get("frozen") if isinstance(self.policy, StrongPolicy) else True
         receipt = change_shop(self.tasker, self.reader, "freeze", frozen=frozen)
         self.state.freezes += 1
         shop = self.observed["self"]["shop"]
