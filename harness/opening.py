@@ -155,8 +155,7 @@ class LiveOpeningMixin:
                              "disabledAddon": self.state.addon_disabled_bonds,
                              "incompleteBonds": self.state.incomplete_bonds}})
         self.save()
-        if self.hud is not None:
-            self.hud.phase(self.state.game, 1, "new_game", "新对局")
+        self.events.emit("phase", self.state.game, 1, phase="new_game")
 
     def opening_bond_choice(self, state, highlighted):
         if hasattr(self.policy, "opening"):

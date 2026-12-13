@@ -5,6 +5,7 @@ import random
 import argparse
 import sys
 import time
+from uuid import uuid4
 from pathlib import Path
 
 from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
@@ -17,6 +18,7 @@ from .decision import create_decision_backend
 from .encode.encoder import ACT, HAND, TEMP, Ctx
 from .execution import device_action, recover_action
 from .config import CONFIG, settings
+from .events import Events
 from .end_turn import LiveEndTurnMixin
 from .ledger import LiveLedgerMixin, Stop
 from .opening import LiveOpeningMixin, MULTI_MODES, NEWSIM_TRAINING_COMMANDERS
@@ -66,7 +68,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def __init__(self, a):
         self.a = a
-        self.hud = None
+        self.events = Events()
+        self.choice_source = None
         self.mode = a.mode
         backend_name = getattr(a, "backend", None) or "local"
         requested = a.policy.resolve() if a.policy and backend_name == "local" else None
@@ -184,10 +187,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def publish(self, kind, command_id=None, **data):
+        self.events.emit(kind, self.state.game, self.state.round, command_id, **data)
+
     def log(self, row: dict):
         row = {"t": time.time(), "mode": self.mode, **row}
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+        if "commandId" in row and "result" in row:
+            self.publish("receipt", row["commandId"], action=row.get("actionId"), result=row["result"])
+        else:
+            self.publish("diagnostic", row=row)
         print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error")},
                          ensure_ascii=False, default=str), flush=True)
 
@@ -465,12 +475,25 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return self.backend.action_name(action)
 
     def decide(self, st, kind, *, only: slice | None = None, selected_uid=None):
-        return self.backend.decide(
+        command_id = uuid4().hex
+        rnd = st["match"].get("round")
+        self.events.emit("observation", self.state.game, rnd, command_id, state=st, phase=kind)
+        telemetry = {} if self.events.wants("decision") or self.choice_source else None
+        action, row = self.backend.decide(
             st, kind, ctx=self._ctx(kind), preview=self.state.preview, sc=self.sc, state=self.state,
-            acting=self.acting(), save=self.save, hud=self.hud,
+            acting=self.acting(), save=self.save, telemetry=telemetry,
             overrides=bool(getattr(self.a, "overrides", False)),
             preferred_fn=self.preferred_prep_action, only=only, selected_uid=selected_uid,
         )
+        row["commandId"] = command_id
+        if self.choice_source and telemetry.get("allowChoice") and self.acting():
+            original = action
+            action, source = self.choice_source.choose(st, telemetry, original)
+            row.update(proposedActionId=original, actionId=action, action=self.backend.action_name(action),
+                       decisionSource=source)
+        self.events.emit("decision", self.state.game, rnd, command_id, phase=kind, state=st,
+                         action=action, telemetry=telemetry)
+        return action, row
 
     # ---------- match start ----------
     def start_prep_timer(self, rnd, entered_at):
@@ -691,9 +714,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         rnd = self._observation.get("round") or self.state.round
         self.state.round = rnd
         self.facts["boss"] = rnd in (self.gd.boss_round, self.gd.hidden_round)
-        if self.hud is not None and rnd is not None:
-            label = {"battle": "开战", "readyWaiting": "等待队友", "settlement": "结算"}[screen]
-            self.hud.phase(self.state.game, rnd, screen, f"第 {rnd} 回合{label}")
+        self.publish("phase", phase=screen)
 
     def io_record(self):
         self.start_boss_recording(self.state.round)
@@ -706,8 +727,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
         receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
-        if self.hud is not None and receipt["after"]["screen"] != "disconnect":
-            self.hud.phase(self.state.game, rnd, "settlement", f"第 {rnd} 回合结算")
+        self.publish("phase", phase=receipt["after"]["screen"])
 
     def io_result(self):
         final = self._observation
@@ -719,9 +739,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._completed += 1
         self._match_start_owed = True
         self.facts.update(limit=self._games is not None and self._completed >= self._games, start="current")
-        result = (outcome or {}).get("outcome")
-        if self.hud is not None and result in {"completed", "interrupted"}:
-            self.hud.record_result(won=result == "completed", game=self.state.game)
+        self.publish("match_result", result=outcome)
 
     def io_watch(self):
         self.wait_change(self.facts["screen"], self.state.round)
@@ -834,16 +852,8 @@ def main(live_type=None):
         if a.probe:
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
-        hud_cfg = settings("hud")
-        if hud_cfg.enabled:
-            from tools.obs_hud import Hud
-
-            live.hud = Hud(
-                room_id=hud_cfg.danmaku_room,
-                danmaku_control=hud_cfg.danmaku_control,
-                danmaku_wait_seconds=hud_cfg.danmaku_wait_seconds,
-                log_dir=live.log_dir,
-            )
+        from .plugins import attach
+        live.choice_source = attach(live.events, live.log_dir, live.newsim)
         sys.exit(live.run(None if a.loop else a.games))
     except KeyboardInterrupt:
         raise SystemExit(130) from None
@@ -852,8 +862,7 @@ def main(live_type=None):
         raise SystemExit(2) from error
     finally:
         live.stop_boss_recording()
-        if live.hud is not None:
-            live.hud.close()
+        live.events.close()
         live.backend.close()
         live.sc.close()
 

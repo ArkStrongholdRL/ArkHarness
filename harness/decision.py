@@ -66,7 +66,7 @@ class DecisionBackend:
         return {"backend": type(self).__name__}
 
     def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, acting: bool, save,
-               hud=None, overrides: bool = False, preferred_fn=None,
+               telemetry=None, overrides: bool = False, preferred_fn=None,
                only: slice | None = None, selected_uid: str | None = None):
         raise NotImplementedError
 
@@ -185,7 +185,7 @@ class LocalPolicyBackend(DecisionBackend):
             self.encode(st, ctx, preview=preview, sc=sc, state=state, acting=acting, save=save)
 
     def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, acting: bool, save,
-               hud=None, overrides: bool = False, preferred_fn=None,
+               telemetry=None, overrides: bool = False, preferred_fn=None,
                only: slice | None = None, selected_uid: str | None = None):
         failed_layers = [b["bondId"] for b in (st["self"].get("bonds") or []) if b.get("layerReadFailed")]
         if failed_layers:
@@ -223,17 +223,18 @@ class LocalPolicyBackend(DecisionBackend):
                 raise Stop("No visible reward can be taken")
         if self.dynamic_upper and not mask.any():
             raise Stop(f"No executable R4 action for {kind}")
-        capture = [] if hud is not None else None
+        capture = [] if telemetry is not None else None
         if preferred is not None:
             a = preferred
         elif capture is None:
             a = int(self.policy.act(obs[None], mask[None])[0])
         else:
             a = int(self.policy.act(obs[None], mask[None], capture=capture)[0])
-        if hud is not None:
-            if kind == "card" and hud.danmaku_control and only is None and preferred is None:
-                a = hud.await_card_vote(st["match"]["round"], st, mask, capture, a)
-            hud.decision(state.game, st, kind, self.enc, self.plan, obs, mask, capture, a)
+        if telemetry is not None:
+            telemetry.update(mask=mask, capture=capture, obs=obs, dim=self.enc.dim,
+                             cardStart=self.enc.blocks.get("cards", (None,))[0],
+                             bondIds=self.plan.bond_ids, bandList=self.enc.vocab.band_list,
+                             allowChoice=kind == "card" and only is None and preferred is None)
         legal = [self.action_name(i) for i in np.nonzero(mask)[0]]
         row = {
             "screen": kind,
@@ -390,7 +391,7 @@ class McpDecisionBackend(DecisionBackend):
         self._proc = None
 
     def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, acting: bool, save,
-               hud=None, overrides: bool = False, preferred_fn=None,
+               telemetry=None, overrides: bool = False, preferred_fn=None,
                only: slice | None = None, selected_uid: str | None = None):
         failed_layers = [b["bondId"] for b in (st["self"].get("bonds") or []) if b.get("layerReadFailed")]
         if failed_layers:

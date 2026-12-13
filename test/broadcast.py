@@ -1,0 +1,128 @@
+"""Offline live event isolation, vote and HUD replay checks."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from harness.checkpoint import GameState
+from harness.decision import LocalPolicyBackend
+from harness.encode.encoder import ACT
+from harness.events import Events
+from harness.live import Live
+from harness.plugins.broadcast import Broadcast, CardVote
+from tools.obs_hud import Hud
+
+
+def check(value, msg):
+    if not value:
+        raise ValueError(msg)
+
+
+def isolation():
+    events = Events()
+    blocked, release = Event(), Event()
+    received = []
+
+    class Slow:
+        def on_event(self, event):
+            blocked.set()
+            release.wait(3)
+            received.append(event)
+
+        def close(self):
+            pass
+
+    sub = events.subscribe(Slow(), "decision", "match_result", capacity=2)
+    original = {"a": [1]}
+    events.emit("decision", 4, 1, "first", state=original)
+    check(blocked.wait(1), "worker missing")
+    original["a"][0] = 99
+    events.emit("match_result", 4, 1, result={"outcome": "completed"})
+    for i in range(50):
+        events.emit("decision", 5, 1, str(i))
+    check(len(sub.pending) == 2, "unbounded consumer")
+    release.set()
+    events.close()
+    check(received[0].data()["state"]["a"] == [1], "snapshot mutated")
+    check(received[1].kind == "match_result" and received[2].command_id == "49", "lost result or latest")
+
+
+def fake_live():
+    live = Live.__new__(Live)
+    live.events, live.choice_source = Events(), None
+    live.state, live.mode, live.sc, live.a = GameState(game=5, round=3), "auto", None, SimpleNamespace()
+    live._ctx = lambda kind: SimpleNamespace(kind=kind)
+    backend = live.backend = LocalPolicyBackend.__new__(LocalPolicyBackend)
+    backend.beta = backend.dynamic_upper = False
+    backend.enc = SimpleNamespace(dim=3, blocks={}, vocab=SimpleNamespace(band_list=[]))
+    backend.plan = SimpleNamespace(bond_ids=[])
+    mask = np.zeros(ACT["BAND"], np.uint8)
+    mask[ACT["CARD"]] = mask[ACT["CARD"] + 2] = 1
+    backend.encode = lambda screen, ctx, **kwargs: (np.zeros(4), mask.copy(), ctx)
+
+    def predict(obs, legal, capture=None):
+        if capture is not None:
+            capture.extend([np.zeros_like(legal), np.asarray([0.25])])
+        return [ACT["CARD"]]
+
+    backend.policy = SimpleNamespace(spec={"dataId": "test"}, act=predict)
+    return live
+
+
+def decision():
+    live = fake_live()
+    state = {"self": {}, "config": {"modeId": "mode_single_20"},
+             "match": {"round": 3, "sp": {"cards": [{"name": "A"}, None, {"name": "B"}]}}}
+    expected, _ = live.decide(state, "card")
+    with patch("tools.obs_hud.Thread.start"):
+        plugin = Broadcast(SimpleNamespace(danmaku_room=None, danmaku_control=False, danmaku_wait_seconds=1), None, True)
+    hud = plugin.hud
+    live.events.subscribe(plugin, "decision", "match_result")
+    broken = Mock()
+    broken.on_event.side_effect = RuntimeError("disconnect")
+    live.events.subscribe(broken, "decision")
+    with patch("harness.events.LOG.exception") as report:
+        actual, row = live.decide(state, "card")
+        check(expected == actual and row["commandId"], "display changed command")
+        for _ in range(2):
+            live.publish("match_result", result={"outcome": "completed"})
+        live.events.close()
+        check(report.call_count == 1, "subscriber exception isolation")
+    check(hud.wins == 1 and hud.losses == 0, "duplicate result")
+    item = next(e for e in hud.pending if isinstance(e, tuple))
+    snapshot = hud._decision(*item)
+    check(len(snapshot["topK"]) == 2 and snapshot["game"]["winProb"] is not None, "PPO telemetry")
+    with patch("tools.obs_hud.Thread.start"):
+        hud = Hud(danmaku_control=True)
+    live.choice_source = CardVote(hud)
+    with patch.object(hud, "start_vote", return_value=SimpleNamespace(deadline=0, counts=[0, 3])):
+        action, row = live.decide(state, "card")
+    check(action == expected + 2 and row["decisionSource"] == "danmaku" and row["proposedActionId"] == expected,
+          "sparse vote index")
+    hud.close()
+    check(live.decide(state, "card")[0] == expected, "closed vote source changed action")
+
+
+def replay():
+    import time
+    with TemporaryDirectory() as root:
+        directory = Path(root) / "game03"
+        directory.mkdir()
+        row = {"t": time.time(), "decision": "match end", "result": {"outcome": "interrupted"}}
+        (directory / "decisions.jsonl").write_text((json.dumps(row) + "\n") * 2, encoding="utf8")
+        with patch("tools.obs_hud.Thread.start"):
+            hud = Hud(log_dir=Path(root))
+        hud.record_result(False, game=3)
+        check(hud.losses == 1, "duplicate result after restart")
+        hud.close()
+
+
+if __name__ == "__main__":
+    isolation()
+    decision()
+    replay()
+    print("Broadcast snapshots, backpressure, disconnect, sparse votes and result replay passed")

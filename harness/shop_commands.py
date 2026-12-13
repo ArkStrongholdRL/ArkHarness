@@ -127,8 +127,6 @@ class ShopCommands:
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")
-        if self.hud is not None:
-            self.hud.confirmed(a)
         return r
 
     def _level(self, action, st):
@@ -144,8 +142,6 @@ class ShopCommands:
         receipt = change_shop(self.tasker, self.reader, "refresh")
         if receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
-        if self.hud is not None:
-            self.hud.confirmed(action)
         return receipt
 
     def _freeze(self, action, st, *, frozen=True):

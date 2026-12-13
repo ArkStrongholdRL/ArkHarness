@@ -112,8 +112,7 @@ class LiveEndTurnMixin:
                 raise
             self.log(row)
             self.state.prep_round = None
-        if self.hud is not None:
-            self.hud.phase(self.state.game, rnd, "battle", f"第 {rnd} 回合开战")
+        self.publish("phase", phase="battle")
         if timing is not None:
             state = self.screen_state(replay_state, include_overflow=True)
             self.log({"screen": "battle", "round": rnd, "decision": "boss replay input", "state": state})

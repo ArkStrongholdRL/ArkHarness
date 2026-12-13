@@ -387,11 +387,13 @@ class Hud:
     def await_card_vote(self, rnd, state, mask, capture, ai_action):
         own, match = state["self"], state["match"]
         source = match.get("sp") if ai_action >= ACT["CARD"] else own.get("personalChoice")
-        cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
-        if len(cards) < 2:
-            return ai_action
         base = ACT["CARD"] if ai_action >= ACT["CARD"] else ACT["PERSONAL"]
-        ai_idx = max(0, min(len(cards) - 1, ai_action - base))
+        options = [(base + i, card) for i, card in enumerate(((source or {}).get("cards") or [])[:3])
+                   if card and base + i < len(mask) and mask[base + i]]
+        if len(options) < 2 or ai_action not in dict(options):
+            return ai_action
+        ai_idx = next(i for i, (action, _) in enumerate(options) if action == ai_action)
+        cards = [card for _, card in options]
         ai_prob = None
         if capture:
             for act_id, prob in ranked_actions(capture[0][0], mask):
@@ -415,7 +417,7 @@ class Hud:
         if total <= 0:
             return ai_action
         dm_idx = int(max(range(len(session.counts)), key=lambda i: session.counts[i]))
-        candidate = base + dm_idx
+        candidate = options[dm_idx][0]
         if 0 <= candidate < len(mask) and mask[candidate]:
             return int(candidate)
         return ai_action
@@ -464,14 +466,14 @@ class Hud:
         clamped = max(-10.0, min(10.0, val))
         return 1.0 / (1.0 + math.exp(-clamped))
 
-    def decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen):
+    def decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, *, probability=None):
         rnd, hp = state["match"]["round"], state["self"].get("lp")
         self._observe(game, rnd, hp)
         win_prob = self._extract_win_prob(capture)
         self._record_value(rnd, win_prob)
         self.last_phase = (game, rnd, phase)
         self.pending.append((game, state, phase, encoder, plan, obs, mask, capture, chosen,
-                             self._stats(), time.time_ns() // 1_000_000))
+                             self._stats(), time.time_ns() // 1_000_000, probability))
 
     def _bounty(self, state, phase, encoder, obs, chosen):
         own, match = state["self"], state["match"]
@@ -480,7 +482,8 @@ class Hud:
             offers = [(i, c) for i, c in enumerate(cards) if c and c.get("kind") == "bounty"]
             if offers:
                 i, card = next(((i, c) for i, c in offers if chosen == ACT["CARD"] + i), offers[0])
-                chance = float(obs[encoder.blocks["cards"][0] + i * FC + 10])
+                start = getattr(encoder, "card_start", None)
+                chance = float(obs[start + i * FC + 10]) if start is not None and obs is not None else None
                 return {"active": True, "cardName": card.get("name") or "悬赏", "killChance": chance}
         active = own.get("bounties") or []
         if not active:
@@ -501,10 +504,12 @@ class Hud:
                 LOG.debug("HUD bounty estimate unavailable", exc_info=True)
         return {"active": True, "cardName": f"悬赏 · {enemy.get('name') or '目标'}", "killChance": chance}
 
-    def _decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, stats, ts):
+    def _decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, stats, ts, probability=None):
         own, match = state["self"], state["match"]
         probs = ranked_actions(capture[0][0], mask, limit=None) if capture else []
         top = []
+        if not probs and probability is not None:
+            probs = [(chosen, probability)]
         for action, probability in probs[:3]:
             kind, label = describe(action, state, encoder)
             top.append({"actionId": action, "label": label, "kind": kind,
@@ -534,18 +539,19 @@ class Hud:
             "total": sum(int(e.get("count") or 0) for e in enemies),
         }
         primary = None
-        plan_obs = obs[encoder.dim:]
-        if plan_obs[0]:
+        plan_obs = obs[encoder.dim:] if obs is not None else ()
+        if len(plan_obs) and plan_obs[0] and plan.bond_ids:
             primary = plan.bond_ids[int(plan_obs[1:1 + len(plan.bond_ids)].argmax())]
         bond = (encoder.gd.bond(primary) or {}).get("name")
         layers = next((x.get("layers") for x in own.get("bonds") or [] if x.get("bondId") == primary), None)
         hp = own.get("lp")
         if phase == "card" and not self.danmaku_control:
             source = match.get("sp") if chosen >= ACT["CARD"] else own.get("personalChoice")
-            cards = [c for c in ((source or {}).get("cards") or [])[:3] if c]
-            if len(cards) >= 2:
-                base = ACT["CARD"] if chosen >= ACT["CARD"] else ACT["PERSONAL"]
-                ai_idx = max(0, min(len(cards) - 1, chosen - base))
+            base = ACT["CARD"] if chosen >= ACT["CARD"] else ACT["PERSONAL"]
+            options = [(base + i, card) for i, card in enumerate(((source or {}).get("cards") or [])[:3]) if card]
+            if len(options) >= 2 and chosen in dict(options):
+                ai_idx = next(i for i, (action, _) in enumerate(options) if action == chosen)
+                cards = [card for _, card in options]
                 ai_prob = next((t["prob"] for t in top if t["actionId"] == chosen), None)
                 opts = [{"label": c.get("name") or f"选项 {i + 1}",
                          "kind": "bounty" if c.get("kind") == "bounty" else "card"}

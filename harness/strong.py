@@ -217,7 +217,7 @@ class StrongBackend(DecisionBackend):
             raise Unsupported(f"Strong has no legal action on {kind}")
         return dict(pub=pub, own=own, phase=phase, actions=actions, detail=data["detail"])
 
-    def decide(self, st, kind, *, ctx, sc, state, hud=None, preview=None, **kwargs):
+    def decide(self, st, kind, *, ctx, sc, state, telemetry=None, preview=None, **kwargs):
         start = time.perf_counter()
         frame = self.frame(st, kind, sc)
         if preview:
@@ -234,10 +234,8 @@ class StrongBackend(DecisionBackend):
             prediction["replaceSlot"] = next(i for i, it in enumerate(target["items"])
                                              if it["uid"] == action["replaceUid"])
         legal = sorted({live_id(candidate, owned, kind) for candidate in frame["actions"]})
-        if hud is not None:
-            mask = np.zeros(max(EXTRA.values()) + 1, np.uint8)
-            mask[legal] = 1
-            hud.decision(state.game, st, kind, self.enc, None, np.zeros(self.enc.dim + 1), mask, [], a)
+        if telemetry is not None:
+            telemetry.update(logProb=prediction.get("logProb"))
         return a, {"screen": kind, "round": st["match"]["round"], "decision": kind,
                    "action": self.action_name(a), "actionId": a, "strong": prediction, "state": st,
                    "legal": [self.action_name(i) for i in legal], "ctx": ctx.__dict__,
