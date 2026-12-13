@@ -1,12 +1,20 @@
 # 决策模型
 
-`live.policy` 指定权重路径，相对路径从项目根目录解析。权重需单独准备，Git 和发布 ZIP 只包含本说明。未指定权重的新局优先从 `paths.models` 读取 Strong，缺失时使用 `paths.fallback_policy`。续跑沿用存档中的权重路径。
+`live.policy` 指定权重路径，相对路径从项目根目录解析。权重需单独准备。设置 `live.policy: null` 时，单人新局按 Lifted、R4、Strong 的顺序从 `paths.models` 选择第一个存在的文件，多人跳过 Lifted。都不存在时使用 `paths.fallback_policy`。自动选择模式下续跑沿用最近更新的存档权重。显式指定的权重优先。
 
 | 模型 | 文件 | 说明 |
 | --- | --- | --- |
 | Strong v0.7.0 | `distill_run02_abyss_best.pt` | [上游源码与部署](../docs/hyouv-fuzou/README.md)，按文件名选择适配器并校验摘要 |
-| Lifted | `lifted.pt` | 复奏 BC，263 动作。预留文件名，当前 R4 适配器只接受 189 动作，尚不能直接启动 |
+| Lifted | `lifted.pt` | 复奏 BC，单人规程 20，263 动作。适配器已预备，待权重和新版引擎联调 |
 | R4 | `upper-r4-42941376.pt` | [单人规程 20](../README.md#r4-单人规程-20)，保留本地配置 `config.r4.yaml` 和适配源码 `r4-42941376-adapter-source/` |
+
+## Lifted 与 R4 共用引擎
+
+将 `paths.newsim_engine` 指向已安装 Lifted 训练侧动态上层模块的 V3_1_1 引擎。使用 2026-12-12 修正禁用盟约后的 `dynamic_plan.mjs` 和对应的 Python 网络加载器，应用训练侧 `sync_leader_geometry` 后重新运行 `python -m harness.catalog`。旧版 189 动作引擎只支持 R4。
+
+两者均使用 6185 维观测。引擎提供 263 个动作时，R4 在校验观测布局、词表和动作偏移后截取前 189 位。Lifted 保留完整掩码。切换盟约和阵容的动作由固定计划配置关闭。复奏为被动指挥官，189–262 应由引擎标记为不可用。
+
+Lifted 固定复奏，主盟约优先乌萨斯，其次莱塔尼亚，副盟约使用 `paired`。日志写入 `logs/live/lifted/`。使用 Harness 的常规布阵和首领布阵，BOSS10 预算为 16，尚未与训练侧 `ready.mjs` 做一致性验证。
 
 ## 权重校验
 

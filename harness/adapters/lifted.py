@@ -1,0 +1,83 @@
+"""ArkGuardRL Lifted BC. Shares the dynamic upper encoder and equipment commands."""
+
+import hashlib
+from dataclasses import replace
+
+from ..core.errors import Stop
+from .local.backend import LocalPolicyBackend
+from .local.policy import Policy
+from .local.ppo20_contract import NEWSIM_DATA_ID
+
+SHA256 = "036c55ba599611a670e5e4cd43f8295fe362e094df7ec66ebc75fae4a3a8b800"
+BAND = "band_bonus"
+ROUTES = ("ursusShip", "lethaniaShip")
+
+
+class LiftedPolicy(Policy):
+    def __init__(self, ckpt, **kwargs):
+        with ckpt.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
+                raise ValueError("lifted.pt does not match the ArkGuardRL Lifted BC checkpoint")
+        super().__init__(ckpt, **kwargs)
+
+    def validate_dynamic(self):
+        spec = self.spec
+        upper = spec["dynamicUpper"]
+        commands = spec.get("commandActions") or {}
+        if (spec.get("dataId") != NEWSIM_DATA_ID or spec.get("version") != 3
+                or spec.get("dim") != 6185 or spec.get("actions") != 263
+                or len(spec.get("bonds", [])) != 26 or spec.get("upperEquip") is not True
+                or upper.get("version") != "dynamic-upper-v1" or upper.get("baseActions") != 175
+                or tuple(upper.get("order", ())) != ROUTES
+                or (commands.get("action0"), commands.get("count")) != (189, 74)):
+            raise ValueError("Lifted requires the 6185 × 263 dynamic-upper-v1 training contract")
+
+
+class LiftedBackend(LocalPolicyBackend):
+    def __init__(self, policy, *, gd=None):
+        super().__init__(policy)
+        self.log_subdir = "lifted"
+        self.engine_options.update(boss10_budget=16, allow_direct=False)
+        self.capabilities = replace(self.capabilities, adapter="lifted", commander="fixed",
+                                    bond_group="ordered", regulation=(20, 20))
+        if gd is not None:
+            self.configure(gd)
+            self.check_width()
+
+    def probe_info(self):
+        return {**super().probe_info(), "backend": "lifted", "commander": BAND,
+                "routes": list(ROUTES), "secondary": "paired"}
+
+    def configure(self, gd):
+        if gd.mode_id != "mode_single_20":
+            raise Stop("Lifted supports solo regulation 20 only")
+        super().configure(gd)
+
+    def opening_bond_choice(self, state, highlighted, rules):
+        match = state["match"]
+        groups = match["bondChoice"]["groups"]
+        # The unselected group in the preview changes when we select the other group.
+        fixed = set(match.get("disabledBonds") or []).difference(*groups)
+        choices = (highlighted, 1 - highlighted) if highlighted in (0, 1) else (0, 1)
+        for bond in ROUTES:
+            for i in choices:
+                disabled = sorted(fixed.union(groups[1 - i]))
+                if bond not in disabled and not rules.bond_unavailable(bond, disabled):
+                    return {"group": i, "bond": bond, "disabledBonds": disabled}
+        raise Stop("Neither Lifted opening route is available")
+
+    def commander_options(self, state, game, rules, seed, rng):
+        name = self.gd.band(BAND)["name"]
+        return BAND, {name: BAND}, {"source": "lifted", "forced": BAND, "allowed": [BAND]}
+
+    def action_name(self, action):
+        spec = self.policy.spec
+        upper = spec["dynamicUpper"]
+        command = spec["commandActions"]["action0"]
+        if action >= command:
+            return f"command{action - command}"
+        if action >= upper["lineupAction0"]:
+            return f"lineup{action - upper['lineupAction0']}"
+        if action >= upper["baseActions"]:
+            return f"primary_{upper['bonds'][action - upper['baseActions']]}"
+        return super().action_name(action)

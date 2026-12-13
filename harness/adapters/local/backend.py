@@ -1,4 +1,4 @@
-"""PPO and R4 training features, action space and decoding."""
+"""Shared PPO and dynamic upper training features, action space and decoding."""
 import math
 import hashlib
 import time
@@ -114,8 +114,8 @@ class LocalPolicyBackend(DecisionBackend):
         target = self.enc.owned(state["self"])[action - starts["UPPER_TARGET"]]
         return dict(name="equip", itemUid=item_uid, targetUid=target["uid"])
 
-    def encode_r4(self, st: dict, ctx: Ctx, *, sc, state, acting: bool, save,
-                  selected_uid=None, training_mask=None):
+    def encode_upper(self, st: dict, ctx: Ctx, *, sc, state, acting: bool, save,
+                     selected_uid=None, training_mask=None):
         bond_choice = st["match"].get("bondChoice") or {}
         in_multi = (st.get("config") or {}).get("modeId") in MULTI_MODES
         plan_ready = (isinstance(st["match"].get("drawnDisabledBonds"), list) if in_multi
@@ -138,8 +138,8 @@ class LocalPolicyBackend(DecisionBackend):
         for e, pe in zip(st["self"]["nextEnemies"], preview or []):
             e["t"] = pe.get("t", 0)  # the rebuilt spawn time (template)
         if self.dynamic_upper:
-            return self.encode_r4(st, ctx, sc=sc, state=state, acting=acting, save=save,
-                                  selected_uid=selected_uid, training_mask=training_mask)
+            return self.encode_upper(st, ctx, sc=sc, state=state, acting=acting, save=save,
+                                     selected_uid=selected_uid, training_mask=training_mask)
         obs = np.zeros(self.enc.dim + self.plan.width, np.float32)
         plan = self.plan.plan_of(st)
         options = {"plan": plan, "selected_uid": selected_uid, "training_mask": training_mask} if self.beta else {}
@@ -219,7 +219,7 @@ class LocalPolicyBackend(DecisionBackend):
             if not mask.any():
                 raise Stop("No visible reward can be taken")
         if self.dynamic_upper and not mask.any():
-            raise Stop(f"No executable R4 action for {kind}")
+            raise Stop(f"No executable {self.capabilities.adapter} action for {kind}")
         capture = [] if telemetry is not None else None
         if preferred is not None:
             a = preferred

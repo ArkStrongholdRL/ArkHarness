@@ -5,8 +5,23 @@ import { toViews } from './screen.mjs';
 
 const CONTRACT_FIELDS = [
   'dataId', 'version', 'dim', 'actions', 'blocks', 'ids', 'vocab', 'act',
-  'dynamicUpper', 'bonds', 'kinds', 'limits', 'v8', 'upperEquip',
+  'dynamicUpper', 'bonds', 'kinds', 'limits', 'v8', 'upperEquip', 'commandActions',
 ];
+
+// Only a trailing command head can be dropped. All observation fields and every
+// action offset used by the R4 checkpoint still have to match the native spec.
+function validateContract(spec, contract) {
+  const head = spec.commandActions;
+  let view = spec;
+  if (!contract.commandActions && head && head.action0 === contract.actions
+      && head.count === 74 && spec.actions === head.action0 + head.count) {
+    view = { ...spec, actions: head.action0, commandActions: contract.commandActions };
+  }
+  const differences = CONTRACT_FIELDS.filter((key) => !isDeepStrictEqual(view[key], contract[key]));
+  if (differences.length) {
+    throw new Error(`Dynamic checkpoint mismatch (engine ${spec.actions}, policy ${contract.actions}): ${differences.join(', ')}`);
+  }
+}
 
 export async function loadDynamicUpper(enginePath) {
   const load = (name) => import(pathToFileURL(resolve(enginePath, 'tools/rl', name)).href);
@@ -20,13 +35,12 @@ export async function loadDynamicUpper(enginePath) {
   function validate(gd, contract) {
     const options = plans.planOptions({
       dynamic: true, assign: 'order', order: contract.dynamicUpper.order,
-      switch: false, roster: false,
+      switch: false, roster: false, secondary: 'paired',
     });
     const encoder = new Encoder(gd, { version: 3, v8: true, upperEquip: true });
     const env = Object.assign(Object.create(SPEnv.prototype), { encoder, natPlan: options });
     const spec = plans.planSpec(encoder, options, env._planWidth());
-    const differences = CONTRACT_FIELDS.filter((field) => !isDeepStrictEqual(spec[field], contract[field]));
-    if (differences.length) throw new Error(`Dynamic checkpoint mismatch: ${differences.join(', ')}`);
+    validateContract(spec, contract);
     return { encoder, env, spec, options };
   }
 
@@ -42,10 +56,18 @@ export async function loadDynamicUpper(enginePath) {
       ? plans.bondCandidates(m, ps, own, owned, spec.dynamicUpper.bonds, options.primaryPool)
       : [];
     const initialized = rosterKnown && ctx.planReady && plans.primaryPlanReady(m, own.bandId);
+    const lifted = Boolean(contract.commandActions);
     const tracked = state.self.policyPlan?.P;
-    const primary = initialized
-      ? plans.availablePrimaryBonds(m, ps.gd, [tracked]).has(tracked) ? tracked : plans.openPrimary(candidates, options)
-      : null;
+    let primary = null;
+    if (initialized && lifted) {
+      primary = options.order.find(id => candidates.some(c => c.id === id && c.playable));
+    } else if (initialized) {
+      primary = plans.availablePrimaryBonds(m, ps.gd, [tracked]).has(tracked)
+        ? tracked : plans.openPrimary(candidates, options);
+    }
+    if (lifted && (!primary || own.bandId !== 'band_bonus')) {
+      throw new Error('Lifted requires Fuzou and a playable Ursus or Leithanien plan');
+    }
     const policyPlan = initialized ? plans.currentPlan(m, ps, primary, owned, options.secondary) : null;
     syncPlan(m, ps, policyPlan);
 
@@ -68,6 +90,14 @@ export async function loadDynamicUpper(enginePath) {
       ps.privateView = privateView;
     }
     if (policyPlan) env._planObs(own.bonds, policyPlan, obs, spec.blocks.plan.offset);
+    if (lifted) {
+      const offset = spec.blocks.plan.offset;
+      const primaryIndex = spec.bonds.indexOf(primary);
+      if (obs[spec.blocks.global.offset + 26] !== 4 || primaryIndex < 0
+          || obs[offset + 1 + primaryIndex] !== 1) {
+        throw new Error('Lifted commander or primary plan differs from its training features');
+      }
+    }
     plans.writePlanCandidates(spec, candidates, policyPlan, m.round, null, false, obs, mask);
     plans.writeOwned(spec, ps, own, owned, policyPlan, obs, options.primaryPool);
     if (ctx.kind === 'prep') {
@@ -77,8 +107,9 @@ export async function loadDynamicUpper(enginePath) {
             (legal, i) => legal && !own.shop.rewardOffer?.slots[i]?.price
           )) mask[ACT.END] = 0;
     }
-    mask.fill(0, spec.dynamicUpper.baseActions);
-    return { obs: Array.from(obs), mask: Array.from(mask), ownedUids: owned.map((p) => p?.uid ?? null), policyPlan };
+    // Keep the engine's command mask for Lifted. R4's network has no command head.
+    const policyMask = mask.subarray(0, contract.actions);
+    return { obs: Array.from(obs), mask: Array.from(policyMask), ownedUids: owned.map((p) => p?.uid ?? null), policyPlan };
   }
   return { validate, encode, syncPlan, isUpperEquipment };
 }

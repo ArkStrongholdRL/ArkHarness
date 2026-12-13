@@ -5,7 +5,7 @@ import { acceptsDirectHealing, generate } from './normal_rule_generator.mjs';
 const TALLULAH = 'char_4247_oxi';
 const TOCKA_SKILL = 'skchr_tocka_3';
 const BOSS9_BUDGET = 8;
-export const LIVE_BOSS10_BUDGET = 32;
+export const LIVE_BOSS10_BUDGET = Number(process.env.ARK_HARNESS_BOSS10_BUDGET ?? 32);
 const BUDGET_MS = 4500;
 const BLUE_GATE_SEEDS = [41501, 41502];
 

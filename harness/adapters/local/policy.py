@@ -28,6 +28,12 @@ def _model_module(engine):
 
 
 class Policy:
+    def validate_dynamic(self):
+        if (self.spec["dynamicUpper"].get("version") != "dynamic-upper-v1"
+                or self.spec.get("dataId") != NEWSIM_DATA_ID
+                or (self.spec.get("dim"), self.spec.get("actions")) != (6185, 189)):
+            raise ValueError("Unsupported dynamic upper checkpoint contract")
+
     def __init__(self, ckpt: Path = CKPT, threads: int = 4, *, dynamic_engine: Path | None = None):
         torch.set_num_threads(threads)
         checkpoint = torch.load(ckpt, map_location="cpu", weights_only=False)
@@ -35,12 +41,10 @@ class Policy:
         data_id = self.spec.get("dataId")
         dynamic = self.spec.get("dynamicUpper")
         if dynamic is not None:
-            if (dynamic.get("version") != "dynamic-upper-v1" or data_id != NEWSIM_DATA_ID
-                    or (self.spec.get("dim"), self.spec.get("actions")) != (6185, 189)):
-                raise ValueError("Unsupported dynamic upper checkpoint contract")
+            self.validate_dynamic()
             engine = dynamic_engine or _paths.newsim_engine
             if engine is None or not (engine / "tools/rl/dynamic_plan.mjs").is_file():
-                raise ValueError("Set paths.newsim_engine to the R4 training engine")
+                raise ValueError("Set paths.newsim_engine to the checkpoint's dynamic training engine")
             del checkpoint
             self.net, _ = _model_module(engine).load(str(ckpt), "cpu")
         elif data_id in PPO20_DATA_IDS:

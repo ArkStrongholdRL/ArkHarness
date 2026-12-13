@@ -1,4 +1,4 @@
-"""Native R4 observations intersected with the live equipment executor's limits."""
+"""Dynamic upper observations and live equipment target translation."""
 
 import numpy as np
 
@@ -16,8 +16,13 @@ def encode_dynamic(sidecar, encoder, spec, state, ctx, *, selected_uid=None, pla
     obs = np.asarray(result["obs"], dtype=np.float32)
     training = np.asarray(result["mask"], dtype=np.uint8)
     base = spec["dynamicUpper"]["baseActions"]
-    if obs.shape != (spec["dim"],) or training.shape != (spec["actions"],) or training[base:].any():
-        raise ValueError("Dynamic encoder returned an invalid R4 observation or action mask")
+    if obs.shape != (spec["dim"],) or training.shape != (spec["actions"],):
+        raise ValueError("Dynamic observation or action mask differs from the checkpoint dimensions")
+    # Fixed-plan inference has no lineup/switch commands. Fuzou is passive.
+    # Never reinterpret an unexpected active command as an equipment target.
+    if training[base:].any():
+        unexpected = (np.flatnonzero(training[base:]) + base).tolist()
+        raise ValueError(f"Unexpected legal actions in the fixed-plan encoder: {unexpected}")
 
     mask = training.copy()
     act = spec["act"]
