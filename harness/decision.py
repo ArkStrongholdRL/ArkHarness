@@ -30,7 +30,7 @@ def checkpoint_backend(path):
     if path is None:
         from .config import settings
         paths = settings("paths")
-        default = paths.models / "P14-model-81M.pt"
+        default = paths.models / STRONG_WEIGHT
         path = default if default.is_file() else paths.fallback_policy.resolve()
     policy_type, adapter_type = _checkpoint_types(path)
     return adapter_type(policy_type(path))
