@@ -124,6 +124,12 @@ $run = '.\.venv\Scripts\python.exe'
 ```
 
 在直播姬添加浏览器素材，或在 OBS 添加浏览器源。URL 填 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
-侧栏会显示模型的前三个合法动作及其概率、盟约层数、悬赏估计和本次运行中确认的刷新与锁血统计。
+本地 PPO 提供前三个合法动作和概率。Strong 提供选中动作及其概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
+
+- `hud.enabled` 控制 OBS 服务。只开显示时，模型不会等待投票。
+- `hud.danmaku_control` 默认关闭。显式开启后，支持投票的本地 PPO 在选卡时等待 `hud.danmaku_wait_seconds` 秒。日志中的 `proposedActionId`、`actionId` 和 `decisionSource` 分别记录原建议、最终动作和决策来源。
+- 顶层配置 `recording.enabled` 单独控制 BOSS 录像，省略时沿用开启状态。录像从识别到 BOSS 战斗开始，存入当前对局目录的 `boss-r*.mp4`，录像状态另记在 `recordings.jsonl`。关闭 HUD 不影响录像。
+
+插件在 [harness/plugins/__init__.py](harness/plugins/__init__.py) 注册。通过 `events.subscribe(plugin, *kinds)` 选择事件，每个插件实现 `on_event(event)` 和 `close()`。事件包括 `observation`、`decision`、`receipt`、`phase`、`boss_timing`、`match_result` 和 `diagnostic`。用 `event.data()` 取得独立快照，通过 `game`、`round`、`command_id` 关联一次决策和回执。每个订阅独立排队，默认最多保留 32 条，积压时优先丢弃可替换的画面更新。
 
 离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。
