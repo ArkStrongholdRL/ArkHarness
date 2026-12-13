@@ -114,6 +114,23 @@ V3_1_1 的商店按角色身份复用旧头像，识别结果返回新版目录 
 
 回放 NEWSIM 对局时，将 `ARK_ENGINE` 指向 `paths.newsim_engine` 并设置 `ARK_ENGINE_VERSION=act3autochess@V3_1_1`。规程 20 第 14 回合 `boss_11` 的重放按 `game08` 校准共享血池，输出会标明倍率和结束时的首领剩余血量。
 
+## 模型适配器与插件
+
+[适配器接口](harness/adapters/contract.py)把对局观测、动作指令和可选指标分开。观察模式的 `probe` 输出在 `adapter` 字段提供当前适配器声明。启动时 core 先注册插件，再通过 `capabilities` 事件发送同一份声明，插件从 `event.data()["manifest"]` 读取。
+
+- `inputs` 列出所需观测和上下文。具体字段随阶段变化，例如指令选卡时才传入 `commandDraft`。
+- `commands` 列出可翻译的指令。`decision.command` 给出本次指令及参数，设备动作由 MaaFW Pipeline 执行。
+- `outputs` 列出可能出现在 `decision.telemetry` 的额外指标。缺失的值表示本次没有提供，不能按零处理。
+- `opening` 描述单人开局的选择来源。`controls` 单独列出允许插件介入的操作。三套适配器目前都没有外部指定指挥官或主盟约的接口。
+
+| 适配器 | 输入与动作 | 单人开局 | 额外指标 | 插件控制 |
+| --- | --- | --- | --- | --- |
+| [PPO / R4](harness/adapters/local.py) | 本地特征或 R4 原生编码，按权重动作空间解码 | 规则选组，指挥官按规则或训练名单轮换 | 动作概率、胜率估计、计划主盟约、悬赏概率 | 可选的选卡投票 |
+| [Strong](harness/adapters/strong.py) | 原生 frame 和动作树，直接翻译移动、装备、选卡等指令 | 模型选指挥官，可选盟约组或确认当前组 | 所选动作概率 | 无 |
+| [MCP](harness/adapters/mcp.py) | JSON 观测、上下文和可寻址动作，接受动作编号、动作名或结构化指令 | 使用开局规则 | 无 | 无 |
+
+Strong 的盟约组选择决定哪组盟约被禁用。它没有单独输出主盟约。MCP 的 `legalActions` 描述当前界面能寻址的编号和槽位，客户端自行判断购买力和策略。客户端可返回 `{"action":"buy1"}`，也可用 `{"command":{"name":"move","uid":8,"to":{"area":"board","row":10,"col":7},"dir":"RIGHT"}}` 直接表达移动。
+
 ## OBS 直播 HUD
 
 在项目根目录安装 HUD 依赖。实战 HUD 由 `config.yaml` 的 `hud.enabled` 控制。设为 `true` 后照常启动 `harness.live`。
@@ -130,6 +147,6 @@ $run = '.\.venv\Scripts\python.exe'
 - `hud.danmaku_control` 默认关闭。显式开启后，支持投票的本地 PPO 在选卡时等待 `hud.danmaku_wait_seconds` 秒。日志中的 `proposedActionId`、`actionId` 和 `decisionSource` 分别记录原建议、最终动作和决策来源。
 - 顶层配置 `recording.enabled` 单独控制 BOSS 录像，省略时沿用开启状态。录像从识别到 BOSS 战斗开始，存入当前对局目录的 `boss-r*.mp4`，录像状态另记在 `recordings.jsonl`。关闭 HUD 不影响录像。
 
-插件在 [harness/plugins/__init__.py](harness/plugins/__init__.py) 注册。通过 `events.subscribe(plugin, *kinds)` 选择事件，每个插件实现 `on_event(event)` 和 `close()`。事件包括 `observation`、`decision`、`receipt`、`phase`、`boss_timing`、`match_result` 和 `diagnostic`。用 `event.data()` 取得独立快照，通过 `game`、`round`、`command_id` 关联一次决策和回执。每个订阅独立排队，默认最多保留 32 条，积压时优先丢弃可替换的画面更新。
+插件在 [harness/plugins/__init__.py](harness/plugins/__init__.py) 注册。通过 `events.subscribe(plugin, *kinds)` 选择事件，每个插件实现 `on_event(event)` 和 `close()`。事件包括 `capabilities`、`observation`、`decision`、`receipt`、`phase`、`boss_timing`、`match_result` 和 `diagnostic`。用 `event.data()` 取得独立快照，通过 `game`、`round`、`command_id` 关联一次决策和回执。每个订阅独立排队，默认最多保留 32 条，积压时优先丢弃可替换的画面更新。
 
 离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。
