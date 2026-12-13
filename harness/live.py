@@ -480,7 +480,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     # ---------- match start ----------
     def start_prep_timer(self, rnd, entered_at):
         key = (self.state.game, rnd)
-        if type(rnd) is not int:
+        if type(rnd) is not int or rnd < 1:
             return
         if self._prep_timer is None or self._prep_timer[0] != key:
             self._prep_timer = (key, entered_at)

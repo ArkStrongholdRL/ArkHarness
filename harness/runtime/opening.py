@@ -118,12 +118,14 @@ class LiveOpeningMixin:
             self.save()
 
     def io_joint_roster(self):
+        entered_at = time.perf_counter()
         observed = self.read()
         mode, rnd = observed["config"].get("modeId"), observed["match"]["round"]
         if rnd != 1 or mode not in MULTI_MODES:
             raise Stop(f"Joint attach needs round 1, got {rnd}, {mode}")
         self.use_mode(mode)
         self.state.round, self.state.stage_id = rnd, observed["match"]["stageId"]
+        self.start_prep_timer(rnd, entered_at)
 
     def io_joint_info(self):
         result = self.flow("inspect-info", inspection_reader=self.reader, expected_round=self.state.round)
