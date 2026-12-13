@@ -37,6 +37,7 @@ class LocalPolicyBackend(DecisionBackend):
         self.policy = policy
         self.beta = policy.spec.get("upperEquip") is True
         self.dynamic_upper = "dynamicUpper" in policy.spec
+        self.engine_options = {"dynamic_upper": self.dynamic_upper}
         self.newsim = policy.spec["dataId"] == NEWSIM_DATA_ID
         self.log_subdir = "r4" if self.dynamic_upper else ""
         self.capabilities = Capabilities(

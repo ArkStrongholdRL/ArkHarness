@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from .encode.encoder import ACT, action_name
+from .actions import ACT, action_name
 
 if TYPE_CHECKING:
     from .checkpoint import GameState

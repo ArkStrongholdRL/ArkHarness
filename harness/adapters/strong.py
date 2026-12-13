@@ -19,7 +19,8 @@ from ..actions import ACT, action_name, owned as owned_slots
 from ..ledger import Stop, Unsupported
 from ..shop_derive import refresh_price, upgrade_price
 
-WEIGHT = "distill_run02_abyss_best.pt"
+from . import STRONG_WEIGHT as WEIGHT
+
 DIGEST = "bd28ad0c503fab8b85bde8fdfa4b4f419704d31aa0ecce0b2c632011a35cc6ac"
 
 
@@ -256,7 +257,7 @@ class StrongBackend(DecisionBackend):
             if log_prob is not None and math.isfinite(log_prob) and log_prob <= 0:
                 telemetry["selectedProbability"] = math.exp(log_prob)
         row = {"screen": kind, "round": st["match"]["round"], "decision": kind,
-                   "action": self.action_name(a), "actionId": a, "strong": prediction, "state": st,
-                   "legal": [self.action_name(i) for i in legal], "ctx": ctx.__dict__,
-                   "inferMs": round((time.perf_counter() - start) * 1000, 1)}
+               "action": self.action_name(a), "actionId": a, "strong": prediction, "state": st,
+               "legal": [self.action_name(i) for i in legal], "ctx": ctx.__dict__,
+               "inferMs": round((time.perf_counter() - start) * 1000, 1)}
         return Prediction(a, row, self.decode(prediction, st))

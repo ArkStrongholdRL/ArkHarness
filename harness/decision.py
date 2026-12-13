@@ -1,4 +1,5 @@
 """Adapter factory and public compatibility imports."""
+from .adapters import STRONG_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
 from .ledger import Stop
@@ -11,12 +12,31 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
+def _checkpoint_types(path):
+    if path.name == STRONG_WEIGHT:
+        from .adapters.strong import StrongPolicy, StrongBackend
+        return StrongPolicy, StrongBackend
+    from .adapters.local import LocalPolicyBackend
+    from .policy import Policy
+    return Policy, LocalPolicyBackend
+
+
+def live_policy(path):
+    policy_type, _ = _checkpoint_types(path)
+    return policy_type(path)
+
+
 def checkpoint_backend(path):
-    from .strong import live_policy
-    return create_decision_backend(live_policy(path))
+    if path is None:
+        from .config import settings
+        paths = settings("paths")
+        default = paths.models / "P14-model-81M.pt"
+        path = default if default.is_file() else paths.fallback_policy.resolve()
+    policy_type, adapter_type = _checkpoint_types(path)
+    return adapter_type(policy_type(path))
 
 
-def create_decision_backend(policy = None, *, backend: str = "local",
+def create_decision_backend(policy=None, *, backend: str = "local",
                             mcp_handler=None, mcp_command: str | None = None,
                             mcp_url: str | None = None, mcp_tool: str = "decide_action",
                             newsim: bool = False) -> DecisionBackend:
@@ -25,7 +45,7 @@ def create_decision_backend(policy = None, *, backend: str = "local",
                                   tool=mcp_tool, newsim=newsim)
     if policy is None:
         raise Stop("Local policy backend requires a Policy checkpoint")
-    from .strong import StrongBackend, StrongPolicy
+    from .adapters.strong import StrongBackend, StrongPolicy
     if isinstance(policy, StrongPolicy):
         return StrongBackend(policy)
     from .adapters.local import LocalPolicyBackend

@@ -23,7 +23,6 @@ from .end_turn import LiveEndTurnMixin
 from .ledger import LiveLedgerMixin, Stop
 from .opening import LiveOpeningMixin, MULTI_MODES, NEWSIM_TRAINING_COMMANDERS
 from .rewards import LiveRewardMixin
-from .policy import CKPT
 from .rules import Rules
 from .sidecar import Sidecar, SidecarError
 from .track import Track
@@ -57,15 +56,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.resume_doc = self.read_checkpoint() if a.start == "resume" else None
         if a.start == "resume" and self.resume_doc is None:
             raise Stop(f"No saved match found in {self.log_dir}")
-        saved_policy = Path(self.resume_doc.get("policy", CKPT)).resolve() if self.resume_doc else None
+        paths = settings("paths")
+        saved_policy = Path(self.resume_doc.get("policy", paths.fallback_policy)).resolve() if self.resume_doc else None
         if backend_name == "local" and requested is not None and saved_policy is not None and requested != saved_policy:
             raise Stop(f"Saved match uses {saved_policy}. Select the saved weight to resume.")
-        paths = settings("paths")
         self.models_dir = paths.models
-        live_ckpt = self.models_dir / "P14-model-81M.pt"
-        default_policy = live_ckpt if live_ckpt.is_file() else CKPT.resolve()
         if backend_name == "local":
-            self.backend = explicit or checkpoint_backend(saved_policy or default_policy)
+            self.backend = explicit or checkpoint_backend(saved_policy)
         else:
             self.backend = create_decision_backend(
                 backend=backend_name,
@@ -87,7 +84,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.state = GameState()
         self.initial_holding_ids = dict(a.holding_ids)
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
-        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, dynamic_upper=self.backend.dynamic_upper)
+        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
                    if self.newsim else Sidecar())
         try:
             self.engine_info = self.sc.request("capabilities", {})

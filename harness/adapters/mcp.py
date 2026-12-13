@@ -25,7 +25,10 @@ def choices(st, kind, only):
                 yield ACT["REWARD"] + i, dict(name="reward", slot=i)
     elif kind == "prep":
         for i in range(ACT["BUY"]):
-            yield i, indexed_command(i, st)
+            command = indexed_command(i, st)
+            if i == ACT["FREEZE"]:
+                command["frozen"] = not shop.get("frozen")
+            yield i, command
         for i, offer in enumerate(shop.get("slots") or []):
             if offer and not offer.get("sold"):
                 yield ACT["BUY"] + i, dict(name="buy", slot=i)
@@ -172,11 +175,12 @@ class McpDecisionBackend(DecisionBackend):
     def decide(self, st, kind, *, ctx, only=None, selected_uid=None, **kwargs):
         start = time.perf_counter()
         legal = [dict(id=i, name=action_name(i), command=cmd) for i, cmd in choices(st, kind, only)]
-        payload = dict(screen=kind, round=st["match"]["round"], state=st, ctx=vars(ctx),
+        payload = dict(screen=kind, round=st["match"]["round"], state=st,
+                       ctx={k: sorted(v) if isinstance(v, set) else v for k, v in vars(ctx).items()},
                        legalActions=legal, selectedUid=selected_uid,
                        only=[only.start, only.stop] if only is not None else None)
         # Give in-process clients exactly the same detached JSON as HTTP and stdio.
-        result = self._call_mcp_tool(json.loads(json.dumps(payload, default=sorted)))
+        result = self._call_mcp_tool(json.loads(json.dumps(payload)))
         action, command = decode(result, legal, st["self"], kind == "prep" and only is None)
         label = command["name"] if action >= 200 or command["name"] == "ready" else action_name(action)
         row = dict(screen=kind, round=payload["round"], decision=kind, action=label, actionId=action,

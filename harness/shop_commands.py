@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from .encode.encoder import ACT, TEMP
+from .actions import ACT, TEMP
 from .execution import device_action
 from .ledger import Stop, Unsupported
 

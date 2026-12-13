@@ -13,7 +13,7 @@ Ported from the engine (GPL, read only), regulation rules (config.version.rules.
   server/match/player/views.js       privateView: hand, temp (5 visible), board in reading order
 
 API: Track(gd); calibrate(screen) resets from a read ScreenState (prep start; after a card or reward pick the harness re-reads);
-apply(action, read) runs one executed prep action (encoder ACT numbering; read = the ScreenState the policy saw before it, for
+apply(action, read) runs one executed prep action (live ACT numbering; read = the ScreenState the policy saw before it, for
 the shop, reward offer and bonds); to_screen() gives the holdings in ScreenState form; snapshot() is the comparable view.
 
 Pieces carry our own uids (calibrated pieces get new ones: the screen shows none live); parity compares by content and
@@ -26,7 +26,7 @@ merges, pool stock, bond effects, random gifts (reported in `unpredicted`).
 from dataclasses import dataclass, field
 
 from .catalog import GameData
-from .encode.encoder import ACT, BOARD, HAND, SHOP, TEMP
+from .actions import ACT, BOARD, HAND, SHOP, TEMP
 
 TOKEN_MAX = 9
 
@@ -545,7 +545,7 @@ class Track:
         return True
 
     def apply(self, a: int, read: dict, *, after_buy=None, purchased_chess_id=None) -> bool:
-        """One executed prep action (encoder ACT numbering). `read` is the ScreenState the policy saw before it: the shop,
+        """One executed prep action (live ACT numbering). `read` is the ScreenState the policy saw before it: the shop,
         the reward offer and the bonds are screen reads; hand, temp and board are the tracker's own."""
         sh = ((read or {}).get("self") or {}).get("shop") or {}
         if ACT["BUY"] <= a < ACT["SELL"]:

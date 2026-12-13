@@ -60,7 +60,7 @@ def indexed_command(action, state):
 
 class DecisionBackend:
     newsim = False
-    dynamic_upper = False
+    engine_options = {}
     log_subdir = ""
     capabilities: Capabilities
 
@@ -86,8 +86,8 @@ class DecisionBackend:
         return indexed_command(action, state)
 
     def checkpoint_ref(self):
-        from ..policy import CKPT
-        return CKPT.resolve()
+        from ..config import settings
+        return settings("paths").fallback_policy.resolve()
 
     def close(self):
         pass

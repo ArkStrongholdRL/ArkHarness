@@ -84,8 +84,7 @@ class Rules:
 
     def __init__(self, gd: GameData | None = None):
         self.gd = gd or load()
-        from .encode.encoder import Encoder  # the vocab's sorted bond order is the plan block's index
-        self.plan = Plan(self.gd, Encoder(self.gd).vocab.bond_ids)
+        self.plan = Plan(self.gd, sorted(self.gd.raw.get("bonds", {})))
         self.visible = self.plan.visible
         self.skills: dict[str, dict] = {}
         for band in self.gd.raw["bands"].values():

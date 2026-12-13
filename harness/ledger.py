@@ -3,7 +3,7 @@
 from collections import defaultdict
 
 from .checkpoint import snapshot_holdings
-from .encode.encoder import ACT, HAND, TEMP
+from .actions import ACT, HAND, TEMP
 from .layout import as_tile, tile_key
 from .prep_holdings import AREAS, ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 

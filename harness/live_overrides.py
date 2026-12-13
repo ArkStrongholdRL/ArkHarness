@@ -1,6 +1,6 @@
 """Commander, economy and facing rules enabled by the live CLI."""
 
-from .encode.encoder import ACT, SHOP, TEMP, action_name
+from .actions import ACT, SHOP, TEMP, action_name
 from .execution import device_action
 from .live import NEWSIM_TRAINING_COMMANDERS, Live, main
 
