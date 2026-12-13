@@ -339,7 +339,7 @@ class LiveLedgerMixin:
             self.save()
             self.log({"screen": "preparation", "round": rnd, "decision": "Doctor Projection", "result": promotions})
 
-    def holdings_plan(self, s):
+    def holdings_plan(self, s, *, force=False):
         rnd = s["match"]["round"]
         previous = self.state.holdings_round or self.state.preview_round
         deployed = s["self"].get("deployCount")
@@ -350,7 +350,8 @@ class LiveLedgerMixin:
             previous = 0
             if fresh_checkpoint:
                 self.state.dirty_areas = []
-        plan, grants = prep_read_details(self.track, self.state.band_id, rnd, previous, deployed)
+        plan, grants = prep_read_details(self.track, self.state.band_id, rnd, previous, deployed,
+                                         force=force)
         return previous, plan, grants
 
     def io_read_plan(self):
@@ -384,7 +385,7 @@ class LiveLedgerMixin:
         self._read_plan = (rnd - 1, {}, 0)
         self.log({"screen": "preparation", "round": rnd, "decision": "prep operator grant", "result": gain})
 
-    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None):
+    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False):
         """Carry the ledger into prep and read only areas affected by unknown changes."""
         from ..screen.holdings import reconcile_holdings, scan_holdings
 
@@ -394,7 +395,7 @@ class LiveLedgerMixin:
         if (shop_view is None and self._shop_open and type(funds) is int
                 and (shop.get("slots") or shop.get("rewardPending"))):
             shop_view = {"round": rnd, "funds": funds, "expanded": True}
-        previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s)
+        previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s, force=force)
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
         if previous == rnd - 1 and "board" not in plan:
@@ -403,15 +404,16 @@ class LiveLedgerMixin:
         rack_slots = None
         self.facts["holdingsApplied"] = True
         if plan:
-            if "temp" in plan and self.state.dirty_rack_slot is not None:
+            if not force and "temp" in plan and self.state.dirty_rack_slot is not None:
                 rack_slots = [self.state.dirty_rack_slot]
                 plan["temp"] = "single equipment grant"
             elif plan.get("temp") == "scheduled fixed equipment":
                 scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
                 if scheduled is not None:
                     rack_slots = [scheduled[0]]
-            layout = self.board_ledger(rnd) if "board" in plan else None
-            known_summons = tuple(i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
+            layout = self.board_ledger(rnd) if "board" in plan and not force else None
+            known_summons = () if force else tuple(
+                i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
                                  known_layout=layout, known_summons=known_summons,
                                  shop_view=shop_view, keep_shop_open=shop_view is not None)
@@ -472,8 +474,9 @@ class LiveLedgerMixin:
         self.state.layout_step = self.state.layout_before = None
         self.save()
 
-    def refresh_dirty_holdings(self, s, *, shop_view=None):
+    def refresh_dirty_holdings(self, s, *, shop_view=None, force=False):
         rnd = s["match"]["round"]
-        holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]), shop_view=shop_view)
+        holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]), shop_view=shop_view,
+                                         force=force)
         self.log({"screen": "preparation", "round": rnd, "decision": "holdings refresh", "result": holdings})
         self.save()

@@ -9,12 +9,23 @@ class ArkHarness {
         bool smoke = args.Length == 1 && args[0] == "--smoke";
         string root = AppDomain.CurrentDomain.BaseDirectory;
         try {
-            var start = new ProcessStartInfo(Path.Combine(root, "runtime", "pythonw.exe"),
+            string envFile = Path.Combine(root, ".env");
+            bool dev = File.Exists(envFile) && Array.Exists(File.ReadAllLines(envFile),
+                line => line.Trim() == "ARK_HARNESS_DEV=1");
+            string pythonDir = Path.Combine(root, "runtime");
+            if (dev || !File.Exists(Path.Combine(pythonDir, "pythonw.exe"))) {
+                dev = true;
+                pythonDir = Path.Combine(root, ".venv", "Scripts");
+                if (!File.Exists(Path.Combine(pythonDir, "pythonw.exe")))
+                    throw new FileNotFoundException("请在项目根目录执行 uv sync --locked 初始化开发环境。");
+            }
+            var start = new ProcessStartInfo(Path.Combine(pythonDir, "pythonw.exe"),
                 "-B -X utf8 -m tools.launcher" + (smoke ? " --smoke" : ""));
             start.UseShellExecute = false;
             start.WorkingDirectory = root;
             start.CreateNoWindow = true;
-            start.EnvironmentVariables["PATH"] = Path.Combine(root, "runtime") + ";" + Environment.GetEnvironmentVariable("PATH");
+            start.EnvironmentVariables["PATH"] = pythonDir + ";" + Environment.GetEnvironmentVariable("PATH");
+            start.EnvironmentVariables["ARK_HARNESS_DEV"] = dev ? "1" : "0";
             start.EnvironmentVariables.Remove("ARK_HARNESS_CONFIG");
             string logs = Path.Combine(root, "logs");
             Directory.CreateDirectory(logs);

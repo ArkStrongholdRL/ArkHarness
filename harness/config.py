@@ -24,7 +24,7 @@ except ModuleNotFoundError as error:
 SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
-                   controller=("adb", "win32")),
+                   controller=("adb", "modavd", "win32"), modavd=Path | None),
     "live": dict(
         mode=("observe", "confirm", "auto"),
         backend=("local", "mcp"),
@@ -87,7 +87,7 @@ def settings(section):
     schema = SCHEMA[section]
     values = _read_config()[section]
     if section == "device" and isinstance(values, dict):
-        values = {"controller": "adb", **values}
+        values = {"controller": "adb", "modavd": None, **values}
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):

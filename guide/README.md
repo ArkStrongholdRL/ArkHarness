@@ -4,11 +4,11 @@
 
 ## 下载说明
 
-Windows 解压即用版尚未发布。想直接玩的玩家可以关注 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases)。仓库的「Download ZIP」只包含源码，解压后还需要按下方步骤配置环境和资源。
+请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 查找以 `-windows-x64-portable.zip` 结尾的便携包。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。以 `-source.zip` 结尾的源码包和仓库的「Download ZIP」都需要自行配置环境和资源。
 
 ## 首次准备
 
-需要 Windows、MuMu 模拟器、ADB、Python 3.12、uv 和 Node.js。把模拟器分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。
+从源码运行需要 Windows、Python 3.12、uv 和 Node.js。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。
 
 ### 1. 安装依赖
 
@@ -19,7 +19,28 @@ $run = '.\.venv\Scripts\python.exe'
 
 首次同步会创建项目虚拟环境，按 [uv.lock](../uv.lock) 安装 Windows x64、Python 3.12 对应的依赖，包含 CPU 版 PyTorch 和 HUD。已有自行安装的依赖需要保留时，使用 `uv sync --locked --inexact`。
 
+### 从工作区启动
+
+在 Windows 上可直接执行 `& $run -B -X utf8 -m tools.launcher`。如果想双击启动，在项目根目录执行一次下面的命令，生成本地 `ArkHarness.exe`。
+
+```powershell
+& $run -B tools/build_portable.py --launcher-only
+```
+
+启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
+
+打开界面后会在后台预热 PyTorch。启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
+
 ### 2. 配置设备和模型
+
+启动器的「对局」页可选择 Lifted、Strong 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+
+| 连接方式 | 所需设置 |
+| --- | --- |
+| MuMu | 安装目录、ADB 程序和实例地址。使用 MuMu 增强截图 |
+| ADB | 自动搜索本机设备。可在下拉框中选择，也可手动填写 adb.exe 和实例地址或序列号 |
+| ModAVD Extras | 自动搜索并填入 ModAVD 安装目录、adb.exe 和设备地址。手动选择安装目录时应包含 `extras/modavd_extras.dll`。截图和输入都使用 Extras，需要 MaaFramework 6.0 |
+| Win32（实验） | 选择正在运行的游戏窗口 |
 
 默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
 
@@ -31,7 +52,7 @@ $run = '.\.venv\Scripts\python.exe'
 | `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
-| `live.save_battle_layout` | 每次部署后保存 PNG 和布局，开战前记录最终布局 |
+| `live.save_battle_layout` | 记录部署和开战前的布局，仅在 m03、m12 采集部署截图 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
 仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。
@@ -49,7 +70,13 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 ## 启动
 
-打开模拟器，进入「卫戍协议」。首次运行可用 `--probe` 临时切到只读模式，检查后自动退出，不改配置。脚本会打印当前界面、模型和设备信息，不会点击游戏。
+启动模拟器并确保 ADB 已连接。官服账号已登录时，可以直接从模拟器桌面打开「卫戍协议」。脚本会点击 START 和「开始唤醒」，从首页活动横幅或「终端 → 卫戍协议·规程」进入活动。按 `live.multi` 停在个人模拟或联合模拟页，不开局、不匹配。
+
+```powershell
+& ./.venv/Scripts/python.exe -B -m harness.live --entrance-only
+```
+
+首次登录、更新或遇到公告遮挡时，请先手动处理。只想检查连接可用 `--probe`，它会打印当前界面、模型和设备信息，不会点击游戏或更改配置。
 
 ```powershell
 & ./.venv/Scripts/python.exe -B -m harness.live --probe
@@ -58,7 +85,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 检查通过后，建议先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
 
 ```powershell
-# 从活动入口开新局
+# 开新局，个人模拟可直接从模拟器桌面启动
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
 # 按最新存档继续未完成的对局
@@ -72,7 +99,6 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
 - **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。续跑时保持同一份多人配置。
 - **多人结算**　自己被淘汰后脚本等待同盟结算。`passedRounds` 记录同盟通过回合数。达到设定局数后停留在结算页，可手动选择「回到同盟」。
-- **只进入活动**　运行 `python -m harness.live --entrance-only`，打开 `live.multi` 指定的页签后退出。
 
 ### 指定配置文件
 
@@ -98,7 +124,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，每次部署或移位完成都会保存一张准备期 PNG，配套的 `deployment` 日志记录文件名和当步全场布局。`starting battle` 仍记录最终布局。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署或移位时的全场布局，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存部署截图，用于分析布局遮挡。
 
 ### 空场样张
 
@@ -110,11 +136,19 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 ## LLM 接入
 
-如果想让大模型决定下一步操作，需要准备一个提供 `decide_action` 工具的 MCP 决策服务。使用内置本地模型时可以跳过这一节。
+在「对局」页选择 MCP，打开顶部「MCP」页签。
 
-在 `config.yaml` 已有的 `live` 段中设置 `backend: mcp`，并将 `mcp_command` 填为启动本地 stdio 服务的命令。使用 HTTP JSON-RPC 服务时改填 `mcp_url`。然后按[启动](#启动)中的步骤开局。
+1. 点击「复制 Prompt」，把完整内容发给可信的本机 Agent。它需要能连接本机 MCP 服务或在本机发送 HTTP 请求。纯聊天客户端无法直接控制对局。
+2. 看到「Agent 已连接」后点击「开始新局」或「继续存档」。「检查连接」只检测游戏设备。
+3. Agent 通过 `next_decision` 读取局面和推荐攻略，每回合可用 `guide_context` 查询攻略，再带上当前 `decisionId` 提交一个动作。停止会解除等待，单次决策最多等待 180 秒。
 
-[适配器](../harness/adapters/mcp.py)会把对局状态和候选动作 `legalActions` 发给决策服务。服务可从中选一个动作，将它的 `id` 作为 `actionId` 返回。需要查阵容时，可给大模型客户端另接[攻略检索服务](../tools/guide_rag/README.md)，该服务只负责查询攻略。
+Prompt 含本次启动器生成的临时连接地址，持有地址的本机程序可以读取局面和提交动作。不要公开分享。关闭启动器后地址失效，重新打开时请重新复制。
+
+### 已有决策服务
+
+如果已有提供 `decide_action` 的服务，可以从命令行启动对局。在 `config.yaml` 的 `live` 段设置 `backend: mcp`，HTTP 服务填写 `mcp_url`，stdio 服务填写 `mcp_command`。
+
+[适配器](../harness/adapters/mcp.py)会把对局状态和候选动作 `legalActions` 发给决策服务。服务可从中选一个动作，将它的 `id` 作为 `actionId` 返回。也可先请求本地攻略，收到 `ctx.guideResult` 后再返回动作。详见[攻略与布局工具](../tools/guide_rag/README.md)。
 
 ## 直播与录像
 

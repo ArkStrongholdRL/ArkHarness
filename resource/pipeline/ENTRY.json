@@ -3,7 +3,7 @@
     "anchor": {"Entry.RequestedEntrance": "Entry.RouteSoloEntrance"}, "next": ["Entry.StartGame"]
   },
   "Entry.LaunchSoloBriefing": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.RouteBriefing", "Entry.ActiveRoute": "Entry.RouteBriefing"},
+    "anchor": {"Entry.RequestedEntrance": "Entry.BeginBriefing", "Entry.ActiveRoute": "Entry.RouteBriefing"},
     "next": ["Entry.StartGame"]
   },
   "Entry.LaunchMultiEntrance": {
@@ -20,22 +20,48 @@
     "post_delay": 1000, "next": ["[Anchor]Entry.RequestedEntrance"]
   },
   "Entry.RouteSoloEntrance": {
-    "next": ["Lifecycle.Entrance", "Entry.SwitchToSolo", "Entry.OpenRequestedEvent", "Entry.WakeForEntrance"],
+    "anchor": {"Entry.Landing": "Entry.SoloLanding"},
+    "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
+      "Lifecycle.Entrance", "Entry.SwitchToSolo"],
     "timeout": 45000, "rate_limit": 350
   },
   "Entry.RouteMultiEntrance": {
-    "next": ["Lifecycle.MultiEntrance", "Entry.SwitchToMulti", "Entry.OpenRequestedEvent", "Entry.WakeForEntrance"],
+    "anchor": {"Entry.Landing": "Entry.MultiLanding"},
+    "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
+      "Lifecycle.MultiEntrance", "Entry.SwitchToMulti"],
     "timeout": 45000, "rate_limit": 350
+  },
+  "Entry.StartScreen": {
+    "recognition": "TemplateMatch", "template": "entry/start.png", "threshold": 0.80,
+    "roi": [590, 635, 100, 85],
+    "action": "Click", "target": [640, 680], "post_delay": 400,
+    "next": ["Entry.WakeForEntrance"], "timeout": 45000, "rate_limit": 350
   },
   "Entry.WakeForEntrance": {
     "recognition": "And", "all_of": ["Lifecycle.Title"],
     "action": "Click", "target": [640, 511], "max_hit": 1, "post_delay": 450,
-    "next": ["[Anchor]Entry.RequestedEntrance"], "timeout": 45000
+    "next": ["Entry.OpenRequestedEvent", "Entry.OpenTerminal"], "timeout": 45000, "rate_limit": 350
+  },
+  "Entry.OpenTerminal": {
+    "recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84,
+    "roi": [870, 86, 190, 145],
+    "action": "Click", "target": [961, 164], "pre_delay": 300, "post_delay": 400,
+    "next": ["Entry.OpenRequestedEvent"], "timeout": 6000
+  },
+  "Entry.ProtocolCard": {
+    "recognition": "TemplateMatch", "template": "entry/protocol.png", "threshold": 0.85,
+    "roi": [940, 85, 105, 440]
   },
   "Entry.OpenRequestedEvent": {
-    "recognition": "And", "all_of": ["Entry.EventFromHome"],
-    "action": "Click", "max_hit": 1, "post_delay": 1000,
-    "next": ["[Anchor]Entry.RequestedEntrance"], "timeout": 20000
+    "recognition": "Or", "any_of": ["Entry.ProtocolCard", "Entry.EventFromHome"],
+    "action": "Click", "pre_delay": 250, "post_delay": 1000,
+    "next": ["[Anchor]Entry.Landing"], "timeout": 20000, "rate_limit": 350
+  },
+  "Entry.SoloLanding": {
+    "next": ["Lifecycle.Entrance", "Entry.SwitchToSolo"], "timeout": 20000, "rate_limit": 350
+  },
+  "Entry.MultiLanding": {
+    "next": ["Lifecycle.MultiEntrance", "Entry.SwitchToMulti"], "timeout": 20000, "rate_limit": 350
   },
   "Entry.SoloTab": {
     "recognition": "OCR", "roi": [923, 527, 158, 64], "expected": "^个人模拟$"
@@ -90,8 +116,15 @@
     "next": ["Entry.Route"]
   },
   "Entry.EnterBriefing": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.RouteBriefing", "Entry.ActiveRoute": "Entry.RouteBriefing"},
-    "next": ["Entry.RouteBriefing"]
+    "anchor": {"Entry.ActiveRoute": "Entry.RouteBriefing"},
+    "next": ["Entry.BeginBriefing"]
+  },
+  "Entry.BeginBriefing": {
+    "anchor": {"Entry.Landing": "Entry.RouteBriefing"},
+    "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
+      "Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "ArkReturnedRest",
+      "Entry.SwitchToSoloBriefing", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
+    "rate_limit": 350, "timeout": 45000
   },
   "Entry.EnterSquad": {
     "anchor": {"Entry.ActiveRoute": "Entry.RouteSquad"},
@@ -105,7 +138,7 @@
   },
   "Entry.RouteBriefing": {
     "next": ["Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint",
-      "ArkReturnedRest", "Entry.WakeForEntrance", "Entry.SwitchToSoloBriefing", "Entry.ClickEvent",
+      "ArkReturnedRest", "Entry.SwitchToSoloBriefing",
       "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
     "rate_limit": 350,
     "timeout": 45000
@@ -116,7 +149,10 @@
     "rate_limit": 350,
     "timeout": 45000
   },
-  "Entry.OpenEvent": {"next": ["Entry.EventEntrance", "Entry.ClickEventToEntrance"], "timeout": 6000},
+  "Entry.OpenEvent": {
+    "anchor": {"Entry.Landing": "Entry.EventEntrance"},
+    "next": ["Entry.EventEntrance", "Entry.OpenRequestedEvent", "Entry.OpenTerminal"], "timeout": 6000
+  },
   "Entry.ClickEvent": {
     "recognition": "And",
     "all_of": [
@@ -128,20 +164,6 @@
     "max_hit": 1,
     "next": [
       "[Anchor]Entry.ActiveRoute"
-    ],
-    "timeout": 20000
-  },
-  "Entry.ClickEventToEntrance": {
-    "recognition": "And",
-    "all_of": [
-      "Entry.EventFromHome"
-    ],
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Entry.EventEntrance"
     ],
     "timeout": 20000
   },
@@ -268,11 +290,8 @@
     "expected": "准备就绪"
   },
   "Lifecycle.Title": {
-    "recognition": "And",
-    "all_of": [
-      {"recognition": "OCR", "roi": [548, 461, 184, 83], "expected": "^开始唤醒$"},
-      {"recognition": "OCR", "roi": [470, 380, 341, 68], "expected": "ARKNIGHTS"}
-    ]
+    "recognition": "TemplateMatch", "template": "entry/wake.png", "threshold": 0.86,
+    "roi": [550, 466, 180, 90]
   },
   "Lifecycle.Entrance": {
     "recognition": "And",

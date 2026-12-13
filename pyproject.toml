@@ -6,7 +6,7 @@ readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "maafw==5.16.1",
+    "maafw==6.0.0",
     "numpy==2.5.5",
     "pillow==13.0.0",
     "psutil>=5.9",

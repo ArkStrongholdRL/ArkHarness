@@ -10,7 +10,17 @@
   },
   "Screen.PrepHud": {
     "recognition": "And",
-    "all_of": ["ArkRestText", "ArkReadyText"]
+    "all_of": ["ArkRestText", {
+      "recognition": "Or",
+      "any_of": ["ArkReadyText", "Screen.ShopFundsNotice"]
+    }]
+  },
+  "Screen.ShopFundsNotice": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "OCR", "roi": [1018, 96, 118, 47], "expected": "^资金不足$"},
+      "Shop.Expanded"
+    ]
   },
   "ArkRestText": {
     "recognition": "OCR",

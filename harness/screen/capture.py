@@ -80,19 +80,25 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
 def connect(adb_path: Path, address: str, *,
             input_methods: int = MaaAdbInputMethodEnum.AdbShell,
             mumu: Path | None = None, mumu_index: int = 0) -> AdbController:
-    """ADB controller; with `mumu` set, screenshots go through MuMu's extras (~8 ms instead of ~225 ms).
-
-    Input keeps `input_methods` (the touch path verified on device); only the screenshot channel changes.
-    """
+    """Use ModAVD for both channels, MuMu for screenshots only, or standard ADB."""
     kwargs = {}
-    if mumu is not None:
+    if _device.controller == "modavd":
+        if not _device.modavd:
+            raise ValueError("请填写 ModAVD 安装目录。")
+        input_methods = MaaAdbInputMethodEnum.EmulatorExtras
+        kwargs = {"screencap_methods": MaaAdbScreencapMethodEnum.EmulatorExtras,
+                  "config": {"extras": {"modavd": {"enable": True, "path": str(_device.modavd),
+                                                  "address": address}}}}
+    elif mumu is not None:
         kwargs = {"screencap_methods": MaaAdbScreencapMethodEnum.EmulatorExtras,
                   "config": {"extras": {"mumu": {"enable": True, "index": mumu_index, "path": str(mumu)}}}}
     controller = AdbController(adb_path, address, input_methods=input_methods, **kwargs)
-    if not controller.set_screenshot_use_raw_size(True):
-        raise RuntimeError("Could not enable raw screenshot size")
+    # The pipeline and touch targets share a 1280 x 720 coordinate system.
+    if not controller.set_screenshot_target_long_side(1280):
+        raise RuntimeError("无法设置 1280 × 720 识别坐标。")
     if not controller.post_connection().wait().succeeded:
         raise RuntimeError(f"Could not connect to {address}")
+    capture(controller)
     return controller
 
 
@@ -102,7 +108,7 @@ def capture(controller: Controller) -> ndarray:
         raise RuntimeError("MaaFramework screenshot failed")
     image = job.get()
     if image.shape != (720, 1280, 3):
-        raise RuntimeError(f"Expected a 1280×720 BGR screenshot, got shape {image.shape}")
+        raise RuntimeError(f"截图缩放后为 {image.shape[1]} × {image.shape[0]}，请将模拟器设为 16:9 横屏。")
     return image
 
 

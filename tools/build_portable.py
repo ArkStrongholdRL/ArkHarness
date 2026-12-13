@@ -56,7 +56,10 @@ def runtime(out):
     shutil.copytree(
         ENV / "Lib/site-packages",
         dest / "Lib/site-packages",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "_virtualenv.*", "*.pth", "include"),
+        ignore=shutil.ignore_patterns(
+            "__pycache__", "*.pyc", "_virtualenv.*", "*.pth", "include",
+            "tests", "*.lib", "*.pdb", "protoc.exe",
+        ),
     )
     (dest / "python312._pth").write_text(
         ".\nDLLs\nLib\nLib/site-packages\n..\nimport site\n", encoding="ascii"
@@ -80,6 +83,10 @@ def runtime(out):
         raise ValueError("Missing Node.js license")
     copy(license_file, dest / "NODE-LICENSE.txt")
     copy(node, dest / "node.exe")
+    build_launcher(out)
+
+
+def build_launcher(out):
     csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     subprocess.run(
         [
@@ -88,6 +95,7 @@ def runtime(out):
             "/target:winexe",
             "/platform:x64",
             "/r:System.Windows.Forms.dll",
+            f"/win32icon:{ROOT / 'public/arkharness.ico'}",
             f"/out:{out / 'ArkHarness.exe'}",
             ROOT / "packaging/Launcher.cs",
         ],
@@ -113,11 +121,19 @@ def assemble(out, engine, strong):
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
         "public/hero.png",
+        "public/hero-compact.png",
+        "public/arkharness.ico",
         "package.json",
         "LICENSE",
         "tools/obs_hud.py",
         "tools/obs_hud.html",
         "tools/launcher.py",
+        "tools/launcher_log.py",
+        "tools/agent_bridge.py",
+        "tools/adb_discovery.py",
+        "tools/guide_rag/guide_mcp.py",
+        "tools/guide_rag/guide_rag.py",
+        "tools/guide_rag/guide_index.json",
         "packaging/Launcher.cs",
         "packaging/smoke.py",
         "packaging/README.md",
@@ -148,6 +164,7 @@ def assemble(out, engine, strong):
         "server/**/*.mjs",
         "shared/**/*.mjs",
         "data/*.json",
+        "data/versions/act3autochess-v3_1/*.json",
         "data/versions/act3autochess-v3_1_1/*.json",
         "tools/rl/**/*.mjs",
         "tools/rl/py/model*.py",
@@ -200,11 +217,50 @@ def check(out):
     )
 
 
+def archive(stage, target, seven_zip=None):
+    root = stage.parent
+    pending = root / target.name
+    destination = root / ("解压 测试 " + target.suffix[1:])
+    members = [
+        file.relative_to(root).as_posix() for file in sorted(stage.rglob("*"))
+        if file.is_file() and file.relative_to(stage).parts[0] not in {"logs", "debug", "samples", "config"}
+        and "__pycache__" not in file.parts
+    ]
+    if seven_zip:
+        manifest = root / "files.txt"
+        manifest.write_text("\n".join(members), encoding="utf8")
+        subprocess.run(
+            [seven_zip, "a", "-t7z", "-mx=7", "-md=64m", "-ms=on", "-mmt=4", "-scsUTF-8",
+             pending, "@" + manifest.name], cwd=root, check=True,
+        )
+        subprocess.run([seven_zip, "x", pending, "-o" + str(destination)], cwd=root, check=True)
+    else:
+        with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
+            for name in members:
+                bundle.write(root / name, name)
+        with zipfile.ZipFile(pending) as bundle:
+            bundle.extractall(destination)
+    check(destination / "ArkHarness")
+    pending.replace(target)
+    with target.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    target.with_suffix(target.suffix + ".sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
+    print(target, target.stat().st_size, digest, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--launcher-only", action="store_true", help="Build ArkHarness.exe in the checkout using .venv"
+    )
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
     parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
+    parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     args = parser.parse_args()
+    if args.launcher_only:
+        build_launcher(ROOT)
+        print(ROOT / "ArkHarness.exe")
+        return
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["project"]["version"]
@@ -213,25 +269,9 @@ def main():
         stage = Path(temp) / "ArkHarness"
         assemble(stage, args.engine, args.strong)
         check(stage)
-        pending = Path(temp) / target.name
-        with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as bundle:
-            for file in sorted(stage.rglob("*")):
-                if file.is_file() and file.relative_to(stage).parts[0] not in {
-                    "logs",
-                    "debug",
-                    "samples",
-                    "config",
-                }:
-                    bundle.write(file, file.relative_to(temp).as_posix())
-        with zipfile.ZipFile(pending) as bundle:
-            destination = Path(temp) / "解压 测试"
-            bundle.extractall(destination)
-        check(destination / "ArkHarness")
-        pending.replace(target)
-    with target.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    target.with_suffix(".zip.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
-    print(target, digest)
+        archive(stage, target)
+        if args.seven_zip:
+            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve())
 
 
 if __name__ == "__main__":

@@ -290,14 +290,15 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     }
     if draft_entry:
         entry = draft_entry
-    if recognition.action == "select-bounty":
+    if recognition.action in ("select-bounty", "select-equipment"):
         row, col = divmod(recognition.bounty[0], len(BOUNTY_SLOTS))
         x = 317 + 342 * col
         y = 483
         if entry == "Bounty.MultiSelect":
             y = 338 + 297 * row
             override["Bounty.MultiConfirm"] = {"roi": [x - 144, y - 31, 289, 62]}
-        override["Bounty.SendConfirm"] = {"target": [x, y]}
+        confirm = "Supply.SendConfirm" if recognition.action == "select-equipment" else "Bounty.SendConfirm"
+        override[confirm] = {"target": [x, y]}
     if recognition.boss_timing is not None:
         override["ArkBossTiming"] = {"enabled": True}
     ready_action = ReadyAction(recognition) if recognition.action in {"start-battle", "ready-battle"} else None

@@ -14,6 +14,7 @@ if __name__ == "__main__":
     from .live import main as cli
     raise SystemExit(cli(launch=launch))
 
+from .adb import require_online
 from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
                                fill_unread_bonds, merge_disabled_bonds)
@@ -64,6 +65,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         requested = resolve_policy(a.policy, paths.models) if a.policy and backend_name == "local" else None
         if backend_name == "local" and requested is None and a.start != "resume":
             requested = default_policy(paths, multi=a.multi)
+        if requested:
+            print(f"正在加载模型 {requested.name}…", file=sys.stderr, flush=True)
         explicit = checkpoint_backend(requested) if requested else None
         self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
         self.resume_doc = None
@@ -77,6 +80,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.resume_doc = self.read_checkpoint()
         if a.start == "resume" and self.resume_doc is None:
             raise Stop(f"No saved match found in {self.log_dir}")
+        if a.start == "resume":
+            require_online(settings("device"))
         saved_policy = None
         if self.resume_doc and backend_name == "local":
             saved_policy = resolve_policy(Path(self.resume_doc.get("policy", paths.fallback_policy)), paths.models)
@@ -105,6 +110,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.rng = random.Random(self.SEED)
         self.state = GameState()
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
+        print("正在初始化对局引擎…", file=sys.stderr, flush=True)
         self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
                    if self.newsim else Sidecar())
         try:
@@ -113,7 +119,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if expected_version and self.engine_info["version"] != expected_version:
                 raise Stop(f"Sidecar version {self.engine_info['version']} differs from catalog {expected_version}")
             self.backend.bind_engine(self.sc)
+            print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
             self._connect()
+            print("设备已连接，正在识别当前界面…", file=sys.stderr, flush=True)
         except Exception:
             self.sc.close()
             raise
@@ -578,9 +586,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                              "botSelf": self.state.bot_self}})
         self.save()
 
-    def io_dirty(self):
-        self.refresh_dirty_holdings(self.observed, shop_view=self._collapsed)
+    def io_dirty(self, force=False):
+        self.refresh_dirty_holdings(self.observed, shop_view=self._collapsed, force=force)
         self.facts["expanded"] = self._shop_open
+        if force:
+            self.facts["fullScan"] = self.facts["holdingsApplied"]
 
     def io_board_observation(self):
         # A move changes the ledger, not the shop. Keep the observed offers intact.
@@ -790,7 +800,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._games, self._completed = games, 0
         self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm", acting=self.acting(),
-                          limit=False, previous=None, collected=False)
+                          limit=False, previous=None, collected=False, fullScan=False)
         try:
             while True:
                 if stop_event is not None and stop_event.is_set():
@@ -846,6 +856,8 @@ def main(live_type=None, *, launch=None, stop_event=None):
         if launch.config and launch.config.expanduser().resolve() != CONFIG.resolve():
             raise SystemExit("Select --config before importing harness.live")
     a = settings("live")
+    if getattr(launch, "mcp_handler", None):
+        a.mcp_handler = launch.mcp_handler
     if launch.backend is not None:
         a.backend = launch.backend
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
@@ -854,6 +866,8 @@ def main(live_type=None, *, launch=None, stop_event=None):
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)
+    if a.start != "resume":
+        require_online(settings("device"))
     if launch.start == "entrance":
         from maa.define import MaaAdbInputMethodEnum
 

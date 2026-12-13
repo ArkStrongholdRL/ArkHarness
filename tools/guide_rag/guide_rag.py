@@ -7,7 +7,11 @@ Authors are deliberately not indexed or returned; only the public guide URL is k
   python guide_rag.py build GUIDES_JSON [NOTES_MD] OUT_INDEX_JSON
   python guide_rag.py search INDEX_JSON "query" [--bond 灵巧] [--commander 罗素] [--operator 塞雷娅] [-k 5]
 """
-import json, math, re, sys, collections
+import collections
+import json
+import math
+import re
+import sys
 from pathlib import Path
 
 CJK = re.compile(r'[一-鿿]')
@@ -150,17 +154,30 @@ class Index:
                     examples=[dict(title=d['title'], url=d['url'], idea=f['idea'], likes=d['likes']) for d, f in best])
 
 
-def render(doc, brief=True):
+def stage_index(stages, round_no):
+    def distance(stage):
+        start, end = stage["r"]
+        if not start and not end:
+            return float("inf")
+        return max((start or round_no) - round_no, round_no - (end or round_no), 0)
+
+    return min(range(len(stages)), key=lambda i: distance(stages[i]))
+
+
+def render(doc, brief=True, round_no=None):
     if doc['kind'] == 'note':
         return f"[摘记·{doc.get('section')}] {doc['text']}"
     cmd = '/'.join(c['name'] for c in doc['commander'] if c['name']) or '未标注指挥官'
     head = f"《{doc['title']}》 指挥官:{cmd} 赞{doc['likes']}/藏{doc['collected']} {doc['url']}"
     lines = [head]
     stages = doc['stages'] if not brief else doc['stages'][-2:]
+    if round_no and doc['stages']:
+        i = stage_index(doc['stages'], round_no)
+        stages = doc['stages'][i:i + 2]
     for s in stages:
-        r = '-'.join(str(x) for x in s['r'] if x is not None) or '?'
+        r = 'R' + '-'.join(str(x) for x in s['r'] if x is not None) if any(s['r']) else '总览'
         ops = '、'.join(o['name'] + (f"({o['skill']})" if o.get('skill') else '') for o in s['ops'] if o['name'])
-        lines.append(f"  R{r} 主盟约:{'、'.join(s['season']) or '无'} 副盟约:{'、'.join(s['regular']) or '无'} 干员:{ops}"
+        lines.append(f"  {r} 主盟约:{'、'.join(s['season']) or '无'} 副盟约:{'、'.join(s['regular']) or '无'} 干员:{ops}"
                      + (f" 思路:{s['idea']}" if s['idea'] else ''))
     return '\n'.join(lines)
 

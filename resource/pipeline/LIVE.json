@@ -11,7 +11,7 @@
   "Live.Restart": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"restart","acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
-    "pre_delay":0,"post_delay":0,"next":["Restart.Home","Restart.Entrance","Restart.Interrupt"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Restart.Home","Restart.Launch","Restart.Entrance","Restart.Briefing","Restart.Interrupt"],"timeout":300
   },
   "Live.CommandReward": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardKind":"command","acting":true},
@@ -306,10 +306,19 @@
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
     "pre_delay":0,"post_delay":0,"next":["Restart.Entrance","Restart.Interrupt"],"timeout":300
   },
-  "Restart.Entrance": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"gameHome"},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flow","open-entrance"],
+  "Restart.Launch": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"unknown"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LaunchSoloEntrance"],
     "pre_delay":0,"post_delay":0,"next":["Restart.Interrupt"],"timeout":300
+  },
+  "Restart.Entrance": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["gameHome","title","multiEntrance"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.NavigateSoloEntrance"],
+    "pre_delay":0,"post_delay":0,"next":["Restart.Interrupt"],"timeout":300
+  },
+  "Restart.Briefing": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["difficultySelection","briefing"]},
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
   },
   "Restart.Interrupt": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["interrupt"],

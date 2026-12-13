@@ -6,7 +6,12 @@
 !resource/image/deploy/boss-right-*.png
 !/samples/empty-board/act3autochess_m[0-9][0-9].png
 !resource/image/addon/*.png
+!resource/image/entry/*.png
 !/public/hero.png
+!/public/hero-compact.png
+!/public/arkharness.png
+!/public/arkharness-small.png
+!/public/arkharness-github.png
 !/public/multiplayer.png
 !resource/image/deploy/withdraw-icon.png
 !resource/image/stage/stage-m[0-9][0-9]-*.png
@@ -109,3 +114,4 @@ config.yaml
 /config/launcher.yaml
 /config/launcher.tmp
 /config/launcher.lock
+/ArkHarness.exe

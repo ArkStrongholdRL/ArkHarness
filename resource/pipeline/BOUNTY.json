@@ -109,28 +109,19 @@
     "next": ["Supply.ConfirmSlot", "Supply.ClickSlot"], "timeout": 4000
   },
   "Supply.Submit": {
-    "next": ["Supply.SubmitConfirm", "Supply.SubmitClick"], "timeout": 4000
-  },
-  "Supply.SubmitClick": {
-    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250, "max_hit": 1,
-    "next": ["Supply.SubmitConfirm"], "timeout": 3500
-  },
-  "Supply.SubmitConfirm": {
-    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250, "max_hit": 1,
-    "next": ["Draft.Submitted"]
+    "next": ["Supply.ConfirmSlot", "Supply.ClickSlot"], "timeout": 4000
   },
   "Supply.ClickSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
-    "max_hit": 1,
-    "next": ["Supply.ConfirmSlot"], "timeout": 3500
+    "action": "Click", "pre_delay": 0, "post_delay": 400, "max_hit": 1,
+    "next": ["Supply.SendConfirm"], "timeout": 300
   },
   "Supply.ConfirmSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
-    "max_hit": 1,
+    "pre_delay": 0, "post_delay": 0, "next": ["Supply.SendConfirm"], "timeout": 300
+  },
+  "Supply.SendConfirm": {
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 250,
     "next": ["Draft.Submitted"]
   },
   "Tactic.Select": {

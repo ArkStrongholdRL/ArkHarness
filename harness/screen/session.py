@@ -1,6 +1,7 @@
 """Keep resource registration separate from one task's recognition context."""
 
 import json
+import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock
@@ -125,6 +126,8 @@ class RunResult:
 
 def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = None) -> RunResult:
     """Wait for the framework task and snapshot its result within the active callback binding."""
+    if entry in {"Entry.LaunchSoloBriefing", "Entry.LaunchSoloEntrance", "Entry.LaunchMultiEntrance"}:
+        print("正在启动游戏，等待进入「卫戍协议」…", file=sys.stderr, flush=True)
     if isinstance(tasker, _NestedTasks):
         return tasker.run(entry, override)
     job = (tasker.post_task(entry, override) if override is not None else tasker.post_task(entry)).wait()

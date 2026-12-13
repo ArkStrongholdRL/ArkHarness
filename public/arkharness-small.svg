@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>ArkHarness</title>
+  <path fill="#101820" d="M1 30 10 13 7 9Q8 5 13 1L12 8 16 1 20 8 19 1Q24 5 25 9L22 13 31 30H23L21 26H11L9 30Z"/>
+  <path fill="#f3efe5" d="M3 28 16 4V10L10 21H13L15 24H8L7 26Z M18 14 20 11 24 19H20Z M17 24 19 21H26L27 24Z"/>
+  <path fill="#64e2c4" d="M9 9 12 4 11 8 14 11 12 14Z M16 4 20 10 21 8 20 4 23 9 18 15 16 12 17 11 16 10Z M16 15 18.5 19.5 16 22 13.5 19.5Z M25 21 29 28 25 26 23 23Z"/>
+  <path fill="#ffab08" d="M19 18H22L23 20H20Z"/>
+</svg>

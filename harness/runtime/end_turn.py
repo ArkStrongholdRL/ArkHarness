@@ -9,6 +9,9 @@ from ..core.execution import EQUIPMENT_MUTATIONS, device_action
 from ..core.errors import Stop, Unsupported
 
 
+OCCLUSION_SAMPLE_STAGES = {"act3autochess_m03", "act3autochess_m12"}
+
+
 class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
 
@@ -55,13 +58,17 @@ class LiveEndTurnMixin:
         """Pair the current board ledger with a training frame before the next move."""
         if not self.a.save_battle_layout:
             return
-        from PIL import Image
-        from ..screen.capture import capture
-
         rnd = self.state.round
         layout = {"stageId": receipt["stageId"], "board": self.track.to_screen()["self"]["board"]}
         row = {"screen": "preparation", "round": rnd, "decision": "deployment",
                "placement": receipt, "battleLayout": layout}
+        if receipt["stageId"] not in OCCLUSION_SAMPLE_STAGES:
+            self.log(row)
+            return
+
+        from PIL import Image
+        from ..screen.capture import capture
+
         try:
             image = capture(self.controller)
             name = f"battle-layout-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}.png"

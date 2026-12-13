@@ -32,7 +32,12 @@
     "pre_delay":0,"post_delay":0,"next":["Recovery.DirtyBatch","Recovery.CountBatch","Recovery.Step","Recovery.Clear"],"timeout":300
   },
   "Prep.Pending": {
-    "pre_delay":0,"post_delay":0,"next":["Prep.MimicExpired","Prep.MimicKnown","Prep.MimicHand","Reward.Visible","Reward.ClosedBeacon","Reward.Closed","Reward.Pending","Reward.Equipment","Prep.Merge","Prep.State"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.MimicExpired","Prep.MimicKnown","Prep.MimicHand","Reward.Visible","Reward.ClosedBeacon","Reward.Closed","Reward.Pending","Reward.Equipment","Prep.Merge","Prep.ResumeScan","Prep.State"],"timeout":300
+  },
+  "Prep.ResumeScan": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","acting":true,"fullScan":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",true],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.State"],"timeout":300
   },
   "Prep.MimicExpired": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"mimic":true,"mimicCurrent":false},
@@ -284,11 +289,11 @@
   "Prep.Buy": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["buy","g.buy"],"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["buy"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.MergeAnimation","Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":350,"next":["Prep.MergeAnimation","Prep.ShopNext"],"timeout":300
   },
   "Prep.MergeAnimation": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"purchaseMerge":true},
-    "pre_delay":0,"post_delay":650,"next":["Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":300,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.Level": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["level","g.levelUp"],"acting":true},

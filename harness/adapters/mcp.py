@@ -7,7 +7,14 @@ import urllib.request
 
 from ..core.actions import ACT, HAND, action_name, owned
 from ..core.errors import Stop
-from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS, indexed_command
+from .contract import (
+    INPUTS,
+    SHOP_COMMANDS,
+    Capabilities,
+    DecisionBackend,
+    Prediction,
+    indexed_command,
+)
 
 
 def choices(st, kind, only):
@@ -179,8 +186,32 @@ class McpDecisionBackend(DecisionBackend):
                        ctx={k: sorted(v) if isinstance(v, set) else v for k, v in vars(ctx).items()},
                        legalActions=legal, selectedUid=selected_uid,
                        only=[only.start, only.stop] if only is not None else None)
+        if getattr(self, "gd", None) is not None and payload["round"]:
+            from .guides import recommendations
+
+            try:
+                suggestions = recommendations(st, self.gd)
+            except (OSError, ValueError, TypeError, LookupError, AttributeError):
+                suggestions = []
+            if suggestions:
+                payload["ctx"]["guideRecommendations"] = suggestions
         # Give in-process clients exactly the same detached JSON as HTTP and stdio.
         result = self._call_mcp_tool(json.loads(json.dumps(payload)))
+        request = result.get("command") if isinstance(result, dict) else None
+        if isinstance(request, dict) and request.get("name") == "guide_context":
+            from tools.guide_rag.guide_mcp import call, local_index
+
+            # A lookup is read-only. Continue this same decision with the original
+            # state and legal actions; only the final command reaches the game.
+            try:
+                brief = call(local_index(), "guide_context", {**request, "round": payload["round"]})
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                brief = "本次攻略不可用，请根据当前局面直接选择动作。"
+            payload["ctx"]["guideResult"] = brief
+            result = self._call_mcp_tool(json.loads(json.dumps(payload)))
+            followup = result.get("command") if isinstance(result, dict) else None
+            if isinstance(followup, dict) and followup.get("name") == "guide_context":
+                raise Stop("本次决策已返回攻略，请选择一个游戏动作。")
         action, command = decode(result, legal, st["self"], kind == "prep" and only is None)
         label = command["name"] if action >= 200 or command["name"] == "ready" else action_name(action)
         row = dict(screen=kind, round=payload["round"], decision=kind, action=label, actionId=action,

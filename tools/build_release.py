@@ -2,7 +2,10 @@
 
 import argparse
 import hashlib
+import json
+import os
 import subprocess
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
@@ -12,10 +15,11 @@ DIST = ROOT / "dist"
 FILES = [
     "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "README.md",
     "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
-    "public/hero.png", "public/*.svg", "models/README.md", "models/strong/README.md", "models/lifted/README.md",
+    "public/hero.png", "public/hero-compact.png", "public/arkharness.ico", "public/arkharness*.png", "public/*.svg",
+    "models/README.md", "models/strong/README.md", "models/lifted/README.md",
     "models/r4/README.md", "guide/README.md", "public/multiplayer.png",
     "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json",
-    "data/stages-act3-hazard.json", "data/wave_tables.json",
+    "data/stages-act3-hazard.json",
     "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",
     "tools/*.py", "tools/*.mjs", "tools/obs_hud.html",
     "tools/guide_rag/README.md", "tools/guide_rag/guide_index.json",
@@ -23,15 +27,26 @@ FILES = [
 ]
 
 
-def git(*args):
-    return subprocess.check_output(["git", "-c", "core.autocrlf=false", *args], cwd=ROOT)
+def git(*args, env=None):
+    return subprocess.check_output(["git", "-c", "core.autocrlf=false", *args], cwd=ROOT, env=env)
+
+
+def working_tree():
+    """Snapshot only release inputs without modifying the developer's Git index."""
+    with tempfile.TemporaryDirectory() as temp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(temp) / "index")}
+        git("read-tree", "HEAD", env=env)
+        git("add", "-A", "--", *FILES, "packaging/config.yaml", "data/wave_tables.json", env=env)
+        return git("write-tree", env=env).decode().strip()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", help="Require a matching vX.Y.Z tag for this build")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--tag", help="Require a matching vX.Y.Z tag for this build")
+    source.add_argument("--working-tree", action="store_true", help="Include local release inputs for a candidate build")
     args = parser.parse_args()
-    commit = git("rev-parse", "HEAD").decode().strip()
+    commit = working_tree() if args.working_tree else git("rev-parse", "HEAD").decode().strip()
     git("diff", "--exit-code", commit, "--", "pyproject.toml", "uv.lock")
     subprocess.run(["uv", "lock", "--check"], cwd=ROOT, check=True)
     project = tomllib.loads(git("show", f"{commit}:pyproject.toml").decode())["project"]
@@ -47,8 +62,14 @@ def main():
         timestamp = bundle.getinfo("ArkHarness/pyproject.toml").date_time
         config = zipfile.ZipInfo("ArkHarness/config.yaml", timestamp)
         bundle.writestr(config, git("show", f"{commit}:packaging/config.yaml"))
+        waves = json.loads(git("show", f"{commit}:data/wave_tables.json"))
+        waves["source"].pop("engine", None)
+        bundle.writestr(zipfile.ZipInfo("ArkHarness/data/wave_tables.json", timestamp),
+                        json.dumps(waves, ensure_ascii=False, separators=(",", ":")), zipfile.ZIP_DEFLATED)
         for path in ("harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
-                     "calib/board.json", "tools/obs_hud.html", "uv.lock"):
+                     "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py",
+                     "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
+                     "tools/guide_rag/guide_index.json", "public/modavd.svg"):
             bundle.getinfo("ArkHarness/" + path)
         if broken := bundle.testzip():
             raise SystemExit(f"ZIP checksum failed for {broken}")

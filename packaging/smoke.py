@@ -12,6 +12,10 @@ from harness.decision import checkpoint_backend
 from harness.screen.capture import session
 from harness.screen.native import OfflineController
 from harness.sidecar import Sidecar
+from tools.adb_discovery import scan
+from tools.agent_bridge import Bridge
+from tools.guide_rag.guide_mcp import local_index
+from tools.launcher_log import display_line
 
 root = Path.cwd()
 subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=30)
@@ -38,6 +42,21 @@ resume = subprocess.run(
 )
 assert resume.returncode == 2 and "No saved match found" in resume.stderr, resume.stderr
 paths = settings("paths")
+assert callable(scan)
+assert display_line('{"decision":"starting battle"}', dev=False) == "开始战斗"
+assert local_index().search("乌萨斯", 1)
+bridge = Bridge()
+try:
+    assert "next_decision" in bridge.prompt()
+    assert bridge.invoke("next_decision", {}) == {"status": "waiting"}
+finally:
+    bridge.close()
+agent_engine = Sidecar()
+try:
+    assert agent_engine.request("capabilities", {})["version"] == load().raw["config"]["version"]["id"]
+finally:
+    agent_engine.close()
+print("OK Agent + guide index + default engine", flush=True)
 gd = load(NEWSIM_CATALOG)
 checkpoints = sorted(paths.models.glob("*/*.pt"))
 assert {p.parent.name for p in checkpoints} == {"lifted", "strong"}

@@ -7,10 +7,12 @@ from unittest.mock import patch
 import numpy as np
 
 from harness.catalog import NEWSIM_CATALOG, load
-from harness.core.checkpoint import GameState
+from harness.core.checkpoint import GameState, snapshot_holdings
+from harness.core.actions import HAND, TEMP
 from harness.live import Live
 from harness.screen.capture import session
 from harness.screen.live_bridge import dispatch
+from harness.screen.session import run
 from harness.screen.native import OfflineController
 from harness.core.track import Track
 
@@ -41,6 +43,19 @@ def opening(tasker):
     for screen, entry in [("entrance", "Entry.EnterBriefing"), ("unknown", "Entry.LaunchSoloBriefing")]:
         trace.check("Live.Begin", f"begin {entry} read_briefing encode_opening Briefing.Confirm " + choose,
                     screen=screen, preview=0, group=0)
+    for screen, route in [("entrance", ""), ("preparation", ""), ("unknown", "Entry.LaunchSoloEntrance "),
+                          ("gameHome", "Entry.NavigateSoloEntrance ")]:
+        def interrupt():
+            trace.calls.append("interrupt")
+            facts.update(start="new", screen="entrance")
+
+        trace.calls.clear()
+        trace.io_interrupt = interrupt
+        facts = dict(start="restart", acting=True, multi=False, screen=screen, preview=0, group=0,
+                     phaseNode=None, noBand=False, jointOpening=False)
+        assert dispatch(trace, "Live.Restart", facts) == "Live.Yield"
+        assert trace.calls == ("snapshot " + route + "interrupt snapshot begin Entry.EnterBriefing "
+                               "read_briefing encode_opening Briefing.Confirm " + choose).split()
     for preview, group, action in [(0, 0, "Confirm"), (1, 1, "Confirm"),
                                     (0, 1, "PickRight"), (1, 0, "PickLeft")]:
         trace.check("Live.EncodeOpening", f"encode_opening Briefing.{action} " + choose,
@@ -110,6 +125,46 @@ def preview_routes(tasker):
             raise ValueError((rnd, calls, terminal))
 
 
+def resume_holdings(tasker):
+    live = Live.__new__(Live)
+    live.tasker, live.reader, live.facts = tasker, SimpleNamespace(), {}
+    live.a = SimpleNamespace(start="resume")
+    live.gd = load(NEWSIM_CATALOG).for_mode("mode_single_20")
+    live.track = Track(live.gd, legacy_equip_snapshot=False)
+    cid = "chess_char_1_05_a"
+    live.track.board["11,6"] = live.track._new("chess", cid)
+    live.track.hand[2] = live.track._new("chess", "chess_char_1_09_a")
+    live.resume({"state": dict(round=10, prep_round=10, holdings_round=10),
+                 "track": snapshot_holdings(live.track)})
+    live.observed = {"match": {"round": 10, "stageId": "test"},
+                     "self": {"deployCount": 1, "deployCap": 3, "funds": 4, "shop": {}}}
+    live._shop_open = False
+    live._collapsed = None
+    live.log = live.board_calibration = lambda *_: None
+    live.save = lambda: None
+    live.facts.update(start="resume", acting=True, fullScan=False, mimic=False, rewardVisible=False,
+                      equipmentReward=False, rewardPending=False, merges=False)
+    hand = [dict(screenSlot=i, status="empty") for i in range(HAND)]
+    hand[5].update(status="occupied", id=cid, candidateIds=[cid])
+    board = [dict(row=9, col=3, facing="RIGHT", id="chess_char_1_09_a", candidateIds=[])]
+    scan = dict(round=10, funds=4, hand=hand, board=board, remaining=2, totalMs=100,
+                temp=[dict(screenSlot=i, status="empty") for i in range(TEMP)],
+                boardSource="scan", facingSource="markers", unreadTiles=[])
+    def until_ledger(router, entry):
+        return run(router, entry, {"Prep.State": {"next": ["Live.Yield"]}})
+
+    with patch("harness.screen.holdings.scan_holdings", return_value=scan) as read, \
+            patch("harness.screen.live_bridge.run", until_ledger):
+        assert dispatch(live, "Prep.Pending", live.facts) == "Live.Yield"
+        assert read.call_args.kwargs["known_layout"] is None
+        assert read.call_args.kwargs["areas"] == {"hand", "board", "temp"}
+        assert live.track.hand[5].id == cid and live.track.hand[2] is None
+        assert set(live.track.board) == {"9,3"}
+        assert dispatch(live, "Prep.Pending", live.facts) == "Live.Yield"
+        assert not live.facts["dirty"]
+        read.assert_called_once()
+
+
 def draft_rounds():
     live = Live.__new__(Live)
     live.state = GameState(round=8, holdings_round=8, preview_round=8)
@@ -128,6 +183,7 @@ if __name__ == "__main__":
     controller.post_connection().wait()
     screen = session(controller=controller, log_dir=Path("debug/live-state-machine").resolve())
     preview_routes(screen.tasker)
+    resume_holdings(screen.tasker)
     opening(screen.tasker)
     draft_routes(screen.tasker)
     equipment(screen.tasker)

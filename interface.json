@@ -23,6 +23,11 @@
   ],
   "group": [
     {
+      "name": "navigation",
+      "label": "启动游戏与活动导航（官服 ADB）",
+      "default_expand": true
+    },
+    {
       "name": "probe",
       "label": "纯识别（可单独运行）",
       "default_expand": true
@@ -34,6 +39,20 @@
     }
   ],
   "task": [
+    {
+      "name": "Entry.LaunchSoloEntrance",
+      "label": "启动明日方舟 → 卫戍协议 · 个人模拟",
+      "entry": "Entry.LaunchSoloEntrance",
+      "group": ["navigation"],
+      "description": "使用已登录的账号，停在个人模拟页，不开始或继续对局。"
+    },
+    {
+      "name": "Entry.LaunchMultiEntrance",
+      "label": "启动明日方舟 → 卫戍协议 · 联合模拟",
+      "entry": "Entry.LaunchMultiEntrance",
+      "group": ["navigation"],
+      "description": "使用已登录的账号，停在联合模拟页，不搜寻队友。"
+    },
     {
       "name": "ReadScreen",
       "label": "读屏：输出 ScreenState",

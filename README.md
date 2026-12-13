@@ -8,7 +8,9 @@
 </p>
 
 <p align="center">
+  <img src="public/arkharness-small.png" alt="" width="24" height="24" align="absmiddle">
   <strong>ArkHarness · 《明日方舟》「卫戍协议」AI 自动化框架</strong>
+  &nbsp;<a href="https://github.com/ModAVD/ModAVD"><img src="public/modavd.svg" alt="推荐使用 ModAVD" height="36" align="absmiddle"></a>
 </p>
 
 - **多人联合模拟** 单人、联合模拟都支持！
@@ -17,14 +19,18 @@
 
 <img src="public/start.svg" alt="01 快速启动" width="100%">
 
+1. 在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，解压后双击 `ArkHarness.exe`。
+2. 将模拟器分辨率设为 **16:9**，打开《明日方舟》。在「设备」页选择连接方式.
+3. 进入「卫戍协议」活动入口，在「对局」页选择配置后可直接开始
 
+使用 PC 客户端可试用 [Win32 连接](packaging/README.md#win32-实验模式)。从源码运行请看[使用指南](guide/README.md#首次准备)。
 
 <img src="public/multi.svg" alt="02 联合模拟" width="100%">
 
-将 `live.multi` 设为 `true`，手动创建或加入私人房。房主和队员都用上面的 `--new` 命令，启动顺序如下。
+在「对局」页选择「联合模拟」，手动创建或加入私人房。
 
-1. **房主** 直接启动脚本，自动等全体准备就绪
-2. **队员** 进房后直接运行脚本，等待房主开局
+1. **房主** 建房后点击「开始新局」，等待全体准备就绪。
+2. **队员** 进房后点击「开始新局」，等待房主开局。
 
 ![联合模拟准备阶段](public/multiplayer.png)
 
