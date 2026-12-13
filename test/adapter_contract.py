@@ -17,7 +17,7 @@ def main():
     if result.command != {"name": "freeze", "frozen": False}:
         raise ValueError(result)
     leaked = set(sys.modules).intersection({
-        "harness.encode.encoder", "harness.adapters.policy", "harness.adapters.strong", "harness.adapters.local"})
+        "harness.adapters.local.encoder", "harness.adapters.local.policy", "harness.adapters.strong", "harness.adapters.local"})
     if leaked:
         raise ValueError(leaked)
 
@@ -27,7 +27,7 @@ def main():
     if (manifest["opening"] != dict(commander="model", bondGroup="model") or manifest["controls"]
             or manifest["outputs"] != ["selectedProbability"]):
         raise ValueError(manifest)
-    if "harness.encode.encoder" in sys.modules:
+    if "harness.adapters.local.encoder" in sys.modules:
         raise ValueError("Strong imported the PPO encoder")
     for verb, name in [("choice", "card"), ("commandChoice", "commandChoice"), ("reward", "reward")]:
         action = dict(t="g." + verb, idx=3)

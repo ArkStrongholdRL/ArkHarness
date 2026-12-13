@@ -2,7 +2,8 @@
 from types import SimpleNamespace
 
 from harness.decision import DecisionBackend, LocalPolicyBackend
-from harness.encode.encoder import ACT, Encoder
+from harness.core.actions import ACT
+from harness.adapters.local.encoder import Encoder
 from harness.screen.live_bridge import dispatch
 from harness.strong import StrongBackend
 from .execution_routes import offline

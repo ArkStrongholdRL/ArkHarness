@@ -10,7 +10,7 @@ import numpy as np
 
 from harness.core.checkpoint import GameState
 from harness.decision import LocalPolicyBackend
-from harness.encode.encoder import ACT
+from harness.core.actions import ACT
 from harness.core.events import Events
 from harness.live import Live
 from harness.plugins.broadcast import Broadcast, CardVote

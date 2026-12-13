@@ -37,7 +37,7 @@ import math
 import re
 
 from ..catalog import GameData, load
-from ..encode.plan import NAT_PLAN, Plan
+from .bonds import NAT_PLAN, BondPool
 
 PAGER_BAND = "band_jesica"
 PAGER_BOND = "kjeragShip"
@@ -84,7 +84,7 @@ class Rules:
 
     def __init__(self, gd: GameData | None = None):
         self.gd = gd or load()
-        self.plan = Plan(self.gd, sorted(self.gd.raw.get("bonds", {})))
+        self.plan = BondPool(self.gd)
         self.visible = self.plan.visible
         self.skills: dict[str, dict] = {}
         for band in self.gd.raw["bands"].values():

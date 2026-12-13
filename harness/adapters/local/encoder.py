@@ -16,9 +16,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..catalog import GameData
+from ...catalog import GameData
 
-from ..core.actions import (ACT, BANDS, BOARD, CARDS, Ctx, ENEMIES, HAND, MATES, NUM_ACTIONS, OWNED,
+from ...core.actions import (ACT, BANDS, BOARD, CARDS, Ctx, ENEMIES, HAND, MATES, NUM_ACTIONS, OWNED,
                        PERSONAL, REWARDS, SHOP, TEMP, action_name, owned)
 
 CARD_BUCKETS, STAGE_BUCKETS, KIND_BUCKETS = 1024, 64, 16

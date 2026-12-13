@@ -6,41 +6,19 @@ server/match/match/infra.js bondLive / bondInPool / bondPlayable, server/match/g
 
 import numpy as np
 
-from ..catalog import GameData
+from ...catalog import GameData
+from ...planning.bonds import NAT_PLAN, BondPool
 
-NAT_PLAN = {"assign": "order", "order": ["ursusShip", "lethaniaShip"], "bonus": 0, "sec": 0, "phiCount": 0, "phiLayers": 0}
 SECONDARY_BONDS = {"ursusShip": ("swiftShip", "arcaneShip"), "lethaniaShip": ("arcaneShip", "preciShip")}
 
 
-class Plan:
+class Plan(BondPool):
     def __init__(self, gd: GameData, bond_ids_sorted: list, order=tuple(NAT_PLAN["order"]), *, pair=False):
-        self.gd = gd
-        self.order = list(order)
+        super().__init__(gd, order)
         self.pair = pair
         self.bond_ids = bond_ids_sorted  # encoder vocab order (sorted ids): the plan block's one-hot index
         self.index = {b: i for i, b in enumerate(bond_ids_sorted)}
         self.width = 1 + 2 * len(bond_ids_sorted) + 6
-        raw = gd.raw.get("chess", {})
-        self.visible = [i for i in sorted(raw) if raw[i].get("visible") and not raw[i].get("isGolden")
-                        and not raw[i].get("isDiy") and not raw[i].get("isHidden") and isinstance(raw[i].get("tier"), int)]
-
-    def _excluded(self, rec, off: set) -> bool:
-        bonds = rec.get("bonds") if isinstance(rec.get("bonds"), list) else []
-        if not self.gd.regulation_bond_draw:
-            return bool(bonds) and all(b in off for b in bonds)
-        core = [b for b in bonds if (self.gd.bond(b) or {}).get("isCore")]
-        rel = core or bonds
-        return bool(rel) and all(b in off for b in rel)
-
-    def playable(self, bond_id: str, disabled: list) -> bool:
-        gd = self.gd
-        if bond_id in gd.mode_inactive_bonds:
-            return False
-        off = set(disabled) | gd.mode_inactive_bonds
-        in_pool = any(bond_id in (gd.chess(i).get("bonds") or []) and not self._excluded(gd.chess(i), off) for i in self.visible)
-        if not in_pool:
-            return False
-        return not (gd.regulation_bond_draw and (gd.bond(bond_id) or {}).get("isCore") and bond_id in disabled)
 
     def plan_of(self, s: dict):
         """{'P', 'S'} for ScreenState s, or None before the briefing group is picked / the band is set."""

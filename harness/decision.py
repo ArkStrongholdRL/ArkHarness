@@ -7,7 +7,7 @@ from .core.errors import Stop
 
 def __getattr__(name):
     if name == "LocalPolicyBackend":
-        from .adapters.local import LocalPolicyBackend
+        from .adapters.local.backend import LocalPolicyBackend
         return LocalPolicyBackend
     raise AttributeError(name)
 
@@ -16,8 +16,8 @@ def _checkpoint_types(path):
     if path.name == STRONG_WEIGHT:
         from .adapters.strong import StrongPolicy, StrongBackend
         return StrongPolicy, StrongBackend
-    from .adapters.local import LocalPolicyBackend
-    from .adapters.policy import Policy
+    from .adapters.local.backend import LocalPolicyBackend
+    from .adapters.local.policy import Policy
     return Policy, LocalPolicyBackend
 
 
@@ -48,5 +48,5 @@ def create_decision_backend(policy=None, *, backend: str = "local",
     from .adapters.strong import StrongBackend, StrongPolicy
     if isinstance(policy, StrongPolicy):
         return StrongBackend(policy)
-    from .adapters.local import LocalPolicyBackend
+    from .adapters.local.backend import LocalPolicyBackend
     return LocalPolicyBackend(policy)

@@ -5,16 +5,16 @@ import time
 
 import numpy as np
 
-from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from ..core.actions import ACT, Ctx, action_name as base_action_name
+from ..contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
+from ...core.actions import ACT, Ctx, action_name as base_action_name
 from .dynamic_upper import encode_dynamic
-from ..encode.encoder import Encoder, FC
-from ..encode.plan import Plan
-from ..encode.ppo20_contract import NEWSIM_DATA_ID
-from ..encode.ppo20_encoder import PPO20Encoder
-from ..core.execution import mask_unverified_prep_actions
-from ..core.errors import Retry, Stop
-from ..core.modes import MULTI_MODES
+from .encoder import Encoder, FC
+from .plan import Plan
+from .ppo20_contract import NEWSIM_DATA_ID
+from .ppo20_encoder import PPO20Encoder
+from ...core.execution import mask_unverified_prep_actions
+from ...core.errors import Retry, Stop
+from ...core.modes import MULTI_MODES
 from .policy import Policy
 
 

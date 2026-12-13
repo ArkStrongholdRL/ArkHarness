@@ -31,9 +31,9 @@ if __name__ == "__main__":
 
 from .catalog import load
 from .config import CONFIG, settings
-from .encode.encoder import ACT, CARDS, FC, FK, PERSONAL, Ctx, Encoder
-from .encode.plan import Plan
-from .adapters.policy import CKPT, ENGINE, Policy
+from .adapters.local.encoder import ACT, CARDS, FC, FK, PERSONAL, Ctx, Encoder
+from .adapters.local.plan import Plan
+from .adapters.local.policy import CKPT, ENGINE, Policy
 from .planning.rules import Rules
 from .sidecar import Sidecar
 from .core.track import Track, screen_snapshot

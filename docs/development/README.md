@@ -10,7 +10,8 @@
 | [runtime](../../harness/runtime/) | 连接实机会话和 Pipeline，按开局、商店、奖励、账本、回合结束拆分处理函数。 |
 | [screen](../../harness/screen/) | MaaFW 截图、识别、坐标转换和设备指令绑定。界面分流与等待由 Pipeline 控制。 |
 | [planning](../../harness/planning/) | 布阵规划、候选排序和本地规则。实际拖动在 [screen/layout.py](../../harness/screen/layout.py)。 |
-| [adapters](../../harness/adapters/) 与 [encode](../../harness/encode/) | 各模型的观测和动作翻译、本地推理与特征编码。 |
+| [adapters](../../harness/adapters/) | 适配器接口、Strong 和 MCP 的观测与动作翻译。 |
+| [adapters/local](../../harness/adapters/local/) | 本地 PPO / R4 推理、特征编码和权重规格校验。用 `python -m harness.adapters.local.ppo20_contract <checkpoint> <encoder_spec>` 核对 PPO20 规格。 |
 | [plugins](../../harness/plugins/) | 订阅核心事件的直播、录像插件。 |
 | [video](../../harness/video/) | 离线录像解析和标注页面。原有 `-m harness.video_actions` 和 `-m harness.video_briefing` 命令保留。 |
 
@@ -25,7 +26,7 @@
 
 | 适配器 | 输入与动作 | 单人开局 | 额外指标 | 插件控制 |
 | --- | --- | --- | --- | --- |
-| [PPO / R4](../../harness/adapters/local.py) | 本地特征或 R4 原生编码，按权重动作空间解码 | 规则选组，指挥官按规则或训练名单轮换 | 动作概率、胜率估计、计划主盟约、悬赏概率 | 可选的选卡投票 |
+| [PPO / R4](../../harness/adapters/local/backend.py) | 本地特征或 R4 原生编码，按权重动作空间解码 | 规则选组，指挥官按规则或训练名单轮换 | 动作概率、胜率估计、计划主盟约、悬赏概率 | 可选的选卡投票 |
 | [Strong](../../harness/adapters/strong.py) | 原生 frame 和动作树，直接翻译移动、装备、选卡等指令 | 模型选指挥官，可选盟约组或确认当前组 | 所选动作概率 | 无 |
 | [MCP](../../harness/adapters/mcp.py) | JSON 观测、上下文和可寻址动作，接受动作编号、动作名或结构化指令 | 使用开局规则 | 无 | 无 |
 
