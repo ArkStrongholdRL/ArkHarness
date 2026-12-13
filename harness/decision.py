@@ -1,5 +1,5 @@
 """Adapter factory and public compatibility imports."""
-from .adapters import LIFTED_WEIGHT, R4_WEIGHT, STRONG_WEIGHT
+from .adapters import LIFTED_WEIGHT, MODEL_DIRS, STRONG_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
 from .core.errors import Stop
@@ -29,12 +29,24 @@ def live_policy(path):
     return policy_type(path)
 
 
+def resolve_policy(path, models):
+    """Redirect only known pre-migration paths, without rewriting saved matches."""
+    path = path.resolve()
+    root = models.resolve()
+    if path.is_file() or path.name not in MODEL_DIRS:
+        return path
+    if path.parent == root or (path.name == LIFTED_WEIGHT and path.parent == root / "arkguardrl"):
+        return root / MODEL_DIRS[path.name] / path.name
+    return path
+
+
 def default_policy(paths, *, multi=False):
-    names = (R4_WEIGHT, STRONG_WEIGHT) if multi else (LIFTED_WEIGHT, R4_WEIGHT, STRONG_WEIGHT)
-    for name in names:
-        candidate = paths.models / name
-        if candidate.is_file():
-            return candidate.resolve()
+    for name, directory in MODEL_DIRS.items():
+        if multi and name == LIFTED_WEIGHT:
+            continue
+        for candidate in (paths.models / directory / name, paths.models / name):
+            if candidate.is_file():
+                return candidate.resolve()
     return paths.fallback_policy.resolve()
 
 

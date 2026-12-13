@@ -18,7 +18,7 @@ live:
   multi: false
   loop: false
   restart: false
-  policy: models/distill_run02_abyss_best.pt
+  policy: models/strong/distill_run02_abyss_best.pt
   overrides: false
   save_battle_layout: false
   use_mumu: true

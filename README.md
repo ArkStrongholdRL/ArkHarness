@@ -80,11 +80,11 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 用 `--config` 为本次运行选择一份完整的 YAML 配置。文件路径相对当前工作目录，也支持绝对路径。配置内的相对路径仍以项目根目录为基准。优先级依次为 `--config`、环境变量 `ARK_HARNESS_CONFIG`、根目录的 `config.yaml`。
 
-例如，本地已有 `models/config.r4.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
+例如，本地已有 `models/r4/config.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
 
 ```powershell
-& ./.venv/Scripts/python.exe -B -m harness.catalog --config models/config.r4.yaml
-& ./.venv/Scripts/python.exe -B -m harness.live --config models/config.r4.yaml --new
+& ./.venv/Scripts/python.exe -B -m harness.catalog --config models/r4/config.yaml
+& ./.venv/Scripts/python.exe -B -m harness.live --config models/r4/config.yaml --new
 ```
 
 ### 续跑与排查
@@ -94,6 +94,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | 模型 | 对局记录 |
 | --- | --- |
 | Strong | `logs/live/strong/game*/` |
+| Lifted | `logs/live/lifted/game*/` |
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
@@ -101,7 +102,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 ### R4 单人规程 20
 
-把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
+把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/r4/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
 
 ## 直播与录像
 

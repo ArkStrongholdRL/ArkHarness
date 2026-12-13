@@ -2,7 +2,7 @@
 
 本分支的 `config.yaml` 已选择 [strong v0.7.0](https://github.com/hyouv/strong/releases/tag/v0.7.0) 的 `distill_run02_abyss_best.pt`。当前权重没有固定复奏。
 
-部署时把权重放入 `models/`，在 `paths.newsim_engine` 的同级目录克隆 `git clone --depth 1 --branch v0.7.0 https://github.com/hyouv/strong.git hyouv-strong-v070`，在项目根目录执行 `uv sync --locked` 安装依赖。权重和上游源码仅在本地保存。用原入口 `& ./.venv/Scripts/python.exe -B -m harness.live --new` 开局。Strong 存档位于 `logs/live/strong/`，R4 原存档保留。
+部署时把权重放入 `models/strong/`，在 `paths.newsim_engine` 的同级目录克隆 `git clone --depth 1 --branch v0.7.0 https://github.com/hyouv/strong.git hyouv-strong-v070`，在项目根目录执行 `uv sync --locked` 安装依赖。权重和上游源码仅在本地保存。用原入口 `& ./.venv/Scripts/python.exe -B -m harness.live --new` 开局。Strong 存档位于 `logs/live/strong/`，R4 原存档保留。
 
 准备阶段用上游 actionsFor 从 Harness 的影子局面生成候选，使用原版 encode_frame 和 act_single 确定性推理。日志 strong.action 保留模型动作，移动后继续决策，只有 g.ready 提交开战。实机撤回自动分配空手牌槽。主动指令、指令替换和个人选择尚无完整的模型执行通路。
 

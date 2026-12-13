@@ -18,7 +18,7 @@ live:
   multi: false       # true 选择联合模拟，false 选择个人模拟
   loop: true       # 结算后继续开局
   restart: false     # 使用 --new 时先结束旧对局
-  policy: models/distill_run02_abyss_best.pt
+  policy: models/strong/distill_run02_abyss_best.pt
   overrides: false
   save_battle_layout: true # 每次部署保存 PNG 和布局，开战前记录最终布局
   use_mumu: true

@@ -4,9 +4,15 @@
 
 | 模型 | 文件 | 说明 |
 | --- | --- | --- |
-| Strong v0.7.0 | `distill_run02_abyss_best.pt` | [上游源码与部署](../docs/hyouv-fuzou/README.md)，按文件名选择适配器并校验摘要 |
-| Lifted | `lifted.pt` | 复奏 BC，单人规程 20，263 动作。适配器已预备，待权重和新版引擎联调 |
-| R4 | `upper-r4-42941376.pt` | [单人规程 20](../README.md#r4-单人规程-20)，保留本地配置 `config.r4.yaml` 和适配源码 `r4-42941376-adapter-source/` |
+| [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20，263 动作，待新版引擎联调 |
+| [R4](r4/README.md) | `models/r4/upper-r4-42941376.pt` | 189 动作，本地配置和参考源码也放在 `r4/` |
+| [Strong v0.7.0](strong/README.md) | `models/strong/distill_run02_abyss_best.pt` | 使用上游候选生成与观测编码 |
+
+项目按适配器分目录，权重和本机配置保留在本地。启动时仍识别旧配置和旧存档中的扁平权重路径，以及原来的 `models/arkguardrl/lifted.pt`。旧文件存在时优先使用原文件。
+
+## 引擎负责什么
+
+MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态。Lifted 和 R4 使用引擎中的编码器计算特征、盟约计划和合法动作，并从训练代码加载网络结构。Strong 使用自己的编码器和网络，也依赖对局状态生成候选。需要布阵预演时，Harness 在本地对局副本中比较站位，实机战斗仍由游戏完成。
 
 ## Lifted 与 R4 共用引擎
 
@@ -18,7 +24,7 @@ Lifted 固定复奏，主盟约优先乌萨斯，其次莱塔尼亚，副盟约�
 
 ## 权重校验
 
-在项目根目录执行 `Get-FileHash models/*.pt -Algorithm SHA256`，按文件名核对摘要。
+在项目根目录执行 `Get-FileHash models/*/*.pt -Algorithm SHA256`，按文件名核对摘要。
 
 | 文件 | SHA-256 |
 | --- | --- |

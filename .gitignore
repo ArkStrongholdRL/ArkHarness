@@ -34,6 +34,11 @@ wiztree-c-scan.csv
 debug/
 /models/*
 !/models/README.md
+!/models/strong/
+!/models/lifted/
+!/models/r4/
+/models/*/*
+!/models/*/README.md
 # Local checkpoint referenced by old game saves
 /upper-20000034.pt
 config/maa_pi_config.json

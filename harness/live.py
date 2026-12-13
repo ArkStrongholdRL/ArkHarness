@@ -20,7 +20,7 @@ from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_fr
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import refresh_price, upgrade_price
 from .core.checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint
-from .decision import checkpoint_backend, create_decision_backend, default_policy
+from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, device_action, recover_action
 from .config import CONFIG, settings
@@ -60,7 +60,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.mode = a.mode
         backend_name = getattr(a, "backend", None) or "local"
         paths = settings("paths")
-        requested = a.policy.resolve() if a.policy and backend_name == "local" else None
+        requested = resolve_policy(a.policy, paths.models) if a.policy and backend_name == "local" else None
         if backend_name == "local" and requested is None and a.start != "resume":
             requested = default_policy(paths, multi=a.multi)
         explicit = checkpoint_backend(requested) if requested else None
@@ -76,7 +76,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.resume_doc = self.read_checkpoint()
         if a.start == "resume" and self.resume_doc is None:
             raise Stop(f"No saved match found in {self.log_dir}")
-        saved_policy = Path(self.resume_doc.get("policy", paths.fallback_policy)).resolve() if self.resume_doc else None
+        saved_policy = None
+        if self.resume_doc and backend_name == "local":
+            saved_policy = resolve_policy(Path(self.resume_doc.get("policy", paths.fallback_policy)), paths.models)
         if backend_name == "local" and requested is not None and saved_policy is not None and requested != saved_policy:
             raise Stop(f"Saved match uses {saved_policy}. Select the saved weight to resume.")
         self.models_dir = paths.models
