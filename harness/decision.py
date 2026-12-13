@@ -20,55 +20,7 @@ from .ledger import Retry, Stop
 from .policy import CKPT, Policy
 
 
-class DecisionBackend:
-    """Abstract decision interface decoupled from device/MaaFW execution."""
-
-    beta = False
-    dynamic_upper = False
-    newsim = False
-
-    def configure(self, gd) -> None:
-        pass
-
-    def check_width(self) -> None:
-        pass
-
-    def decorate_screen_state(self, st: dict, state) -> None:
-        pass
-
-    def ensure_plan(self, st: dict, *, ctx: Ctx, preview, sc, state, acting: bool, save) -> None:
-        pass
-
-    def action_name(self, action: int) -> str:
-        return base_action_name(action)
-
-    def prep_command(self, action, row, state):
-        """Translate a policy index into the parameters accepted by the execution graph."""
-        name = self.action_name(action).rstrip("0123456789")
-        if name == "sell":
-            piece = Encoder.owned(state["self"])[action - ACT["SELL"]]
-            if not piece:
-                raise Stop("Empty sale source")
-            return dict(name=name, uid=piece["uid"])
-        if name == "buy":
-            return dict(name=name, slot=action - ACT["BUY"])
-        if name == "freeze":
-            return dict(name=name, frozen=True)
-        return dict(name=name)
-
-    def checkpoint_ref(self):
-        return CKPT.resolve()
-
-    def close(self) -> None:
-        pass
-
-    def probe_info(self) -> dict:
-        return {"backend": type(self).__name__}
-
-    def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, acting: bool, save,
-               telemetry=None, overrides: bool = False, preferred_fn=None,
-               only: slice | None = None, selected_uid: str | None = None):
-        raise NotImplementedError
+from .adapters.contract import DecisionBackend
 
 
 class LocalPolicyBackend(DecisionBackend):
