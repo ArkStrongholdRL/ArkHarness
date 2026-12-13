@@ -44,12 +44,6 @@
     "pre_delay": 0, "post_delay": 0
   },
   "BoardRead.Inspect": {"next": ["BoardRead.Pick"], "timeout": 3500},
-  "BoardRead.MergeCandidates": {"next": ["BoardRead.MergeMarkers"], "timeout": 650, "rate_limit": 100},
-  "BoardRead.MergeMarkers": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkBoardRead",
-    "custom_recognition_param": "mergeCandidates"
-  },
   "BoardRead.Pick": {
     "recognition": "Custom",
     "custom_recognition": "ArkBoardRead",

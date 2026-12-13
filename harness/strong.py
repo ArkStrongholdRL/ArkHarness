@@ -1,18 +1,23 @@
 """Live inference for hyouv/strong v0.7.0. No screen or device operations."""
 
 import hashlib
+import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from .bond_derive import _thresholds
+from .catalog import NEWSIM_DATA_DIR
 from .config import settings
 from .decision import DecisionBackend
-from .encode.encoder import ACT, Encoder, action_name
+from .encode.encoder import ACT, HAND, TEMP, Encoder, action_name
 from .ledger import Unsupported
 from .policy import Policy
+from .shop_derive import refresh_price, upgrade_price
 
 WEIGHT = "distill_run02_abyss_best.pt"
 DIGEST = "bd28ad0c503fab8b85bde8fdfa4b4f419704d31aa0ecce0b2c632011a35cc6ac"
@@ -20,6 +25,42 @@ DIGEST = "bd28ad0c503fab8b85bde8fdfa4b4f419704d31aa0ecce0b2c632011a35cc6ac"
 
 def live_policy(ckpt: Path):
     return StrongPolicy(ckpt) if ckpt.name == WEIGHT else Policy(ckpt=ckpt)
+
+
+def live_catalog(rl, training_dir, live_dir):
+    """Keep learned embedding indices while using live rules and live operator IDs."""
+    trained = rl.get_catalog()
+    current = rl.get_catalog(live_dir)
+    for field in ("bond_ids", "band_ids", "stage_to_idx", "item_to_idx", "faction_ids"):
+        if getattr(trained, field) != getattr(current, field):
+            raise ValueError(f"Strong requires an explicit mapping for {field}")
+
+    def identities(folder):
+        rows = json.loads((folder / "chess.json").read_text(encoding="utf-8"))
+        return {key: (row.get("charId") or key, bool(row.get("isGolden"))) for key, row in rows.items()}
+
+    old_keys = {identity: key for key, identity in identities(training_dir).items()}
+    indices = trained.entity_to_idx.copy()
+    for key, identity in identities(live_dir).items():
+        # New operators have no trained vector. Never borrow an unrelated
+        # operator's embedding just because its old numeric ID was reused.
+        indices[key] = trained.entity_idx(old_keys.get(identity))
+    chess = {key: replace(meta, entity_idx=indices[key]) for key, meta in current.chess_meta.items()}
+    items = {key: replace(meta, entity_idx=trained.entity_idx(key)) for key, meta in current.item_meta.items()}
+    return replace(current, entity_to_idx=indices, num_entities=trained.num_entities,
+                   chess_meta=chess, item_meta=items)
+
+
+def opening_view(gd):
+    """PlayerState before startRound(1), including every unoccupied slot."""
+    economy = gd.raw["config"]["economy"]
+    return {
+        "hand": [None] * HAND, "temp": [None] * TEMP, "board": [], "bonds": [],
+        "funds": 0, "deployCount": 0, "deployCap": economy["deployCap"], "stashCount": 0,
+        "shop": {"level": 1, "maxLevel": gd.mode["maxShopLevel"], "slots": [],
+                 "upgradePrice": upgrade_price(gd, 1, 1, 1), "refreshPrice": refresh_price(gd),
+                 "freeRefreshes": 0, "frozen": False},
+    }
 
 
 class StrongPolicy:
@@ -33,27 +74,37 @@ class StrongPolicy:
         sys.path.insert(0, str(source))
         try:
             import stronghold_rl as rl
+            from stronghold_rl.catalog import DATA_DIR
+            from stronghold_rl.codec import BOSS_IDX
         finally:
             sys.path.pop(0)
         torch.set_num_threads(4)
         data = torch.load(ckpt, map_location="cpu", weights_only=True)
-        self.net = rl.StrongholdPolicyNet(config=rl.PolicyConfig.from_dict(data["config"]))
+        self.catalog = live_catalog(rl, DATA_DIR, paths.newsim_engine / NEWSIM_DATA_DIR)
+        self.net = rl.StrongholdPolicyNet(catalog=self.catalog, config=rl.PolicyConfig.from_dict(data["config"]))
+        self.net.entity_bond_table[0].zero_()
         self.net.load_state_dict(data["state_dict"], strict=True)
         self.net.eval()
         self.encode_frame = rl.encode_frame
+        self.boss_idx = BOSS_IDX
         self.source = source
         self.checkpoint = ckpt
 
     @torch.inference_mode()
     def predict(self, frame, steps=0):
-        encoded = self.encode_frame(frame, prep_steps=steps)
+        encoded = self.encode_frame(frame, catalog=self.catalog, prep_steps=steps)
+        pub = frame["pub"]
+        # The briefing reveals that a hidden boss exists, but not its identity.
+        if (frame["phase"] in ("INFO_CHECK", "BAND_DRAFT") and pub.get("modeId") == "mode_single_20"
+                and pub.get("hiddenRound") and pub.get("hasHiddenBossPool")):
+            encoded.cont_feats[self.boss_idx, 3] = 1.0
         result = self.net.act_single(encoded, deterministic=True)
         return {"action": frame["actions"][result["action_key"]], "logProb": result["log_prob"],
                 "value": result["value"], "tuple": list(result["action_tuple"])}
 
     def opening(self, state, phase, actions):
         pub = {**state.get("config", {}), **state.get("match", {})}
-        return self.predict(dict(pub=pub, own=state.get("self", {}), phase=phase, actions=actions))["action"]
+        return self.predict(dict(pub=pub, own=state["self"], phase=phase, actions=actions))["action"]
 
 
 # IDs used only for dispatch and HUD labels. The network sees its native action tree.
@@ -89,6 +140,34 @@ class StrongBackend(DecisionBackend):
     def configure(self, gd):
         self.enc = Encoder(gd, len(gd.band_ids()), v8=True)
 
+    def decorate_screen_state(self, st, state):
+        """Fill fields covered by the draft panel before candidate generation and encoding."""
+        gd, own, match = self.enc.gd, st["self"], st["match"]
+        shop, rnd = own["shop"], match.get("round")
+        economy = gd.raw["config"]["economy"]
+        if shop.get("level") is None and not state.shop_level_uncertain:
+            shop["level"] = state.shop_level
+        if shop.get("maxLevel") is None:
+            shop["maxLevel"] = gd.mode["maxShopLevel"]
+        if shop.get("upgradePrice") is None:
+            shop["upgradePrice"] = upgrade_price(gd, shop.get("level"), state.shop_level_round, rnd)
+        if shop.get("refreshPrice") is None:
+            shop["refreshPrice"] = refresh_price(gd, state.tactic_free_refreshes)
+        if shop.get("freeRefreshes") is None:
+            shop["freeRefreshes"] = state.tactic_free_refreshes if shop["refreshPrice"] == 0 else 0
+        if own.get("deployCount") is None:
+            own["deployCount"] = sum(1 for p in own["board"] if p and p["kind"] == "chess")
+        if own.get("deployCap") is None:
+            stage = gd.stage(match.get("stageId")) or {}
+            cap = (stage.get("options") or {}).get("characterLimit") or economy["deployCap"]
+            own["deployCap"] = max(cap, state.deploy_cap_floor)
+        # SP_DRAFT follows startRound. Base income excludes hidden bonuses and carryover.
+        if own.get("funds") is None and match.get("sp") and isinstance(rnd, int):
+            income = economy.get("income") or []
+            if 0 < rnd < len(income):
+                own["funds"] = income[rnd]
+                own["fundsSource"] = "baseIncome"
+
     def checkpoint_ref(self):
         return self.policy.checkpoint
 
@@ -106,10 +185,11 @@ class StrongBackend(DecisionBackend):
         own = st["self"].copy()
         phase = "SP_DRAFT" if kind == "card" else "PREP"
         data = sc.request("strongFrame", st, source=str(self.policy.source), phase=phase)
-        pieces = {p["uid"]: p for p in data["pieces"]}
-        for area in ("hand", "temp", "board"):
-            own[area] = [pieces[p["uid"]] if p else None for p in own.get(area) or []]
-        for field in ("command", "effects"):
+        # Keep privateView slot indices aligned with actionsFor, including null slots.
+        own.update(data["holdings"])
+        own["bonds"] = [{**bond, "thresholds": _thresholds(self.enc.gd.bond(bond["bondId"]) or {})}
+                        for bond in own.get("bonds") or []]
+        for field in ("command", "effects", "stashCount"):
             if data.get(field) is not None:
                 own[field] = data[field]
         actions = data["actions"]
@@ -117,6 +197,8 @@ class StrongBackend(DecisionBackend):
             cards = [{**c, "idx": i} for i, c in enumerate(pub["sp"]["cards"]) if c]
             pub["sp"] = {**pub["sp"], "cards": cards}
             actions = [dict(t="g.choice", idx=c["idx"]) for c in cards if not c.get("soldOut")]
+        elif kind == "command":
+            actions = [dict(t="g.commandChoice", idx=i) for i in range(len(own["commandDraft"]["cards"]))]
         elif kind == "reward":
             # The modal exposes only its own visible slots.
             actions = [a for a in actions if a["t"] == "g.reward"]

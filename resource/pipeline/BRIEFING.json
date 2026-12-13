@@ -3,42 +3,49 @@
   "Briefing.Read": {
     "recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": "read"
   },
-  "Briefing.Select": {"next": ["Briefing.Confirm", "Briefing.Switch"], "timeout": 10000},
+  "Briefing.PickLeft": {
+    "action": "Click", "target": [233, 353], "pre_delay": 0, "post_delay": 300,
+    "next": ["Briefing.Confirm"]
+  },
+  "Briefing.PickRight": {
+    "action": "Click", "target": [667, 353], "pre_delay": 0, "post_delay": 300,
+    "next": ["Briefing.Confirm"]
+  },
+  "Briefing.Select": {"next": ["Briefing.Current", "Briefing.Switch"], "timeout": 1500},
+  "Briefing.Current": {
+    "recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": "current",
+    "next": ["Briefing.Confirm"], "post_delay": 0
+  },
   "Briefing.Switch": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkBriefing",
-    "custom_recognition_param": "switch",
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Briefing.Confirm"
-    ],
-    "timeout": 3500
+    "recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": "switch",
+    "action": "Click", "pre_delay": 0, "post_delay": 300,
+    "next": ["Briefing.Confirm"]
   },
   "Briefing.Confirm": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkBriefing",
-    "custom_recognition_param": "confirm",
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Briefing.Confirmed"
-    ],
-    "timeout": 7000
-  },
-  "Briefing.Confirmed": {
-    "recognition": "And", "all_of": ["Lifecycle.Strategy"]
+    "action": "Click", "target": [1117, 647], "pre_delay": 0, "post_delay": 400
   },
   "Briefing.GroupButton": {
     "recognition": "OCR", "expected": "^(选择|切换|选择此组|选择此盟约组|选择该组|切换至此组)$"
   },
-  "Briefing.AddonName": {
-    "recognition": "OCR", "roi": [20, 560, 860, 120]
-  },
+  "Briefing.InspectSolo": {"next": ["Briefing.ReadSolo"], "timeout": 1200, "post_delay": 0},
+  "Briefing.ReadSolo": {"recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": "solo", "action": "Swipe", "begin": [440, 610], "end": [440, 330], "duration": 650, "pre_delay": 0, "post_delay": 420, "next": ["Briefing.AddonGrid"], "timeout": 900, "rate_limit": 1000},
+  "Briefing.AddonGrid": {"recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": {"addons": ["preciShip", "swiftShip", "skillfulShip", "visiShip", "miraShip", "investShip", "maniShip", "emptyShip", "soloShip", "suntShip", "docShip", "steadShip", "deputShip", "raidShip", "indomShip", "arcaneShip"]}, "action": "Swipe", "begin": [440, 205], "end": [440, 667], "duration": 650, "pre_delay": 0, "post_delay": 400},
+  "Briefing.Addon.preciShip": {"recognition": "TemplateMatch", "template": "addon/preciShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.swiftShip": {"recognition": "TemplateMatch", "template": "addon/swiftShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.skillfulShip": {"recognition": "TemplateMatch", "template": "addon/skillfulShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.visiShip": {"recognition": "TemplateMatch", "template": "addon/visiShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.miraShip": {"recognition": "TemplateMatch", "template": "addon/miraShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.investShip": {"recognition": "TemplateMatch", "template": "addon/investShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.maniShip": {"recognition": "TemplateMatch", "template": "addon/maniShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.emptyShip": {"recognition": "TemplateMatch", "template": "addon/emptyShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.soloShip": {"recognition": "TemplateMatch", "template": "addon/soloShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.suntShip": {"recognition": "TemplateMatch", "template": "addon/suntShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.docShip": {"recognition": "TemplateMatch", "template": "addon/docShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.steadShip": {"recognition": "TemplateMatch", "template": "addon/steadShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.deputShip": {"recognition": "TemplateMatch", "template": "addon/deputShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.raidShip": {"recognition": "TemplateMatch", "template": "addon/raidShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.indomShip": {"recognition": "TemplateMatch", "template": "addon/indomShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
+  "Briefing.Addon.arcaneShip": {"recognition": "TemplateMatch", "template": "addon/arcaneShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
   "Briefing.MultiRoster": {
     "recognition": "OCR", "roi": [185, 132, 315, 42], "expected": "阵容不完整"
   },
@@ -57,13 +64,9 @@
   "Briefing.MultiConfirm": {
     "recognition": "And", "all_of": ["Lifecycle.Briefing", "Entry.ReadyButton", "Briefing.MultiRead"],
     "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
-    "next": ["Lifecycle.Strategy", "Briefing.MultiWaiting"], "timeout": 60000, "rate_limit": 300
+    "action": "Click", "pre_delay": 0, "post_delay": 350, "max_hit": 1
   },
   "Briefing.MultiRead": {
     "recognition": "Custom", "custom_recognition": "ArkBriefing", "custom_recognition_param": "multiRead"
-  },
-  "Briefing.MultiWaiting": {
-    "recognition": "OCR", "roi": [995, 625, 257, 65], "expected": "取消准备|已就绪|等待"
   }
 }

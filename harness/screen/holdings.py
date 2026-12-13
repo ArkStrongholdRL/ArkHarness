@@ -14,7 +14,7 @@ from .board_read import read_board_tiles
 from .capture import add_session_args, session
 from .deploy import read_board
 from .equipment_read import read_equipment_slots
-from .hand import HandSlotUnread, read_hand
+from .hand import read_hand
 from .read import CATALOG, Reader
 from .shop import set_shop_open
 
@@ -23,17 +23,13 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False, search_board: tuple[tuple[int, int], ...] | None = None,
-                  allow_full: bool = False, occupancy_model: Path | None = None,
-                  keep_unread_hand: bool = False, keep_unread_board: bool = False) -> dict:
+                  keep_shop_open: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
     hand = field = temp = None
-    hand_error = None
-    board_error = None
     phases = [shop_view] if shop_view else []
     restore = keep_shop_open or bool(shop_view and shop_view["expanded"])
     if areas & {"hand", "board"} and (shop_view is None or shop_view["expanded"]):
@@ -43,22 +39,11 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         phases.append(shop_view)
     try:
         if "hand" in areas:
-            try:
-                hand = read_hand(tasker, reader, skip_bare=True, known_summons=known_summons)
-                phases.append(hand)
-            except HandSlotUnread as error:
-                if not keep_unread_hand:
-                    raise
-                hand_error = str(error)
+            hand = read_hand(tasker, reader, skip_bare=True, known_summons=known_summons)
+            phases.append(hand)
         if "board" in areas:
-            try:
-                field = read_board_tiles(tasker, reader, board, known_layout=known_layout, search_hints=search_board,
-                                         occupancy_model=occupancy_model, allow_full=allow_full)
-                phases.append(field)
-            except RuntimeError as error:
-                if not keep_unread_board:
-                    raise
-                board_error = str(error)
+            field = read_board_tiles(tasker, reader, board, known_layout=known_layout)
+            phases.append(field)
     finally:
         if restore and (shop_view is None or not shop_view["expanded"]):
             shop_view = set_shop_open(tasker, True)["after"]
@@ -74,7 +59,6 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],
             "remaining": field["remaining"] if field else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
-            "handError": hand_error, "boardError": board_error,
             "rackSlots": rack_slots,
             "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
@@ -197,7 +181,7 @@ def main() -> None:
         screen_session = session(args.adb, args.address, args.ocr_resource,
                                  input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
         tasker, reader = screen_session.tasker, screen_session.reader
-        result = scan_holdings(tasker, reader, read_board(args.board), allow_full=True)
+        result = scan_holdings(tasker, reader, read_board(args.board))
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")

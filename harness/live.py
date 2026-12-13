@@ -1,44 +1,28 @@
-"""Main loop of the live harness (GOAL-live E): the policy plays 卫戍协议 solo regulation 10–20.
-
-Set live options in config.yaml, then run python -m harness.live.
-
-State machine on harness.screen.flow.observe_screen: briefing → squad (both through flow `enter-layout`: the bond group
-by rules.bond_group, the commander by the band rule) → [bounty] → preparation (prep start: holdings scan + rules +
-legacy focus; policy loop; END flow: battle-mark command, legacy layout / equipment via the Node sidecar, rules
-resolveTemp, legacy's free hand slot, ready) → battle → settlement → next round / match end.
-
-MaaFramework recognizes the current screen and executes screen-specific actions. When an operation fails, the loop
-observes again and dispatches from the current screen. Interrupted actions mark affected holdings for a fresh read.
-
-Logs (not committed): logs/live/<game>/decisions.jsonl (one row per decision: time, screen, ScreenState, ctx, obs hash,
-legal actions, action, executor receipts, ms), screenshots on stops, state.json (resume after a restart: the loop
-continues from the current screen; holdings are refreshed for the areas affected by round events).
-"""
+"""MaaFW live session, observation encoding and model instruction adapters."""
 
 import json
 import random
 import argparse
 import sys
 import time
-from collections import defaultdict
 from pathlib import Path
 
 from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
                           fill_unread_bonds, merge_disabled_bonds)
+from .shop_commands import ShopCommands
 from .shop_derive import refresh_price, upgrade_price
-from .checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint, snapshot_holdings
+from .checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint
 from .decision import create_decision_backend
-from .encode.encoder import ACT, HAND, OWNED, TEMP, Ctx
+from .encode.encoder import ACT, HAND, TEMP, Ctx
 from .execution import device_action, recover_action
 from .config import CONFIG, settings
 from .end_turn import LiveEndTurnMixin
-from .ledger import LiveLedgerMixin, Retry, Stop, Unsupported
-from .opening import LiveOpeningMixin, MULTI_MODES, NEWSIM_COMMANDER_SOURCE, NEWSIM_TRAINING_COMMANDERS
+from .ledger import LiveLedgerMixin, Stop
+from .opening import LiveOpeningMixin, MULTI_MODES, NEWSIM_TRAINING_COMMANDERS
 from .rewards import LiveRewardMixin
 from .policy import CKPT
 from .strong import StrongPolicy, live_policy
-from .prep_holdings import AREAS, ITEM_GRANTS, prep_read_details, prep_read_plan, scheduled_rack_slot
 from .rules import Rules
 from .sidecar import Sidecar, SidecarError
 from .track import Track
@@ -50,11 +34,7 @@ TIMEOUT_MS = 180_000
 LIVE_MODES = {f"mode_single_{level}" for level in range(10, 21)}
 
 
-OPENING_ENTRY_SCREENS = ("unknown", "title", "gameHome", "multiEntrance", "entrance", "difficultySelection", "briefing")
-MATCH_START_SCREENS = ("briefing", "squadSelection", "strategySelection")
-
-
-class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin):
+class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
 
     _fresh_opening = False
     _prep_timer = None
@@ -155,6 +135,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
                          mumu=MUMU_PATH if self.a.use_mumu else None, catalog=self.catalog_dir,
                          log_dir=self.log_dir / "maa", save_on_error=True)
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
+        self.reader.shop_report = self.log
+        self.reader.shop_log_dir = self.game_dir
         self.slots = self.reader.slots
         self.stages = read_json(self.catalog_dir / "stages.json")
         if self.a.stage:  # the terrain template is covered once operators stand on the board; name the map by hand
@@ -485,255 +467,176 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
         )
 
     # ---------- match start ----------
-    def prep_start(self, s, *, shop_view=None):
-        """Refresh holdings, run prep-start rules and determine the legacy focus."""
-        start = time.perf_counter()
-        rnd = s["match"]["round"]
-        board = self.board_calibration(s["match"]["stageId"])
-        holdings = self.refresh_holdings(s, board, shop_view=shop_view)
-        self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
-        self.state.start_uids = sorted(self._uids())
-        self.save()
-        preview_start = time.perf_counter()
-        self.preview(s)
-        preview_ms = round((time.perf_counter() - preview_start) * 1000)
-        st = self.screen_state(s)
-        strong = isinstance(self.policy, StrongPolicy)
-        cmd = None if strong else self.rules.command_start(st)
-        if cmd and "effectId" in cmd:
-            raise Unsupported(f"prep-start command {cmd['effectId']} (active command executor not wired)")
-        if (self.acting() and not self.beta and self.track._handslot("chess") >= 0
-                and not any(s["self"]["shop"].get(key) for key in ("rewardOffer", "rewardPending"))):
-            for operation in self.rules.pager(st):
-                carrier = self.track._loc_by_uid(operation["carrier"])
-                if carrier and carrier["area"] == "board":
-                    self.apply_equipment({"item": operation["item"], "target": operation["carrier"]}, board, rnd)
-                    self.finish_reward(self.read())
-                    st = self.screen_state(self.read())
-        self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
-                                 sc=self.sc, state=self.state, acting=self.acting(), save=self.save)
-        self.state.bot_self = None if strong else self.sc.request("selfPlan", st)["botSelf"]
-        self.state.prep_round = rnd
-        self.log({"screen": "preparation", "round": rnd, "decision": "prep start",
-                  "result": {**holdings, "previewMs": preview_ms, "prepMs": round((time.perf_counter() - start) * 1000),
-                             "botSelf": self.state.bot_self}})
-        self.save()
-
     def start_prep_timer(self, rnd, entered_at):
         key = (self.state.game, rnd)
         if type(rnd) is int and (self._prep_timer is None or self._prep_timer[0] != key):
             self._prep_timer = (key, entered_at)
 
-    def prep(self):
-        entered_at = time.perf_counter()
-        if not self.can_inspect_panels():
-            raise Stop("Full preparation input requires opening the holdings and enemy panels")
-        from .screen.shop import set_shop_open
-        shop_view = None
-        if not self._shop_open:
-            if (self.acting() and self.state.round is not None and "temp" in self.state.dirty_areas
-                    and {"board", "hand"}.intersection(self.state.dirty_areas)):
-                from .screen.equip_choice import cancel_equipment_replacement
-                if cancel_equipment_replacement(self.tasker, self.state.round):
-                    self.log({"screen": "preparation", "round": self.state.round,
-                              "decision": "equipment replacement cancelled on recovery"})
-            shop_view = set_shop_open(self.tasker, True)
-            self._shop_open = True
-        s = self.read()
+    def io_read(self):
+        self.facts["screen"] = "preparation"
+        self._prep_start = time.perf_counter()
+        self.observed = s = self.read()
         rnd = s["match"]["round"]
-        self.start_prep_timer(rnd, entered_at)
-        if shop_view is not None and rnd != shop_view["after"]["round"]:
-            raise Retry("the preparation round changed while opening the shop")
+        self.start_prep_timer(rnd, self._prep_start)
         self.state.round = rnd
         self.use_mode(s["config"].get("modeId"))
-        if s["self"]["shop"].get("levelPreview"):
-            if not self.acting() or not self.state.shop_level_uncertain:
-                raise Retry("A shop upgrade preview is open without a saved upgrade to recover")
-            self.reader.shop_level_hint = self.state.shop_level
-            with device_action(self.state, self.save, "level"):
-                result = self.execute_action(ACT["LEVEL"], s)
-            self.log({"screen": "prep", "round": rnd, "decision": "shop level recovery", "result": result})
-            return
         self.apply_round_promotions(rnd)
-        if self.state.pending_sale_grant is not None:
-            self.finish_sale_grant(s)
-            return
-        if self.state.layout_step or self.state.layout_before:
-            self.recover_preparation_layout(s)
-        if self.state.end_round is not None and self.state.end_round != rnd:
+        shop = s["self"]["shop"]
+        pending = self.state.pending_mimic_recruit or {}
+        self._collapsed = None
+        self.facts.update(
+            levelPreview=bool(shop.get("levelPreview")), upgradePending=self.state.shop_level_uncertain,
+            sale=self.state.pending_sale_grant is not None, layout=bool(self.state.layout_step or self.state.layout_before),
+            mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
+            rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
+            equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
+            merges=bool(self.state.pending_board_merges),
+        )
+
+    def io_sale(self):
+        self.finish_sale_grant(self.observed)
+
+    def io_layout(self):
+        self.recover_preparation_layout(self.observed)
+
+    def io_merge(self):
+        self.finish_board_merges(self.observed["match"]["stageId"])
+
+    def io_ledger(self):
+        rnd = self.state.round
+        if self.state.end_round != rnd:
             self.state.end_round = None
-        if self.state.pending_mimic_recruit:
-            self.finish_mimic_recruit(s)
-            return
-        if self.state.pending_equipment_reward and self.acting():
-            self.finish_reward(s)
-            s = self.read()
-        if s["self"]["shop"].get("rewardOffer") or s["self"]["shop"].get("rewardPending"):
-            self.finish_reward(s)
-            if not self.acting() and not self.a.once:
-                return self.wait_change("preparation", rnd)
-            return
-        collapsed = None
-        if self.state.pending_board_merges:
-            self.finish_board_merges(s["match"]["stageId"])
-        if self.state.end_round == rnd:
-            if not self.acting():
-                return self.wait_change("preparation", rnd) if not self.a.once else None
-            if self.state.dirty_areas:
-                self.refresh_dirty_holdings(s, shop_view=collapsed)
-                s = self.read()
-            st = self.screen_state(s, preparation=True)
-            return self.end_flow(st, {"screen": "prep", "round": rnd, "decision": "end recovery"})
-        deployed = s["self"].get("deployCount")
+        deployed = self.observed["self"].get("deployCount")
+        self.facts.update(ending=self.state.end_round == rnd, started=self.state.prep_round == rnd,
+                          previewed=self.state.preview_round == rnd, noBand=not self.state.band_id,
+                          noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
+                          dirty=bool(self.initial_holding_ids or self.state.dirty_areas),
+                          deployDelta=type(deployed) is int and deployed != self.track.deployed_chess_count())
+
+    def io_deploy_delta(self):
+        deployed = self.observed["self"]["deployCount"]
         tracked = self.track.deployed_chess_count()
-        if self.state.prep_round == rnd and "board" not in self.state.dirty_areas and type(deployed) is int and deployed != tracked:
-            merge, collapsed = self.recover_untracked_merge(s, deployed, collapsed)
-            self.save()
-            self.log({"screen": "preparation", "round": rnd, "decision": "deployment count recovery",
-                      "result": {"observed": deployed, "tracked": tracked, "merge": merge}})
-        if rnd in (self.gd.boss_round, self.gd.hidden_round):
-            stage = s["match"]["stageId"]
-            calibration = self.leader_calibration(stage)
-            if not calibration or not calibration["views"].get("drag"):
-                raise Stop(f"Round {rnd}: missing leader drag calibration for {stage}")
+        merge, self._collapsed = self.recover_untracked_merge(self.observed, deployed, None)
+        self.facts["dirty"] = bool(self.initial_holding_ids or self.state.dirty_areas or self._collapsed)
+        self.save()
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "deployment count recovery",
+                  "result": {"observed": deployed, "tracked": tracked, "merge": merge}})
+
+    def io_commander(self):
+        self.state.band_id = self.command_band()
+
+    def io_lp(self):
         if self.state.lp0 is None:
-            self.state.band_id = self.state.band_id or self.command_band()
             self.state.lp0 = self.gd.start_lp(self.state.band_id)
-        if self.state.prep_round != rnd:
-            self.prep_start(s, shop_view=collapsed)
-            # The upper policy's prep-start path inspects panels and holdings without
-            # changing stock. Reopening the shop already verifies the round and funds.
-            own = s["self"]
-            reusable = (self.beta and own["shop"].get("slots")
-                        and own.get("deployCount") == self.track.deployed_chess_count()
-                        and not self.state.dirty_areas)
-            if reusable:
-                reopened = set_shop_open(self.tasker, True)["after"]
-                reusable = (reopened["round"], reopened["funds"]) == (rnd, own["funds"])
-            if not reusable:
-                s = self.read()
-            if s["match"]["round"] != rnd:
-                raise Retry("the preparation round changed before the policy decision")
-            shop = s["self"]["shop"]
-            if not (s["self"].get("canReady") and (shop.get("slots") or shop.get("levelPreview"))):
-                set_shop_open(self.tasker, True)
-                s = self.read()
-                if s["match"]["round"] != rnd:
-                    raise Retry("the preparation round changed while reopening the shop")
-            self._shop_open = True
-        elif self.initial_holding_ids or self.state.dirty_areas:
-            self.refresh_dirty_holdings(s, shop_view=collapsed)
-        if collapsed and not self._shop_open:
-            reopened = set_shop_open(self.tasker, True)["after"]
-            if (reopened["round"], reopened["funds"]) != (rnd, s["self"]["funds"]):
-                raise Retry("preparation changed while reopening the shop")
-            self._shop_open = True
-        if self.acting() and not self.beta and self.equip_income_dolls(s):
-            if self.state.dirty_areas:
-                return
-            s = self.read()
-        st = self.screen_state(s, preparation=True)
-        a, row = self.decide(st, "prep")
-        if self.beta and "strong" not in row and a >= self.policy.spec["act"]["UPPER_EQUIP"]:
-            return self.upper_equipment(a, st, row, s)
-        if not self.acting():
-            self.log({**row, "result": "observe: not executed"})
-            if self.a.once:
-                return
-            return self.wait_change("preparation", rnd)
-        if "strong" in row and row["strong"]["action"]["t"] in (
-                "g.move", "g.equip", "g.destroy", "g.ready", "g.command", "g.commandChoice"):
-            return self.execute_strong(st, row)
-        if a == ACT["END"]:
-            if self.mode == "confirm":
-                input(f"round {rnd}: END flow next (layout, equipment, temp, ready). Enter to continue, Ctrl+C to stop: ")
-            return self.end_flow(st, row)
-        with device_action(self.state, self.save, self.policy_action_name(a), self.action_areas(a, st)):
-            receipt = self.execute_action(a, st)
-            self.note_track_gifts()
-            self.state.actions += 1
-            if a == ACT["FREEZE"]:
-                self.state.freezes += 1
-        receipt.pop("shopObservation", None)
-        self.log({**row, "result": receipt})
 
-    def execute_strong(self, st, row):
-        prediction = row["strong"]
-        action = prediction["action"]
-        kind, rnd, stage = action["t"], row["round"], st["match"]["stageId"]
-        if self.mode == "confirm":
-            input(f"round {rnd}: {action}. Enter to continue, Ctrl+C to stop: ")
-        self._shop_open = False
-        if kind == "g.ready":
-            receipt = self.ready_battle(st)
-        elif kind == "g.destroy":
-            receipt = self.resolve_visible([("destroy", action["uid"])], rnd, stage)
-        elif kind == "g.equip":
-            operation = {"item": action["itemUid"], "target": action["targetUid"]}
-            if "replaceSlot" in prediction:
-                carrier = self.track._loc_by_uid(action["targetUid"])["piece"]
-                operation["replace"] = carrier.items[prediction["replaceSlot"]].uid
-            receipt = self.apply_equipment(operation, self.board_calibration(stage), rnd)
-        elif kind == "g.move":
-            from .screen.layout import execute_model_move
+    def io_holdings(self):
+        board = self.board_calibration(self.observed["match"]["stageId"])
+        self._holdings = self.refresh_holdings(self.observed, board, shop_view=self._collapsed, read_plan=self._read_plan)
+        self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
+        self.state.start_uids = sorted(self._uids())
+        self._preview_ms = 0
+        self.save()
 
-            board = self.board_calibration(stage)
-            with device_action(self.state, self.save, "layout", ("hand", "board")):
-                receipt = execute_model_move(self.tasker, self.reader, board, self.track, action, rnd)
-                self.state.tracked_deploy_count_round = rnd
-        else:
-            raise Unsupported(f"No MaaFW task for {action}")
-        if kind != "g.ready":
-            self.state.actions += 1
-            self.save()
-        self.log({**row, "result": receipt})
+    def io_preview(self):
+        start = time.perf_counter()
+        self.preview(self.observed)
+        self._preview_ms = round((time.perf_counter() - start) * 1000)
 
-    def upper_equipment(self, action, st, row, observation):
+    def io_plan(self):
+        rnd = self.state.round
+        st = self.screen_state(self.observed)
+        self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
+                                 sc=self.sc, state=self.state, acting=self.acting(), save=self.save)
+        self.state.bot_self = None if isinstance(self.policy, StrongPolicy) else self.sc.request("selfPlan", st)["botSelf"]
+        self.facts["expanded"] = self._shop_open
+        self.state.prep_round = rnd
+        self.log({"screen": "preparation", "round": rnd, "decision": "prep start",
+                  "result": {**self._holdings, "previewMs": self._preview_ms,
+                             "prepMs": round((time.perf_counter() - self._prep_start) * 1000),
+                             "botSelf": self.state.bot_self}})
+        self.save()
+
+    def io_dirty(self):
+        self.refresh_dirty_holdings(self.observed, shop_view=self._collapsed)
+        self.facts["expanded"] = self._shop_open
+
+    def io_board_observation(self):
+        # A move changes the ledger, not the shop. Keep the observed offers intact.
+        self.facts["screen"] = "preparation"
+        self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
+
+    def io_decide(self):
+        self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
+        self.action, self.row = self.decide(st, "prep")
+        self.native = self.row.get("strong", {}).get("action", {})
+        command = self.native.get("t") or self.policy_action_name(self.action).rstrip("0123456789")
+        upper = self.beta and not self.native and self.action >= self.policy.spec["act"]["UPPER_EQUIP"]
+        self.facts.update(command=command, upper=upper)
+
+    def io_target(self):
         starts = self.policy.spec["act"]
-        owned = self.enc.owned(st["self"])
-        source = owned[action - starts["UPPER_EQUIP"]]
-        uid = source["uid"]
-        rnd = st["match"]["round"]
-        self.log({**row, "itemUid": uid, "result": "selected"})
-        actions = self.state.actions
+        owned = self.enc.owned(self.model_state["self"])
+        uid = owned[self.action - starts["UPPER_EQUIP"]]["uid"]
+        self.log({**self.row, "itemUid": uid, "result": "selected"})
         self.state.actions += 1
         try:
-            if self.acting():
-                shop = st["self"]["shop"]
-                if (self.state.dirty_areas or shop.get("rewardOffer") or shop.get("rewardPending")):
-                    self.log({"screen": "target", "round": rnd, "itemUid": uid, "result": "selection expired"})
-                    return
-            target_action, target_row = self.decide(st, "target", selected_uid=uid)
-            self.state.actions += 1
-            if target_action == starts["END"]:
-                self.log({**target_row, "result": "cancelled"})
-                if not self.acting() and not self.a.once:
-                    return self.wait_change("preparation", rnd)
-                return
-            target = self.enc.owned(st["self"])[target_action - starts["UPPER_TARGET"]]
-            if not self.acting():
-                self.log({**target_row, "targetUid": target["uid"], "result": "observe: not executed"})
-                if not self.a.once:
-                    return self.wait_change("preparation", rnd)
-                return
-            if self.mode == "confirm":
-                input(f"round {rnd}: equip {self.name(source['id'])} on {self.name(target['id'])}. Enter to continue, Ctrl+C to stop: ")
-            current_source = self.track._loc_by_uid(uid)
-            current_target = self.track._loc_by_uid(target["uid"])
-            if (not current_source or not current_target or current_source["piece"].id != source["id"]
-                    or current_target["piece"].id != target["id"] or len(current_target["piece"].items) >= 2):
-                self.log({**target_row, "targetUid": target["uid"], "result": "holdings changed"})
-                return
-            board = self.board_calibration(st["match"]["stageId"])
-            self.log({"screen": "target", "round": rnd, "decision": "submit equipment task",
-                      "itemUid": uid, "targetUid": target["uid"]})
-            receipt = self.apply_equipment({"item": uid, "target": target["uid"]}, board, rnd)
-            self.log({**target_row, "targetUid": target["uid"], "result": receipt})
+            action, self.row = self.decide(self.model_state, "target", selected_uid=uid)
         finally:
-            if self.acting():
-                self.save()
-            else:
-                self.state.actions = actions
+            if not self.acting():
+                self.state.actions -= 1
+        self.facts.update(cancel=action == starts["END"], command="g.equip")
+        self.native = {"t": "g.equip", "itemUid": uid}
+        if action != starts["END"]:
+            self.native["targetUid"] = owned[action - starts["UPPER_TARGET"]]["uid"]
+
+    def io_cancel(self):
+        self._receipt("cancelled")
+
+    def io_observe_only(self):
+        self.log({**self.row, "result": "observe: not executed"})
+
+    def io_confirm(self):
+        input(f"round {self.state.round}: {self.native or self.policy_action_name(self.action)}. Enter to continue: ")
+
+    def _receipt(self, result):
+        if self.acting():
+            self.state.actions += 1
+            self.save()
+        self.log({**self.row, "result": result})
+
+    def io_ready(self):
+        self.log({**self.row, "result": self.ready_battle(self.model_state)})
+        self.facts["screen"] = "battle"
+
+    def io_destroy(self):
+        self._receipt(self.resolve_visible([("destroy", self.native["uid"])], self.state.round,
+                                           self.model_state["match"]["stageId"]))
+
+    def io_equip(self):
+        operation = {"item": self.native["itemUid"], "target": self.native["targetUid"]}
+        prediction = self.row.get("strong", {})
+        if "replaceSlot" in prediction:
+            carrier = self.track._loc_by_uid(operation["target"])["piece"]
+            operation["replace"] = carrier.items[prediction["replaceSlot"]].uid
+        board = self.board_calibration(self.model_state["match"]["stageId"])
+        self._receipt(self.apply_equipment(operation, board, self.state.round))
+
+    def io_move(self):
+        from .screen.layout import execute_model_move
+        board = self.board_calibration(self.model_state["match"]["stageId"])
+        with device_action(self.state, self.save, "layout", ("hand", "board")):
+            receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.native, self.state.round,
+                                         board_open=not self._shop_open)
+            self._shop_open = False
+            self.state.tracked_deploy_count_round = self.state.round
+        self._receipt(receipt)
+
+    def io_end(self):
+        self.end_flow(self.model_state, self.row)
+
+    def io_end_resume(self):
+        self.end_flow(self.screen_state(self.observed, preparation=True),
+                      {"screen": "prep", "round": self.state.round, "decision": "end recovery"})
 
     def command_band(self):
         from .screen.command import identify_commander
@@ -752,283 +655,119 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
         rec = self.gd.chess(pid) or self.gd.item(pid) or self.gd.token(pid) or {}
         return rec.get("name") or pid
 
-    def sell_owned(self, p, area, index, stage_id, round_number, *, screen_tasks=None):
-        tasker = self.tasker if screen_tasks is None else screen_tasks
-        if area == "hand":
-            from .screen.hand_sale import sell_hand
-            self._shop_open = False
-            return sell_hand(tasker, self.slots, index, self.name(p["id"]),
-                             expected_round=round_number, by_balance=True)
-        if area == "board":
-            from .screen.sell import sell_board
-            self._shop_open = False
-            return sell_board(tasker, self.slots, self.board_calibration(stage_id), self.name(p["id"]),
-                              p["row"], p["col"], expected_round=round_number, stage_confirmed=True, by_balance=True)
-        raise Unsupported(f"operator {p['uid']} has no verified sale position")
-
-    def resolve_visible(self, operations, round_number, stage_id, *, screen_tasks=None):
-        from .screen.equip import destroy_item
-
-        tasker = self.tasker if screen_tasks is None else screen_tasks
-        receipts = []
-        for operation, uid, *args in operations:
-            loc = self.track._loc_by_uid(uid)
-            if operation == "move":
-                area, idx = args
-                if loc is None or loc["area"] != area or loc.get("idx") != idx:
-                    raise Unsupported(f"automatic overflow refill for UID {uid} did not reconcile")
-                continue
-            if loc is None:
-                raise Unsupported(f"{operation} for UID {uid} requires a visible source")
-            index = loc.get("idx")
-            if operation == "destroy" and loc["area"] == "temp" and loc["piece"].kind == "item":
-                with device_action(self.state, self.save, "destroy", ("temp",)):
-                    receipt = destroy_item(tasker, self.reader, index, self.name(loc["piece"].id),
-                                           expected_round=round_number)
-                    self.track.destroy(uid)
-            elif operation == "sell" and loc["piece"].kind == "chess":
-                if loc["area"] == "board":
-                    board_index, p = next((i, p) for i, p in enumerate(self.track.to_screen()["self"]["board"])
-                                          if p["uid"] == uid)
-                    index = HAND + TEMP + board_index
-                elif loc["area"] == "hand":
-                    p = self.track.to_screen()["self"]["hand"][index]
-                else:
-                    raise Unsupported(f"sale for UID {uid} requires hand or board")
-                area = loc["area"]
-                with device_action(self.state, self.save, "sell", (area, "temp") if p.get("items") else (area,)):
-                    receipt = self.sell_owned(p, area, index, stage_id, round_number, screen_tasks=screen_tasks)
-                    if not self.track._sell(index):
-                        raise Stop(f"sale completed but bookkeeping rejected UID {uid}")
-                    if p.get("items"):
-                        self.mark_holdings_dirty("temp")
-                    if ("sell", "SERVER_MOST_BOND", p["id"]) in self.track.unpredicted:
-                        self.state.pending_sale_grant = round_number
-                        self.state.tracked_deploy_count_round = None
-                    elif area == "board":
-                        self.state.tracked_deploy_count_round = round_number
-            else:
-                raise Unsupported(f"unsupported visible overflow action {operation} for UID {uid}")
-            receipts.append({"op": operation, "uid": uid, "receipt": receipt})
-            if self.state.pending_sale_grant is not None or self.state.dirty_areas:
-                break
-        return receipts
-
-    def execute_action(self, a, st):
-        from .screen import shop
-        sh = st["self"]["shop"]
-        rnd = st["match"]["round"]
-        if ACT["BUY"] <= a < ACT["SELL"]:
-            i = a - ACT["BUY"]
-            slots = sh.get("slots") or []
-            sl = slots[i] if i < len(slots) else None
-            if not sl or not sl.get("id") or type(sl.get("price")) is not int:
-                raise Stop(f"buy slot {i} does not have a verified ID and price")
-            item = (self.gd.item(sl["id"]) or {}) if sl.get("kind") == "item" else {}
-            consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
-            # These items take effect when equipped. A plain purchase just fills a known rack slot.
-            predictable_rack_slot = (consume_equip and not self.state.tactic_upgrades.get("item")
-                                     and self.track._handslot("item") >= 0
-                                     and not any(self.track.temp[TEMP:])
-                                     and not self.track._completes_item_merge(sl["id"])
-                                     and self.track._item_fusion_partner(sl["id"]) is None)
-            merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
-                     and self.track._completes_chess_merge(sl["id"]))
-            r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
-                              expected_round=rnd, merge=merge)
-            if not self.apply_confirmed_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):
-                r = self.uncertain_receipt(r, a, st)
-            if consume_equip and not predictable_rack_slot:
-                self.mark_holdings_dirty("temp")
-            if self.hud is not None:
-                self.hud.confirmed(a)
-            return r
-        if ACT["SELL"] <= a < ACT["REWARD"]:
-            p, area, i = self.owned(a - ACT["SELL"])
-            if not p or p["kind"] != "chess":
-                raise Stop(f"sell row {a - ACT['SELL']} is not an operator in the bookkeeping")
-            r = self.sell_owned(p, area, i, st["match"]["stageId"], rnd)
-            self.state.sold_bases.append(self.gd.base_id_of(p["id"]))
-            if not self.track.apply(a, st):
-                r = self.uncertain_receipt(r, a, st)
-            elif (event := ("sell", "SERVER_MOST_BOND", p["id"])) in self.track.unpredicted:
-                if grant := self.read_direct_hand_gain(st, sale=True, shop_view=r["after"]):
-                    self.track.unpredicted.remove(event)
-                    r["handGrant"] = grant
-                else:
-                    self.mark_unknown_sale_grant()
-            if p.get("items"):
-                self.mark_holdings_dirty("temp")
-            if area == "board" and not self.track.unpredicted:
-                self.state.tracked_deploy_count_round = rnd
-            return r
-        if a in (ACT["REFRESH"], ACT["LEVEL"], ACT["FREEZE"]):
-            r = shop.change_shop(self.tasker, self.reader, {ACT["REFRESH"]: "refresh", ACT["LEVEL"]: "level", ACT["FREEZE"]: "freeze"}[a],
-                                 frozen=(not sh.get("frozen") if isinstance(self.policy, StrongPolicy) else True)
-                                 if a == ACT["FREEZE"] else None)
-            self.track.apply(a, st)
-            if a == ACT["LEVEL"] and r["clicked"]:
-                self.state.shop_level = self.reader.shop_level_hint = r["after"]["level"]
-                self.state.shop_level_uncertain = False
-                self.state.shop_level_round = r["after"]["round"]  # verified receipt: level + 1 in this round
-            if a == ACT["REFRESH"] and r["clicked"]:
-                if r["before"]["funds"] == r["after"]["funds"]:
-                    self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
-                if self.hud is not None:
-                    self.hud.confirmed(a)
-            return r
-        if ACT["REWARD"] <= a < ACT["PERSONAL"]:
-            raise Unsupported("reward pick (read / select chain not wired)")
-        if ACT["PERSONAL"] <= a < ACT["CARD"]:
-            raise Unsupported("personal choice (read / select chain not wired)")
-        raise Stop(f"unexpected prep action {self.policy_action_name(a)}")
-
     # ---------- waiting ----------
-    def wait_change(self, screen, rnd=None, timeout=600):
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            time.sleep(3)
-            s = self.observe()
-            if s != screen:
-                return
-            if rnd is not None and screen == "preparation":
-                observed_round = self._observation.get("round")
-                if observed_round is not None and observed_round != rnd:
-                    return
-        raise Retry(f"screen {screen} did not change in {timeout} s")
+    def io_snapshot(self):
+        self._shop_open = False
+        screen = self.observe()
+        self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
+                          jointOpening=(self.state.pending_opening or {}).get("modeId") in MULTI_MODES,
+                          noMode=self.state.mode_id is None, reconnecting=self.state.reconnecting,
+                          counted=self._match_start_owed)
 
-    # ---------- main ----------
+    def io_stop(self, reason):
+        raise Stop(f"{reason} ({self.facts.get('screen')}, round {self.state.round})")
+
+    def io_interrupt(self):
+        self.flow("interrupt-match", confirm_interrupt=True)
+        self.facts["start"] = "new"
+
+    def io_multi_launch(self):
+        from .screen.flow import navigate_event_entrance
+        navigate_event_entrance(self.tasker, multiplayer=True, launch=self.facts["screen"] == "unknown")
+        self.facts["screen"] = "entrance"
+
+    def io_begin(self):
+        self._match_start_owed = True
+        self.facts["start"] = "current"
+
+    def io_phase_entry(self, entry):
+        from .screen.session import run
+        result = run(self.tasker, entry)
+        self.facts["phaseNode"] = result.last
+        if not result.succeeded:
+            raise Stop(f"Could not enter {entry}")
+
+    def io_flow(self, command):
+        self.flow(command)
+
+    def io_recover(self):
+        self.state.reconnecting = True
+        self.save()
+        receipt = self.flow("recover-match", expected_round=self.state.round)
+        self.state.reconnecting = False
+        self.save()
+        self.log({"screen": self.facts["screen"], "round": self.state.round,
+                  "decision": "reconnect", "result": receipt})
+
+    def io_phase(self):
+        screen = self.facts["screen"]
+        rnd = self._observation.get("round") or self.state.round
+        self.state.round = rnd
+        self.facts["boss"] = rnd in (self.gd.boss_round, self.gd.hidden_round)
+        if self.hud is not None and rnd is not None:
+            label = {"battle": "开战", "readyWaiting": "等待队友", "settlement": "结算"}[screen]
+            self.hud.phase(self.state.game, rnd, screen, f"第 {rnd} 回合{label}")
+
+    def io_record(self):
+        self.start_boss_recording(self.state.round)
+
+    def io_record_stop(self):
+        self.stop_boss_recording()
+
+    def io_battle(self):
+        rnd = self.state.round
+        self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
+        from .screen.flow import wait_battle_result
+        receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
+        if self.hud is not None and receipt["after"]["screen"] != "disconnect":
+            self.hud.phase(self.state.game, rnd, "settlement", f"第 {rnd} 回合结算")
+
+    def io_result(self):
+        final = self._observation
+        outcome = final.get("result")
+        if self.state.boss_timing and self.state.boss_timing["round"] == self.state.round:
+            self.boss_clock(self.state.round).finish(final)
+        self.screenshot("match-end")
+        self.log({"screen": "matchEnded", "round": self.state.round, "decision": "match end", "result": outcome})
+        self._completed += 1
+        self._match_start_owed = True
+        self.facts.update(limit=self._games is not None and self._completed >= self._games, start="current")
+        result = (outcome or {}).get("outcome")
+        if self.hud is not None and result in {"completed", "interrupted"}:
+            self.hud.record_result(won=result == "completed", game=self.state.game)
+
+    def io_watch(self):
+        self.wait_change(self.facts["screen"], self.state.round)
+
+    def wait_change(self, screen, rnd=None):
+        from .screen.live_bridge import wait_for_entry
+        wait_for_entry(self.tasker, screen, rnd)
+
     def run(self, games: int | None):
-        done = 0
-        loop = getattr(self.a, "loop", False)
-        if self.a.start == "resume" and self.resume_doc is not None:
+        from .screen.live_bridge import dispatch
+        if self.resume_doc is not None:
             self.resume(self.resume_doc)
-        start_new = self.a.start in {"new", "restart"}
-        restart = self.a.start == "restart"
-        returning_home = False
-        while returning_home or games is None or done < games:
-            screen = "unknown"
-            try:
-                if restart:
-                    self.restart_match()
-                    restart = False
+        self._games, self._completed = games, 0
+        self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi, once=self.a.once,
+                          confirm=self.mode == "confirm", acting=self.acting(), inspect=self.can_inspect_panels(),
+                          limit=False, previous=None, collected=False)
+        try:
+            while True:
                 pending = self.state.pending_equipment_reward or {}
-                if pending.get("kind") == "command" and self.acting():
-                    screen = "equipmentReward"
-                else:
-                    screen = self.observe()
-                    self._shop_open = False
-                if screen not in {"battle", "readyWaiting", "unknown"}:
-                    self.stop_boss_recording()
-                if start_new and not restart and getattr(self.a, "multi", False) and screen in {"unknown", "title", "gameHome", "entrance"}:
-                    from .screen.flow import navigate_event_entrance
-
-                    try:
-                        navigate_event_entrance(self.tasker, multiplayer=True, launch=screen == "unknown")
-                    except RuntimeError as error:
-                        raise Stop(str(error)) from error
-                    screen = "entrance"
-                if screen == "unknown" and not start_new:
-                    raise Retry("screen not recognized")
-                if returning_home and screen != "matchEnded":
-                    if screen not in {"gameHome", "entrance"}:
-                        raise Stop(f"Result exit stopped on {screen}")
-                    returning_home = False
-                    if games is not None and done >= games:
-                        return 0
-                if start_new:
-                    start_new = False
-                    if screen not in OPENING_ENTRY_SCREENS and not (getattr(self.a, "multi", False) and screen == "privateRoom"):
-                        raise Stop(f"Start a new match from the event entrance or briefing; observed {screen}")
-                    self._match_start_owed = True
-                    self.new_match(launch=(screen == "unknown"))
-                elif (getattr(self.a, "multi", False) and screen in {"privateRoom", "briefing"}
-                      and (self.state.mode_id is None or (self._match_start_owed and not self.state.pending_opening))):
-                    self.new_multi_match()
-                elif self.state.pending_opening and screen in (*MATCH_START_SCREENS, "preparation"):
-                    self.finish_opening(screen)
-                elif (getattr(self.a, "multi", False) and self.state.mode_id is None
-                      and screen in {"strategySelection", "squadSelection", "preparation"}):
-                    self.attach_multi_opening(screen)
-                elif self._match_start_owed and screen in OPENING_ENTRY_SCREENS:
-                    self.new_match()
-                elif self._match_start_owed and screen in (*MATCH_START_SCREENS, "preparation"):
-                    raise Stop(f"Saved opening is unavailable on {screen}")
-                elif screen == "preparation":
-                    if self.prep() or self.a.once:
-                        return 0
-                elif screen == "equipmentReward":
-                    self.finish_command_reward(pending, self.state.round)
-                elif (self.a.start == "resume" and not done and not self._match_start_owed
-                      and screen in {"title", "gameHome", "entrance"}):
-                    self.recover_match(screen, resume_saved=True)
-                elif loop and screen in OPENING_ENTRY_SCREENS and not self.state.reconnecting:
-                    self._match_start_owed = True
-                    self.new_match()
-                elif screen == "entrance" and not self.state.reconnecting:
-                    raise Stop("At the event entrance. Start a new match with --new.")
-                elif screen in ("disconnect", "title", "gameHome", "entrance"):
-                    self.recover_match(screen)
-                elif screen in {"enemyPreview", "matchInfo", "commandDetails", "bondDetail", "directionPicker"} and self.can_inspect_panels():
-                    self.flow("close-panel")
-                elif screen == "operatorDetails" and self.can_inspect_panels():
-                    from .screen.shop import set_shop_open
-                    set_shop_open(self.tasker, True)
-                elif screen == "specialSelection":
-                    self.draft()
-                elif screen == "tacticSelection":
-                    self.draft(tactic=True)
-                elif screen == "equipmentSelection":
-                    self.supply()
-                elif screen in ("battle", "readyWaiting", "settlement"):
-                    observed_round = getattr(self, "_observation", {}).get("round")
-                    rnd = observed_round if observed_round is not None else self.state.round
-                    if self.hud is not None and rnd is not None:
-                        label = {"battle": "开战", "readyWaiting": "等待队友", "settlement": "结算"}[screen]
-                        self.hud.phase(self.state.game, rnd, screen, f"第 {rnd} 回合{label}")
-                    if self.acting():
-                        if observed_round is not None:
-                            self.state.round = observed_round
-                        timing = self.boss_clock(self.state.round)
-                        if screen == "battle" and timing is not None:
-                            self.start_boss_recording(self.state.round)
-                        self.log({"screen": screen, "round": self.state.round, "decision": "waiting for battle result"})
-                        receipt = self.flow("wait-battle", battle_round=self.state.round,
-                                            **({"boss_timing": timing} if timing is not None else {}))
-                        self.stop_boss_recording()
-                        if self.hud is not None and receipt["after"]["screen"] != "disconnect":
-                            self.hud.phase(self.state.game, rnd, "settlement", f"第 {rnd} 回合结算")
-                    else:
-                        self.wait_change(screen)
-                elif screen in MATCH_START_SCREENS:
-                    raise Stop(f"{screen} reached outside a match start (started by hand?)")
-                elif screen == "matchEnded":
-                    if not self._match_start_owed:  # a retry after a failed start must not count the game twice
-                        final = self.flow("observe")
-                        outcome = final.get("result")
-                        if self.state.boss_timing and self.state.boss_timing["round"] == self.state.round:
-                            self.boss_clock(self.state.round).finish(final)
-                        self.screenshot("match-end")
-                        self.log({"screen": screen, "round": self.state.round, "decision": "match end", "result": outcome})
-                        done += 1
-                        self._match_start_owed = True
-                        result = (outcome or {}).get("outcome")
-                        if self.hud is not None and result in {"completed", "interrupted"}:
-                            self.hud.record_result(won=result == "completed", game=self.state.game)
-                    if self.acting():
-                        returning_home = True
-                        self.flow("return-home")
-                    elif games is None or done < games:
-                        raise Stop("observe mode does not start a match; open one by hand")
-                else:
-                    raise Unsupported(f"screen {screen}")
-            except (RuntimeError, ValueError) as e:
-                screenshot = self.screenshot("stop")
-                self.save()
-                self.log({"screen": screen, "decision": "stop", "error": str(e), "screenshot": screenshot})
-                print(f"STOP: {e}", flush=True)
-                return 2
-        return 0
+                self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
+                terminal = dispatch(self, "Live.Step", self.facts)
+                if terminal == "Live.Done":
+                    return 0
+                self.facts["previous"] = terminal
+                if terminal not in {"Live.Yield", "Draft.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"}:
+                    raise Stop(f"Unexpected live terminal {terminal}")
+        except (RuntimeError, ValueError) as error:
+            screenshot = self.screenshot("stop")
+            self.save()
+            self.log({"screen": self.facts["screen"], "decision": "stop", "error": str(error),
+                      "screenshot": screenshot})
+            print(f"STOP: {error}", flush=True)
+            return 2
 
 
 def validate_live_settings(options):
@@ -1089,7 +828,7 @@ def main(live_type=None):
             raise SystemExit(2) from error
         print("Opened joint simulation" if a.multi else "Opened solo simulation")
         return
-    if not a.overrides:
+    if live_type is None and not a.overrides:
         live_type = Live
     elif live_type is None:
         from .live_overrides import LiveOverrides

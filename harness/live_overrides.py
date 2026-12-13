@@ -103,11 +103,9 @@ class LiveOverrides(Live):
             action = ACT["FREEZE"] if affordable is None else ACT["BUY"] + affordable
             name = action_name(action)
             with device_action(self.state, self.save, name, self.action_areas(action, st)):
-                receipt = self.execute_action(action, st)
+                receipt = self._freeze(action, st) if affordable is None else self._buy(action, st)
                 self.note_track_gifts()
                 self.state.actions += 1
-                if action == ACT["FREEZE"]:
-                    self.state.freezes += 1
             self.log({"screen": "prep", "round": rnd, "decision": "end shop rule",
                       "action": name, "result": receipt})
             observed = self.read_after_end_rule(match)

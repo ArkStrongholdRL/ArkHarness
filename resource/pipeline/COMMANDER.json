@@ -3,12 +3,19 @@
     "next": ["Commander.ReadPage"],
     "timeout": 3000
   },
-  "Commander.Scroll": {"next": ["Commander.SwipeList"], "timeout": 1800},
-  "Commander.SwipeList": {
-    "recognition": "And", "all_of": ["Lifecycle.Strategy"],
-    "action": "Swipe", "duration": 350, "post_delay": 250,
-    "max_hit": 1, "next": ["Commander.ReadPage"], "timeout": 1800
-  },
+  "Commander.Pick": {"next": ["Commander.GridEntry"], "timeout": 2500, "post_delay": 0},
+  "Commander.GridEntry": {"recognition": "And", "all_of": ["Lifecycle.Strategy"], "post_delay": 0, "next": ["Commander.PickCurrent", "Commander.PickCard", "Commander.Page2"], "timeout": 300},
+  "Commander.PickCurrent": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "current", "next": ["Commander.Submit"], "post_delay": 0},
+  "Commander.PickCard": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "card", "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"]},
+  "Commander.Submit": {"action": "Click", "target": [1110, 660], "pre_delay": 0, "post_delay": 400},
+  "Commander.Page2": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page3"], "timeout": 300},
+  "Commander.Page3": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page4"], "timeout": 300},
+  "Commander.Page4": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page5"], "timeout": 300},
+  "Commander.Page5": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page6"], "timeout": 300},
+  "Commander.Page6": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page7"], "timeout": 300},
+  "Commander.Page7": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page8"], "timeout": 300},
+  "Commander.Page8": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page9"], "timeout": 300},
+  "Commander.Page9": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard"], "timeout": 300},
   "Commander.Preview": {
     "next": ["Commander.ClickSlot"],
     "timeout": 3200
@@ -40,18 +47,6 @@
   "Commander.PreviewOpened": {
     "recognition": "And",
     "all_of": ["Commander.ConfirmText", "Commander.Snapshot"]
-  },
-  "Commander.SelectKnown": {
-    "next": ["Commander.OpenKnownCard"], "timeout": 1800
-  },
-  "Commander.OpenKnownCard": {
-    "recognition": "And", "all_of": ["Lifecycle.Strategy"],
-    "action": "Click", "pre_delay": 0, "post_delay": 350,
-    "next": ["Commander.SubmitKnownCard"], "timeout": 1000, "rate_limit": 100
-  },
-  "Commander.SubmitKnownCard": {
-    "recognition": "And", "all_of": ["Commander.ConfirmText"],
-    "action": "Click", "pre_delay": 0, "post_delay": 0
   },
   "Commander.ConfirmExpected": {
     "recognition": "And",

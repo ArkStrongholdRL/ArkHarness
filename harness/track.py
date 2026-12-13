@@ -584,7 +584,7 @@ class Track:
     def deployed_chess_count(self) -> int:
         return sum(piece.kind == "chess" for piece in self.board.values())
 
-    def move(self, uid, to, dir_="RIGHT") -> bool:
+    def move(self, uid, to, dir_="RIGHT", *, hand_swap=False) -> bool:
         """sidecar `move {uid, to:[row,col], dir}`: a board tile (empty, or a swap with its occupant), from hand, temp or board."""
         loc = self._loc_by_uid(uid)
         if loc is None:
@@ -609,6 +609,9 @@ class Track:
             self.board.pop(key)
             if loc["area"] == "board":
                 self.board[loc["key"]] = occ
+            elif hand_swap and loc["area"] == "hand":
+                # A live swap returns the displaced operator to the exact drag source.
+                self.hand[loc["idx"]] = occ
             else:
                 self._stow(occ)  # the occupant leaves the board into the row the piece came from (first free slot)
         self.board[key] = p

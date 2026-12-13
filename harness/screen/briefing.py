@@ -74,17 +74,27 @@ def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False, mod
             "bossId": leaders[0] if len(leaders) == 1 else None}
 
 
-def enabled_addon_bonds(frame: Frame, reader: Reader) -> list[str]:
-    """Add-on bond ids listed in the briefing's add-on row. A bond missing from the row is disabled for the match."""
-    found = set()
-    for row in frame.rows("Briefing.AddonName"):
-        if row.score < MIN_NAME_SCORE:
-            continue
-        candidates = [key for key, data in reader.bonds.get(match_name(clean(row.text), reader.bonds), [])
-                      if not data.get("isCore")]
-        if len(candidates) == 1:
-            found.add(candidates[0])
-    return sorted(found)
+def read_addon_grid(frame: Frame, ids: list[str]) -> dict | None:
+    enabled, disabled, cells = [], [], set()
+    for key in ids:
+        label = frame.node("Briefing.Addon." + key)
+        if not label or not label.hit:
+            LOG.warning("Missing briefing label %s", key)
+            return None
+        left, top, width, height = label.best_result.box
+        x, y = left + width // 2, top + height // 2 - 54
+        cell = (round((x - 59) / 86), y // 100)
+        if cell in cells:
+            return None
+        cells.add(cell)
+        if frame.hit("Screen.EnabledBond", roi=[x - 29, y - 25, 58, 58]):
+            enabled.append(key)
+        elif frame.hit("Briefing.MultiIncompleteBadge", roi=[x + 19, y - 42, 24, 23]):
+            disabled.append(key)
+        else:
+            LOG.warning("Unknown briefing emblem %s at %s", key, (x, y))
+            return None
+    return {"enabledAddonBonds": sorted(enabled), "disabledAddonBonds": sorted(disabled)}
 
 
 class BriefingRecognition(CustomRecognition):
@@ -99,9 +109,12 @@ class BriefingRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
+        kind = json.loads(argv.custom_recognition_param)
+        if isinstance(kind, dict):
+            grid = read_addon_grid(frame, kind["addons"])
+            return self.AnalyzeResult((0, 0, 1, 1), grid) if grid else None
         if not frame.hit("Lifecycle.Briefing"):
             return None
-        kind = json.loads(argv.custom_recognition_param)
         multi_roster = self.group is None and kind in {"read", "multiRead"} and is_multi_roster(frame)
         if multi_roster:
             label = clean(frame.text("Briefing.MultiMode"))
@@ -127,8 +140,7 @@ class BriefingRecognition(CustomRecognition):
         groups = choice["groups"]
         disabled = set(state["disabledBonds"] or [])
         selected = next((idx for idx in range(2) if set(groups[1 - idx]) == disabled), None)
-        switched = completed_data(argv.task_detail.nodes, "Briefing.Switch") if kind == "confirm" else None
-        expected_groups = switched["groups"] if switched is not None else self.expected_groups
+        expected_groups = self.expected_groups
         if expected_groups is not None and any(set(read) != set(expected)
                 for read, expected in zip(groups, expected_groups, strict=True)):
             LOG.debug("The displayed bond groups differ from the expected groups")
@@ -138,26 +150,25 @@ class BriefingRecognition(CustomRecognition):
                 return None
             # Verified on device: the unselected group has no text button; tapping inside its panel selects it.
             x, y, width, height = GROUP_REGIONS[self.group]
-            return self.AnalyzeResult((x + width // 2 - 20, y + height // 2 - 20, 40, 40), {"groups": groups})
-        if kind == "confirm":
-            if selected != self.group:
-                LOG.debug("The requested bond group was not highlighted")
-                return None
-            buttons = frame.rows("Entry.ReadyButton")
-            if len(buttons) != 1:
-                LOG.debug("No unique briefing confirmation button was verified")
-                return None
-            hit = tuple(buttons[0].box)
-        elif kind == "read":
+            hit = (x + width // 2 - 20, y + height // 2 - 20, 40, 40)
+        elif kind in {"read", "solo"} or (kind == "current" and selected == self.group):
             hit = (0, 0, 1, 1)
         else:
             return None
         detail = {"groups": groups, "previewSelected": selected,
                   "disabledBonds": state["disabledBonds"], "bossId": state["bossId"],
                   "modeId": observed["config"]["modeId"]}
-        if kind == "read":  # the add-on row costs an extra OCR pass; only the inspection result needs it
-            detail["enabledAddonBonds"] = enabled_addon_bonds(frame, self.reader)
         return self.AnalyzeResult(hit, detail)
+
+
+def inspect_solo_briefing(tasker: Tasker, reader: Reader) -> dict:
+    with task_recognition(tasker, "ArkBriefing", BriefingRecognition(reader, None, None)):
+        job = run_task(tasker, "Briefing.InspectSolo")
+    core = completed_data(job.nodes, "Briefing.ReadSolo")
+    addons = completed_data(job.nodes, "Briefing.AddonGrid")
+    if not job.finished("Briefing.AddonGrid") or not core or not addons:
+        raise RuntimeError("Incomplete solo briefing observation")
+    return {**core, **addons}
 
 
 def inspect_briefing(tasker: Tasker, reader: Reader) -> dict:
@@ -171,14 +182,14 @@ def confirm_multi_briefing(tasker: Tasker, reader: Reader) -> dict:
     result = completed_data(job.nodes, "Briefing.MultiConfirm")
     if result is None:
         raise RuntimeError(recognition.multi_read_error or "Joint briefing ready button was not recognized")
-    if not job.finished("Briefing.MultiWaiting", "Lifecycle.Strategy"):
-        raise RuntimeError("Joint briefing ready action did not reach waiting or strategy selection")
-    return {**result, "after": "strategySelection" if job.last == "Lifecycle.Strategy" else "briefingReady"}
+    if not job.finished("Briefing.MultiConfirm"):
+        raise RuntimeError("Joint briefing submission failed")
+    return result
 
 
 def choose_bond_group(tasker: Tasker, reader: Reader, group: int, *,
                       expected_groups: list[list[str]] | None = None) -> dict:
-    """Select a group by screen index and verify the transition to commander selection."""
+    """Submit the group by screen index. Commander selection owns the next screen."""
     if type(group) is not int or group not in (0, 1):
         raise ValueError("Bond group must be 0 for left or 1 for right")
     if expected_groups is not None and (len(expected_groups) != 2 or any(
@@ -193,19 +204,17 @@ def run_briefing(tasker: Tasker, reader: Reader, *, group: int | None,
                  expected_groups: list[list[str]] | None) -> dict:
     recognition = BriefingRecognition(reader, group, expected_groups)
     entry, terminal = ("Briefing.Inspect", "Briefing.Read") if group is None else (
-        "Briefing.Select", "Briefing.Confirmed")
+        "Briefing.Select", "Briefing.Confirm")
     with task_recognition(tasker, "ArkBriefing", recognition):
         job = run_task(tasker, entry)
     nodes = job.nodes
     steps = [node.name for node in nodes]
-    result = completed_data(nodes, "Briefing.Read" if group is None else "Briefing.Confirm")
+    result = completed_data(nodes, "Briefing.Read", "Briefing.Current", "Briefing.Switch")
     if job.finished(terminal) and result is not None:
         if group is None:
             return result
         return {**result, "bondChoice": {"groups": result["groups"], "picked": group},
                 "after": "strategySelection", "steps": steps}
-    if any(node.name == "Briefing.Confirm" and node.action is not None for node in nodes):
-        raise RuntimeError("Briefing confirmation was attempted; the next screen could not be verified")
     if any(node.name == "Briefing.Switch" and node.action is not None for node in nodes):
         raise RuntimeError("Group preview switch was attempted; briefing was not confirmed")
     raise RuntimeError("No briefing input was sent: The bond groups or briefing controls could not be verified")

@@ -5,7 +5,7 @@ from collections import defaultdict
 from .checkpoint import snapshot_holdings
 from .encode.encoder import ACT, HAND, TEMP
 from .layout import as_tile, tile_key
-from .prep_holdings import AREAS, ITEM_GRANTS, prep_read_details, prep_read_plan, scheduled_rack_slot
+from .prep_holdings import AREAS, ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 
 
 class Stop(RuntimeError):
@@ -30,55 +30,24 @@ class LiveLedgerMixin:
             return None
         return (buffs[0].get("bbStr") or {}).get("bond")
 
-    def read_single_tactic_grant(self, st, buffs):
-        """Record one direct recruitment from its predicted hand slot."""
-        match = st["match"]
-        rnd = match["round"]
-        bond = self.single_tactic_grant_bond(buffs)
-        if self.state.holdings_round != rnd - 1 or not bond:
-            return None
-        deployed = self.track.deployed_chess_count()
-        plan = prep_read_plan(self.track, self.state.band_id, rnd, self.state.holdings_round, deployed)
-        if "hand" in plan:
-            return None
-        return self.read_direct_hand_gain(st, bond=bond)
-
-    def read_direct_hand_gain(self, st, *, bond=None, sale=False, shop_view=None):
+    def read_direct_hand_gain(self, st, *, sale=False):
         from .screen.hand import read_hand
-        from .screen.shop import set_shop_open
-
-        rnd, stage = st["match"]["round"], st["match"]["stageId"]
-        cap = (self.gd.stage(stage) or {}).get("options", {}).get("characterLimit")
         slot = self.track._handslot("chess")
-        if {"hand", "board"}.intersection(self.state.dirty_areas) or cap is None:
-            return None
-        if any(piece and piece.kind != "item" for piece in self.track.temp[TEMP:]):
-            return None
-        candidates = self.grant_merge_candidates(bond)
-        if slot < 0 and not candidates:
-            return None
-        try:
-            view = shop_view or set_shop_open(self.tasker, False)["after"]
-            self._shop_open = False
-            merge_slots = {loc["idx"] for sources in candidates.values() for loc in sources
-                           if loc["area"] == "hand"}
-            slots = [slot] if slot >= 0 else sorted(merge_slots) or [HAND - 1]
-            read = read_hand(self.tasker, self.reader, slots, skip_bare=True)
-            if (read["round"], read["stageId"], read["funds"]) != (rnd, stage, view["funds"]):
-                return None
-            remaining = max(cap, self.state.deploy_cap_floor) - self.track.deployed_chess_count()
-            observed = read["slots"][0]
-            if slot >= 0 and read["remaining"] == remaining and observed["status"] == "occupied":
-                if grant := self.record_hand_grant(st, observed["id"], slot, bond, sale):
-                    return grant
-            return self.read_grant_merge(st, read, candidates, remaining, slot, sale)
-        except RuntimeError:
-            return None
+        candidates = self.grant_merge_candidates(None)
+        slots = {loc["idx"] for sources in candidates.values() for loc in sources if loc["area"] == "hand"}
+        if slot >= 0:
+            slots.add(slot)
+        read = read_hand(self.tasker, self.reader, sorted(slots) or [HAND - 1], skip_bare=True)
+        cap = (self.gd.stage(read["stageId"]) or {}).get("options", {}).get("characterLimit") or 0
+        remaining = max(cap, self.state.deploy_cap_floor) - self.track.deployed_chess_count()
+        observed = next((row for row in read["slots"] if row["screenSlot"] == slot), None)
+        if observed and observed["status"] == "occupied" and read["remaining"] == remaining:
+            return self.record_hand_grant(st, observed["id"], slot, sale)
+        return self.read_grant_merge(st, read, candidates, remaining, slot, sale)
 
-    def record_hand_grant(self, st, cid, slot, bond, sale):
+    def record_hand_grant(self, st, cid, slot, sale):
         operator = self.gd.chess(cid)
         if (not operator or self.gd.is_golden(cid)
-                or bond is not None and bond not in (operator.get("bonds") or ())
                 or self.track._completes_chess_merge(cid)):
             return None
         effects = [self.gd.garrison(gid) or {} for gid in operator.get("garrisonIds") or ()]
@@ -125,7 +94,6 @@ class LiveLedgerMixin:
 
     def read_grant_merge(self, st, read, candidates, remaining, slot, sale):
         from .screen.board_read import inspect_board_positions
-        from .screen.hand import read_hand
 
         hud = (read["round"], read["funds"], read["remaining"])
         observed = {row["screenSlot"]: row for row in read["slots"]}
@@ -138,11 +106,6 @@ class LiveLedgerMixin:
             slots = {loc["idx"] for loc in sources if loc["area"] == "hand"}
             if slot >= 0:
                 slots.add(slot)
-            if missing := slots - observed.keys():
-                extra = read_hand(self.tasker, self.reader, sorted(missing), skip_bare=True)
-                if (extra["round"], extra["funds"], extra["remaining"], extra["stageId"]) != (*hud, read["stageId"]):
-                    return None
-                observed.update((row["screenSlot"], row) for row in extra["slots"])
             hand_target = None if tiles else max(slots, default=None)
             if not tiles and hand_target is None:
                 continue
@@ -366,16 +329,8 @@ class LiveLedgerMixin:
             self.save()
             self.log({"screen": "preparation", "round": rnd, "decision": "Doctor Projection", "result": promotions})
 
-    def refresh_holdings(self, s, board, *, shop_view=None):
-        """Carry the ledger into prep and read only areas affected by unknown changes."""
-        from .screen.holdings import reconcile_holdings, scan_holdings
-
+    def holdings_plan(self, s):
         rnd = s["match"]["round"]
-        funds = s["self"]["funds"]
-        shop = s["self"]["shop"]
-        if (shop_view is None and self._shop_open and type(funds) is int
-                and (shop.get("slots") or shop.get("rewardPending"))):
-            shop_view = {"round": rnd, "funds": funds, "expanded": True}
         previous = self.state.holdings_round or self.state.preview_round
         deployed = s["self"].get("deployCount")
         fresh_checkpoint = (self.a.start == "resume" and self.gd.mode.get("type") == "MULTI"
@@ -386,25 +341,34 @@ class LiveLedgerMixin:
             if fresh_checkpoint:
                 self.state.dirty_areas = []
         plan, grants = prep_read_details(self.track, self.state.band_id, rnd, previous, deployed)
-        if (grants == 1 and not self.state.dirty_areas and not self.initial_holding_ids
-                and plan == {"hand": "operator grant at prep start", "temp": "a merge could return equipped items",
-                             "board": "fielded operator could merge"}):
-            from .screen.shop import set_shop_open
+        return previous, plan, grants
 
-            original_view = set_shop_open(self.tasker, False)
-            try:
-                gain = self.read_direct_hand_gain(s, shop_view=original_view["after"])
-                if gain is not None:
-                    self.track.replenish_summons()
-                    self.state.holdings_round = previous = rnd
-                    self.save()
-                    plan.clear()
-                    self.log({"screen": "preparation", "round": rnd, "decision": "prep operator grant", "result": gain})
-            finally:
-                shop_view = original_view["after"]
-                if original_view["before"]["expanded"]:
-                    shop_view = set_shop_open(self.tasker, True)["after"]
-                self._shop_open = shop_view["expanded"]
+    def io_read_plan(self):
+        self._read_plan = self.holdings_plan(self.observed)
+        _, plan, grants = self._read_plan
+        self.facts.update(grants=grants, grantOnly=plan == {
+            "hand": "operator grant at prep start", "temp": "a merge could return equipped items",
+            "board": "fielded operator could merge"})
+
+    def io_grant(self):
+        gain = self.read_direct_hand_gain(self.observed)
+        if not gain:
+            raise Stop("Unidentified preparation grant")
+        rnd = self.state.round
+        self._read_plan = (rnd - 1, {}, 0)
+        self.log({"screen": "preparation", "round": rnd, "decision": "prep operator grant", "result": gain})
+
+    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None):
+        """Carry the ledger into prep and read only areas affected by unknown changes."""
+        from .screen.holdings import reconcile_holdings, scan_holdings
+
+        rnd = s["match"]["round"]
+        funds = s["self"]["funds"]
+        shop = s["self"]["shop"]
+        if (shop_view is None and self._shop_open and type(funds) is int
+                and (shop.get("slots") or shop.get("rewardPending"))):
+            shop_view = {"round": rnd, "funds": funds, "expanded": True}
+        previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s)
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
         for slot in self.initial_holding_ids:
@@ -416,7 +380,6 @@ class LiveLedgerMixin:
         scan_ms = 0
         rack_slots = None
         if plan:
-            scheduled = None
             if ("temp" in plan and self.state.dirty_rack_slot is not None
                     and not any(key.startswith("temp:") for key in self.initial_holding_ids)):
                 rack_slots = [self.state.dirty_rack_slot]
@@ -427,32 +390,11 @@ class LiveLedgerMixin:
                     rack_slots = [scheduled[0]]
             layout = self.board_ledger(rnd) if "board" in plan else None
             known_summons = tuple(i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
-            try:
-                scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                     known_layout=layout, known_summons=known_summons,
-                                     shop_view=shop_view, keep_shop_open=shop_view is not None)
-            except RuntimeError as error:
-                if layout is not None:
-                    try:
-                        scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                             known_layout=None, search_board=tuple(layout), allow_full=False,
-                                             known_summons=known_summons,
-                                             shop_view=shop_view, keep_shop_open=shop_view is not None)
-                    except RuntimeError as fallback_error:
-                        raise Retry(f"Round {rnd}: targeted holdings read failed: {fallback_error}") from fallback_error
-                else:
-                    raise Retry(f"Round {rnd}: targeted holdings read failed: {error}") from error
+            scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
+                                 known_layout=layout, known_summons=known_summons,
+                                 shop_view=shop_view, keep_shop_open=shop_view is not None)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
-            if scheduled is not None:
-                observed = scan["temp"][0]
-                if observed.get("id") != scheduled[1]:
-                    rack_slots = None
-                    plan["temp"] = "fixed equipment did not match predicted slot"
-                    rack = scan_holdings(self.tasker, self.reader, board, areas={"temp"}, shop_view=view)
-                    if (rack["round"], rack["funds"]) != (scan["round"], scan["funds"]):
-                        raise Retry("preparation round or funds changed during rack refresh")
-                    scan.update(temp=rack["temp"], rackSlots=None, totalMs=scan["totalMs"] + rack["totalMs"])
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
                 raise Retry("preparation round or funds changed during holdings refresh")
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],

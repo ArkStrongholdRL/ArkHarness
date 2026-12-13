@@ -14,7 +14,7 @@ from .session import run_sequence
 from .withdraw import WithdrawNotSent, withdraw_board
 
 
-def execute_model_move(tasker, reader, board, track, action, rnd):
+def execute_model_move(tasker, reader, board, track, action, rnd, *, board_open=False):
     """Translate one model move into the existing MaaFW drag or withdraw task."""
     from ..ledger import Unsupported
     from .deploy import place_operator, tile_point
@@ -25,7 +25,7 @@ def execute_model_move(tasker, reader, board, track, action, rnd):
         raise Unsupported(f"No visible move source for {action}")
     piece = loc["piece"]
     name = (track.gd.chess(piece.id) or track.gd.token(piece.id) or {}).get("name")
-    options = dict(expected_round=rnd, stage_confirmed=True, summon=piece.kind == "token")
+    options = dict(expected_round=rnd, board_open=board_open, stage_confirmed=True, summon=piece.kind == "token")
     if to["area"] == "hand":
         source = as_tile(loc["key"])
         occupant = track.hand[to["idx"]]
@@ -33,7 +33,7 @@ def execute_model_move(tasker, reader, board, track, action, rnd):
             # A board-to-hand swap is the inverse drag of the hand operator.
             return execute_model_move(tasker, reader, board, track, {
                 "uid": occupant.uid, "to": {"area": "board", "row": source[0], "col": source[1]},
-                "dir": piece.dir or "RIGHT"}, rnd)
+                "dir": piece.dir or "RIGHT"}, rnd, board_open=board_open)
         # The game auto-packs empty hand slots on withdrawal.
         slot = track.withdraw_slot(uid)
         receipt = withdraw_board(tasker, reader.slots, board, name, *source, slot, **options)
@@ -47,7 +47,7 @@ def execute_model_move(tasker, reader, board, track, action, rnd):
         source = tile_point(board, *as_tile(loc["key"]), view_name="normal")
         receipt = place_operator(tasker, board, reader.stages, source, name, *tile, direction,
                                  from_board=True, **options)
-    track.move(uid, tile, direction)
+    track.move(uid, tile, direction, hand_swap=True)
     return receipt
 
 

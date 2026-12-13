@@ -1,0 +1,380 @@
+{
+  "Live.Wait": {
+    "next":["Live.Changed"],"timeout":600000,"rate_limit":2500
+  },
+  "Live.Changed": {
+    "recognition":"Custom","custom_recognition":"ArkNavigation","custom_recognition_param":"next"
+  },
+  "Live.Step": {
+    "pre_delay":0,"post_delay":0,"next":["Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueFrozen","Live.Snapshot"],"timeout":300
+  },
+  "Live.Restart": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"restart","acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
+    "pre_delay":0,"post_delay":0,"next":["Restart.Home","Restart.Entrance","Restart.Interrupt"],"timeout":300
+  },
+  "Live.CommandReward": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardKind":"command","acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["command_options"],
+    "pre_delay":0,"post_delay":0,"next":["Live.CommandDecide"]
+  },
+  "Live.CommandDecide": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["command_decide"],
+    "pre_delay":0,"post_delay":0,"next":["Live.CommandSubmit"]
+  },
+  "Live.CommandSubmit": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["command_submit"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"]
+  },
+  "Live.Snapshot": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
+    "pre_delay":0,"post_delay":0,"next":["Live.MultiLaunch","Live.New","Live.InvalidStart","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Live.Unknown","Live.Resume","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
+  },
+  "Live.MultiLaunch": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"start":"new","screen":["unknown","title","gameHome","entrance"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["multi_launch"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
+  },
+  "Live.New": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"new","screen":["unknown","title","gameHome","multiEntrance","entrance","difficultySelection","briefing"]},
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
+  },
+  "Live.InvalidStart": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"new","multi":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Cannot start a new match here"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.MultiOpen": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"screen":["privateRoom","briefing"],"noMode":true,"acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Multi.PrivateOpen"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Briefing"],"timeout":300
+  },
+  "Live.Opening": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"opening":true,"screen":["briefing","squadSelection","strategySelection","preparation"],"acting":true,"jointOpening":false},
+    "pre_delay":0,"post_delay":0,"next":["Solo.ResumeBriefing","Solo.ResumeCommander","Opening.InPrep","Opening.Squad"],"timeout":300
+  },
+  "Live.Attach": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"noMode":true,"screen":["squadSelection","strategySelection","preparation"],"acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_attach"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.InPrep","Joint.Enter","Joint.Wait"],"timeout":300
+  },
+  "Live.Unknown": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"unknown"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Unrecognized screen"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.Resume": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","acting":true,"screen":["title","gameHome","entrance"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["recover"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.Loop": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"loop":true,"screen":["unknown","title","gameHome","multiEntrance","entrance","difficultySelection","briefing"],"reconnecting":false},
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
+  },
+  "Live.Begin": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["begin"],
+    "pre_delay":0,"post_delay":0,"next":["Live.BeginMulti","Solo.AtBriefing","Live.EnterBriefing","Live.NoStart"],"timeout":300
+  },
+  "Live.Reconnect": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["disconnect","title","gameHome","entrance"],"acting":true},
+    "pre_delay":0,"post_delay":0,"next":["Live.Disconnected","Live.Interrupted","Live.Unhandled"],"timeout":300
+  },
+  "Live.Disconnected": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"disconnect"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["recover"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.Interrupted": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"reconnecting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["recover"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.ClosePanel": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["enemyPreview","matchInfo","commandDetails","bondDetail","directionPicker"],"inspect":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flow","close-panel"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.OperatorDetails": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"operatorDetails","inspect":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop",true],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.Bounty": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"specialSelection"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","bounty"],
+    "pre_delay":0,"post_delay":0,"next":["Draft.Observe","Draft.MultiBounty","Draft.Bounty"],"timeout":300
+  },
+  "Live.Tactic": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"tacticSelection"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","tactic"],
+    "pre_delay":0,"post_delay":0,"next":["Draft.Observe","Draft.Tactic"],"timeout":300
+  },
+  "Live.Supply": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"equipmentSelection"},
+    "pre_delay":0,"post_delay":0,"next":["Live.Watch","Draft.Supply"],"timeout":300
+  },
+  "Live.Battle": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["battle","readyWaiting","settlement"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Watch","Live.Record","Live.BattleWait"],"timeout":300
+  },
+  "Live.Watch": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.Record": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"battle","boss":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["record"],
+    "pre_delay":0,"post_delay":0,"next":["Live.BattleWait"],"timeout":300
+  },
+  "Live.BattleWait": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["battle"],
+    "pre_delay":0,"post_delay":0,"next":["Live.StopRecording"],"timeout":300
+  },
+  "Live.StopRecording": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["record_stop"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Live.End": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchEnded"},
+    "pre_delay":0,"post_delay":0,"next":["Live.Count","Live.ExitMatch"],"timeout":300
+  },
+  "Live.Count": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"counted":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["result"],
+    "pre_delay":0,"post_delay":0,"next":["Live.ExitMatch"],"timeout":300
+  },
+  "Live.ExitMatch": {
+    "pre_delay":0,"post_delay":0,"next":["Live.Return","Live.Done"],"timeout":300
+  },
+  "Live.Return": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flow","return-home"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Limit"],"timeout":300
+  },
+  "Live.Limit": {
+    "pre_delay":0,"post_delay":0,"next":["Live.Last","Live.Yield"],"timeout":300
+  },
+  "Live.Last": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"limit":true},
+    "pre_delay":0,"post_delay":0,"next":["Live.Done"],"timeout":300
+  },
+  "Live.Preparation": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"preparation","inspect":true},
+    "pre_delay":0,"post_delay":0,"next":["Prep.Entry"],"timeout":300
+  },
+  "Live.Unhandled": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","No matching live entry"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.Done": {
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.Yield": {
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.BeginMulti": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true,"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Multi.PrivateOpen"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Briefing"],"timeout":300
+  },
+  "Live.EnterBriefing": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true,"multi":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["enter_briefing"],
+    "pre_delay":0,"post_delay":0,"next":["Live.ReadBriefing"],"timeout":300
+  },
+  "Live.ReadBriefing": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["read_briefing"],
+    "pre_delay":0,"post_delay":0,"next":["Live.EncodeOpening"],"timeout":300
+  },
+  "Live.EncodeOpening": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["encode_opening"],
+    "pre_delay":0,"post_delay":0,"next":["Solo.Left","Solo.Right","Solo.Confirm"],"timeout":300
+  },
+  "Live.NoStart": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Cannot start in observe mode"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Draft.StartPhase": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Draft.Next"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Draft.Phase"],
+    "pre_delay":0,"post_delay":0,"next":["Draft.Preparation","Live.Snapshot"],"timeout":300
+  },
+  "Draft.Preparation": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Draft.ReadyEntry","inspect":true},
+    "pre_delay":0,"post_delay":0,"next":["Prep.Entry"],"timeout":300
+  },
+  "Draft.Next": {
+    "pre_delay":0,"post_delay":0
+  },
+  "Draft.MultiTurn": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"screen":"specialSelection"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["bounty_turn"],
+    "pre_delay":0,"post_delay":0,"next":["Draft.Local","Live.Yield"],"timeout":300
+  },
+  "Draft.Local": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"localTurn":true},
+    "pre_delay":0,"post_delay":0,"next":["Live.Bounty"],"timeout":300
+  },
+  "Draft.MultiBounty": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true,"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.MultiSelect"],
+    "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.Bounty": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true,"multi":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.Select"],
+    "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.Tactic": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","tactic","Tactic.Select"],
+    "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.Observe": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["observe_only"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Watch"],"timeout":300
+  },
+  "Draft.Supply": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_encode"],
+    "pre_delay":0,"post_delay":0,"next":["Draft.MultiSupplySubmit","Draft.SupplySubmit"],"timeout":300
+  },
+  "Draft.MultiSupplySubmit": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_submit","Supply.Submit"],
+    "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.SupplySubmit": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_submit","Supply.Select"],
+    "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Joint.Briefing": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["multi_briefing"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Wait"],"timeout":300
+  },
+  "Joint.Resume": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"opening":true,"jointOpening":true,"screen":["briefing","strategySelection","squadSelection","preparation"],"acting":true},
+    "pre_delay":0,"post_delay":0,"next":["Opening.InPrep","Joint.Enter","Joint.Wait"],"timeout":300
+  },
+  "Joint.Wait": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Multi.WaitStrategy"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Exited","Joint.Choose","Opening.AlreadyReady","Opening.Squad"],"timeout":300
+  },
+  "Joint.Choose": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Multi.StrategyTurn"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_commander"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Squad"],"timeout":300
+  },
+  "Joint.Squad": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Multi.WaitSquad"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Exited","Opening.AlreadyReady","Opening.Squad"],"timeout":300
+  },
+  "Joint.Exited": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Multi.OpeningExited"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Joint opening exited"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Joint.Enter": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"squadSelection"},
+    "pre_delay":0,"post_delay":0,"next":["Opening.Squad"],"timeout":300
+  },
+  "Joint.Roster": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"noMode":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_roster"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Info"],"timeout":300
+  },
+  "Restart.Home": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchCompleted"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flow","return-home"],
+    "pre_delay":0,"post_delay":0,"next":["Restart.Location"],"timeout":300
+  },
+  "Restart.Location": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
+    "pre_delay":0,"post_delay":0,"next":["Restart.Entrance","Restart.Interrupt"],"timeout":300
+  },
+  "Restart.Entrance": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"gameHome"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flow","open-entrance"],
+    "pre_delay":0,"post_delay":0,"next":["Restart.Interrupt"],"timeout":300
+  },
+  "Restart.Interrupt": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["interrupt"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Snapshot"],"timeout":300
+  },
+  "Solo.Left": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"group":0,"preview":[1,null]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Briefing.PickLeft"],
+    "pre_delay":0,"post_delay":0,"next":["Solo.Choose"],"timeout":300
+  },
+  "Solo.Right": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"group":1,"preview":[0,null]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Briefing.PickRight"],
+    "pre_delay":0,"post_delay":0,"next":["Solo.Choose"],"timeout":300
+  },
+  "Solo.Confirm": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"group":[0,1]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Briefing.Confirm"],
+    "pre_delay":0,"post_delay":0,"next":["Solo.Choose"],"timeout":300
+  },
+  "Solo.ResumeBriefing": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"briefing"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["resume_briefing"],
+    "pre_delay":0,"post_delay":0,"next":["Solo.Choose"],"timeout":300
+  },
+  "Solo.ResumeCommander": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"strategySelection"},
+    "pre_delay":0,"post_delay":0,"next":["Solo.Choose"],"timeout":300
+  },
+  "Solo.Choose": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_commander"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.Squad"],"timeout":300
+  },
+  "Opening.Squad": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LiveSquad"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Opening.WaitPrep"],"timeout":300
+  },
+  "Opening.WaitPrep": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LivePreparation"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.Roster"],"timeout":300
+  },
+  "Opening.InPrep": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"preparation"},
+    "pre_delay":0,"post_delay":0,"next":["Opening.Roster"],"timeout":300
+  },
+  "Opening.AlreadyReady": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Screen.PrepHud"},
+    "pre_delay":0,"post_delay":0,"next":["Opening.Roster"],"timeout":300
+  },
+  "Opening.Roster": {
+    "pre_delay":0,"post_delay":0,"next":["Solo.Roster","Joint.Roster","Opening.Band"],"timeout":300
+  },
+  "Solo.Roster": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"jointOpening":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_roster"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.Band"],"timeout":300
+  },
+  "Joint.Info": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_info"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.Band"],"timeout":300
+  },
+  "Opening.Band": {
+    "pre_delay":0,"post_delay":0,"next":["Opening.Portrait","Opening.Finish"],"timeout":300
+  },
+  "Opening.Portrait": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"noBand":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["commander"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.Finish"],"timeout":300
+  },
+  "Opening.Finish": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["opening_finish"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Solo.AtBriefing": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true,"multi":false,"screen":"briefing"},
+    "pre_delay":0,"post_delay":0,"next":["Live.ReadBriefing"],"timeout":300
+  }
+}

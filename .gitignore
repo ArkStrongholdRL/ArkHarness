@@ -1,5 +1,6 @@
 samples/
 *.png
+!resource/image/addon/*.png
 !/public/hero.png
 !resource/image/withdraw-icon.png
 !resource/image/stage-m[0-9][0-9]-*.png
@@ -12,6 +13,7 @@ samples/
 !resource/image/facing-cancel-alt.png
 !resource/image/monstr-prosthesis.png
 !resource/image/ready-checkbox.png
+!resource/image/draft-ready.png
 !resource/image/prep-slots/*.png
 !resource/image/commander-hud/band_*.png
 !resource/image/shop-card-tier-[1-6].png

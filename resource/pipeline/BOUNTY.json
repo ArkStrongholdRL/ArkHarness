@@ -1,4 +1,12 @@
 {
+  "Draft.Phase": {
+    "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
+    "timeout": 7000, "rate_limit": 250, "post_delay": 0
+  },
+  "Draft.ReadyEntry": {
+    "recognition": "TemplateMatch", "template": "draft-ready.png",
+    "roi": [1116, 92, 150, 46], "threshold": 0.88, "post_delay": 0
+  },
   "Draft.Submitted": {"pre_delay": 0, "post_delay": 0},
   "Bounty.MultiTurn": {
     "recognition": "OCR", "roi": [939, 24, 169, 42], "expected": "^当前轮到你决策$"
@@ -6,8 +14,8 @@
   "Bounty.Screen": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "悬[赏賞][决決]策"},
-      {"recognition": "OCR", "roi": [356, 21, 299, 43], "expected": "选定悬[赏賞]目标"}
+      {"recognition": "OCR", "roi": [178, 29, 171, 50], "expected": "悬[赏賞][决決]策"},
+      {"recognition": "OCR", "roi": [363, 30, 254, 29], "expected": "选定悬[赏賞]目标"}
     ]
   },
   "Supply.Screen": {
@@ -33,17 +41,35 @@
   "Bounty.ConfirmLeft": {"recognition": "OCR", "roi": [165, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
   "Bounty.ConfirmCenter": {"recognition": "OCR", "roi": [507, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
   "Bounty.ConfirmRight": {"recognition": "OCR", "roi": [847, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
+  "Bounty.MultiName0": {"recognition":"OCR","roi":[277,127,180,56]},
+  "Bounty.MultiDescription0": {"recognition":"OCR","roi":[180,202,276,94]},
+  "Bounty.MultiTaken0": {"recognition":"ColorMatch","method":40,"roi":[281,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiName1": {"recognition":"OCR","roi":[619,127,180,56]},
+  "Bounty.MultiDescription1": {"recognition":"OCR","roi":[522,202,276,94]},
+  "Bounty.MultiTaken1": {"recognition":"ColorMatch","method":40,"roi":[623,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiName2": {"recognition":"OCR","roi":[961,127,180,56]},
+  "Bounty.MultiDescription2": {"recognition":"OCR","roi":[864,202,276,94]},
+  "Bounty.MultiTaken2": {"recognition":"ColorMatch","method":40,"roi":[965,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiName3": {"recognition":"OCR","roi":[277,424,180,56]},
+  "Bounty.MultiDescription3": {"recognition":"OCR","roi":[180,499,276,94]},
+  "Bounty.MultiTaken3": {"recognition":"ColorMatch","method":40,"roi":[281,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiName4": {"recognition":"OCR","roi":[619,424,180,56]},
+  "Bounty.MultiDescription4": {"recognition":"OCR","roi":[522,499,276,94]},
+  "Bounty.MultiTaken4": {"recognition":"ColorMatch","method":40,"roi":[623,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiName5": {"recognition":"OCR","roi":[961,424,180,56]},
+  "Bounty.MultiDescription5": {"recognition":"OCR","roi":[864,499,276,94]},
+  "Bounty.MultiTaken5": {"recognition":"ColorMatch","method":40,"roi":[965,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
   "Bounty.Select": {
     "next": ["Bounty.ConfirmSlot", "Bounty.ClickSlot"],
-    "timeout": 4000
+    "timeout": 600
   },
   "Bounty.MultiSelect": {
-    "next": ["Bounty.MultiResumeConfirm", "Bounty.MultiClick"], "timeout": 4000
+    "next": ["Bounty.MultiResumeConfirm", "Bounty.MultiClick"], "timeout": 600
   },
   "Bounty.MultiClick": {
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 450, "max_hit": 1,
-    "next": ["Bounty.MultiConfirm"], "timeout": 4000, "rate_limit": 100
+    "action": "Click", "pre_delay": 0, "post_delay": 100, "max_hit": 1,
+    "next": ["Bounty.SendConfirm"], "timeout": 300
   },
   "Bounty.MultiConfirm": {
     "recognition": "OCR", "roi": [173, 307, 289, 62], "expected": "确认选择",
@@ -59,16 +85,19 @@
     "recognition": "And",
     "all_of": ["Bounty.Screen", "Bounty.ExpectedOffer"],
     "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
+    "action": "Click", "pre_delay": 0, "post_delay": 100,
     "max_hit": 1,
-    "next": ["Bounty.ConfirmSlot"],
-    "timeout": 3500
+    "next": ["Bounty.SendConfirm"], "timeout": 300
+  },
+  "Bounty.SendConfirm": {
+    "action": "Click", "pre_delay": 0, "post_delay": 0,
+    "next": ["Draft.Submitted"]
   },
   "Bounty.ConfirmSlot": {
     "recognition": "And",
     "all_of": ["Bounty.Screen", "Bounty.ExpectedConfirmation"],
     "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
+    "action": "Click", "pre_delay": 0, "post_delay": 0,
     "max_hit": 1,
     "next": ["Draft.Submitted"]
   },

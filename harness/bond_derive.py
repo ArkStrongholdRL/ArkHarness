@@ -15,7 +15,7 @@ def disabled_bonds_from_choice(bond_choice: dict | None) -> list[str] | None:
     """Solo only: the core bonds of the group that was not picked are disabled (phases.js pickBondGroup).
 
     Returns None when the choice is not made yet. Note that the engine also disables the add-on bonds drawn at match
-    start (pool.js drawDisabledBonds, regulation solo); those are not on the briefing screen and are not derived here.
+    start (pool.js drawDisabledBonds, regulation solo); the scrolled briefing grid supplies those separately.
     """
     if not bond_choice:
         return None
@@ -25,26 +25,8 @@ def disabled_bonds_from_choice(bond_choice: dict | None) -> list[str] | None:
     return list(bond_choice["groups"][1 - picked])
 
 
-def disabled_addon_bonds(enabled, gd: GameData) -> list[str] | None:
-    """Solo only: add-on bonds drawn off at match start (pool.js drawDisabledBonds, eligible = weight > 0 and not
-    mode-inactive). The briefing's add-on row lists the enabled ones; an eligible add-on missing from it is disabled.
-
-    `enabled` is None when the row was not read. Returns None unless the row was read completely: every weight 0 add-on
-    (never drawn, always listed) must be present, and nothing outside the add-on set may be.
-    """
-    if enabled is None:
-        return None
-    addon = [b for b in gd.bond_ids if not (gd.bond(b) or {}).get("isCore")]
-    drawable = {b for b in addon if _weight(gd.bond(b)) > 0 and b not in gd.mode_inactive_bonds}
-    listed = set(enabled)
-    always = {b for b in addon if _weight(gd.bond(b)) <= 0}  # weight 0 add-ons are never drawn, always listed
-    if not always <= listed or not listed <= set(addon):
-        return None
-    return sorted(drawable - listed)
-
-
 def merge_disabled_bonds(core, addon) -> list[str]:
-    """Solo only: the screen or choice core-disabled set, then the add-on set from disabled_addon_bonds (no duplicates)."""
+    """Solo only: the screen or choice core-disabled set, then the observed add-on set (no duplicates)."""
     return list(dict.fromkeys([*(core or []), *(addon or [])]))
 
 
@@ -87,11 +69,6 @@ def fill_unread_bonds(bonds, derived) -> list | None:
     filled += [{"bondId": d["bondId"], "count": d["count"], "active": d["active"], "tier": d["tier"], "layers": None}
                for d in derived if d["bondId"] not in listed]
     return filled
-
-
-def _weight(bond: dict) -> float:
-    w = bond.get("weight")
-    return float(w) if isinstance(w, (int, float)) and not isinstance(w, bool) else 0.0
 
 
 def _thresholds(bond: dict) -> list:

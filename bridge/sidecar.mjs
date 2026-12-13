@@ -588,10 +588,14 @@ async function main() {
           if (Number.isFinite(own.shop?.upgradePrice)) ps.shop.upgradePrice = own.shop.upgradePrice;
           syncCommand(ps);
           const view = ps.privateView();
-          const actions = req.phase === 'SP_DRAFT' ? [] : actionsFor(m, ps, pub, own);
+          // Offers come from the live shop. Pool bans affect simulated draws,
+          // never whether an already displayed offer may be purchased.
+          const liveMatch = Object.create(m, { chessExcluded: { value: () => false } });
+          const actions = req.phase === 'SP_DRAFT' ? [] : actionsFor(liveMatch, ps, pub, own);
           const units = ps.board.size ? m._unitStatsOf(ps) : [];
-          out({ id: req.id, ok: true, actions, pieces: [...view.board, ...view.hand, ...view.temp].filter(Boolean),
-            command: view.command, effects: view.effects, detail: { units: units.map(({ uid, maxHp, atk, def, res, interval, blockCnt, range }) =>
+          out({ id: req.id, ok: true, actions, holdings: { board: view.board, hand: view.hand, temp: view.temp },
+            command: view.command, effects: view.effects, stashCount: view.stashCount,
+            detail: { units: units.map(({ uid, maxHp, atk, def, res, interval, blockCnt, range }) =>
               ({ uid, maxHp, atk, def, res, interval, blockCnt, rangeLen: range?.length ?? 0 })) } });
           continue;
         }

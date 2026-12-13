@@ -22,7 +22,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`。已有匹配的 `data/catalog.json` 可跳过导出。
 
-实机动作失败后会重新识别当前界面，再从该界面继续。程序按需重读受影响的手牌、装备架和战场。重连后会重读三个区域，也可以用 `live.rescan_holdings: true` 在启动时请求全盘扫描。
+实机续跑基于对局存档。程序按需读取受影响的手牌、装备槽和已记录的棋盘格。记录不足以定位变化时停在备战界面。
 
 放好 OCR 文件后生成数字专用识别资源。更新原始 OCR 模型后重新运行这一步。
 
@@ -41,6 +41,22 @@ uv run --with onnx python tools/build_digit_ocr.py
 ```
 
 从卫戍协议入口开新局时，加 `--new`。只检查设备和模型时，在 `config.yaml` 中设 `live.mode: observe`、`live.probe: true`。装备决策日志包含两段动作的编号、物品 UID、目标 UID 和执行回执。
+
+### R4 单人规程 20
+
+在独立配置中设置 `paths.newsim_engine` 为 R4 训练引擎目录，`live.policy` 为
+`models/upper-r4-42941376.pt`，并设置 `live.multi: false`、`live.mode: confirm`、
+`live.games: 1`、`live.loop: false` 和 `live.normal_layout: true`。用该配置运行
+`python -m harness.catalog` 导出目录，然后从卫戍协议入口开局。
+
+```powershell
+$env:ARK_HARNESS_CONFIG = 'models/config.r4.yaml'
+& ./.venv/Scripts/python.exe -B -m harness.live --new
+```
+
+R4 存档和决策日志位于 `logs/live/r4/`。续跑时用同一配置和权重，加 `--resume`。
+该权重屏蔽动作 175–188，布阵沿用规则执行器。在 PowerShell 中用
+`Remove-Item Env:ARK_HARNESS_CONFIG` 恢复默认启动配置。
 
 在 `config.yaml` 设 `live.entrance_only: true`，运行 `python -m harness.live` 即可打开游戏并停在卫戍协议入口。`live.multi: false` 选「个人模拟」，`live.multi: true` 选「联合模拟」。
 

@@ -15,14 +15,15 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 from PIL import Image
 
-from .bounty import SLOTS as BOUNTY_SLOTS, BountyCatalog
+from .bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
 from ..catalog import NEWSIM_VERSION
 from ..config import settings
 from .capture import add_session_args, session
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, OfflineController, completed_data
 from .names import match_name
+from .shop_audit import report_shop
 from .session import run as run_task, task_recognition
-from .shop_portraits import encode_portrait, match_portrait, save_portraits
+from .shop_portraits import card_identity, encode_portrait, save_portraits
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -257,6 +258,8 @@ def unread_fields(value: Any, path: str = "") -> set[str]:
 
 
 class Reader:
+    shop_report = None
+    shop_log_dir = None
     mode_id_hint: str | None = None
     stage_hint: str | None = None
     shop_level_hint: int | None = None
@@ -270,6 +273,7 @@ class Reader:
         self.portrait_rois = slots.get("shop", {}).get("portraits", {})
         config = read_json(catalog / "config.json")
         self.mode_records = config["modes"]
+        self.refresh_base = config.get("economy", {}).get("refreshPrice", 1)
         self.modes = index_names(self.mode_records)
         is_newsim = (config.get("version") or {}).get("id") == NEWSIM_VERSION
         self.portrait_folder = SHOP_PORTRAITS / "newsim" if is_newsim else SHOP_PORTRAITS
@@ -429,14 +433,16 @@ class Reader:
             match["spRound"] = True
             kind = "tactic" if scene == "tacticSelection" else "bounty"
             read_offer = self.tactic_offer if kind == "tactic" else self.bounties.offer
-            offers = [read_offer(frame, slot) for slot in range(len(BOUNTY_SLOTS))]
+            multi = kind == "bounty" and frame.hit("Bounty.MultiTurn")
+            offers = [read_offer(frame, slot) for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))]
             if any(offers):
                 cards = [None] * len(offers)
                 for slot, offer in enumerate(offers):
                     if offer:
                         data, _ = offer
                         card = {field: data.get(field) for field in CARD_FIELDS}
-                        cards[slot] = {**card, "idx": slot, "kind": kind, "id": data["effectId"], "soldOut": False}
+                        cards[slot] = {**card, "idx": slot, "kind": kind, "id": data["effectId"],
+                                       "soldOut": multi and frame.hit(f"Bounty.MultiTaken{slot}")}
                 match["sp"] = {"cards": cards, "taken": None}
             if not all(offers):
                 incomplete.add("match.sp.cards")
@@ -610,10 +616,12 @@ class Reader:
         if frame.hit("Shop.ConfirmLevelText"):
             shop["levelPreview"] = True
             return True
+        frame.shop_evidence = {}
         shop["upgradePrice"] = shop_upgrade_price(frame, level=shop["level"])
         shop["refreshPrice"] = shop_refresh_price(frame)
         shop["frozen"] = shop_frozen(frame)
         phase = shop_reward_phase(frame)
+        shop["rewardPhase"] = phase
         if phase is True:
             shop["rewardPending"] = True
         positions = self.shop_positions(mode, shop["level"])
@@ -662,6 +670,8 @@ class Reader:
         if phase is None or (phase is False and (shop.get("rewardPending") or shop.get("rewardOffer"))):
             return {}
         positions = self.shop_positions(self.read_mode(frame), shop["level"])
+        if all(not card or card["sold"] or not card.get("id") or card["id"] in known for card in slots):
+            return {}
         if phase and any(shop_confirm_box(frame, position) for position in positions):
             return {}
         portraits = {}
@@ -720,6 +730,9 @@ class Reader:
     def read_shop_slot(self, frame: Frame, position: dict, *, reward_kind: str | None = None,
                        reward_phase: bool = False, paid_mode: dict | None = None) -> dict | None:
         kind = position["kind"]
+        evidence = {}
+        if hasattr(frame, "shop_evidence"):
+            frame.shop_evidence[str(position["engineIndex"])] = evidence
         price_roi = position["priceROI"]
         if position.get("soldROI") and frame.hit("Screen.ShopSold", roi=position["soldROI"]):
             return {"kind": kind, "id": None, "price": None, "sold": True, "frozen": None}
@@ -735,19 +748,26 @@ class Reader:
                     kind = reward_kind or kind
                 else:
                     price = None
-        use_portrait = not reward_phase and price != 0 and kind in self.portrait_rois
+        # A reward can occupy a different kind's shop position. Match its own
+        # portrait and tier only after identifying the free offer.
+        use_portrait = kind in self.portrait_rois and (not reward_phase or price == 0)
         level = None
+        portraits = {}
         if use_portrait:
             level = shop_card_tier(frame, position["tierROI"])
-            portraits = self.shop_portrait_ids.get((kind, level), [])
-            if portraits and (key := match_portrait(frame, self.portrait_roi(position, kind), portraits)):
-                if paid_mode:
-                    price = self.fixed_shop_price(kind, key, paid_mode)
-                    if price is None:
-                        price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
-                return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
-        name = clean(frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE,
-                                expected=self.shop_name_expected[kind], fallback_unfiltered=True))
+            evidence["tier"] = level
+            portraits = self.shop_portrait_ids.get((kind, level), {})
+        key, raw_name = card_identity(frame, self.portrait_roi(position, kind) if portraits else None,
+                                      portraits, position["nameROI"], self.shop_name_expected[kind])
+        if key:
+            evidence["source"] = "portrait"
+            if paid_mode and price != 0:
+                price = self.fixed_shop_price(kind, key, paid_mode)
+                if price is None:
+                    price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+            return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
+        evidence.update(source="ocr", text=raw_name, price=price)
+        name = clean(raw_name)
         if price == 0 and (kind == "chess" or reward_kind is not None) and shop_confirm_box(frame, position):
             name = catalog_identity(self, frame, "Board.CarriedName", kind)["name"] or name
         names = self.shop_base_names.get(kind, {})
@@ -763,6 +783,7 @@ class Reader:
         fuzzy = not candidates and price is not None and bool(name)
         if not use_portrait and (fuzzy or len({data.get("tier") for _, data in candidates}) > 1):
             level = tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
+            evidence["tier"] = level
         if fuzzy:
             if level is not None:
                 constrained = self.shop_by_tier_price.get((kind, level, price), {})
@@ -795,6 +816,7 @@ class ScreenRecognition(CustomRecognition):
         self.reader = reader
         self.known_portraits = known_portraits
         self.shop_update = shop_update
+        self.shop_frame = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
@@ -811,6 +833,9 @@ class ScreenRecognition(CustomRecognition):
 
     def observation(self, frame: Frame, state: dict) -> dict:
         result = {"state": state}
+        if hasattr(frame, "shop_evidence"):
+            result["shopEvidence"] = frame.shop_evidence
+            self.shop_frame = frame.image
         if self.known_portraits is not None:
             portraits = self.reader.shop_portraits(frame, state["self"]["shop"], self.known_portraits)
             if portraits:
@@ -857,6 +882,7 @@ def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict
     result = completed_data(job.nodes, "Screen.Read")
     if not job.succeeded or result is None or result.get("state") is None:
         raise RuntimeError((result or {}).get("error") or "MaaFramework ReadScreen did not return a ScreenState")
+    report_shop(reader, result, recognition.shop_frame)
     if portraits := result.get("portraits"):
         reader.save_shop_portraits(portraits)
     return result["state"]

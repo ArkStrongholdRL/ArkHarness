@@ -231,8 +231,6 @@ class LiveEndTurnMixin:
                 or self.state.pending_sale_grant is not None or self.state.dirty_areas):
             self.state.end_round = None
         self.log({**row, "result": receipts})
-        if self.state.pending_equipment_reward:
-            self.finish_reward(self.read())
 
     def choose_end_layout(self, st, plan, board, final, receipts):
         """Select a calibrated formation from the sidecar plan."""

@@ -33,11 +33,6 @@ def scheduled_rack_slot(track: Track, band_id: str, current_round: int) -> tuple
     return (slot, item_id) if slot >= 0 else None
 
 
-def prep_read_plan(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,
-                   deploy_count: int | None, *, force: bool = False) -> dict[str, str]:
-    return prep_read_details(track, band_id, current_round, tracked_round, deploy_count, force=force)[0]
-
-
 def prep_read_details(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,
                       deploy_count: int | None, *, force: bool = False) -> tuple[dict[str, str], int]:
     """Plan reads from the previous known roster and deterministic round schedule."""

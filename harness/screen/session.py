@@ -58,6 +58,14 @@ class _TaskAction(CustomAction):
 
 class SessionRecognizers:
     def __init__(self, resource):
+        self.resource = resource
+        self.router = None
+        self.live = _TaskAction()
+        self.facts = _TaskRecognizer()
+        if not resource.register_custom_action("ArkLive", self.live):
+            raise RuntimeError("Could not register ArkLive")
+        if not resource.register_custom_recognition("ArkLiveFact", self.facts):
+            raise RuntimeError("Could not register ArkLiveFact")
         self._recognizers = {name: _TaskRecognizer() for name in SCREEN_RECOGNIZERS}
         self._task_lock = Lock()
         for name, recognizer in self._recognizers.items():
