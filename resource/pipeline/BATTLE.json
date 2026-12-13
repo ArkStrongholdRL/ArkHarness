@@ -3,11 +3,24 @@
     "recognition": "Or", "any_of": ["Battle.InProgress", "Multi.Spectating"]
   },
   "Battle.InProgress": {
-    "recognition": "And", "all_of": ["Battle.BadgeText", "Battle.BadgeColor", "ArkRoundNumber"]
+    "recognition": "And", "all_of": [
+      {"recognition": "Or", "any_of": [
+        {"recognition": "And", "all_of": ["Battle.BadgeTop", "Battle.BadgeBottom"]},
+        "Battle.StartBanner"
+      ]},
+      "ArkRoundNumber"
+    ]
   },
-  "Battle.BadgeText": {
-    "recognition": "OCR", "roi": [609, 10, 99, 35],
-    "expected": "^开始作战$|^[0-9]+\\s*/\\s*[0-9]+$"
+  "Battle.StartBanner": {
+    "recognition": "OCR", "roi": [609, 10, 99, 35], "expected": "^开始作战$"
+  },
+  "Battle.BadgeTop": {
+    "recognition": "ColorMatch", "roi": [573, 9, 134, 6], "method": 40,
+    "lower": [8, 85, 135], "upper": [36, 255, 255], "count": 100
+  },
+  "Battle.BadgeBottom": {
+    "recognition": "ColorMatch", "roi": [573, 45, 134, 6], "method": 40,
+    "lower": [8, 85, 135], "upper": [36, 255, 255], "count": 100
   },
   "Battle.BadgeColor": {
     "recognition": "ColorMatch", "roi": [571, 7, 142, 44], "method": 40,
