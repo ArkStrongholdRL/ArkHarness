@@ -1,3 +1,4 @@
+import { chooseBlueGateLayout } from './blue_gate.mjs';
 import { chooseBoss9Layout } from './boss9.mjs';
 import { chooseBoss9Layout as chooseBoss10Layout } from './boss10.mjs';
 import { acceptsDirectHealing, generate } from './normal_rule_generator.mjs';
@@ -7,7 +8,6 @@ const TOCKA_SKILL = 'skchr_tocka_3';
 const BOSS9_BUDGET = 8;
 export const LIVE_BOSS10_BUDGET = Number(process.env.ARK_HARNESS_BOSS10_BUDGET ?? 32);
 const BUDGET_MS = 4500;
-const BLUE_GATE_SEEDS = [41501, 41502];
 
 function currentPlan(bot, ps) {
   const plan = new bot.LayoutPlan();
@@ -106,28 +106,16 @@ function chooseLiveBlueGate(E, m, ps, { wave, template, calibratedTiles, facings
     facings: new Map(base.chosen.filter(piece => facings[piece.uid]).map(piece => [piece.uid, facings[piece.uid]])),
     pieces: base.pieces.map(piece => ({ ...piece, legal: piece.legal.filter(tile => allowed.has(tile)) })),
   };
-  const field = m.deployFieldOf(ps);
-  const candidates = generate(bot, m, ps, problem, expired, undefined, undefined, {
-    wave, side: 'blue', stageTile: (row, col) => E.board.fieldTile(field, row, col),
-  });
-  if (!candidates.length) return reply('no_feasible_layout');
-  const plans = candidates.map(candidate => candidate.plan);
-  const scores = typeof E.bot.createRehearsalSteps === 'function'
-    ? rehearse(bot, m, ps, problem.chosen, plans, BLUE_GATE_SEEDS, { allowSingle: true }, expired)
-    : E.bot.xRehearseForTraining?.(m, ps, problem.chosen, plans, BLUE_GATE_SEEDS) ?? [];
-  const ranked = candidates.flatMap(({ plan, contact }, index) => {
-    const rows = scores[index];
-    if (rows?.length !== BLUE_GATE_SEEDS.length || rows.some(row => !row ||
-      !Number.isFinite(row.boss) || !Number.isFinite(row.leaks) || !Number.isFinite(row.layers))) return [];
-    const mean = key => rows.reduce((sum, row) => sum + row[key], 0) / rows.length;
-    return [{ plan, contact, boss: mean('boss'), leaks: mean('leaks'), layers: mean('layers') }];
-  });
-  ranked.sort((a, b) => b.boss - a.boss || a.leaks - b.leaks || b.layers - a.layers);
-  const counts = { candidates: candidates.length, scored: ranked.length };
-  if (!ranked.length) return reply('rehearsal_unavailable', counts);
-  const { plan, ...report } = ranked[0];
+  const adapter = typeof E.bot.createRehearsalSteps === 'function' ? {
+    ...bot,
+    xRehearseForTraining: (match, seat, chosen, plans, seeds) =>
+      rehearse(bot, match, seat, chosen, plans, seeds, { allowSingle: true }, expired),
+  } : bot;
+  const { status, plan, chosen, ...report } = chooseBlueGateLayout(
+    adapter, m, ps, generate, E.board.fieldTile, { problem, wave, expired });
+  if (!plan) return reply(status, report);
   const board = [...plan].map(([uid, tile]) => ({ uid, to: E.board.parseKey(tile), dir: plan.dirOf(uid) }));
-  return reply('selected', { ...report, ...counts, board });
+  return reply(status, { ...report, board });
 }
 
 function stationaryLeaderBody(E, m, ps, wave) {
@@ -150,7 +138,7 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
   const expired = () => performance.now() - started >= BUDGET_MS;
   const bot = E.ruleBot;
   const wave = m.bossGroupOf?.(ps)?.wave ?? m.bossWaves?.[0]?.wave;
-  const reply = (status, fields = {}) => ({ ok: true, source: 'boss9', status, ...fields });
+  const reply = (status, fields = {}) => ({ ok: true, source: fields.rule ?? (boss9Only ? 'boss9' : 'boss10'), status, ...fields });
   if (!wave || wave.templateId !== template) return reply('template_mismatch');
   const bodyModel = bot.fieldModel(m, ps, true);
   const lead = bodyModel.lead ?? stationaryLeaderBody(E, m, ps, wave);

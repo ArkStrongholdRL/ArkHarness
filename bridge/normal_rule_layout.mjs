@@ -4,6 +4,9 @@ import { compareEgirFront, egirOpeningPlanner, hasEgirOpening } from './normal_r
 export const NORMAL_RULE_VERSION = 'red-blue-growth-v37';
 const BUDGET_MS = 2500;
 const RELATION_REHEARSAL_MS = 650;
+const GENERATION_WORK = 3;
+const REHEARSAL_WORK = 15;
+const REHEARSAL_TICKS_PER_WORK = 16;
 const CANDIDATE_MS = 900;
 const SCREEN_SEED = 29500;
 const CONFIRM_SEED = 29510;
@@ -283,10 +286,10 @@ export function hardSafeProjectedBoard(bot, m, ps, problem = bot.xPlaceProblemFo
   return placed === capacity && unprotectedBackline(bot, m, ps, problem, board, raid).length === 0;
 }
 
-export function chooseNormalRuleLayout(bot, m, ps, calibratedTiles, direct) {
+export function chooseNormalRuleLayout(bot, m, ps, calibratedTiles, direct, { fixedWork = false } = {}) {
   const cap = process.env.ARK_PLACE_CAP;
   process.env.ARK_PLACE_CAP = 'ps';
-  try { return choose(bot, m, ps, calibratedTiles, direct); }
+  try { return choose(bot, m, ps, calibratedTiles, direct, fixedWork); }
   finally {
     if (cap === undefined) delete process.env.ARK_PLACE_CAP;
     else process.env.ARK_PLACE_CAP = cap;
@@ -316,11 +319,15 @@ function safeDirectPlan(bot, m, ps, input, board, raid) {
   return placed === capacity && unprotectedBackline(bot, m, ps, input, plan, raid, false).length === 0 ? plan : null;
 }
 
-function choose(bot, m, ps, calibratedTiles, direct) {
+function choose(bot, m, ps, calibratedTiles, direct, fixedWork) {
   const started = performance.now();
-  const elapsed = () => performance.now() - started;
+  const wallTime = () => performance.now() - started;
+  // Use generation checkpoints and simulated ticks for reproducible searches on the evaluation workers.
+  let work = 0;
+  const usedBudget = fixedWork ? () => work : wallTime;
+  const budgetKey = fixedWork ? 'workBudget' : 'budgetMs';
   let deadline = BUDGET_MS;
-  const expired = () => elapsed() >= deadline;
+  const expired = () => usedBudget() >= deadline;
   const problem = bot.xPlaceProblemForTraining(m, ps);
   const input = calibratedProblem(problem, calibratedTiles);
   const raid = raidRedeploymentUids(bot, m, ps, input);
@@ -344,17 +351,17 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     } catch (error) {
       report.reason = error.message;
     }
-    return { ...report, ms: Math.round(elapsed()) };
+    return { ...report, ms: Math.round(wallTime()) };
   }
   const fallbackAllowed = hardSafeProjectedBoard(bot, m, ps, input, undefined, raid);
   const calibratedAbyss = m.gd.modeId === 'mode_multi_abyss'
     && m.gd.raw.config.version?.id === 'act3autochess@V3_1_1';
   const bands = calibratedAbyss ? [STRESS] : PRESSURES;
   const screeningPressure = calibratedAbyss ? STRESS : BASE;
-  const report = { source: 'sidecar', version: NORMAL_RULE_VERSION, budgetMs: BUDGET_MS, fallbackAllowed,
+  const report = { source: 'sidecar', version: NORMAL_RULE_VERSION, [budgetKey]: BUDGET_MS, fallbackAllowed,
     ...(raid.size ? { raidRedeployUids: [...raid] } : {}),
     candidates: 0, screened: 0, completed: 0, pressure: { survival: STRESS, bands, growth: screeningPressure } };
-  const finish = () => ({ ...report, ms: Math.round(elapsed()) });
+  const finish = () => ({ ...report, ms: Math.round(wallTime()) });
   if (!problem?.pieces.length || !problem.model.routes?.length) {
     report.reason = 'No fielded roster or enemy paths';
     return finish();
@@ -370,8 +377,10 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     return laneCoverage.get(plan);
   }
   const sharedContact = !egirActive && ps.gd.raw.config?.version?.id === 'act3autochess@V3_1_1';
-  const options = generate(bot, m, ps, input, () => elapsed() >= CANDIDATE_MS - (egirActive ? 250 : 0),
-    raid, threats, { sharedContact });
+  const options = generate(bot, m, ps, input, () => {
+    if (fixedWork) work += GENERATION_WORK;
+    return usedBudget() >= CANDIDATE_MS - (egirActive ? 250 : 0);
+  }, raid, threats, { sharedContact });
   const egirRevives = egirActive && input.bonds.egirShip.tier >= 2;
   let egir;
   let egirCandidates = [];
@@ -503,6 +512,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       ...spawn, mods: { ...spawn.mods, hpMul: (spawn.mods?.hpMul ?? 1) * multiplier,
         atkMul: (spawn.mods?.atkMul ?? 1) * multiplier },
     }));
+    if (fixedWork) work += REHEARSAL_WORK;
     const battle = previousBattle.call(this, { ...opts, spawns }, ...args);
     if (skillCasts) {
       const counts = skillCasts;
@@ -537,7 +547,10 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     const step = battle.step;
     let ticks = 0;
     battle.step = function (...stepArgs) {
-      if (++ticks % 16 === 0 && expired()) throw REHEARSAL_EXPIRED;
+      if (++ticks % REHEARSAL_TICKS_PER_WORK === 0) {
+        if (fixedWork) work++;
+        if (expired()) throw REHEARSAL_EXPIRED;
+      }
       return step.apply(this, stepArgs);
     };
     return battle;
@@ -590,7 +603,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       ...egirCandidates, ...egirGeneral, ...ordinaryQueue] : ordinaryQueue;
     const screenedPlans = new Set();
 
-    const screenStart = elapsed();
+    const screenStart = usedBudget();
     for (const row of queue) {
       if (!row) continue;
       const signature = bot.oracleSigForTraining(row.plan);
@@ -598,17 +611,17 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       screenedPlans.add(signature);
       const risk = evaluate(row.plan, SCREEN_SEED, screeningPressure);
       if (risk) screened.push({ ...row, risk, growth: risk, checks: { [screeningPressure]: risk } });
-      if (expired() || (egir ? screened.length >= 12 || screened.length >= 8 && elapsed() >= BUDGET_MS * 0.47
-        : screened.length >= 2 + report.formations.length && elapsed() >= BUDGET_MS * 0.47)) break;
+      if (expired() || (egir ? screened.length >= 12 || screened.length >= 8 && usedBudget() >= BUDGET_MS * 0.47
+        : screened.length >= 2 + report.formations.length && usedBudget() >= BUDGET_MS * 0.47)) break;
     }
     screened.sort(rank);
-    const avgBattleMs = (elapsed() - screenStart) / Math.max(1, screened.length);
-    if (airRoutes.length && fixedAir.size && screened.length && elapsed() < BUDGET_MS * 0.52) {
+    const avgBattleCost = (usedBudget() - screenStart) / Math.max(1, screened.length);
+    if (airRoutes.length && fixedAir.size && screened.length && usedBudget() < BUDGET_MS * 0.52) {
       const base = screened[0];
       const seen = new Set(screenedPlans);
       report.airScreened = 0;
       for (const plan of airFacingAlternatives(bot, m, ps, input, base.plan, raid, airRoutes)) {
-        if (elapsed() + avgBattleMs >= BUDGET_MS * 0.58) break;
+        if (usedBudget() + avgBattleCost >= BUDGET_MS * 0.58) break;
         const key = bot.oracleSigForTraining(plan);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -626,7 +639,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       return finish();
     }
     const size = Math.min(screened.length, egir ? 5 : 4,
-      Math.max(2, Math.floor((BUDGET_MS - elapsed() - 90) / (2 * Math.max(1, avgBattleMs)))));
+      Math.max(2, Math.floor((BUDGET_MS - usedBudget() - 90) / (2 * Math.max(1, avgBattleCost)))));
     const baselineScreened = screened.find((row) => row.plan === baseline.plan);
     let supported;
     if (probeControl) {
@@ -660,7 +673,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       // Every finalist gets the same seeds. Finish the base wave before spending time on pressure bands.
       const pooled = shortlist.map(({ risk }) => [risk]);
       for (const seed of [CONFIRM_SEED, 29520]) {
-        if (elapsed() + avgBattleMs * shortlist.length >= BUDGET_MS - 50) break;
+        if (usedBudget() + avgBattleCost * shortlist.length >= BUDGET_MS - 50) break;
         const trials = shortlist.map(({ plan }) => evaluate(plan, seed, screeningPressure));
         if (!trials.every(Boolean)) break;
         egirSeeds.push(seed);
@@ -693,7 +706,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     const finalists = shortlist.slice(0, 2);
     report.confirmSeeds = egirSeeds.length;
     if (!egir && stressCompared && finalists.length === 2
-      && elapsed() + avgBattleMs * shared.length * finalists.length + 60 < BUDGET_MS) {
+      && usedBudget() + avgBattleCost * shared.length * finalists.length + 60 < BUDGET_MS) {
       const rechecked = finalists.map((row) => shared.map((band) => evaluate(row.plan, CONFIRM_SEED, band)));
       if (rechecked.every((trial) => trial.every(Boolean))) {
         report.confirmSeeds = 2;
@@ -722,7 +735,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     const seeds = egir ? egirSeeds
       : report.confirmSeeds === 2 ? [SCREEN_SEED, CONFIRM_SEED] : [SCREEN_SEED];
     const groundTrials = egir ? seeds.length + shared.length - 1 : seeds.length * shared.length;
-    if (groundBase && elapsed() + avgBattleMs * groundTrials + 30 < BUDGET_MS) {
+    if (groundBase && usedBudget() + avgBattleCost * groundTrials + 30 < BUDGET_MS) {
       const seen = new Set(shortlist.map(({ plan }) => bot.oracleSigForTraining(plan)));
       const alternatives = groundBases.map((base) => groundFacingAlternatives(bot, m, ps, input, base.plan, raid, focus)
         .map((plan) => ({ base, plan })));
@@ -735,7 +748,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
         .filter(Boolean);
       report.groundFacingScreened = 0;
       for (const { base, plan, swap } of proposed) {
-        if (elapsed() + avgBattleMs * groundTrials + 30 >= BUDGET_MS) break;
+        if (usedBudget() + avgBattleCost * groundTrials + 30 >= BUDGET_MS) break;
         const key = bot.oracleSigForTraining(plan);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -759,9 +772,9 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     }
     if (observeCasts || killCredit) {
       deadline += RELATION_REHEARSAL_MS;
-      report.budgetMs = deadline;
+      report[budgetKey] = deadline;
     }
-    if (refineRelations && elapsed() + 2 * avgBattleMs + 50 < deadline) {
+    if (refineRelations && usedBudget() + 2 * avgBattleCost + 50 < deadline) {
       const original = selected;
       const observations = relations.get(original.plan)?.get(screeningPressure + '/' + SCREEN_SEED);
       const proposals = relationAlternatives(bot, m, ps, input, original.plan, raid, focus, observations?.skillCasts);
@@ -774,14 +787,14 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       let best;
       let baselineTrials;
       for (const { formation, plan, grants, priority } of proposals) {
-        if (elapsed() + avgBattleMs + 35 >= deadline) break;
+        if (usedBudget() + avgBattleCost + 35 >= deadline) break;
         const first = comparison(plan, SCREEN_SEED, screeningPressure);
         if (!first) break;
         report.relationScreened++;
         if (!observations || compareRisk(first, observations.score) > 0) continue;
         baselineTrials ??= paired.map((seed) => comparison(original.plan, seed, screeningPressure));
         if (!baselineTrials.every(Boolean)) break;
-        if (elapsed() + avgBattleMs + 35 >= deadline) break;
+        if (usedBudget() + avgBattleCost + 35 >= deadline) break;
         const confirm = comparison(plan, CONFIRM_SEED, screeningPressure);
         if (!confirm || compareRisk(confirm, baselineTrials[1]) > 0) continue;
         const risk = averageScores([first, confirm]);
@@ -796,7 +809,7 @@ function choose(bot, m, ps, calibratedTiles, direct) {
         let pressureImproved = false;
         for (const band of shared) {
           if (band === screeningPressure) continue;
-          if (elapsed() + avgBattleMs + 35 >= deadline) break;
+          if (usedBudget() + avgBattleCost + 35 >= deadline) break;
           const old = comparison(original.plan, SCREEN_SEED, band);
           const next = comparison(plan, SCREEN_SEED, band);
           if (!old || !next) break;
@@ -856,8 +869,8 @@ function choose(bot, m, ps, calibratedTiles, direct) {
       }
       if (proposals.length) {
         // Reserve a bounded pass after the ordinary selection. Only evaluate gains on matched survival checks.
-        deadline = Math.max(deadline, elapsed() + (rebuildCannonContact ? 3200 : 1550));
-        report.budgetMs = deadline;
+        deadline = Math.max(deadline, usedBudget() + (rebuildCannonContact ? 3200 : 1550));
+        report[budgetKey] = deadline;
         report.focusGrowthCandidates = proposals.length;
         const byPlacement = new Map();
         const read = (plan, seed, band) => {
@@ -922,8 +935,8 @@ function choose(bot, m, ps, calibratedTiles, direct) {
         { focusedGrowth: true, controlEntries: observations?.controlEntries, joinGrants: true });
       report.sharedGrowthCandidates = proposals.length;
       if (proposals.length) {
-        deadline = Math.max(deadline, elapsed() + 2500);
-        report.budgetMs = deadline;
+        deadline = Math.max(deadline, usedBudget() + 2500);
+        report[budgetKey] = deadline;
         const read = (plan, waveSeed, band) => relations.get(plan)?.get(band + '/' + waveSeed)?.score
           ?? evaluate(plan, waveSeed, band);
         const waveSeeds = [SCREEN_SEED, CONFIRM_SEED, 29520, 29530];

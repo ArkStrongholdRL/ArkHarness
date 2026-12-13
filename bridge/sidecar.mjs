@@ -36,12 +36,19 @@ import { killChance } from './bounty.mjs';
 import { chooseNormalLayout } from './normal_layout.mjs';
 import { chooseLiveLeaderLayout, LIVE_BOSS10_BUDGET } from './leader_rule_layout.mjs';
 import { chooseNormalRuleLayout, hardSafeProjectedBoard, normalRuleBot, NORMAL_RULE_VERSION } from './normal_rule_layout.mjs';
+import { chooseFixedNormalLayout } from './fixed_roster_layout.mjs';
+import * as rules from './normal_rule_generator.mjs';
+import * as egirRules from './normal_rule_egir.mjs';
 import { applyLiveNormalEnemyScale, applyRegulation20EnemyScale } from './live_normal_enemy_scale.mjs';
 import { applyLiveBossHp } from './live_boss_hp.mjs';
 import { retreatPlans } from './retreat_layout.mjs';
 import { cannonBlastTiles, cannonCoverPlan } from './salt_cannon_layout.mjs';
 import { loadDynamicUpper } from './dynamic_upper.mjs';
-import { matchBondSets } from './screen.mjs';
+import { fromEngine, matchBondSets } from './screen.mjs';
+
+const soloLoadout = JSON.parse(readFileSync(new URL('./player_loadout_v3_1_1.json', import.meta.url)));
+const soloTiles = JSON.parse(readFileSync(new URL('./normal-calibrations.json', import.meta.url)));
+const solo20 = gd => gd.modeId === 'mode_single_20' && gd.raw.config.version?.id === 'act3autochess@V3_1_1';
 
 const NAT_ORDER = ['ursusShip', 'lethaniaShip'];
 const DIRECT_VERSION = 'act3autochess@V3_1_1';
@@ -105,7 +112,7 @@ export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
   const direct = await loadDirect(data, ruleBot);
   const enginePath = resolve(root);
   const dataPack = versionDataDir?.(data.config.version?.id) ?? null;
-  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, direct, enginePath, dataPack, board, waves, tables, computeBonds, pool, createRng, GameData, BLOCK_RADIUS_SQ, bodyKeys, normHitArea, simCols };
+  return { Match, VirtualScheduler, data, defineBotStrategy, bot, ruleBot, direct, enginePath, dataPack, board, waves, tables, computeBonds, pool, createRng, deriveSeed, GameData, BLOCK_RADIUS_SQ, bodyKeys, normHitArea, simCols };
 }
 
 function liveMode(E, id = 'mode_single_20') {
@@ -158,7 +165,7 @@ export function buildShadow(E, s, opts = {}) {
   m.round = M.round;
   m.stageId = M.stageId; m.stage = gd.stage(M.stageId);
   m.bossId = M.bossId ?? m.bossId; if (M.hiddenBossId) m.hiddenBossId = M.hiddenBossId;
-  const bossCalibration = applyLiveBossHp(gd, M.round, M.bossId);
+  const bossCalibration = applyLiveBossHp(gd, M.round);
   m.disabledBonds = matchBondSets(M, gd).drawnDisabledBonds ?? [];
   // the match's pool follows its bans (Match.js: bannedChessForBonds over the drawn + static bonds)
   m.bannedChess = E.pool.bannedChessForBonds(gd, m.disabledBonds, m.staticInactiveBonds || []);
@@ -181,6 +188,13 @@ export function buildShadow(E, s, opts = {}) {
   if (boss) { m.wave = null; m.bossWaves = [{ players: [ps.playerId], wave }]; } else { m.wave = wave; m.bossWaves = null; }
   // seat; 自选编队 first (setDiy makes ps.gd the seat's own data view): the account's picks, config (GOAL-live §6 item 2)
   if (S.diy && Object.keys(S.diy).length) ps.setDiy(S.diy, { allowBot: true });
+  if (solo20(gd)) {
+    const bot = ps.isBot;
+    ps.isBot = false;
+    try {
+      if (!ps.setLoadout(S.loadout ?? soloLoadout, S.ops ?? {})) throw new Error('Invalid solo 20 skill preset');
+    } finally { ps.isBot = bot; }
+  }
   ps.lp = S.lp ?? ps.lp; ps.funds = S.funds ?? 0; ps.bandId = S.bandId ?? ps.bandId;
   ps.shop.level = S.shop?.level ?? ps.shop.level;
   if (Array.isArray(S.shop?.slots)) ps.shop.slots = S.shop.slots.map((sl) => (sl ? { kind: sl.kind, id: sl.id, basePrice: sl.price, frozen: !!sl.frozen, sold: !!sl.sold } : null));
@@ -234,6 +248,7 @@ export function buildShadow(E, s, opts = {}) {
   }
   // count bonuses written by effects: the screen's member count above what the pieces themselves count
   ps.bondCountBonus = {};
+  if (opts.counters) ps.counters = { ...opts.counters };
   const own = E.computeBonds(ps.gd, ps);
   for (const b of S.bonds || []) { const d = (b.count || 0) - (own[b.bondId]?.count || 0); if (d > 0) ps.bondCountBonus[b.bondId] = d; }
   installPlan(m, S.policyPlan ?? (s.config?.dynamicUpperPolicy ? { P: null, S: [] } : null));
@@ -319,6 +334,39 @@ export function runOp(E, { m, ps, enemyCalibration, bossCalibration }, op, req =
       else delete m[method];
     }
     m.botRehearsal = budget;
+  }
+}
+
+// Search the projected end-of-prep roster. Every rehearsal starts with the same
+// inventory, counters and observed wave, even after the search changes ps.board.
+function fixedRoster(E, m, ps, tiles = soloTiles[m.stageId]) {
+  const started = performance.now();
+  const state = fromEngine(m, ps);
+  Object.assign(state.self, seatResult(ps), {
+    bounties: ps.bounties, commandMarks: ps.commandMarks, diy: ps.privateView().diy,
+    loadout: ps.loadout, ops: ps.ops, policyPlan: m.policyPlan,
+    botSelf: { round: m.round, focus: ps._upperPrimary ?? ps._botSelf?.plan?.bonds?.[0]?.id },
+  });
+  const counters = { ...ps.counters };
+  const fork = () => {
+    const shadow = buildShadow(E, state, { wave: m.wave, counters });
+    shadow.ps.prepsEnded = m.round - 1;
+    shadow.ps.standIns = [...(ps.standIns ?? [])];
+    shadow.ps._standInSet = new Set(shadow.ps.standIns);
+    return shadow;
+  };
+  const allowed = new Set(tiles.map(tile => tile.join(',')));
+  const calibrated = (soloTiles[m.stageId] ?? tiles).filter(tile => allowed.has(tile.join(',')));
+  const previous = process.env.ARK_PLACE_CAP;
+  process.env.ARK_PLACE_CAP = 'ps';
+  try {
+    const report = chooseFixedNormalLayout({ bot: E.ruleBot, m, ps, rules, egirRules, calibrated, fork,
+      policy: { NORMAL_RULE_VERSION, chooseNormalRuleLayout }, createRng: E.createRng, deriveSeed: E.deriveSeed });
+    report.fallbackAllowed ??= hardSafeProjectedBoard(E.ruleBot, m, ps, undefined, calibrated);
+    return { ...report, ms: Math.round(performance.now() - started) };
+  } finally {
+    if (previous === undefined) delete process.env.ARK_PLACE_CAP;
+    else process.env.ARK_PLACE_CAP = previous;
   }
 }
 
@@ -475,7 +523,9 @@ function runStepsForOp(E, m, ps, enemyCalibration, op, req, direct) {
       try {
         result.normalLayout = req.normalLayout.forceRightIds?.length
           ? chooseNormalLayout(bot, m, ps, req.normalLayout.forceRightIds, E.BLOCK_RADIUS_SQ, liveBoard)
-          : chooseNormalRuleLayout(E.ruleBot, m, ps, req.normalLayout.calibratedTiles, direct);
+          : !direct && solo20(m.gd) && typeof E.bot.oracleSigForTraining === 'function'
+            ? fixedRoster(E, m, ps, req.normalLayout.calibratedTiles)
+            : chooseNormalRuleLayout(E.ruleBot, m, ps, req.normalLayout.calibratedTiles, direct);
       } catch (error) {
         result.normalLayout = { source: 'sidecar', version: NORMAL_RULE_VERSION, reason: error.message,
           fallbackAllowed: !direct && hardSafeProjectedBoard(E.ruleBot, m, ps, undefined, req.normalLayout.calibratedTiles) };
