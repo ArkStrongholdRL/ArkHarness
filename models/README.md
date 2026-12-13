@@ -4,7 +4,7 @@
 
 | 模型 | 文件 | 说明 |
 | --- | --- | --- |
-| [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20，263 动作，待新版引擎联调 |
+| [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20，263 动作 |
 | [R4](r4/README.md) | `models/r4/upper-r4-42941376.pt` | 189 动作，本地配置和参考源码也放在 `r4/` |
 | [Strong v0.7.0](strong/README.md) | `models/strong/distill_run02_abyss_best.pt` | 使用上游候选生成与观测编码 |
 
@@ -20,7 +20,7 @@ MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本
 
 两者均使用 6185 维观测。引擎提供 263 个动作时，R4 在校验观测布局、词表和动作偏移后截取前 189 位。Lifted 保留完整掩码。切换盟约和阵容的动作由固定计划配置关闭。复奏为被动指挥官，189–262 应由引擎标记为不可用。
 
-Lifted 固定复奏，主盟约优先乌萨斯，其次莱塔尼亚，副盟约使用 `paired`。日志写入 `logs/live/lifted/`。使用 Harness 的常规布阵和首领布阵，BOSS10 预算为 16，尚未与训练侧 `ready.mjs` 做一致性验证。
+Lifted 固定复奏，主盟约优先乌萨斯，其次莱塔尼亚，副盟约使用 `paired`。日志写入 `logs/live/lifted/`。普通关使用 Harness 红蓝布阵，首领关使用 BOSS10（预算 16）或蓝门布阵。训练侧固定阵容模块还依赖 `ground_gate_recovery.mjs`，当前交付包未包含此文件。
 
 ## 权重校验
 

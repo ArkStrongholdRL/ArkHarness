@@ -1,7 +1,7 @@
 # 发布包示例。相对路径以解压后的项目目录为基准。
 paths:
   engine: ../ArkHarness-engine/sp-label
-  newsim_engine: ../ArkHarness-engine/newsim-r4-42941376
+  newsim_engine: ../ArkHarness-engine/newsim-lifted
   models: models
   catalog: ../ArkHarness-data/act3autochess-v3_1
   fallback_policy: ../ArkHarness-data/P7-model-final.pt
