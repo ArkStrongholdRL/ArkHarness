@@ -4,10 +4,10 @@
 | --- | --- |
 | 安装、启动或恢复对局 | [运行说明](../README.md#首次准备) · [默认配置](../config.yaml) |
 | 切换模型、核对权重位置 | [模型目录](../models/README.md) · [Strong v0.7.0](hyouv-fuzou/README.md) |
-| 接入模型或直播插件 | [能力声明](../README.md#模型适配器与插件) · [事件订阅](../harness/plugins/__init__.py) |
+| 接入模型或直播插件 | [能力声明](development/README.md#模型适配器与插件) · [事件订阅](../harness/plugins/__init__.py) |
 | 调整设备操作 | [MaaFW Pipeline](../resource/pipeline/) · [设备桥接](../harness/screen/) |
 | 排查实机识别和预演差异 | [单人规程 20 校准](live-calibration/README.md) · [离线测试](../test/) |
-| 查阅历史方案 | [sp-coop 教师 B 调研](archive/sp-coop/README.md) |
+| 离线回放和模板维护 | [开发与验证](development/README.md) |
 
 ## 文件放置
 
