@@ -1,13 +1,8 @@
 """Translate isolated event snapshots into OBS browser source updates."""
 from copy import deepcopy
 import logging
-import math
-from types import SimpleNamespace
-
-import numpy as np
 
 from ..catalog import NEWSIM_CATALOG, load
-from ..encode.encoder import Encoder
 
 LOG = logging.getLogger(__name__)
 LABELS = {"battle": "开战", "readyWaiting": "等待队友", "settlement": "结算"}
@@ -17,6 +12,7 @@ class Broadcast:
     def __init__(self, config, log_dir, newsim):
         from tools.obs_hud import Hud
 
+        self.outputs = frozenset()
         self.catalog = load(NEWSIM_CATALOG) if newsim else load()
         self.hud = Hud(room_id=config.danmaku_room, danmaku_control=config.danmaku_control,
                        danmaku_wait_seconds=config.danmaku_wait_seconds, log_dir=log_dir)
@@ -24,7 +20,9 @@ class Broadcast:
     def on_event(self, event):
         data = event.data()
         game, rnd = event.game, event.round
-        if event.kind == "match_result":
+        if event.kind == "capabilities":
+            self.outputs = frozenset(data["manifest"]["outputs"])
+        elif event.kind == "match_result":
             outcome = (data["result"] or {}).get("outcome")
             if outcome in ("completed", "interrupted"):
                 self.hud.record_result(outcome == "completed", game=game)
@@ -44,16 +42,8 @@ class Broadcast:
         state, meta = data["state"], data["telemetry"] or {}
         mode = state["config"].get("modeId")
         gd = self.catalog.for_mode(mode) if mode else self.catalog
-        view = SimpleNamespace(gd=gd, owned=Encoder.owned, dim=meta.get("dim"),
-                               vocab=SimpleNamespace(band_list=meta.get("bandList", [])),
-                               card_start=meta.get("cardStart"))
-        plan = SimpleNamespace(bond_ids=meta.get("bondIds", []))
-        obs = np.asarray(meta["obs"]) if "obs" in meta else None
-        capture = [np.asarray(x) for x in meta.get("capture", ())]
-        log_prob = meta.get("logProb")
-        probability = math.exp(log_prob) if log_prob is not None and math.isfinite(log_prob) and log_prob <= 0 else None
-        self.hud.decision(game, state, data["phase"], view, plan, obs, meta.get("mask"), capture,
-                          data["action"], probability=probability)
+        metrics = {k: v for k, v in meta.items() if k in self.outputs}
+        self.hud.decision(game, state, data["phase"], gd, metrics, data["action"])
 
     def close(self):
         self.hud.flush()
@@ -69,10 +59,10 @@ class CardVote:
     def choose(self, state, telemetry, original):
         try:
             if not self.hud.stopped.is_set():
-                mask = telemetry["mask"]
-                choice = self.hud.await_card_vote(state["match"]["round"], deepcopy(state), mask.copy(),
-                                                 deepcopy(telemetry["capture"]), original)
-                if choice != original and 0 <= choice < len(mask) and mask[choice]:
+                actions = tuple(telemetry["voteActions"])
+                choice = self.hud.await_card_vote(state["match"]["round"], deepcopy(state), actions,
+                                                 dict(telemetry.get("actionProbabilities", ())), original)
+                if choice != original and choice in actions:
                     return int(choice), "danmaku"
         except Exception:
             LOG.exception("Card vote unavailable")

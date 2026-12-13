@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import sys
 import time
 from dataclasses import replace
@@ -251,7 +252,9 @@ class StrongBackend(DecisionBackend):
                                              if it["uid"] == action["replaceUid"])
         legal = sorted({live_id(candidate, owned, kind) for candidate in frame["actions"]})
         if telemetry is not None:
-            telemetry.update(logProb=prediction.get("logProb"))
+            log_prob = prediction.get("logProb")
+            if log_prob is not None and math.isfinite(log_prob) and log_prob <= 0:
+                telemetry["selectedProbability"] = math.exp(log_prob)
         row = {"screen": kind, "round": st["match"]["round"], "decision": kind,
                    "action": self.action_name(a), "actionId": a, "strong": prediction, "state": st,
                    "legal": [self.action_name(i) for i in legal], "ctx": ctx.__dict__,

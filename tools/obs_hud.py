@@ -8,7 +8,6 @@ import base64
 from datetime import date
 import json
 import logging
-import math
 from pathlib import Path
 import random
 import re
@@ -18,9 +17,8 @@ from threading import Event, Lock, Thread
 import time
 import zlib
 
-import numpy as np
 
-from harness.encode.encoder import ACT, FC
+from harness.actions import ACT, owned
 
 LOG = logging.getLogger(__name__)
 PORT = 8765
@@ -61,11 +59,11 @@ def _at(rows, index):
     return (rows[index] or {}) if index < len(rows) else {}
 
 
-def describe(action, state, encoder):
+def describe(action, state, gd):
     if action in (200, 201, 202, 203, 204):
         return ("move", "equip", "destroy", "command", "commandChoice")[action - 200], (
             "调整站位", "使用装备", "销毁道具", "使用指令", "选择指令")[action - 200]
-    own, match, gd = state["self"], state["match"], encoder.gd
+    own, match = state["self"], state["match"]
     shop = own.get("shop") or {}
     if action < ACT["BUY"]:
         kind, label = (
@@ -84,7 +82,7 @@ def describe(action, state, encoder):
         return "buy", f"{'买入道具' if item else '买入'} {name}{fee}"
     if action < ACT["REWARD"]:
         index = action - ACT["SELL"]
-        piece = _at(encoder.owned(own), index)
+        piece = _at(owned(own), index)
         rec = gd.chess(piece.get("id")) or gd.item(piece.get("id")) or {}
         return "sell", f"卖出 {rec.get('name') or f'第 {index + 1} 格'}"
     if action < ACT["PERSONAL"]:
@@ -98,23 +96,7 @@ def describe(action, state, encoder):
         card = _at((source or {}).get("cards") or [], index)
         verb = "接取悬赏" if card.get("kind") == "bounty" else "选机变卡"
         return "card", f"{verb} {card.get('name') or f'第 {index + 1} 张'}"
-    rec = gd.band(_at(encoder.vocab.band_list, action - ACT["BAND"])) or {}
-    return "band", f"选择指挥官 {rec.get('name') or '候选'}"
-
-
-def ranked_actions(logits, mask, limit=3):
-    legal = np.flatnonzero(mask)
-    scores = logits[legal].astype(np.float64)
-    finite = np.isfinite(scores)
-    legal, scores = legal[finite], scores[finite]
-    if not legal.size:
-        return []
-    weights = np.exp(scores - scores.max())
-    probabilities = weights / weights.sum()
-    order = np.argsort(-probabilities, kind="stable")
-    if limit is not None:
-        order = order[:limit]
-    return [(int(legal[i]), float(probabilities[i])) for i in order]
+    return "other", "模型动作"
 
 
 def decision_tags(top, stats, hp):
@@ -391,22 +373,17 @@ class Hud:
             self.pending.append(self.vote.start_event())
             return self.vote
 
-    def await_card_vote(self, rnd, state, mask, capture, ai_action):
+    def await_card_vote(self, rnd, state, actions, probabilities, ai_action):
         own, match = state["self"], state["match"]
         source = match.get("sp") if ai_action >= ACT["CARD"] else own.get("personalChoice")
         base = ACT["CARD"] if ai_action >= ACT["CARD"] else ACT["PERSONAL"]
         options = [(base + i, card) for i, card in enumerate(((source or {}).get("cards") or [])[:3])
-                   if card and base + i < len(mask) and mask[base + i]]
+                   if card and base + i in actions]
         if len(options) < 2 or ai_action not in dict(options):
             return ai_action
         ai_idx = next(i for i, (action, _) in enumerate(options) if action == ai_action)
         cards = [card for _, card in options]
-        ai_prob = None
-        if capture:
-            for act_id, prob in ranked_actions(capture[0][0], mask):
-                if act_id == ai_action:
-                    ai_prob = prob
-                    break
+        ai_prob = probabilities.get(ai_action)
         opts = [{"label": c.get("name") or f"选项 {i + 1}",
                  "kind": "bounty" if c.get("kind") == "bounty" else "card"}
                 for i, c in enumerate(cards)]
@@ -425,7 +402,7 @@ class Hud:
             return ai_action
         dm_idx = int(max(range(len(session.counts)), key=lambda i: session.counts[i]))
         candidate = options[dm_idx][0]
-        if 0 <= candidate < len(mask) and mask[candidate]:
+        if candidate in actions:
             return int(candidate)
         return ai_action
 
@@ -463,40 +440,30 @@ class Hud:
             self.pending.append({"type": "phase_change", "gameIndex": game, "round": rnd,
                                  "phase": phase, "message": message, "stats": self._stats()})
 
-    @staticmethod
-    def _extract_win_prob(capture):
-        if not capture or len(capture) < 2:
-            return None
-        val = float(np.asarray(capture[1]).reshape(-1)[0])
-        if not math.isfinite(val):
-            return None
-        clamped = max(-10.0, min(10.0, val))
-        return 1.0 / (1.0 + math.exp(-clamped))
-
-    def decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, *, probability=None):
+    def decision(self, game, state, phase, gd, metrics, chosen):
         rnd, hp = state["match"]["round"], state["self"].get("lp")
         self._observe(game, rnd, hp)
-        win_prob = self._extract_win_prob(capture)
+        win_prob = metrics.get("winProbability")
         self._record_value(rnd, win_prob)
         self.last_phase = (game, rnd, phase)
-        self.pending.append((game, state, phase, encoder, plan, obs, mask, capture, chosen,
-                             self._stats(), time.time_ns() // 1_000_000, probability))
+        self.pending.append((game, state, phase, gd, metrics, chosen,
+                             self._stats(), time.time_ns() // 1_000_000))
 
-    def _bounty(self, state, phase, encoder, obs, chosen):
+    def _bounty(self, state, phase, gd, metrics, chosen):
         own, match = state["self"], state["match"]
         if phase == "card":
             cards = (match.get("sp") or {}).get("cards") or []
             offers = [(i, c) for i, c in enumerate(cards) if c and c.get("kind") == "bounty"]
             if offers:
                 i, card = next(((i, c) for i, c in offers if chosen == ACT["CARD"] + i), offers[0])
-                start = getattr(encoder, "card_start", None)
-                chance = float(obs[start + i * FC + 10]) if start is not None and obs is not None else None
+                chances = metrics.get("bountyChances", ())
+                chance = chances[i] if i < len(chances) else None
                 return {"active": True, "cardName": card.get("name") or "悬赏", "killChance": chance}
         active = own.get("bounties") or []
         if not active:
             return {"active": False}
         card = active[-1]["card"]
-        enemy = encoder.gd.enemy(card.get("enemyKey")) or {}
+        enemy = gd.enemy(card.get("enemyKey")) or {}
         chance = None
         if match.get("stageId") and own.get("nextEnemies"):
             from harness.sidecar import Sidecar
@@ -511,14 +478,15 @@ class Hud:
                 LOG.debug("HUD bounty estimate unavailable", exc_info=True)
         return {"active": True, "cardName": f"悬赏 · {enemy.get('name') or '目标'}", "killChance": chance}
 
-    def _decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, stats, ts, probability=None):
+    def _decision(self, game, state, phase, gd, metrics, chosen, stats, ts):
         own, match = state["self"], state["match"]
-        probs = ranked_actions(capture[0][0], mask, limit=None) if capture else []
+        probs = metrics.get("actionProbabilities", ())
+        probability = metrics.get("selectedProbability")
         top = []
         if not probs and probability is not None:
             probs = [(chosen, probability)]
         for action, probability in probs[:3]:
-            kind, label = describe(action, state, encoder)
+            kind, label = describe(action, state, gd)
             top.append({"actionId": action, "label": label, "kind": kind,
                         "prob": probability, "chosen": action == chosen})
         shop_probs = {"slots": {}, "chosen": None}
@@ -545,11 +513,8 @@ class Hud:
             "boss": sum(int(e.get("count") or 0) for e in enemies if e.get("boss")),
             "total": sum(int(e.get("count") or 0) for e in enemies),
         }
-        primary = None
-        plan_obs = obs[encoder.dim:] if obs is not None else ()
-        if len(plan_obs) and plan_obs[0] and plan.bond_ids:
-            primary = plan.bond_ids[int(plan_obs[1:1 + len(plan.bond_ids)].argmax())]
-        bond = (encoder.gd.bond(primary) or {}).get("name")
+        primary = metrics.get("primaryBond")
+        bond = (gd.bond(primary) or {}).get("name")
         layers = next((x.get("layers") for x in own.get("bonds") or [] if x.get("bondId") == primary), None)
         hp = own.get("lp")
         if phase == "card" and not self.danmaku_control:
@@ -569,9 +534,9 @@ class Hud:
             {
                 "row": piece.get("row"),
                 "col": piece.get("col"),
-                "name": (encoder.gd.chess(piece.get("id")) or {}).get("name") or "",
-                "golden": bool(encoder.gd.is_golden(piece.get("id"))),
-                "tier": encoder.gd.tier_of(piece.get("id")),
+                "name": (gd.chess(piece.get("id")) or {}).get("name") or "",
+                "golden": bool(gd.is_golden(piece.get("id"))),
+                "tier": gd.tier_of(piece.get("id")),
             }
             for piece in (own.get("board") or [])
             if piece and piece.get("row") is not None and piece.get("col") is not None
@@ -586,7 +551,7 @@ class Hud:
             layers = int(entry.get("layers") or 0)
             if count <= 0 and tier <= 0 and layers <= 0:
                 continue
-            rec = encoder.gd.bond(bid) or {}
+            rec = gd.bond(bid) or {}
             bonds.append({
                 "id": bid,
                 "name": rec.get("name") or bid,
@@ -602,12 +567,12 @@ class Hud:
                      "gold": own.get("funds"), "shopLevel": (own.get("shop") or {}).get("level"),
                      "bossRevealed": bool(match.get("bossId")), "winProb": win_prob},
             "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": layers},
-            "bounty": self._bounty(state, phase, encoder, obs, chosen),
+            "bounty": self._bounty(state, phase, gd, metrics, chosen),
             "board": board,
             "bonds": bonds[:6],
             "shopProbs": shop_probs,
             "threats": threats,
-            "topK": top, "selectedLabel": describe(chosen, state, encoder)[1], "stats": stats,
+            "topK": top, "selectedLabel": describe(chosen, state, gd)[1], "stats": stats,
             "tags": decision_tags(top, stats, hp),
         }
 

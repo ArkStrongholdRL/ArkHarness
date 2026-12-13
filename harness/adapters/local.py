@@ -1,4 +1,5 @@
 """PPO and R4 training features, action space and decoding."""
+import math
 import hashlib
 import time
 
@@ -14,6 +15,19 @@ from ..encode.ppo20_encoder import PPO20Encoder
 from ..execution import mask_unverified_prep_actions
 from ..ledger import Retry, Stop
 from ..policy import Policy
+
+
+def ranked_actions(logits, mask):
+    legal = np.flatnonzero(mask)
+    scores = logits[legal].astype(np.float64)
+    finite = np.isfinite(scores)
+    legal, scores = legal[finite], scores[finite]
+    if not legal.size:
+        return []
+    weights = np.exp(scores - scores.max())
+    probabilities = weights / weights.sum()
+    order = np.argsort(-probabilities, kind="stable")
+    return [(int(legal[i]), float(probabilities[i])) for i in order]
 
 
 class LocalPolicyBackend(DecisionBackend):
@@ -143,6 +157,30 @@ class LocalPolicyBackend(DecisionBackend):
         if self.dynamic_upper and state.policy_plan is None:
             self.encode(st, ctx, preview=preview, sc=sc, state=state, acting=acting, save=save)
 
+    def report(self, telemetry, st, obs, mask, capture, vote):
+        if capture:
+            telemetry["actionProbabilities"] = ranked_actions(capture[0][0], mask)
+        if len(capture) > 1:
+            value = float(np.asarray(capture[1]).reshape(-1)[0])
+            if math.isfinite(value):
+                telemetry["winProbability"] = 1 / (1 + math.exp(-max(-10, min(10, value))))
+        if vote:
+            telemetry["voteActions"] = np.flatnonzero(mask).tolist()
+        plan = obs[self.enc.dim:]
+        if self.dynamic_upper:
+            primary = (st["self"].get("policyPlan") or {}).get("P")
+            if primary:
+                telemetry["primaryBond"] = primary
+        elif len(plan) and plan[0] and self.plan.bond_ids:
+            index = plan[1:1 + len(self.plan.bond_ids)].argmax()
+            telemetry["primaryBond"] = self.plan.bond_ids[index]
+        cards = (st["match"].get("sp") or {}).get("cards") or []
+        if cards and "cards" in self.enc.blocks:
+            start = self.enc.blocks["cards"][0]
+            telemetry["bountyChances"] = [
+                float(obs[start + i * FC + 10]) if card and card.get("kind") == "bounty" else None
+                for i, card in enumerate(cards)]
+
     def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, acting: bool, save,
                telemetry=None, overrides: bool = False, preferred_fn=None,
                only: slice | None = None, selected_uid: str | None = None):
@@ -190,10 +228,8 @@ class LocalPolicyBackend(DecisionBackend):
         else:
             a = int(self.policy.act(obs[None], mask[None], capture=capture)[0])
         if telemetry is not None:
-            telemetry.update(mask=mask, capture=capture, obs=obs, dim=self.enc.dim,
-                             cardStart=self.enc.blocks.get("cards", (None,))[0],
-                             bondIds=self.plan.bond_ids, bandList=self.enc.vocab.band_list,
-                             allowChoice=kind == "card" and only is None and preferred is None)
+            self.report(telemetry, st, obs, mask, capture,
+                        vote=kind == "card" and only is None and preferred is None)
         legal = [self.action_name(i) for i in np.nonzero(mask)[0]]
         row = {
             "screen": kind,

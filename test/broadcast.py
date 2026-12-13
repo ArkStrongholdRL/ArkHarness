@@ -56,8 +56,7 @@ def fake_live():
     live.events, live.choice_source = Events(), None
     live.state, live.mode, live.sc, live.a = GameState(game=5, round=3), "auto", None, SimpleNamespace()
     live._ctx = lambda kind: SimpleNamespace(kind=kind)
-    backend = live.backend = LocalPolicyBackend.__new__(LocalPolicyBackend)
-    backend.beta = backend.dynamic_upper = False
+    backend = live.backend = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test"}))
     backend.enc = SimpleNamespace(dim=3, blocks={}, vocab=SimpleNamespace(band_list=[]))
     backend.plan = SimpleNamespace(bond_ids=[])
     mask = np.zeros(ACT["BAND"], np.uint8)
@@ -81,7 +80,8 @@ def decision():
     with patch("tools.obs_hud.Thread.start"):
         plugin = Broadcast(SimpleNamespace(danmaku_room=None, danmaku_control=False, danmaku_wait_seconds=1), None, True)
     hud = plugin.hud
-    live.events.subscribe(plugin, "decision", "match_result")
+    live.events.subscribe(plugin, "capabilities", "decision", "match_result")
+    live.publish("capabilities", manifest=live.backend.capabilities.describe())
     broken = Mock()
     broken.on_event.side_effect = RuntimeError("disconnect")
     live.events.subscribe(broken, "decision")
@@ -92,6 +92,7 @@ def decision():
             live.publish("match_result", result={"outcome": "completed"})
         live.events.close()
         check(report.call_count == 1, "subscriber exception isolation")
+    check("winProbability" in plugin.outputs, "missing adapter manifest")
     check(hud.wins == 1 and hud.losses == 0, "duplicate result")
     item = next(e for e in hud.pending if isinstance(e, tuple))
     snapshot = hud._decision(*item)

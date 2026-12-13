@@ -21,7 +21,7 @@ def attach(events, log_dir, newsim):
     try:
         from .broadcast import Broadcast, CardVote
         plugin = Broadcast(config, log_dir, newsim)
-        events.subscribe(plugin, "decision", "phase", "receipt", "match_result")
+        events.subscribe(plugin, "capabilities", "decision", "phase", "receipt", "match_result")
         if config.danmaku_control:
             return CardVote(plugin.hud)
     except Exception:

@@ -466,15 +466,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.command["name"] == "end":
             self.model_state = view
         row["commandId"] = command_id
-        if self.choice_source and telemetry.get("allowChoice") and self.acting():
+        caps = self.backend.capabilities
+        if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions") and self.acting():
             original = action
             action, source = self.choice_source.choose(st, telemetry, original)
             self.command = self.backend.card_command(action)
             row.update(proposedActionId=original, actionId=action, action=self.backend.action_name(action),
                        decisionSource=source)
         row["command"] = self.command
+        public = {key: value for key, value in (telemetry or {}).items() if key in caps.outputs}
         self.events.emit("decision", self.state.game, rnd, command_id, phase=kind, state=st,
-                         action=action, command=self.command, telemetry=telemetry)
+                         action=action, command=self.command, telemetry=public)
         return action, row
 
     # ---------- match start ----------
