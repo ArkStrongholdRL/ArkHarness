@@ -6,7 +6,7 @@
     "recognition":"Custom","custom_recognition":"ArkNavigation","custom_recognition_param":"next"
   },
   "Live.Step": {
-    "pre_delay":0,"post_delay":0,"next":["Merge.Resume","End.ResumeItem","End.ResumeShop","End.ResumePlan","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueFrozen","Live.Snapshot"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Merge.Resume","End.ResumeItem","End.ResumeShop","End.ResumePlan","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueFrozen","Live.Snapshot"],"timeout":300
   },
   "Live.Restart": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"restart","acting":true},
@@ -197,6 +197,11 @@
   "Live.NoStart": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Cannot start in observe mode"],
     "pre_delay":0,"post_delay":0
+  },
+  "Draft.StartMultiPhase": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Draft.Next","multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Draft.MultiPhase"],
+    "pre_delay":0,"post_delay":0,"next":["Draft.Preparation","Live.Snapshot"],"timeout":300
   },
   "Draft.StartPhase": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Draft.Next"},

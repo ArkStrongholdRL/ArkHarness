@@ -3,6 +3,10 @@
     "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
     "timeout": 7000, "rate_limit": 250, "post_delay": 0
   },
+  "Draft.MultiPhase": {
+    "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
+    "timeout": 60000, "rate_limit": 300, "post_delay": 0
+  },
   "Draft.ReadyEntry": {
     "recognition": "TemplateMatch", "template": "preparation/draft-ready.png",
     "roi": [1116, 92, 150, 46], "threshold": 0.88, "post_delay": 0
@@ -68,7 +72,7 @@
   },
   "Bounty.MultiClick": {
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 100, "max_hit": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 400, "max_hit": 1,
     "next": ["Bounty.SendConfirm"], "timeout": 300
   },
   "Bounty.MultiConfirm": {

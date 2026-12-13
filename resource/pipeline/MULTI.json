@@ -87,7 +87,11 @@
     "any_of": ["Lifecycle.MultiEntrance", "Lifecycle.PrivateRoom", "Result.EndPanel", "Recovery.Notice"]
   },
   "Multi.StrategyTurn": {
-    "recognition": "And", "all_of": ["Lifecycle.Strategy", "Multi.ChooseStrategy"]
+    "recognition": "And", "all_of": ["Lifecycle.Strategy", "Multi.ChooseStrategy", "Multi.StrategyGridVisible"]
+  },
+  "Multi.StrategyGridVisible": {
+    "recognition": "ColorMatch", "roi": [1218, 96, 3, 605], "method": 40,
+    "lower": [0, 0, 135], "upper": [180, 60, 255], "count": 105
   },
   "Multi.ChooseStrategy": {
     "recognition": "OCR", "roi": [927, 14, 175, 48], "expected": "^请选择策略$"
