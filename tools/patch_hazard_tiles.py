@@ -1,5 +1,5 @@
 """Remove the tiles a map device (盐坨子炮) shells from a stage's deployTiles, per variant (the cannon fires at a fixed point:
-pos + dirVec * distance, 3x3 splash, saltCannon.js). usage: patch_hazard_tiles.py <engine dir> [--dry]  (backs up stages.json once)."""
+pos + dirVec * distance, 3x3 splash, saltCannon.js). usage: python tools/patch_hazard_tiles.py <engine dir> [--dry]  (backs up stages.json once)."""
 import json, os, shutil, sys
 eng = sys.argv[1]; dry = '--dry' in sys.argv
 f = os.path.join(eng, 'data/versions/act3autochess-v3_1/stages.json')
