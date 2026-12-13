@@ -3,6 +3,7 @@
 | 要做的事 | 入口 |
 | --- | --- |
 | 安装、启动或恢复对局 | [运行说明](../README.md#首次准备) · [默认配置](../config.yaml) |
+| 构建 Windows ZIP、创建发布草稿 | [打包与发布](release/README.md) |
 | 切换模型、核对权重位置 | [模型目录](../models/README.md) · [Strong v0.7.0](hyouv-fuzou/README.md) |
 | 接入模型或直播插件 | [能力声明](development/README.md#模型适配器与插件) · [事件订阅](../harness/plugins/__init__.py) |
 | 调整设备操作 | [MaaFW Pipeline](../resource/pipeline/) · [设备桥接](../harness/screen/) |
