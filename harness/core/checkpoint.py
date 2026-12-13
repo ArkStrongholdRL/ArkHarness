@@ -27,6 +27,7 @@ class GameState:
     clock_round: int | None = None
     prep_expires_at: float | None = None
     actions: int = 0
+    move_history: list[dict] = field(default_factory=list)
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     start_uids: list = field(default_factory=list)

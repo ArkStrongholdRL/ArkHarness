@@ -20,7 +20,7 @@ class Port:
 
     def check(self, command, expected):
         self.calls = []
-        facts = dict(command=command["name"], acting=True, previous=None, confirm=False)
+        facts = dict(command=command["name"], acting=True, previous=None, confirm=False, moveVisits=0)
         terminal = dispatch(self, "Prep.Decide", facts)
         target = {"buy": "Prep.ShopNext", "level": "Prep.ShopNext", "freeze": "Prep.FrozenNext",
                   "move": "Prep.BoardNext", "sell": "Live.Yield", "equip": "Live.Yield", "ready": "Live.Yield"}

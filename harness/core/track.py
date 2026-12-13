@@ -582,6 +582,14 @@ class Track:
                 return {"area": "board", "key": k, "piece": p}
         return None
 
+    def move_position(self):
+        """Stable ledger position independent of board insertion order."""
+        def slots(row):
+            return [[p.uid, p.count] if p else None for p in row]
+
+        return {"hand": slots(self.hand), "temp": slots(self.temp),
+                "board": {tile: [p.uid, p.dir] for tile, p in self.board.items()}}
+
     def deployed_chess_count(self) -> int:
         return sum(piece.kind == "chess" for piece in self.board.values())
 

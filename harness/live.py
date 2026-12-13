@@ -573,7 +573,26 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.state.check_prep_time("decide")
         self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
-        self.facts.update(command=self.command["name"])
+        history = self.state.move_history
+        name = self.command["name"]
+        if history and history[-1]["round"] != self.state.round:
+            history.clear()
+        if name in ("move", "g.move"):
+            self._move_request = {"round": self.state.round, "position": self.track.move_position(),
+                                  "uid": self.command["uid"], "to": self.command["to"],
+                                  "dir": self.command.get("dir")}
+            visits = history.count(self._move_request)
+        else:
+            history.clear()
+            visits = 0
+        self.facts.update(command=name, moveVisits=visits)
+
+    def io_move_cycle(self):
+        self.command = {"name": "ready"}
+        self.row.update(decision="move cycle", proposedCommand=self.row["command"],
+                        proposedAction=self.row.get("action"), command=self.command, action="ready")
+        self.row["proposedActionId"] = self.row.pop("actionId", None)
+        self.facts.update(command="ready")
 
     def io_target(self):
         uid = self.command["itemUid"]
@@ -625,6 +644,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                                          board_open=not self._shop_open, on_placement=self.log_placement)
             self._shop_open = False
             self.state.tracked_deploy_count_round = self.state.round
+            self.state.move_history.append(self._move_request)
+            del self.state.move_history[:-12]
         self._receipt(receipt)
 
     def io_end(self):
