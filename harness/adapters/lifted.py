@@ -48,11 +48,6 @@ class LiftedBackend(LocalPolicyBackend):
         return {**super().probe_info(), "backend": "lifted", "commander": BAND,
                 "routes": list(ROUTES), "secondary": "paired"}
 
-    def configure(self, gd):
-        if gd.mode_id != "mode_single_20":
-            raise Stop("Lifted supports solo regulation 20 only")
-        super().configure(gd)
-
     def opening_bond_choice(self, state, highlighted, rules):
         match = state["match"]
         groups = match["bondChoice"]["groups"]

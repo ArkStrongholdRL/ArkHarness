@@ -74,13 +74,13 @@ export async function loadDynamicUpper(enginePath) {
     const initialized = rosterKnown && ctx.planReady && plans.primaryPlanReady(m, own.bandId);
     const tracked = state.self.policyPlan?.P;
     let primary = null;
-    if (initialized && lifted) {
+    if (initialized && lifted && m.gd.isSolo) {
       primary = options.order.find(id => candidates.some(c => c.id === id && c.playable));
     } else if (initialized) {
       primary = plans.availablePrimaryBonds(m, ps.gd, [tracked]).has(tracked)
         ? tracked : plans.openPrimary(candidates, options);
     }
-    if (lifted && (!primary || own.bandId !== 'band_bonus')) {
+    if (lifted && m.gd.isSolo && (!primary || own.bandId !== 'band_bonus')) {
       throw new Error('Lifted requires Fuzou and a playable Ursus or Leithanien plan');
     }
     const policyPlan = initialized ? plans.currentPlan(m, ps, primary, owned, options.secondary) : null;
@@ -105,7 +105,7 @@ export async function loadDynamicUpper(enginePath) {
       ps.privateView = privateView;
     }
     if (policyPlan) env._planObs(own.bonds, policyPlan, obs, spec.blocks.plan.offset);
-    if (lifted) {
+    if (lifted && m.gd.isSolo) {
       const offset = spec.blocks.plan.offset;
       const primaryIndex = spec.bonds.indexOf(primary);
       if (obs[spec.blocks.global.offset + 26] !== 4 || primaryIndex < 0

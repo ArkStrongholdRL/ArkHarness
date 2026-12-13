@@ -4,7 +4,7 @@
 
 | 模型 | 文件 | 说明 |
 | --- | --- | --- |
-| [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20，263 动作 |
+| [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20 和联合模拟，263 动作 |
 | [R4](r4/README.md) | `models/r4/upper-r4-42941376.pt` | 189 动作，本地配置和参考源码也放在 `r4/` |
 | [Strong v0.7.0](strong/README.md) | `models/strong/distill_run02_abyss_best.pt` | 使用上游候选生成与观测编码 |
 

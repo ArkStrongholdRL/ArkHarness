@@ -320,8 +320,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 result["calibration"] = self.board_calibration(stage)["stageId"]
             except Stop as error:
                 result["calibrationError"] = str(error)
-            result["modeSupported"] = (result["mode"] == "mode_single_20" if self.backend.capabilities.regulation == (20, 20)
-                                       else result["mode"] in LIVE_MODES)
+            result["modeSupported"] = result["mode"] in MULTI_MODES or (
+                result["mode"] == "mode_single_20" if self.backend.capabilities.regulation == (20, 20)
+                else result["mode"] in LIVE_MODES)
         return result
 
     # ---------- state assembly ----------
