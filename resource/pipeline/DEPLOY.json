@@ -28,7 +28,7 @@
     "next": ["Board.DragSourceOpenShop"]
   },
   "Board.DragSourceFirstTier": {
-    "recognition": "TemplateMatch", "threshold": 0.85
+    "recognition": "TemplateMatch", "threshold": 0.82
   },
   "Board.DragSourceFirstFacing": {
     "recognition": "ColorMatch", "method": 40, "roi": [0, 0, 1, 1],
@@ -39,7 +39,7 @@
     "next": ["Board.DragSourceOpenShop"]
   },
   "Board.DragSourceSecondTier": {
-    "recognition": "TemplateMatch", "threshold": 0.85
+    "recognition": "TemplateMatch", "threshold": 0.82
   },
   "Board.DragSourceSecondFacing": {
     "recognition": "ColorMatch", "method": 40, "roi": [0, 0, 1, 1],
@@ -131,6 +131,7 @@
   },
   "Board.CarriedName": {
     "recognition": "OCR",
+    "replace": [["^\\s*[wｗＷ]\\s*$", "W"]],
     "roi": [12, 178, 228, 41]
   },
   "Board.OperatorLevel": {

@@ -227,7 +227,8 @@
   },
   "Screen.RefreshPrice": {
     "recognition": "OCR",
-    "roi": [1181, 419, 28, 25],
+    "color_filter": "OCR.RefreshPrice",
+    "roi": [1184, 422, 22, 21],
     "only_rec": true,
     "expected": "^[0-9]+$",
     "model": "digits"

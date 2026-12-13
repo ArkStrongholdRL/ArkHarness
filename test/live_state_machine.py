@@ -36,7 +36,7 @@ class Trace:
 def opening(tasker):
     trace = Trace(tasker)
     finish = "solo_roster opening_finish"
-    squad = "Entry.LiveSquad Entry.LivePreparation " + finish
+    squad = "squad Entry.LivePreparation " + finish
     choose = "solo_commander " + squad
     for screen, entry in [("entrance", "Entry.EnterBriefing"), ("unknown", "Entry.LaunchSoloBriefing")]:
         trace.check("Live.Begin", f"begin {entry} read_briefing encode_opening Briefing.Confirm " + choose,

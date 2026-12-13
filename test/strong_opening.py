@@ -6,6 +6,7 @@ from unittest.mock import patch
 from harness.catalog import NEWSIM_CATALOG, load
 from harness.core.checkpoint import GameState
 from harness.config import settings
+from harness.decision import resolve_policy
 from harness.live import Live
 from harness.strong import WEIGHT, StrongBackend, StrongPolicy, opening_view
 
@@ -20,7 +21,8 @@ def main():
     if tuple(shop[key] for key in fields) != (1, 6, 5, 1, 0):
         raise ValueError(shop)
 
-    policy = StrongPolicy(settings("paths").models / WEIGHT)
+    models = settings("paths").models
+    policy = StrongPolicy(resolve_policy(models / WEIGHT, models))
     live = Live.__new__(Live)
     live.a = SimpleNamespace(seed=0)
     live.rules = live.rng = None
@@ -30,6 +32,7 @@ def main():
     live.reader = SimpleNamespace()
     live.state = GameState()
     live.facts = {}
+    live.primary_poll = None
     live.game_checkpoints = lambda: []
     live.save = lambda: None
 

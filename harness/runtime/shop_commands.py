@@ -124,6 +124,7 @@ class ShopCommands:
                                  and self.track._item_fusion_partner(sl["id"]) is None)
         merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
                  and self.track._completes_chess_merge(sl["id"]))
+        self.facts["purchaseMerge"] = merge
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd, merge=merge)
         if not self.apply_confirmed_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):

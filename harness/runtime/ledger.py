@@ -401,6 +401,7 @@ class LiveLedgerMixin:
             self.track.replenish_summons()
         scan_ms = 0
         rack_slots = None
+        self.facts["holdingsApplied"] = True
         if plan:
             if "temp" in plan and self.state.dirty_rack_slot is not None:
                 rack_slots = [self.state.dirty_rack_slot]
@@ -419,8 +420,15 @@ class LiveLedgerMixin:
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
                 raise Retry("preparation round or funds changed during holdings refresh")
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"])
-            if rec["issues"]:
-                self.log({"screen": "preparation", "round": rnd, "decision": "calibration", "result": rec})
+            self.facts["holdingsApplied"] = rec["applied"]
+            if not rec["applied"]:
+                # Reconciliation is atomic. Even a scheduled read must remain pending
+                # if its observations were not committed to the ledger.
+                self.state.dirty_areas = sorted(set(self.state.dirty_areas).union(plan))
+                self.save()
+                self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
+                          "result": {**rec, "reads": plan, "hand": scan["hand"]}})
+                return {"applied": False, "scanMs": scan["totalMs"], "reads": plan}
             if "board" in plan:
                 self.state.layout_step = None
             scan_ms += scan["totalMs"]

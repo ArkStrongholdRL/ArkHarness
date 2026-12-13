@@ -51,7 +51,7 @@
   },
   "Prep.MimicRead": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_read"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.MimicApply"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.MimicApply"],"timeout":300
   },
   "Prep.MimicApply": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_gain"],
@@ -85,7 +85,7 @@
   "Reward.Submit": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":true,"equipmentReward":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_submit","recruitment reward",false],
-    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":650,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.Merge": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"merges":true},
@@ -130,7 +130,7 @@
   "Prep.Holdings": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["holdings"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Preview","Prep.Plan"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.Preview","Prep.Plan"],"timeout":300
   },
   "Prep.Preview": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previewed":false},
@@ -144,7 +144,20 @@
   "Prep.Dirty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"dirty":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Reopen","Prep.Decide"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.Reopen","Prep.Decide"],"timeout":300
+  },
+  "Prep.Unresolved": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"holdingsApplied":false},
+    "pre_delay":0,"post_delay":0,"next":["Prep.UnresolvedMulti","Prep.UnresolvedSolo"],"timeout":300
+  },
+  "Prep.UnresolvedMulti": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Prep.UnresolvedSolo": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Holdings unresolved, checkpoint retained for --resume"],
+    "pre_delay":0,"post_delay":0
   },
   "Prep.Reopen": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"expanded":false},
@@ -271,7 +284,11 @@
   "Prep.Buy": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["buy","g.buy"],"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["buy"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.MergeAnimation","Prep.ShopNext"],"timeout":300
+  },
+  "Prep.MergeAnimation": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"purchaseMerge":true},
+    "pre_delay":0,"post_delay":650,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.Level": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["level","g.levelUp"],"acting":true},
@@ -312,7 +329,7 @@
   },
   "Prep.CarryInterval": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact",
-    "custom_recognition_param":{"multi":true,"roundGap":true,"deployKnown":true,"deployDelta":false,"dirty":false,"bandKnown":true},
+    "custom_recognition_param":{"multi":true,"roundGap":true,"deployKnown":true,"deployDelta":false,"boardDirty":false,"bandKnown":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["interval_plan"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Holdings"],"timeout":300
   },

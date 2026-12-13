@@ -141,7 +141,25 @@ class LiveRewardMixin:
         pending = self.state.pending_mimic_recruit
         read = read_hand(self.tasker, self.reader, [pending["handSlot"]], skip_bare=True)
         piece = read["slots"][0]
-        pending["id"] = piece.get("id")
+        # A random mimic grant is an initial operator of the carrier's tier.
+        # Name OCR may identify the operator without resolving normal vs golden.
+        candidates = {cid for cid in piece.get("candidateIds", ())
+                      if self.gd.chess(cid) and not self.gd.is_golden(cid)
+                      and self.gd.tier_of(cid) == pending["tier"]}
+        cid = piece.get("id")
+        if cid is None and len(candidates) == 1:
+            cid = next(iter(candidates))
+        self.facts["holdingsApplied"] = bool(
+            piece.get("status") == "occupied" and piece["screenSlot"] == pending["handSlot"]
+            and cid and self.gd.chess(cid) and not self.gd.is_golden(cid)
+            and self.gd.tier_of(cid) == pending["tier"]
+            and self.track._handslot("chess") == pending["handSlot"])
+        if self.facts["holdingsApplied"]:
+            pending["id"] = cid
+        else:
+            self.log({"screen": "preparation", "round": self.state.round,
+                      "decision": "unresolved mimic recruit", "result": {"pending": pending, "slot": piece}})
+            self.save()
 
     def io_mimic_gain(self):
         pending = self.state.pending_mimic_recruit

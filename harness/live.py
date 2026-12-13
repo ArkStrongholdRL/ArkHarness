@@ -554,6 +554,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_holdings(self):
         board = self.board_calibration(self.observed["match"]["stageId"])
         self._holdings = self.refresh_holdings(self.observed, board, shop_view=self._collapsed, read_plan=self._read_plan)
+        if not self.facts["holdingsApplied"]:
+            return
         self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
         self.state.start_uids = sorted(self._uids())
         self._preview_ms = 0

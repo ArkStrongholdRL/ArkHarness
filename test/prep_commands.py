@@ -18,9 +18,10 @@ class Port:
             return lambda *args: self.calls.append(name[3:])
         raise AttributeError(name)
 
-    def check(self, command, expected):
+    def check(self, command, expected, *, purchase_merge=False):
         self.calls = []
-        facts = dict(command=command["name"], acting=True, previous=None, confirm=False, moveVisits=0)
+        facts = dict(command=command["name"], acting=True, previous=None, confirm=False, moveVisits=0,
+                     purchaseMerge=purchase_merge)
         terminal = dispatch(self, "Prep.Decide", facts)
         target = {"buy": "Prep.ShopNext", "level": "Prep.ShopNext", "freeze": "Prep.FrozenNext",
                   "move": "Prep.BoardNext", "sell": "Live.Yield", "equip": "Live.Yield", "ready": "Live.Yield"}
@@ -48,6 +49,8 @@ def main():
         if command != expected or raw["t"] != verb:
             raise ValueError(command)
         port.check(command, "decide " + method)
+        if verb == "g.buy":
+            port.check(command, "decide buy", purchase_merge=True)
     if base.prep_command(ACT["SELL"], {}, state) != dict(name="sell", uid=21):
         raise ValueError("Sale UID translation")
     if base.prep_command(0, {}, state)["name"] != "end":
