@@ -52,6 +52,9 @@ class HandRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"status": "occupied", **(token or chess_identity(self.reader, frame))})
         if details:
             return None
+        if kind == "empty":
+            return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
+                                            "baseId": None, "candidateIds": []})
         hud = {
             "round": screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)"),
             "funds": screen_integer(frame, "Screen.Funds"),
@@ -66,11 +69,6 @@ class HandRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"hud": hud, "row": empty_slot_row(self.bare_slot)})
         if kind == "pick":
             return self.AnalyzeResult((*self.center, 1, 1), hud)
-        if completed_data(argv.task_detail.nodes, "Hand.Pick") != hud:
-            return None
-        if kind == "empty":
-            return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
-                                            "baseId": None, "candidateIds": []})
         return None
 
 

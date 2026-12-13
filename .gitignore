@@ -14,6 +14,7 @@ samples/
 !resource/image/ready-checkbox.png
 !resource/image/prep-slots/*.png
 !resource/image/shop-card-tier-[1-6].png
+!resource/image/board-operator-tier-[1-6].png
 !resource/image/shop-level-[1-6]-*.png
 !resource/image/video-shop-empty-slot.png
 !resource/image/video-shop-level-[1-4].png

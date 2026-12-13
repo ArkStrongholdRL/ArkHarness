@@ -1,8 +1,7 @@
 {
   "ArkInspectMatchInfo": {
     "next": ["ArkOpenMatchInfo"],
-    "timeout": 6000,
-    "on_error": ["ArkUnexpectedScreen"]
+    "timeout": 1500
   },
   "ArkOpenMatchInfo": {
     "recognition": "And",
@@ -10,18 +9,14 @@
     "action": "Click", "pre_delay": 0, "post_delay": 200,
     "max_hit": 1,
     "next": ["ArkCloseMatchInfo"],
-    "timeout": 6000,
-    "on_error": ["ArkPanelNotFound"]
+    "timeout": 1500
   },
   "ArkCloseMatchInfo": {
     "recognition": "And",
     "all_of": ["ArkMatchInfoTitle", "ArkMatchInfoCross"],
     "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 200,
-    "max_hit": 1,
-    "next": ["ArkReturnedRest"],
-    "timeout": 6000,
-    "on_error": ["ArkRestNotRecovered"]
+    "action": "Click", "pre_delay": 0, "post_delay": 250,
+    "max_hit": 1
   },
   "ArkMatchInfoTitle": {
     "recognition": "OCR",

@@ -32,18 +32,18 @@ ENTRIES = {
     "enter-layout": ("Entry.EnterLayout", "ArkReturnedRest"),
     "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
     "close-panel": ("ArkClosePanel", "ArkReturnedRest"),
-    "inspect-info": ("ArkInspectMatchInfo", "ArkReturnedRest"),
+    "inspect-info": ("ArkInspectMatchInfo", "ArkCloseMatchInfo"),
     "inspect-enemies": ("ArkInspectEnemies", "ArkCloseEnemyPreview"),
-    "inspect-bond": ("ArkInspectBond", "ArkReturnedRest"),
+    "inspect-bond": ("ArkInspectBond", "ArkCloseBondDetail"),
     "start-battle": ("ArkStartBattle", "ArkReadySubmitted"),
     "ready-battle": ("ArkReadyBattle", "ArkReadySubmitted"),
     "wait-battle": ("ArkWaitBattle", "ArkRestAfterBattle"),
     "return-home": ("Result.Exit", "Result.ReturnedHome"),
     "leave-match": ("Interrupt.Leave", "Interrupt.SavedEntrance"),
     "interrupt-match": ("Interrupt.End", "Interrupt.NewEntrance"),
-    "select-bounty": ("Bounty.Select", "ArkReturnedRest"),
-    "select-equipment": ("Supply.Select", "ArkReturnedRest"),
-    "select-tactic": ("Tactic.Select", "ArkReturnedRest"),
+    "select-bounty": ("Bounty.Select", "Draft.Submitted"),
+    "select-equipment": ("Supply.Select", "Draft.Submitted"),
+    "select-tactic": ("Tactic.Select", "Draft.Submitted"),
     "recover-match": ("Recovery.Route", "Recovery.Returned"),
 }
 DRAFT_SUBMIT_ENTRIES = {
@@ -117,7 +117,8 @@ class NavigationRecognition(CustomRecognition):
         if self.action == action and self.reader is not None:
             try:
                 if action == "inspect-info" and is_multi_roster(frame, overlay=True):
-                    roster = read_multi_bonds(frame, self.reader, overlay=True)
+                    roster = read_multi_bonds(frame, self.reader, overlay=True,
+                                              mode_id=getattr(self.reader, "mode_id_hint", None))
                     if roster is None:
                         raise RuntimeError("The cooperative bond roster was incomplete or unreadable")
                     inspection = {"match": {"bossId": roster["bossId"], "bondRoster": roster}}
@@ -189,7 +190,11 @@ class NavigationRecognition(CustomRecognition):
             )
             next_draft = screen in DRAFT_SCREENS and current in (None, self.expected_round + 1)
             return self.AnalyzeResult(hit, {"snapshot": snapshot}) if same_match or next_draft else None
-        if kind in {"bountyTarget", "bountyConfirm"} and self.reader is not None and self.bounty is not None:
+        if kind == "bountyConfirm" and self.bounty is not None:
+            slot, _ = self.bounty
+            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            return tuple(labels[0].box) if len(labels) == 1 else None
+        if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
             equipment = self.action == "select-equipment"
             if equipment:
@@ -200,13 +205,7 @@ class NavigationRecognition(CustomRecognition):
                 offer = self.reader.bounties.offer(frame, slot)
             if offer is None or offer[0]["id" if equipment else "effectId"] != card_id:
                 return None
-            box = offer[1]
-            if kind == "bountyConfirm":
-                labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
-                if len(labels) != 1:
-                    return None
-                box = tuple(labels[0].box)
-            return box
+            return offer[1]
         if kind == "matchInfo":
             return self.point(kind) if frame.hit("Screen.MatchInfoButton") else None
         if kind == "enemyPreviewButton":
@@ -274,13 +273,17 @@ class NavigationRecognition(CustomRecognition):
 
 
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int, *,
-                   checkpoint: str | None = None, scroll_preview: bool = False, submit_draft: bool = False) -> None:
+                   checkpoint: str | None = None, scroll_preview: bool = False, submit_draft: bool = False,
+                   launch: bool = False) -> None:
     entry, terminal = ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "ArkInspectEnemiesScrolled"
         terminal = "ArkCloseEnemyPreviewScrolled"
     if recognition.action == "enter-layout" and checkpoint is not None:
-        entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad"}[checkpoint]
+        if launch and checkpoint == "briefing":
+            entry = "Entry.LaunchSoloBriefing"
+        else:
+            entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad"}[checkpoint]
     ready_timeout = min(timeout_ms, READY_TRANSITION_MS) if recognition.action == "ready-battle" else timeout_ms
     override = {
         "ArkReadyOnce": {"timeout": ready_timeout},
@@ -301,11 +304,12 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     recognition.collect_results(steps)
     last = job.last
     recognition.steps = job.names
-    if recognition.action == "inspect-enemies" and job.finished(terminal):
+    if recognition.action in {"inspect-enemies", "inspect-info", "inspect-bond"} and job.finished(terminal):
         return
-    if recognition.action == "close-panel" and job.finished("ArkCloseEnemyPreview"):
+    if recognition.action == "close-panel" and job.finished(
+            "ArkCloseEnemyPreview", "ArkCloseMatchInfo", "ArkCloseBondDetail", "Command.ClosePanel"):
         return
-    if submit_draft and job.finished("Draft.Submitted"):
+    if (submit_draft or recognition.action in DRAFT_ACTIONS) and job.finished("Draft.Submitted"):
         return
     if recognition.action in {"start-battle", "ready-battle"}:
         if job.finished("ArkReadySubmitted") and recognition.started_round is not None:
@@ -331,7 +335,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
             if any(node.name.endswith((".ClickSlot", ".ConfirmSlot", ".MultiClick", ".MultiConfirm",
                                        ".SubmitClick", ".SubmitConfirm"))
                    and node.action is not None for node in steps):
-                raise RuntimeError(f"Card selection did not reach its next screen after {last}")
+                where = last or next((node.name for node in reversed(steps) if node.name), entry)
+                raise RuntimeError(f"Card selection did not reach its next screen after {where}")
             raise RuntimeError("The card slot and ID did not match again; no input was sent")
         raise RuntimeError(f"Navigation stopped at {last or entry}")
     if (recognition.action not in BATTLE_ACTIONS | {"observe", "open-entrance", "return-home",
@@ -364,7 +369,7 @@ def observe_screen(tasker: Tasker) -> LiveScreen:
 def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeout_ms: int, *,
                  commander: str | None, resource_path: Path, stop_at: str | None,
                  bond_group: int | None, commander_fallbacks: tuple[str, ...] = (),
-                 expected_groups: list[list[str]] | None = None) -> dict:
+                 expected_groups: list[list[str]] | None = None, launch: bool = False) -> dict:
     screen = before["screen"]
     if stop_at is not None and stop_at not in ENTRY_CHECKPOINTS:
         raise ValueError("Opening checkpoint must be briefing or squadSelection")
@@ -373,7 +378,7 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeo
     if stop_at == "briefing" and bond_group is not None:
         raise ValueError("Stopping before briefing confirmation conflicts with choosing a bond group")
     if (stop_at == "briefing" or bond_group is not None) and screen not in {
-        "gameHome", "entrance", "difficultySelection", "briefing",
+        "unknown", "title", "gameHome", "multiEntrance", "entrance", "difficultySelection", "briefing",
     }:
         raise RuntimeError(f"Briefing has already been passed on {screen}; no input was sent")
     if stop_at == "squadSelection" and screen == "preparation":
@@ -386,7 +391,7 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeo
 
     recognition = NavigationRecognition(slots["buttons"], "enter-layout", None, None)
     checkpoint = "briefing" if bond_group is not None else stop_at
-    run_navigation(tasker, recognition, timeout_ms, checkpoint=checkpoint)
+    run_navigation(tasker, recognition, timeout_ms, checkpoint=checkpoint, launch=launch)
     result["steps"] = recognition.steps.copy()
     screen = recognition.snapshot["screen"]
     if bond_group is not None:
@@ -422,9 +427,11 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             commander_fallbacks: tuple[str, ...] = (),
             expected_groups: list[list[str]] | None = None,
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
-            draft_card: dict | None = None) -> dict:
+            draft_card: dict | None = None, launch: bool = False) -> dict:
     buttons = slots["buttons"]
-    if action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:
+    if action == "enter-layout" and launch and stop_at == "briefing":
+        before = {"screen": "unknown", "round": None, "canReady": False}
+    elif action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:
         before = {"screen": {"select-bounty": "bountySelection", "select-equipment": "equipmentSelection",
                              "select-tactic": "tacticSelection"}[action], "round": expected_round}
     elif action == "ready-battle" and type(expected_round) is int and expected_round > 0:
@@ -490,7 +497,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
     if action == "enter-layout":
         return enter_layout(tasker, slots, catalog, before, timeout_ms, commander=commander,
                             resource_path=resource_path, stop_at=stop_at, bond_group=bond_group,
-                            commander_fallbacks=commander_fallbacks, expected_groups=expected_groups)
+                            commander_fallbacks=commander_fallbacks, expected_groups=expected_groups,
+                            launch=launch)
     if action == "wait-battle":
         if type(battle_round) is not int or battle_round < 1:
             raise ValueError("wait-battle requires a positive battle round")
@@ -524,24 +532,23 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             card = draft_card
             if card.get("idx") != slot or card.get("id") != expected_id or not expected_id:
                 raise ValueError("The supplied draft card must match the requested slot and ID")
+        elif expected_id is not None:
+            card = {"idx": slot, "id": expected_id}
         elif action == "select-equipment":
-            state = read_screen(tasker, reader)
-            card = next((card for card in state.get("equipmentOffers", []) if card["idx"] == slot), None)
-            if not expected_id or not card or card["id"] != expected_id:
-                raise RuntimeError("The equipment offer changed or could not be read; no input was sent")
+            raise ValueError("Selecting equipment requires an expected offer ID")
         else:
             state = read_screen(tasker, reader)
             draft = state["match"]["sp"]
             cards = (draft or {}).get("cards") or []
             card = cards[slot] if slot < len(cards) else None
-            if not card or expected_id is not None and card["id"] != expected_id:
-                raise RuntimeError("The requested draft offer changed or could not be read; no input was sent")
+            if not card:
+                raise RuntimeError("The requested draft offer could not be read; no input was sent")
         card_id = card["id"]
         recognition = NavigationRecognition(buttons, action, None, reader, before["round"], bounty=(slot, card_id))
         submit_draft = draft_card is not None
         run_navigation(tasker, recognition, timeout_ms, submit_draft=submit_draft)
         after = recognition.snapshot
-        if submit_draft and recognition.steps[-1] == "Draft.Submitted":
+        if recognition.steps[-1:] == ["Draft.Submitted"]:
             return {"slot": slot, "cardId": card_id, "card": card, "round": before["round"],
                     "before": before, "submitted": True, "steps": recognition.steps}
         require_return(action, before, after)
@@ -570,9 +577,11 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if inspection_reader is None:
             result["wave"] = match_preview(inspection, stage_id, before["round"])
         return result
-    if action == "close-panel" and recognition.steps[-1:] == ["ArkCloseEnemyPreview"]:
+    if action == "close-panel" and recognition.steps[-1:] in (
+            ["ArkCloseEnemyPreview"], ["ArkCloseMatchInfo"], ["ArkCloseBondDetail"], ["Command.ClosePanel"]):
         return {"submitted": True}
-    require_return(action, before, after)
+    if action not in {"inspect-info", "inspect-bond"}:
+        require_return(action, before, after)
 
     if reader is not None:
         inspection = recognition.inspection
@@ -583,7 +592,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             actual = {row["bondId"] for row in inspection["self"]["bonds"] or []}
             if not ids.intersection(actual):
                 raise RuntimeError("Bond detail did not match the requested bond; returned to preparation")
-        return {"inspection": inspection, "after": after}
+        return {"inspection": inspection, **({"after": after} if after is not None else {"submitted": True})}
     return after
 
 

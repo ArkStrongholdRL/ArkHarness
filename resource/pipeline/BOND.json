@@ -1,8 +1,7 @@
 {
   "ArkInspectBond": {
     "next": ["ArkOpenBondDetail"],
-    "timeout": 6000,
-    "on_error": ["ArkUnexpectedScreen"]
+    "timeout": 1500
   },
   "ArkOpenBondDetail": {
     "recognition": "And",
@@ -11,18 +10,14 @@
     "action": "Click", "pre_delay": 200, "post_delay": 200,
     "max_hit": 1,
     "next": ["ArkCloseBondDetail"],
-    "timeout": 6000,
-    "on_error": ["ArkPanelNotFound"]
+    "timeout": 1500
   },
   "ArkCloseBondDetail": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "bondDetail",
-    "action": "Click", "pre_delay": 200, "post_delay": 200,
-    "max_hit": 1,
-    "next": ["ArkReturnedRest"],
-    "timeout": 6000,
-    "on_error": ["ArkRestNotRecovered"]
+    "action": "Click", "pre_delay": 200, "post_delay": 250,
+    "max_hit": 1
   },
   "ArkNamedBond": {
     "recognition": "Custom",

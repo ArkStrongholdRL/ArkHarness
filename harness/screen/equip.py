@@ -15,7 +15,7 @@ from .capture import add_session_args, session
 from .deploy import read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import CATALOG, ROOT, Reader, clean, integer
+from .read import CATALOG, ROOT, Reader, clean, screen_integer
 
 
 class EquipRecognition(CustomRecognition):
@@ -47,8 +47,8 @@ class EquipRecognition(CustomRecognition):
             return None
         if frame.scene() != "preparation" or self.stage is not None and frame.stage_id() != self.stage:
             return None
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
-        funds = integer(frame.text("Screen.Funds"))
+        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
         if current_round is None or funds is None:
             return None
         if self.expected_round is not None and current_round != self.expected_round:

@@ -1,50 +1,110 @@
-import { airFacingAlternatives, frontlineDeployment, generate, groundFacingAlternatives, legalPlacements, normalThreats, placedLayerComponents, raidRedeploymentUids, safeNormalTile, unprotectedBackline } from './normal_rule_generator.mjs';
+import { airFacingAlternatives, deploymentLayerLinks, extraLayerLinks, frontlineDeployment, generate, groundFacingAlternatives, rearControlGrowthCount, hasSkillGrant, heavyLaneCoverage, legalPlacements, normalThreats, placedLayerComponents, positionalSwapAlternatives, positionLayerLinks, prepGainLinks, raidRedeploymentUids, relationAlternatives, safeNormalTile, traitFacingAlternative, unprotectedBackline } from './normal_rule_generator.mjs';
+import { compareEgirFront, egirOpeningPlanner, hasEgirOpening } from './normal_rule_egir.mjs';
 
-export const NORMAL_RULE_VERSION = 'red-blue-growth-v10';
+export const NORMAL_RULE_VERSION = 'red-blue-growth-v37';
 const BUDGET_MS = 2500;
+const RELATION_REHEARSAL_MS = 650;
 const CANDIDATE_MS = 900;
 const SCREEN_SEED = 29500;
 const CONFIRM_SEED = 29510;
 const PRESSURES = [1, 1.2, 1.5];
-const [, MIDDLE, STRESS] = PRESSURES;
+const [BASE, , STRESS] = PRESSURES;
+const CONTROL_PROBE = 'withoutGroundControl';
+const GROUND_CONTROL = new Set(['bind', 'stun', 'sleep', 'levitate', 'freeze', 'fear']);
 const REHEARSAL_EXPIRED = Symbol('Normal rule rehearsal expired');
+const EGIR_CHAINS = new Set(['egir-chain-front', 'egir-chain-hold', 'egir-chain-growth', 'egir-chain-branch', 'egir-chain-heal']);
+const ENTRANCE_FORMATIONS = new Set(['entrance-forward', 'entrance-split', 'shared-contact']);
+const GROWTH_FORMATIONS = ['gain-trigger', 'skill-grant', 'prep-copy', 'layer-cap', 'layer-bonus',
+  'components', 'position-growth', 'row-growth', 'deploy-growth'];
 
 const coords = (tile) => tile.split(',').map(Number);
 
-function prepPositionGrowth(bot, m, ps, plan, pieceBonds, layerGainRoom, combatLayers) {
-  const board = new Map([...ps.board].filter(([, piece]) => piece.kind === 'chess')
-    .map(([, piece]) => [plan.get(piece.uid), piece]).filter(([tile]) => tile));
-  const byBond = {};
-  const gd = ps.gd;
-  for (const [tile, source] of board) {
-    const dir = plan.dirOf(source.uid);
-    for (const trait of bot.positionTraitsOf(m, ps, gd.chess(source.id))) {
-      if (trait.kind !== 'pos' || trait.on !== 'SERVER_PREP_START' || !(trait.n > 0)) continue;
-      const [neighbor] = bot.rangeTiles({ rangeGrid: [[0, trait.off]] }, ...coords(tile), dir);
-      for (const target of [source, board.get(neighbor)].filter(Boolean)) {
-        for (const id of pieceBonds(gd, target, m.rules)) {
-          if (!ps.bonds[id]?.active || (gd.regulationLayers && gd.bond(id)?.noStack)) continue;
-          const added = byBond[id] ?? 0;
-          const beforePrep = (ps.layers[id] ?? 0) + (combatLayers?.[id] ?? 0);
-          const gain = layerGainRoom(beforePrep + added, Math.floor(trait.n));
-          if (gain > 0) byBond[id] = added + gain;
-        }
-      }
+function addPrepCredit(ps, byBond, layerGainRoom, combatLayers, id, amount) {
+  const added = byBond[id] ?? 0;
+  const beforePrep = (ps.layers[id] ?? 0) + (combatLayers?.[id] ?? 0);
+  const gain = layerGainRoom(beforePrep + added, Math.floor(amount));
+  if (gain > 0) byBond[id] = added + gain;
+}
+
+function addTriggeredGrowth(ps, byBond, layerGainRoom, combatLayers, gainLinks) {
+  for (const { triggers } of gainLinks ?? []) {
+    for (const { bond, amount } of triggers) {
+      if (bond) addPrepCredit(ps, byBond, layerGainRoom, combatLayers, bond, amount);
     }
   }
-  return { layers: Object.values(byBond).reduce((sum, add) => sum + add, 0), byBond };
+}
+
+const totalCredit = (values) => Object.values(values).reduce((sum, gain) => sum + gain, 0);
+
+function projectPosition(ps, layerGainRoom, links, event, previousLayers) {
+  const byBond = {};
+  for (const { eventType, recipients } of links) {
+    if (eventType !== event) continue;
+    for (const { bonds, amount } of recipients) {
+      for (const id of bonds) addPrepCredit(ps, byBond, layerGainRoom, previousLayers, id, amount);
+    }
+  }
+  return byBond;
+}
+
+function projectPrep(ps, layerGainRoom, combatLayers, gainLinks, positionLinks, projectedFin) {
+  const fin = projectedFin ?? projectPosition(ps, layerGainRoom, positionLinks, 'SERVER_PREP_FIN');
+  const beforeStart = { ...combatLayers };
+  for (const [id, n] of Object.entries(fin)) beforeStart[id] = (beforeStart[id] ?? 0) + n;
+  const start = projectPosition(ps, layerGainRoom, positionLinks, 'SERVER_PREP_START', beforeStart);
+  addTriggeredGrowth(ps, start, layerGainRoom, beforeStart, gainLinks);
+  const byBond = { ...fin };
+  for (const [id, n] of Object.entries(start)) byBond[id] = (byBond[id] ?? 0) + n;
+  return { layers: totalCredit(byBond), fin: totalCredit(fin), start: totalCredit(start), byBond };
+}
+
+function equippedSkill(ps, record) {
+  const field = ps.fieldRecord?.(record) ?? record;
+  const { skillIndex } = ps.loadoutFor?.(record) ?? {};
+  return field.skills?.find((entry) => entry.index === skillIndex) ?? field.skill;
 }
 
 export function normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds, layerGainRoom) {
-  if (typeof bot.xPlaceProblemForTraining === 'function') return { ...bot, resolveProfile, pieceBonds };
+  if (typeof bot.xPlaceProblemForTraining === 'function') {
+    return {
+      ...bot, resolveProfile, pieceBonds, layerGainRoom,
+      xPlaceProblemForTraining(m, ps) {
+        const problem = bot.xPlaceProblemForTraining(m, ps);
+        if (!problem) return problem;
+        const pieces = problem.pieces.map((piece) => ({ ...piece, skill: equippedSkill(ps, piece.rec0) }));
+        return { ...problem, pieces };
+      },
+      positionalGainForTraining(m, ps, plan, combatLayers, gainLinks, positionLinks = [], fin) {
+        if (!gainLinks?.length && !positionLinks.length) return bot.positionalGainForTraining(m, ps, plan);
+        const positionIds = new Set(positionLinks.map(({ garrisonId, copyId }) => copyId ?? garrisonId));
+        const player = Object.create(ps);
+        const gd = Object.create(ps.gd);
+        // Use one cap-aware calculation for direct positional grants and one- or two-tile retriggers.
+        gd.garrison = (id) => {
+          if (positionIds.has(id)) return null;
+          const trait = ps.gd.garrison(id);
+          const { effectKey, eventType, bbStr } = trait ?? {};
+          if (eventType === 'SERVER_PREP_START' && effectKey === 'SERVER_TRIGGER_ANOTHER'
+              && bbStr?.scope === 'front' && (bbStr.event ?? 'SERVER_GAIN') === 'SERVER_GAIN') return null;
+          return trait;
+        };
+        player.gd = gd;
+        const base = bot.positionalGainForTraining(m, player, plan);
+        const projected = projectPrep(ps, layerGainRoom, combatLayers, gainLinks, positionLinks, fin);
+        const byBond = { ...base.byBond };
+        for (const [id, n] of Object.entries(projected.byBond)) byBond[id] = (byBond[id] ?? 0) + n;
+        return { ...base, byBond, layers: base.layers + projected.layers,
+          fin: (base.fin ?? 0) + projected.fin, start: (base.start ?? 0) + projected.start };
+      },
+    };
+  }
   return {
-    ...bot, resolveProfile, pieceBonds,
+    ...bot, resolveProfile, pieceBonds, layerGainRoom,
     xAirflowForTraining: bot.airflowAtkMul,
     oracleSigForTraining: (plan) => JSON.stringify([...plan].sort(([a], [b]) => a - b)
       .map(([uid, tile]) => [uid, tile, plan.dirOf(uid)])),
-    // Native previews end at settlement. Credit positional traits of the following preparation separately.
-    positionalGainForTraining: (m, ps, plan, combatLayers) =>
-      prepPositionGrowth(bot, m, ps, plan, pieceBonds, layerGainRoom, combatLayers),
+    positionalGainForTraining: (m, ps, plan, combatLayers, gainLinks, positionLinks = [], fin) =>
+      projectPrep(ps, layerGainRoom, combatLayers, gainLinks, positionLinks, fin),
     xPlaceProblemForTraining(m, ps) {
       const map = m.deployMapFor(ps);
       const model = bot.fieldModel(m, ps);
@@ -54,6 +114,7 @@ export function normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds
         if (piece.kind !== 'chess') continue;
         chosen.push(piece);
         const rec0 = ps.gd.chess(piece.id);
+        const skill = equippedSkill(ps, rec0);
         const cls = board.placeClass(ps, rec0);
         const heal = rec0.attackKind === 'heal' || rec0.dmgType === 'heal';
         const ground = !heal && rec0.attackKind !== 'none';
@@ -61,7 +122,7 @@ export function normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds
           if (ps.board.get(tile)?.kind === 'token') return false;
           return ps._legal(piece, ...coords(tile));
         });
-        pieces.push({ uid: piece.uid, rec: bot.rangeRec(ps, rec0), rec0, cls, legal, key,
+        pieces.push({ uid: piece.uid, rec: bot.rangeRec(ps, rec0), rec0, skill, cls, legal, key,
           dir: piece.dir ?? 'RIGHT', heal, ground, air: ground && !!rec0.canHitFly,
           block: board.basePositionClass(rec0) === 'melee' && rec0.attackKind !== 'none' ? rec0.stats?.blockCnt ?? 1 : 0,
           dps: bot.effDps(model, rec0), items: (piece.items ?? []).filter(Boolean).map(({ id }) => id) });
@@ -94,7 +155,18 @@ function compareContact(a, b) {
     || (a.worstGroundGateLeaks ?? 0) - (b.worstGroundGateLeaks ?? 0)
     || (a.shellCriticalPeak ?? 0) - (b.shellCriticalPeak ?? 0)
     || (a.shellCriticalHits ?? 0) - (b.shellCriticalHits ?? 0)
-    || (a.airDowned ?? 0) - (b.airDowned ?? 0) || (b.airDamage ?? 0) - (a.airDamage ?? 0);
+    || (a.airDowned ?? 0) - (b.airDowned ?? 0);
+}
+
+function compareConfirmedRisk(a, b, screeningPressure, pressureOrder) {
+  const baseline = compareRisk(a.checks[screeningPressure], b.checks[screeningPressure]);
+  if (baseline) return baseline;
+  for (const pressure of pressureOrder) {
+    if (pressure === screeningPressure) continue;
+    const result = compareRisk(a.checks[pressure], b.checks[pressure]);
+    if (result) return result;
+  }
+  return 0;
 }
 
 function compareRaid(a, b) {
@@ -149,9 +221,9 @@ function observeCombat(battle, ps, { air, fixedAir, shell, critical, gates }) {
     });
   }
   if (air) {
-    battle.on('damaged', ({ target, source, credit, amount }) => {
-      if (target?.isFlying && target.side === 'enemy' && fixedAir.has((credit ?? source)?.uid) && amount > 0) {
-        observed.airDamage += amount;
+    battle.on('hpChanged', ({ target, source, credit, delta }) => {
+      if (target?.isFlying && target.side === 'enemy' && delta < 0 && fixedAir.has((credit ?? source)?.uid)) {
+        observed.airDamage -= delta;
       }
     });
     const result = battle.result;
@@ -247,11 +319,13 @@ function safeDirectPlan(bot, m, ps, input, board, raid) {
 function choose(bot, m, ps, calibratedTiles, direct) {
   const started = performance.now();
   const elapsed = () => performance.now() - started;
-  const expired = () => elapsed() >= BUDGET_MS;
+  let deadline = BUDGET_MS;
+  const expired = () => elapsed() >= deadline;
   const problem = bot.xPlaceProblemForTraining(m, ps);
   const input = calibratedProblem(problem, calibratedTiles);
   const raid = raidRedeploymentUids(bot, m, ps, input);
-  if (direct) {
+  const egirActive = hasEgirOpening(m, ps, input);
+  if (direct && !egirActive) {
     const fallbackAllowed = !!(input && safeDirectPlan(bot, m, ps, input,
       input.pieces.map(({ uid, key, dir }) => ({ uid, to: key && coords(key), dir })), raid));
     const report = { source: 'direct-student', version: NORMAL_RULE_VERSION, model: direct.model,
@@ -273,25 +347,78 @@ function choose(bot, m, ps, calibratedTiles, direct) {
     return { ...report, ms: Math.round(elapsed()) };
   }
   const fallbackAllowed = hardSafeProjectedBoard(bot, m, ps, input, undefined, raid);
+  const calibratedAbyss = m.gd.modeId === 'mode_multi_abyss'
+    && m.gd.raw.config.version?.id === 'act3autochess@V3_1_1';
+  const bands = calibratedAbyss ? [STRESS] : PRESSURES;
+  const screeningPressure = calibratedAbyss ? STRESS : BASE;
   const report = { source: 'sidecar', version: NORMAL_RULE_VERSION, budgetMs: BUDGET_MS, fallbackAllowed,
     ...(raid.size ? { raidRedeployUids: [...raid] } : {}),
-    candidates: 0, screened: 0, completed: 0, pressure: { survival: STRESS, bands: PRESSURES, growth: MIDDLE } };
+    candidates: 0, screened: 0, completed: 0, pressure: { survival: STRESS, bands, growth: screeningPressure } };
   const finish = () => ({ ...report, ms: Math.round(elapsed()) });
   if (!problem?.pieces.length || !problem.model.routes?.length) {
     report.reason = 'No fielded roster or enemy paths';
     return finish();
   }
   const active = Object.entries(problem.bonds).filter(([, b]) => b.active || b.tier > 0).map(([id]) => id);
-  const planned = ps._botSelf?.plan?.bonds?.[0]?.id;
+  const planned = ps._upperPrimary ?? ps._botSelf?.plan?.bonds?.[0]?.id;
   const focus = active.includes(planned) ? planned : null;
   const threats = normalThreats(m, ps, problem);
-  const options = generate(bot, m, ps, input, () => elapsed() >= CANDIDATE_MS, raid, threats);
+  const probeControl = threats.heavyEntries.size > 0;
+  const laneCoverage = new Map();
+  function heavyCoverage(plan) {
+    if (!laneCoverage.has(plan)) laneCoverage.set(plan, heavyLaneCoverage(bot, input, plan, raid, threats.heavyEntries));
+    return laneCoverage.get(plan);
+  }
+  const sharedContact = !egirActive && ps.gd.raw.config?.version?.id === 'act3autochess@V3_1_1';
+  const options = generate(bot, m, ps, input, () => elapsed() >= CANDIDATE_MS - (egirActive ? 250 : 0),
+    raid, threats, { sharedContact });
+  const egirRevives = egirActive && input.bonds.egirShip.tier >= 2;
+  let egir;
+  let egirCandidates = [];
+  let egirCurrent;
+  let egirGeneral = [];
+  let egirChains = [];
+  let egirSupport = [];
+  if (egirActive && options.length) {
+    egir = egirOpeningPlanner(bot, m, ps, input, raid, (plan) => projectPosition(ps, bot.layerGainRoom,
+      positionLayerLinks(bot, m, ps, input, plan), 'SERVER_PREP_FIN'));
+    if (fallbackAllowed) {
+      const current = safeDirectPlan(bot, m, ps, input,
+        input.pieces.map(({ uid, key, dir }) => ({ uid, to: key && coords(key), dir })), raid);
+      if (current) egirCurrent = { side: 'current', plan: current };
+    }
+    const bases = ['red', 'blue'].map((side) => options.find((row) => row.side === side && !row.formation));
+    const entranceBases = options.filter(({ formation }) => ENTRANCE_FORMATIONS.has(formation));
+    egirCandidates = egir.candidates([...bases, egirCurrent].filter(Boolean));
+    egirChains = egir.chainCandidates([...entranceBases, ...bases, egirCurrent].filter(Boolean));
+    egirSupport = egir.supportCandidates([...egirChains, ...egirCandidates, ...entranceBases, ...bases].filter(Boolean));
+    report.egirChainCount = egirChains.length;
+    report.egirSupportCount = egirSupport.length;
+    if (egirRevives) {
+      egirGeneral = bases.filter(Boolean).flatMap((base) =>
+        groundFacingAlternatives(bot, m, ps, input, base.plan, raid, focus).slice(0, 1)
+          .map((plan) => ({ ...base, plan, groundFacing: true })));
+    }
+    report.egirCandidateCount = egirCandidates.length;
+    options.push(...egirCandidates, ...egirChains, ...egirSupport, ...egirGeneral);
+  }
+  const entranceOptions = options.filter(({ formation }) => ENTRANCE_FORMATIONS.has(formation));
+  const observeCasts = !egirActive && hasSkillGrant(ps, input);
+  const rearControls = !egirActive && active.length > 0 ? rearControlGrowthCount(ps, input) : 0;
+  const observeControl = rearControls > 0;
+  const rebuildCannonContact = rearControls >= 2 && m.stageId.endsWith('_m10');
+  const killCredit = !egirActive && active.includes('siracusaShip');
+  const refineRelations = !egirActive && (observeCasts || observeControl || killCredit
+    || input.pieces.filter(({ uid, block }) => block > 0 && !raid.has(uid)).length >= 2);
+  report.entranceCandidates = entranceOptions.length;
   report.candidates = options.length;
   report.families = [...new Set(options.map((row) => row.side))];
   report.formations = [...new Set(options.map((row) => row.formation).filter(Boolean))];
   const formationOrder = report.formations.slice();
-  const componentIndex = formationOrder.indexOf('components');
-  if (componentIndex > 0) formationOrder.unshift(formationOrder.splice(componentIndex, 1)[0]);
+  for (const formation of GROWTH_FORMATIONS.slice().reverse()) {
+    const index = formationOrder.indexOf(formation);
+    if (index > 0) formationOrder.unshift(formationOrder.splice(index, 1)[0]);
+  }
   if (!options.length) {
     report.reason = 'No rule-compliant layout on calibrated tiles';
     return finish();
@@ -303,31 +430,73 @@ function choose(bot, m, ps, calibratedTiles, direct) {
   const blockers = new Set(problem.pieces.filter((p) => p.block > 0 && !raid.has(p.uid)).map((p) => p.uid));
   const critical = new Set([...fixedAir, ...blockers, ...problem.pieces.filter((p) => p.heal && !raid.has(p.uid)).map((p) => p.uid)]);
   const previousBattle = m.newBattle;
-  let multiplier = MIDDLE;
+  let multiplier = screeningPressure;
+  let withoutGroundControl = false;
+  let groundControls = 0;
   let preview;
+  let skillCasts;
+  let controlEntries;
+  const relations = new Map();
   let gates = new Map();
+  const previousNormalOpts = m._normalOpts;
+  const ownNormalOpts = Object.hasOwn(m, '_normalOpts');
+  const prepLinks = new Map();
+  function linksFor(plan) {
+    if (!prepLinks.has(plan)) {
+      const position = positionLayerLinks(bot, m, ps, input, plan);
+      const fin = projectPosition(ps, bot.layerGainRoom, position, 'SERVER_PREP_FIN');
+      prepLinks.set(plan, { position, fin, gains: prepGainLinks(bot, m, ps, input, plan) });
+    }
+    return prepLinks.get(plan);
+  }
   const evaluate = (plan, seed, pressure) => {
     if (expired()) return null;
-    multiplier = pressure;
+    groundControls = 0;
+    withoutGroundControl = pressure === CONTROL_PROBE;
+    multiplier = withoutGroundControl ? screeningPressure : pressure;
     preview = undefined;
+    skillCasts = observeCasts && pressure === screeningPressure ? new Map() : undefined;
+    controlEntries = observeControl && pressure === screeningPressure && seed === SCREEN_SEED ? new Map() : undefined;
     gates = threats.heavy ? firstGuards(problem, plan, blockers) : new Map();
+    const { gains, position, fin } = linksFor(plan);
+    if (Object.keys(fin).length) {
+      const player = Object.create(ps);
+      player.layers = { ...ps.layers };
+      for (const [id, n] of Object.entries(fin)) player.layers[id] = (player.layers[id] ?? 0) + n;
+      m._normalOpts = function (seat, ...args) {
+        return previousNormalOpts.call(this, seat === ps ? player : seat, ...args);
+      };
+    }
     let row;
     try {
       row = bot.xRehearseForTraining(m, ps, problem.chosen, [plan], [seed])?.[0]?.[0];
     } catch (error) {
       if (error === REHEARSAL_EXPIRED) return null;
       throw error;
+    } finally {
+      if (m._normalOpts !== previousNormalOpts) {
+        if (ownNormalOpts) m._normalOpts = previousNormalOpts;
+        else delete m._normalOpts;
+      }
     }
     if (!row || expired()) return null;
     const cap = m.gd.lpCapPerRound;
     const loss = Math.min(cap, row.leaks);
-    const prep = bot.positionalGainForTraining(m, ps, plan, row.lg);
-    return {
+    const prep = bot.positionalGainForTraining(m, ps, plan, row.lg, gains, position, fin);
+    const prepResources = gains.reduce((count, { triggers }) => count + triggers.reduce(
+      (sum, gain) => sum + (gain.bond ? 0 : gain.amount), 0), 0);
+    const score = {
       eliminations: Number(loss >= ps.lp), loss: Math.min(ps.lp, loss), leaks: row.leaks,
-      ...preview, growth: prep.layers + row.layers,
+      ...(refineRelations ? { siracusaGrowth: row.lg?.siracusaShip ?? 0 } : {}),
+      ...preview, ...(probeControl ? { groundControls } : {}), growth: prep.layers + row.layers, prepResources,
       activeGrowth: prep.layers + active.reduce((sum, id) => sum + (row.lg?.[id] ?? 0), 0),
       focusGrowth: focus ? (prep.byBond?.[focus] ?? 0) + (row.lg?.[focus] ?? 0) : 0,
     };
+    if (refineRelations) {
+      if (!relations.has(plan)) relations.set(plan, new Map());
+      relations.get(plan).set(pressure + '/' + seed, { score, skillCasts, controlEntries });
+    }
+    return score;
   };
   m.newBattle = function (opts, ...args) {
     const spawns = (opts.spawns ?? []).map((spawn) => ({
@@ -335,6 +504,33 @@ function choose(bot, m, ps, calibratedTiles, direct) {
         atkMul: (spawn.mods?.atkMul ?? 1) * multiplier },
     }));
     const battle = previousBattle.call(this, { ...opts, spawns }, ...args);
+    if (skillCasts) {
+      const counts = skillCasts;
+      battle.on('skillStart', ({ unit }) => {
+        if (unit.kind === 'op' && unit.ownerId === ps.playerId) counts.set(unit.uid, (counts.get(unit.uid) ?? 0) + 1);
+      });
+    }
+    if (controlEntries) {
+      const entries = controlEntries;
+      battle.on('statusApplied', ({ target, status, entered }) => {
+        if (!target || !entered || (status !== 'sleep' && status !== 'stun')) return;
+        if (target.side !== 'enemy' && !(target.side === 'ally' && target.kind === 'op')) return;
+        const tile = target.side === 'ally' ? [target.tileR, target.tileC] : [Math.round(target.y), Math.round(target.x)];
+        if (!tile.every(Number.isFinite)) return;
+        const key = tile.join(',');
+        entries.set(key, (entries.get(key) ?? 0) + 1);
+      });
+    }
+    if (probeControl) {
+      const onHeavyLane = ({ source, target, status }) => source?.side === 'ally' && target?.side === 'enemy'
+        && target.motion !== 'FLY' && GROUND_CONTROL.has(status)
+        && threats.heavyEntries.has(`${Math.round(target.spawnY)},${Math.round(target.spawnX)}`);
+      if (withoutGroundControl) {
+        battle.on('beforeStatus', (event) => { if (onHeavyLane(event)) event.cancel = true; });
+      } else {
+        battle.on('statusApplied', (event) => { if (onHeavyLane(event)) groundControls++; });
+      }
+    }
     if (airRoutes.length || threats.shell || gates.size) {
       preview = observeCombat(battle, ps, { air: airRoutes.length > 0, fixedAir, shell: threats.shell, critical, gates });
     }
@@ -348,118 +544,446 @@ function choose(bot, m, ps, calibratedTiles, direct) {
   };
   try {
     const screened = [];
-    const rank = (a, b) => compareRisk(a.risk, b.risk) || compareContact(a.risk, b.risk)
-      || compareRaid(a, b) || b.growth.focusGrowth - a.growth.focusGrowth
-      || b.growth.activeGrowth - a.growth.activeGrowth || b.growth.growth - a.growth.growth;
-    const queue = [...new Set([
-      options.find((row) => !row.formation), ...formationOrder.map((f) => options.find((row) => row.formation === f)),
-      ...options,
-    ].filter(Boolean))];
+    const baseline = options.find((row) => !row.formation) ?? options[0];
+    const facing = traitFacingAlternative(bot, m, ps, input, baseline.plan, raid, focus);
+    let currentFacing;
+    if (fallbackAllowed && input.pieces.some((p) => p.rec0?.garrisonIds?.some((id) => {
+      const trait = ps.gd.garrison(id);
+      return trait?.eventType === 'IN_BATTLE' && trait.desc?.includes('身前一格') && trait.bbStr?.give_garrison_id;
+    }))) {
+      const placements = legalPlacements(m, ps, input);
+      if (input.pieces.every(({ uid, key, dir }) => placements.get(uid).some((opt) => opt.tile === key && opt.dir === dir))) {
+        const current = new bot.LayoutPlan(input.pieces.map(({ uid, key }) => [uid, key]));
+        for (const { uid, dir } of input.pieces) current.dirs.set(uid, dir);
+        currentFacing = traitFacingAlternative(bot, m, ps, input, current, raid, focus);
+      }
+    }
+    // Ignore floating-point summation differences between otherwise equal HP totals.
+    const airDamageUnits = (row) => Math.round((row.risk.airDamage ?? 0) * 1e6);
+    const compareAirDamage = (a, b) => airDamageUnits(b) - airDamageUnits(a);
+    const growthFormation = facing || currentFacing || GROWTH_FORMATIONS.some((formation) => formationOrder.includes(formation));
+    const compareReviveRisk = (a, b) => {
+      if (!egirRevives || !a.worst || !b.worst) return 0;
+      const risk = compareRisk(a.worst, b.worst);
+      if (risk) return risk;
+      const left = egir.opening(a.plan);
+      const right = egir.opening(b.plan);
+      if (!left || !right) return 0;
+      return left.openWeight - right.openWeight;
+    };
+    const rank = (a, b) => compareReviveRisk(a, b) || compareRisk(a.risk, b.risk) || compareContact(a.risk, b.risk)
+      || (egir && focus === 'egirShip' ? b.growth.focusGrowth - a.growth.focusGrowth : 0)
+      || (egir ? compareEgirFront(egir.opening(a.plan), egir.opening(b.plan)) : 0)
+      || (!growthFormation && !egir ? compareAirDamage(a, b) : 0) || compareRaid(a, b) || b.growth.focusGrowth - a.growth.focusGrowth
+      || b.growth.activeGrowth - a.growth.activeGrowth || b.growth.growth - a.growth.growth
+      || b.growth.prepResources - a.growth.prepResources
+      || compareAirDamage(a, b);
+    const facingRow = facing ? { ...baseline, plan: facing, traitFacing: true } : null;
+    const currentRow = currentFacing ? { side: 'current', plan: currentFacing, traitFacing: true } : null;
+    const ordinaryQueue = [baseline, currentRow, facingRow, ...entranceOptions,
+      ...formationOrder.map((f) => options.find((row) => row.formation === f)), ...options];
+    const egirBlue = egir && options.find((row) => row.side === 'blue' && !row.formation);
+    const egirSkillGrant = egir && options.find((row) => row.formation === 'skill-grant');
+    const egirGrowth = egir ? ['blue', 'red'].map((side) => options.find((row) =>
+      row.side === side && !row.formation && row.growth > 0)) : [];
+    const queue = egir ? [baseline, ...egirGrowth, ...egirSupport, ...entranceOptions, egirSkillGrant, egirBlue, ...egirChains, egirCurrent,
+      ...egirCandidates, ...egirGeneral, ...ordinaryQueue] : ordinaryQueue;
+    const screenedPlans = new Set();
+
     const screenStart = elapsed();
     for (const row of queue) {
-      const risk = evaluate(row.plan, SCREEN_SEED, MIDDLE);
-      if (risk) screened.push({ ...row, risk, growth: risk, checks: { [MIDDLE]: risk } });
-      if (expired() || screened.length >= 2 + report.formations.length && elapsed() >= BUDGET_MS * 0.47) break;
+      if (!row) continue;
+      const signature = bot.oracleSigForTraining(row.plan);
+      if (screenedPlans.has(signature)) continue;
+      screenedPlans.add(signature);
+      const risk = evaluate(row.plan, SCREEN_SEED, screeningPressure);
+      if (risk) screened.push({ ...row, risk, growth: risk, checks: { [screeningPressure]: risk } });
+      if (expired() || (egir ? screened.length >= 12 || screened.length >= 8 && elapsed() >= BUDGET_MS * 0.47
+        : screened.length >= 2 + report.formations.length && elapsed() >= BUDGET_MS * 0.47)) break;
     }
     screened.sort(rank);
     const avgBattleMs = (elapsed() - screenStart) / Math.max(1, screened.length);
     if (airRoutes.length && fixedAir.size && screened.length && elapsed() < BUDGET_MS * 0.52) {
       const base = screened[0];
-      const seen = new Set(options.map((row) => bot.oracleSigForTraining(row.plan)));
+      const seen = new Set(screenedPlans);
       report.airScreened = 0;
       for (const plan of airFacingAlternatives(bot, m, ps, input, base.plan, raid, airRoutes)) {
         if (elapsed() + avgBattleMs >= BUDGET_MS * 0.58) break;
         const key = bot.oracleSigForTraining(plan);
         if (seen.has(key)) continue;
         seen.add(key);
-        const risk = evaluate(plan, SCREEN_SEED, MIDDLE);
+        const risk = evaluate(plan, SCREEN_SEED, screeningPressure);
         if (!risk) continue;
-        screened.push({ ...base, plan, risk, growth: risk, checks: { [MIDDLE]: risk }, airFacing: true });
+        screened.push({ ...base, plan, risk, growth: risk, checks: { [screeningPressure]: risk }, airFacing: true });
         report.airScreened++;
       }
       screened.sort(rank);
     }
+    report.entranceScreened = screened.filter(({ formation }) => ENTRANCE_FORMATIONS.has(formation)).length;
     report.screened = screened.length;
     if (!screened.length) {
       report.reason = 'No rule layout completed rehearsal within the time budget';
       return finish();
     }
-    const size = Math.min(screened.length, 4, Math.max(2, Math.floor((BUDGET_MS - elapsed() - 90) / (2 * Math.max(1, avgBattleMs)))));
+    const size = Math.min(screened.length, egir ? 5 : 4,
+      Math.max(2, Math.floor((BUDGET_MS - elapsed() - 90) / (2 * Math.max(1, avgBattleMs)))));
+    const baselineScreened = screened.find((row) => row.plan === baseline.plan);
+    let supported;
+    if (probeControl) {
+      let best = -Infinity;
+      for (const row of screened) {
+        if (compareRisk(row.risk, screened[0].risk) !== 0) continue;
+        const cover = heavyCoverage(row.plan);
+        if (!cover.length) continue;
+        const weakest = Math.min(...cover.map(({ score }) => score));
+        if (weakest > best) { best = weakest; supported = row; }
+      }
+    }
+    const entranceFinalist = screened.find((row) => ENTRANCE_FORMATIONS.has(row.formation)
+      && compareRisk(row.risk, screened[0].risk) === 0);
+    const egirChainFinalist = egir && screened.find((row) => EGIR_CHAINS.has(row.formation));
+    const egirOrdinaryFinalists = egir ? screened.filter((row) => !EGIR_CHAINS.has(row.formation)).slice(0, 2) : [];
+    const egirSkillFinalist = egirSkillGrant && screened.find((row) => row.plan === egirSkillGrant.plan);
+    const egirBlueFinalist = egirBlue && screened.find((row) => row.plan === egirBlue.plan);
+    const otherSide = screened[0].side === 'blue' ? 'red' : 'blue';
+    const otherSideScreened = screened.find((row) => row.side === otherSide && !row.formation)
+      ?? screened.find((row) => row.side === otherSide);
     const shortlist = [...new Set([
-      screened[0], ...formationOrder.map((f) => screened.find((row) => row.formation === f)),
+      screened[0], egirChainFinalist, ...egirOrdinaryFinalists, egirBlueFinalist, egirSkillFinalist,
+      screened.find((row) => row.formation === 'egir-opening' && compareRisk(row.risk, screened[0].risk) === 0),
+      supported, otherSideScreened, entranceFinalist, baselineScreened, ...formationOrder.map((f) => screened.find((row) => row.formation === f)),
       screened[0].airFacing ? screened.find((row) => !row.airFacing) : screened.find((row) => row.side !== screened[0].side),
       ...screened,
     ].filter(Boolean))].slice(0, size);
-    const shared = [MIDDLE];
-    // Use only pressure bands completed by every finalist.
-    for (const band of [PRESSURES[0], STRESS]) {
+    const egirSeeds = [SCREEN_SEED];
+    if (egir) {
+      // Every finalist gets the same seeds. Finish the base wave before spending time on pressure bands.
+      const pooled = shortlist.map(({ risk }) => [risk]);
+      for (const seed of [CONFIRM_SEED, 29520]) {
+        if (elapsed() + avgBattleMs * shortlist.length >= BUDGET_MS - 50) break;
+        const trials = shortlist.map(({ plan }) => evaluate(plan, seed, screeningPressure));
+        if (!trials.every(Boolean)) break;
+        egirSeeds.push(seed);
+        trials.forEach((risk, index) => pooled[index].push(risk));
+      }
+      for (const [index, row] of shortlist.entries()) {
+        const trials = pooled[index];
+        row.worst = trials.reduce((worst, trial) => compareRisk(trial, worst) > 0 ? trial : worst);
+        row.risk = row.growth = row.checks[screeningPressure] = averageScores(trials);
+      }
+    }
+    const shared = [screeningPressure];
+    // Compare only bands completed by every candidate, and rehearse the stress band before intermediate bands.
+    const usedGroundControl = shortlist.some(({ risk }) => risk.groundControls > 0);
+    const pressureTrials = usedGroundControl ? [CONTROL_PROBE, STRESS] : bands.slice().sort((a, b) => b - a);
+    for (const band of pressureTrials) {
+      if (band === screeningPressure) continue;
       const risks = shortlist.map((row) => evaluate(row.plan, SCREEN_SEED, band));
       if (!risks.every(Boolean)) break;
       shared.push(band);
       shortlist.forEach((row, i) => { row.checks[band] = risks[i]; });
     }
-    for (const row of shortlist) row.risk = averageScores(shared.map((band) => row.checks[band]));
-    shortlist.sort(rank);
+    const pressureOrder = [screeningPressure, ...shared.filter((band) => band !== screeningPressure)];
+    const stressCompared = shared.includes(STRESS);
+    const rankConfirmed = (a, b) => compareReviveRisk(a, b)
+      || compareConfirmedRisk(a, b, screeningPressure, pressureOrder)
+      || (stressCompared || egir ? rank(a, b) : compareContact(a.risk, b.risk)
+        || compareRaid(a, b) || Number(b === baselineScreened) - Number(a === baselineScreened));
+    shortlist.sort(rankConfirmed);
     const finalists = shortlist.slice(0, 2);
-    report.confirmSeeds = 1;
-    if (shared.length === PRESSURES.length && finalists.length === 2
-      && elapsed() + avgBattleMs * PRESSURES.length * finalists.length + 60 < BUDGET_MS) {
-      const rechecked = finalists.map((row) => PRESSURES.map((band) => evaluate(row.plan, CONFIRM_SEED, band)));
+    report.confirmSeeds = egirSeeds.length;
+    if (!egir && stressCompared && finalists.length === 2
+      && elapsed() + avgBattleMs * shared.length * finalists.length + 60 < BUDGET_MS) {
+      const rechecked = finalists.map((row) => shared.map((band) => evaluate(row.plan, CONFIRM_SEED, band)));
       if (rechecked.every((trial) => trial.every(Boolean))) {
         report.confirmSeeds = 2;
         finalists.forEach((row, i) => {
-          PRESSURES.forEach((band, j) => {
+          shared.forEach((band, j) => {
             row.checks[band] = averageScores([row.checks[band], rechecked[i][j]]);
           });
-          row.risk = averageScores(PRESSURES.map((band) => row.checks[band]));
-          row.growth = row.checks[MIDDLE];
+          row.risk = row.checks[screeningPressure];
+          row.growth = row.checks[screeningPressure];
         });
-        finalists.sort(rank);
+        finalists.sort(rankConfirmed);
       }
     }
+    if (egir) report.egirChainScreened = screened.filter(({ formation }) => EGIR_CHAINS.has(formation)).length;
+    report.entranceShortlisted = shortlist.filter(({ formation }) => ENTRANCE_FORMATIONS.has(formation)).length;
     report.completed = shortlist.length;
-    report.pressure.tested = shared.slice().sort((a, b) => a - b);
+    report.pressure.tested = shared.filter((band) => typeof band === 'number').sort((a, b) => a - b);
+    report.pressure.usedForChoice = pressureOrder;
     report.comparedFormations = [...new Set(shortlist.map((row) => row.formation).filter(Boolean))];
     let selected = finalists[0];
-    const groundBase = selected;
-    const seeds = report.confirmSeeds === 2 ? [SCREEN_SEED, CONFIRM_SEED] : [SCREEN_SEED];
-    const groundTrials = seeds.length * shared.length;
-    if (elapsed() + avgBattleMs * groundTrials + 30 < BUDGET_MS) {
-      const seen = new Set(options.map(({ plan }) => bot.oracleSigForTraining(plan)));
+    const groundBase = EGIR_CHAINS.has(selected.formation)
+      ? shortlist.find((row) => !EGIR_CHAINS.has(row.formation)) : selected;
+    const groundBases = groundBase
+      ? [groundBase, shortlist.find((row) => row.side !== groundBase.side && !EGIR_CHAINS.has(row.formation))].filter(Boolean)
+      : [];
+    const seeds = egir ? egirSeeds
+      : report.confirmSeeds === 2 ? [SCREEN_SEED, CONFIRM_SEED] : [SCREEN_SEED];
+    const groundTrials = egir ? seeds.length + shared.length - 1 : seeds.length * shared.length;
+    if (groundBase && elapsed() + avgBattleMs * groundTrials + 30 < BUDGET_MS) {
+      const seen = new Set(shortlist.map(({ plan }) => bot.oracleSigForTraining(plan)));
+      const alternatives = groundBases.map((base) => groundFacingAlternatives(bot, m, ps, input, base.plan, raid, focus)
+        .map((plan) => ({ base, plan })));
+      const swaps = positionalSwapAlternatives(bot, m, ps, input, groundBase.plan, raid).flatMap((plan) => {
+        const base = groundBase;
+        const turned = groundFacingAlternatives(bot, m, ps, input, plan, raid, focus)[0];
+        return [{ base, plan, swap: true }, ...(turned ? [{ base, plan: turned, swap: true }] : [])];
+      });
+      const proposed = [alternatives[0]?.[0], ...swaps, alternatives[1]?.[0], ...alternatives.flatMap((plans) => plans.slice(1))]
+        .filter(Boolean);
       report.groundFacingScreened = 0;
-      for (const plan of groundFacingAlternatives(bot, m, ps, input, groundBase.plan, raid, focus)) {
+      for (const { base, plan, swap } of proposed) {
         if (elapsed() + avgBattleMs * groundTrials + 30 >= BUDGET_MS) break;
         const key = bot.oracleSigForTraining(plan);
         if (seen.has(key)) continue;
         seen.add(key);
         const checks = {};
+        let worst;
         for (const band of shared) {
-          const rows = seeds.map((seed) => evaluate(plan, seed, band));
+          const bandSeeds = egir && band !== screeningPressure ? [SCREEN_SEED] : seeds;
+          const rows = bandSeeds.map((seed) => evaluate(plan, seed, band));
           if (!rows.every(Boolean)) break;
           checks[band] = averageScores(rows);
+          if (egirRevives && band === screeningPressure) {
+            worst = rows.reduce((highest, trial) => compareRisk(trial, highest) > 0 ? trial : highest);
+          }
         }
         if (Object.keys(checks).length !== shared.length) break;
         report.groundFacingScreened++;
-        const variant = { ...groundBase, plan, checks, risk: averageScores(Object.values(checks)),
-          growth: checks[MIDDLE], groundFacing: true };
-        if (rank(variant, selected) < 0) selected = variant;
+        const variant = { ...base, plan, checks, ...(worst ? { worst } : {}), risk: checks[screeningPressure],
+          growth: checks[screeningPressure], groundFacing: true, ...(swap ? { positionalSwap: true } : {}) };
+        if (rankConfirmed(variant, selected) < 0) selected = variant;
       }
     }
-    const prep = bot.positionalGainForTraining(m, ps, selected.plan);
+    if (observeCasts || killCredit) {
+      deadline += RELATION_REHEARSAL_MS;
+      report.budgetMs = deadline;
+    }
+    if (refineRelations && elapsed() + 2 * avgBattleMs + 50 < deadline) {
+      const original = selected;
+      const observations = relations.get(original.plan)?.get(screeningPressure + '/' + SCREEN_SEED);
+      const proposals = relationAlternatives(bot, m, ps, input, original.plan, raid, focus, observations?.skillCasts);
+      report.relationCandidates = [...new Set(proposals.map(({ formation }) => formation))];
+      report.relationScreened = 0;
+      const paired = [SCREEN_SEED, CONFIRM_SEED];
+      const existing = (plan, seed, band) => relations.get(plan)?.get(band + '/' + seed)?.score;
+      const comparison = (plan, seed, band) => existing(plan, seed, band) ?? evaluate(plan, seed, band);
+      const growthValue = (score) => focus ? score.focusGrowth : score.activeGrowth;
+      let best;
+      let baselineTrials;
+      for (const { formation, plan, grants, priority } of proposals) {
+        if (elapsed() + avgBattleMs + 35 >= deadline) break;
+        const first = comparison(plan, SCREEN_SEED, screeningPressure);
+        if (!first) break;
+        report.relationScreened++;
+        if (!observations || compareRisk(first, observations.score) > 0) continue;
+        baselineTrials ??= paired.map((seed) => comparison(original.plan, seed, screeningPressure));
+        if (!baselineTrials.every(Boolean)) break;
+        if (elapsed() + avgBattleMs + 35 >= deadline) break;
+        const confirm = comparison(plan, CONFIRM_SEED, screeningPressure);
+        if (!confirm || compareRisk(confirm, baselineTrials[1]) > 0) continue;
+        const risk = averageScores([first, confirm]);
+        const baselineRisk = averageScores(baselineTrials);
+        const difference = compareRisk(risk, baselineRisk);
+        const growth = growthValue(risk) - growthValue(baselineRisk);
+        const creditedKills = risk.siracusaGrowth - baselineRisk.siracusaGrowth;
+        const betterGrowth = growth > 0 || formation === 'kill-credit' && creditedKills > 0;
+        const comparePressure = formation === 'front-order' || formation === 'front-group';
+        if (difference >= 0 && !betterGrowth && !comparePressure) continue;
+        const checks = { [screeningPressure]: risk };
+        let pressureImproved = false;
+        for (const band of shared) {
+          if (band === screeningPressure) continue;
+          if (elapsed() + avgBattleMs + 35 >= deadline) break;
+          const old = comparison(original.plan, SCREEN_SEED, band);
+          const next = comparison(plan, SCREEN_SEED, band);
+          if (!old || !next) break;
+          const difference = compareRisk(next, old);
+          if (difference > 0) break;
+          if (difference < 0) pressureImproved = true;
+          checks[band] = next;
+        }
+        if (Object.keys(checks).length !== shared.length
+          || (difference >= 0 && !betterGrowth && !pressureImproved)) continue;
+        const candidate = { ...original, plan, formation, risk, growth: risk, checks, grants, priority };
+        if (!best || (compareConfirmedRisk(candidate, best, screeningPressure, pressureOrder)
+          || growthValue(best.risk) - growthValue(risk) || best.risk.siracusaGrowth - risk.siracusaGrowth) < 0) {
+          best = candidate;
+        }
+      }
+      if (best) {
+        selected = best;
+        report.relationSelected = best.formation;
+        report.relationConfirmSeeds = paired.length;
+        if (best.grants) report.skillAssignments = best.grants;
+        if (best.priority) report.prioritySkillRecipient = true;
+      }
+    }
+    if (observeControl || (observeCasts && active.length > 0)) {
+      const original = selected;
+      const observations = relations.get(original.plan)?.get(screeningPressure + '/' + SCREEN_SEED);
+      const focused = (plan, prior = observations) => relationAlternatives(bot, m, ps, input, plan, raid, focus,
+        prior?.skillCasts, { focusedGrowth: true, controlEntries: prior?.controlEntries, pairControls: rebuildCannonContact });
+      const proposals = focused(original.plan);
+      const grant = proposals.find(({ formation }) => formation === 'skill-recipient');
+      const joint = grant && focused(grant.plan).find(({ formation }) => formation === 'control-recipient');
+      if (joint) proposals.splice(2, 0, { ...joint, grants: grant.grants, formation: 'skill-and-control-recipient' });
+      const pair = proposals.findIndex(({ formation }) => formation === 'control-pair');
+      if (pair > 3) proposals.splice(3, 0, ...proposals.splice(pair, 1));
+
+      // Reassign growth links around another viable contact, as a different front changes both casts and disables.
+      const contacts = (plan) => [...firstGuards(problem, plan, blockers)].map(([gate, ids]) =>
+        gate + ':' + [...ids].map((uid) => uid + '@' + plan.get(uid)).sort().join(',')).join('|');
+      const contact = contacts(original.plan);
+      const neighbor = rebuildCannonContact && observations && screened.find((row) => compareRisk(row.risk, observations.score) <= 0
+        && contacts(row.plan) !== contact);
+      if (neighbor && (observeCasts || observeControl)) {
+        const prior = relations.get(neighbor.plan)?.get(screeningPressure + '/' + SCREEN_SEED);
+        const variants = focused(neighbor.plan, prior);
+        for (const type of ['skill-recipient', 'control-recipient', 'control-pair']) {
+          const variant = variants.find(({ formation }) => formation === type);
+          if (variant) proposals.splice(4, 0, { ...variant, formation: 'contact-' + type });
+        }
+      }
+      if (rebuildCannonContact) {
+        const expanded = relationAlternatives(bot, m, ps, input, original.plan, raid, focus, observations?.skillCasts,
+          { focusedGrowth: true, controlEntries: observations?.controlEntries, pairControls: true, allowCannonContact: true });
+        const carries = expanded.filter(({ formation, plan }) =>
+          formation.startsWith('control-') && [...plan.values()].some((tile) => !safeNormalTile(m.stageId, coords(tile))));
+        proposals.unshift(...carries.map((row) => ({ ...row, formation: 'cannon-' + row.formation })));
+      }
+      if (proposals.length) {
+        // Reserve a bounded pass after the ordinary selection. Only evaluate gains on matched survival checks.
+        deadline = Math.max(deadline, elapsed() + (rebuildCannonContact ? 3200 : 1550));
+        report.budgetMs = deadline;
+        report.focusGrowthCandidates = proposals.length;
+        const byPlacement = new Map();
+        const read = (plan, seed, band) => {
+          const key = band + '/' + seed;
+          const known = relations.get(plan)?.get(key)?.score;
+          if (!rebuildCannonContact) return known ?? evaluate(plan, seed, band);
+          const placement = bot.oracleSigForTraining(plan);
+          if (!byPlacement.has(placement)) byPlacement.set(placement, new Map());
+          const checks = byPlacement.get(placement);
+          if (!checks.has(key)) checks.set(key, known ?? evaluate(plan, seed, band));
+          return checks.get(key);
+        };
+        const trials = [SCREEN_SEED, CONFIRM_SEED, 29520, 29530];
+        const reference = trials.map((seed) => read(original.plan, seed, screeningPressure));
+        const seen = new Set([bot.oracleSigForTraining(original.plan)]);
+        if (reference.every(Boolean)) {
+          const baseline = averageScores(reference);
+          let bestGrowth = baseline;
+          for (const proposal of proposals) {
+            if (expired()) break;
+            const signature = bot.oracleSigForTraining(proposal.plan);
+            if (seen.has(signature)) continue;
+            seen.add(signature);
+            const scores = [];
+            for (const [index, seed] of trials.entries()) {
+              const score = read(proposal.plan, seed, screeningPressure);
+              if (!score || compareRisk(score, reference[index]) > 0) break;
+              scores.push(score);
+            }
+            if (scores.length !== trials.length) continue;
+            const risk = averageScores(scores);
+            if (risk.activeGrowth < baseline.activeGrowth) continue;
+            const expanded = proposal.formation.startsWith('cannon-');
+            const betterGrowth = risk.focusGrowth > bestGrowth.focusGrowth
+              || risk.focusGrowth === bestGrowth.focusGrowth && risk.activeGrowth > bestGrowth.activeGrowth;
+            if (!betterGrowth && !(expanded && compareRisk(risk, bestGrowth) < 0
+                && risk.activeGrowth > bestGrowth.activeGrowth)) continue;
+            const checks = { [screeningPressure]: risk };
+            const comparisonBands = expanded ? [...new Set([screeningPressure, STRESS, ...shared])] : shared;
+            for (const band of comparisonBands) {
+              if (band === screeningPressure) continue;
+              const before = read(original.plan, SCREEN_SEED, band);
+              const after = read(proposal.plan, SCREEN_SEED, band);
+              if (!before || !after || compareRisk(after, before) > 0) break;
+              checks[band] = after;
+            }
+            if (Object.keys(checks).length !== comparisonBands.length) continue;
+            bestGrowth = risk;
+            selected = { ...original, ...proposal, risk, growth: risk, checks };
+            report.focusGrowthSelected = proposal.formation;
+            report.focusGrowthAdded = risk.focusGrowth - baseline.focusGrowth;
+            report.activeGrowthAdded = risk.activeGrowth - baseline.activeGrowth;
+            if (proposal.grants) report.skillAssignments = proposal.grants;
+          }
+        }
+      }
+    }
+    if (observeControl && observeCasts) {
+      const original = selected;
+      const observations = relations.get(original.plan)?.get(screeningPressure + '/' + SCREEN_SEED);
+      const proposals = relationAlternatives(bot, m, ps, input, original.plan, raid, focus, observations?.skillCasts,
+        { focusedGrowth: true, controlEntries: observations?.controlEntries, joinGrants: true });
+      report.sharedGrowthCandidates = proposals.length;
+      if (proposals.length) {
+        deadline = Math.max(deadline, elapsed() + 2500);
+        report.budgetMs = deadline;
+        const read = (plan, waveSeed, band) => relations.get(plan)?.get(band + '/' + waveSeed)?.score
+          ?? evaluate(plan, waveSeed, band);
+        const waveSeeds = [SCREEN_SEED, CONFIRM_SEED, 29520, 29530];
+        const reference = waveSeeds.map((waveSeed) => read(original.plan, waveSeed, screeningPressure));
+        if (reference.every(Boolean)) {
+          let best = averageScores(reference);
+          for (const proposal of proposals) {
+            const scores = [];
+            for (const [index, waveSeed] of waveSeeds.entries()) {
+              const risk = read(proposal.plan, waveSeed, screeningPressure);
+              if (!risk || compareRisk(risk, reference[index]) > 0) break;
+              scores.push(risk);
+            }
+            if (scores.length !== waveSeeds.length) continue;
+            const risk = averageScores(scores);
+            if (risk.focusGrowth < best.focusGrowth || risk.activeGrowth <= best.activeGrowth) continue;
+            const checks = { [screeningPressure]: risk };
+            const comparisonBands = [...new Set([screeningPressure, STRESS, ...shared])];
+            for (const band of comparisonBands.slice(1)) {
+              const before = read(original.plan, SCREEN_SEED, band);
+              const after = read(proposal.plan, SCREEN_SEED, band);
+              if (!before || !after || compareRisk(after, before) > 0) break;
+              checks[band] = after;
+            }
+            if (Object.keys(checks).length !== comparisonBands.length) continue;
+            best = risk;
+            selected = { ...original, ...proposal, risk, growth: risk, checks };
+            report.sharedGrowthSelected = true;
+          }
+        }
+      }
+    }
+    const { gains: gainLinks, position, fin } = linksFor(selected.plan);
+    const prep = bot.positionalGainForTraining(m, ps, selected.plan, undefined, gainLinks, position, fin);
     const componentLinks = placedLayerComponents(bot, m, ps, input, selected.plan);
+    const extraLinks = extraLayerLinks(bot, m, ps, input, selected.plan);
+    const deploymentLinks = deploymentLayerLinks(bot, m, ps, input, selected.plan);
     Object.assign(report, {
       source: 'normal-rule', candidateSource: selected.side,
       forward: selected.forward, contact: selected.contact, teamRadius: selected.maxTeamDistance,
       ...(selected.formation ? { formation: selected.formation } : {}),
+      ...(selected.mainEntrance ? { mainEntrance: selected.mainEntrance } : {}),
       ...(componentLinks.length ? { componentLinks } : {}),
+      ...(extraLinks.length ? { extraLayerLinks: extraLinks } : {}),
+      ...(gainLinks.length ? { prepGainLinks: gainLinks } : {}),
+      ...(position.length ? { positionLayerLinks: position } : {}),
+      ...(deploymentLinks.length ? { deploymentLayerLinks: deploymentLinks } : {}),
+      ...(egir ? { egirOpening: egir.opening(selected.plan) } : {}),
+      ...(selected.traitFacing ? { traitFacing: true } : {}),
       ...(selected.raid ? { raidSpace: selected.raid } : {}),
       ...(selected.airFacing ? { airFacing: true } : {}),
       ...(selected.groundFacing ? { groundFacing: true } : {}),
+      ...(selected.positionalSwap ? { positionalSwap: true } : {}),
       prepGrowth: prep.layers,
       ...(prep.byBond ? { prepGrowthByBond: prep.byBond } : {}),
       frontline: frontlineDeployment(bot, m, ps, input, selected.plan, raid),
-      stress: selected.checks[STRESS], growth: selected.checks[MIDDLE],
-      survival: selected.checks,
+      stress: selected.checks[STRESS], growth: selected.checks[screeningPressure],
+      ...(probeControl ? { heavyLanes: heavyCoverage(selected.plan) } : {}),
+      ...(selected.checks[CONTROL_PROBE] ? { controlProbe: selected.checks[CONTROL_PROBE] } : {}),
+      survival: Object.fromEntries(Object.entries(selected.checks).filter(([band]) => band !== CONTROL_PROBE)),
       ...(focus ? { focus } : {}),
       board: [...selected.plan].map(([uid, tile]) => ({ uid, to: coords(tile), dir: selected.plan.dirOf(uid) })),
     });

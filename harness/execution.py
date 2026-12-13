@@ -1,6 +1,7 @@
 """Persist the intent to mutate the device and reconcile interrupted receipts."""
 
 from collections.abc import Callable, Iterator
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
@@ -17,6 +18,7 @@ INCOME_DOLL_EFFECTS = {
 PROJECTION_NEXT_ROUND = "equip_round_start_upgrade_char"
 PROJECTION_IMMEDIATE = "use_equip_upgrade_char"
 PROJECTIONS = {PROJECTION_NEXT_ROUND, PROJECTION_IMMEDIATE}
+MIMIC_RECRUIT = "use_equip_reward_same_tier"
 EQUIPMENT_REWARDS = {
     "use_equip_spe_goods_first_bond": "chess",
     "use_equip_spe_goods_equip": "item",
@@ -27,7 +29,7 @@ EQUIPMENT_MUTATIONS = {
     "use_equip_bond_layer": (),
     "use_equip_take_shop": ("hand", "board", "temp"),
     "equip_destory_first_bond_char": ("hand", "board", "temp"),
-    "use_equip_reward_same_tier": ("hand", "board", "temp"),
+    MIMIC_RECRUIT: (),
     "equip_use_main_bond": (),
     "equip_use_deploy": (),
 }
@@ -44,7 +46,7 @@ class EquipmentExecution:
 
     @property
     def supported(self):
-        return self.consumes or self.effect in PROJECTIONS or self.attaches
+        return len(self.dirty) < 3 and (self.consumes or self.effect in PROJECTIONS or self.attaches)
 
 
 def equipment_execution(item: dict) -> EquipmentExecution:
@@ -61,6 +63,23 @@ def equipment_execution(item: dict) -> EquipmentExecution:
     attaches = (item.get("itemType") == "EQUIP" and not consumes
                 and not (item.get("kind") or "").startswith("consume_on_equip"))
     return EquipmentExecution(effect, reward, EQUIPMENT_MUTATIONS.get(effect, ()), gain_range, consumes, attaches)
+
+
+def mimic_recruitment(gd, owned_ids, carrier_id: str, hand_slot: int) -> dict | None:
+    """Plan a known duplicate or a random recruit confined to one free hand slot."""
+    base = gd.base_id_of(carrier_id)
+    copies = Counter(gd.base_id_of(cid) for cid in owned_ids if not gd.is_golden(cid))
+    if copies[base] >= 2:
+        if hand_slot >= 0 or copies[base] + 1 >= gd.merge_count(base) > 1:
+            return {"id": base}
+        return None
+    tier = gd.tier_of(carrier_id)
+    if hand_slot < 0 or not tier:
+        return None
+    if any(gd.tier_of(cid) == tier and count + 1 >= gd.merge_count(cid) > 1
+           for cid, count in copies.items()):
+        return None
+    return {"tier": tier, "handSlot": hand_slot}
 
 
 class PendingAction(TypedDict):

@@ -144,12 +144,23 @@ class BuyRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
+        kind = json.loads(argv.custom_recognition_param)
+        if kind == "funds":
+            purchase_data = completed_data(argv.task_detail.nodes, *BUY_CLICKS)
+            if purchase_data is None:
+                return None
+            purchase = purchase_data["purchase"]
+            if self.reward_kind is not None or purchase["price"] <= 0:
+                return (0, 0, 1, 1)
+            current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+            funds = screen_integer(frame, "Screen.Funds")
+            expected = purchase["fundsBefore"] - purchase["price"]
+            return (0, 0, 1, 1) if current_round == purchase["round"] and funds == expected else None
         status = shop_status(frame, self.reader.shop_level_hint)
         if status is None:
             return None
         if frame.hit("Shop.ConfirmLevelText"):
             return reject("A shop upgrade is awaiting confirmation")
-        kind = json.loads(argv.custom_recognition_param)
         if self.expected_round is not None and status[0] != self.expected_round:
             return reject(f"Expected preparation round {self.expected_round}, read {status[0]}")
         if kind in {"target", "quote"}:
@@ -282,7 +293,7 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
         if job.finished("Shop.Quoted") and result is not None:
             return result["receipt"]
         raise RuntimeError(f"No shop quote was read for engine slot {slot}")
-    if job.finished("Shop.Submitted") and (prior := completed_data(nodes, *BUY_CLICKS)):
+    if job.finished("Shop.Submitted", "Shop.BuySubmitted") and (prior := completed_data(nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
         result = {**purchase, "fundsAfter": purchase["fundsBefore"] - purchase["price"]}
         if reward:
@@ -303,9 +314,20 @@ class ShopControlRecognition(CustomRecognition):
             return None
         kind = json.loads(argv.custom_recognition_param)
         if ((kind == "already" and self.action != "freeze")
-                or (kind == "confirm_level" and self.action != "level")):
+                or (kind in {"confirm_level", "level_funds"} and self.action != "level")
+                or (kind == "refresh_funds" and self.action != "refresh")):
             return None
         frame = Frame(context, argv.image)
+        if kind in {"level_funds", "refresh_funds"}:
+            prior = completed_data(argv.task_detail.nodes, *CONTROL_CLICKS, "Shop.ClickRefresh")
+            if prior is None:
+                return None
+            if kind == "refresh_funds" and prior["price"] <= 0:
+                return (0, 0, 1, 1)
+            current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+            funds = screen_integer(frame, "Screen.Funds")
+            expected = prior["before"]["funds"] - prior["price"]
+            return (0, 0, 1, 1) if current_round == prior["before"]["round"] and funds == expected else None
         if kind == "confirm_level" and not frame.hit("Shop.ConfirmLevelText"):
             return None
         known_level = self.reader.shop_level_hint if self.action != "level" or kind == "target" else None
@@ -339,7 +361,7 @@ class ShopControlRecognition(CustomRecognition):
                 return None
         else:
             price = shop_upgrade_price(frame) if self.action == "level" else shop_refresh_price(frame)
-            if price is None or price > state["funds"]:
+            if price is None or (self.action == "level" and price <= 0) or price > state["funds"]:
                 return reject(f"The {self.action} price was unreadable or exceeded the available funds")
         return self.AnalyzeResult(tuple(labels[0].box), {"before": state, "price": price})
 
@@ -376,7 +398,8 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
     nodes = job.nodes
     if job.finished("Shop.AlreadySet") and (result := completed_data(nodes, "Shop.AlreadySet")):
         return result["receipt"]
-    if job.finished("Shop.Submitted") and (prior := completed_data(nodes, *CONTROL_CLICKS, "Shop.ClickRefresh")):
+    if job.finished("Shop.Submitted", "Shop.LevelSubmitted", "Shop.RefreshSubmitted") and (
+            prior := completed_data(nodes, *CONTROL_CLICKS, "Shop.ClickRefresh")):
         before, price = prior["before"], prior["price"]
         after = {**before, "funds": before["funds"] - price, "level": before["level"] + (action == "level")}
         if action == "freeze":

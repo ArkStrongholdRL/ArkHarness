@@ -49,7 +49,7 @@
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.ScanSlot": {
-    "next": ["EquipmentRead.BareSlot", "EquipmentRead.Pick"], "timeout": 3500, "pre_delay": 0, "post_delay": 0
+    "next": ["EquipmentRead.BareSlot", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlot": {
     "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bareSlot",
@@ -57,13 +57,13 @@
   },
   "EquipmentRead.Pick": {
     "recognition": "And", "all_of": ["ArkRestText", "Shop.Expanded", "EquipmentRead.Before"],
-    "action": "TouchDown", "pre_delay": 0, "max_hit": 1, "post_delay": 300,
+    "action": "TouchDown", "pre_delay": 0, "post_delay": 300,
     "next": ["EquipmentRead.Lift"], "on_error": ["EquipmentRead.Cancel"]
   },
   "EquipmentRead.Lift": {
-    "action": "TouchMove", "pre_delay": 0, "max_hit": 1, "post_delay": 450,
+    "action": "TouchMove", "pre_delay": 0, "post_delay": 450,
     "next": ["EquipmentRead.Held", "EquipmentRead.Empty"],
-    "timeout": 4000, "on_error": ["EquipmentRead.Cancel"]
+    "timeout": 1500, "on_error": ["EquipmentRead.Cancel"]
   },
   "EquipmentRead.Held": {
     "pre_delay": 0, "post_delay": 0,

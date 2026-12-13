@@ -263,11 +263,14 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      expected_remaining: int | None = None,
                      known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                      search_hints: tuple[tuple[int, int], ...] | None = None,
-                     occupancy_model: Path | None = None) -> dict:
+                     occupancy_model: Path | None = None,
+                     allow_full: bool = False) -> dict:
     """With a live ledger, verify occupant identities and carry its facing values forward."""
     stage = board["stageId"]
     field = board.get("deployField", "normal")
     tiles = deployment_tiles(reader.stages[stage], field)
+    if search_hints is not None and not allow_full:
+        tiles &= set(search_hints)
     calibrated = {tuple(point[:2]) for point in board["views"]["normal"]["groundCenters"]}
     points = {tile: tile_point(board, *tile, view_name="normal") for tile in sorted(tiles & calibrated)}
     if not points:
@@ -315,7 +318,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
             expected = deploy_cap - recognition.hud[2]
             missing = [tile for tile in candidates if tile not in pieces]
             chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
-            if search_hints is not None and chess_count < expected:
+            if allow_full and search_hints is not None and chess_count < expected:
                 def search(screen_tasks, tile):
                     nonlocal chess_count
                     if chess_count >= expected:

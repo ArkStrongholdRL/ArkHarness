@@ -135,6 +135,8 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
                      for row in rack["slots"]} if rack else {}
     if observed_hand.keys() != set(slots) or observed_rack.keys() != set(rack_slots):
         raise RuntimeError("The affected holding slots could not all be read")
+    if observed_board.keys() != set(tiles):
+        raise RuntimeError("The affected board tiles could not all be read")
 
     def matches(candidate):
         return (all(matches_piece(observed_hand[i], candidate.hand[i]) for i in slots)
@@ -143,7 +145,10 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
 
     verified = [(applied, candidate) for applied, candidate in outcomes if matches(candidate)]
     if len(verified) != 1:
-        raise RuntimeError(f"Could not determine the interrupted layout outcome for hand slots {slots} and tiles {tiles}")
+        observed = {tile: ((piece.get("id") or piece.get("name") or "unknown") if piece else "empty")
+                    for tile, piece in observed_board.items()}
+        raise RuntimeError(f"Could not determine the interrupted layout outcome for hand slots {slots}; "
+                           f"observed tiles: {observed}")
     applied, candidate = verified[0]
     if candidate is not track:
         track.hand, track.temp, track.board, track._uid = candidate.hand, candidate.temp, candidate.board, candidate._uid

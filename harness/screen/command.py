@@ -12,7 +12,7 @@ from maa.tasker import Tasker
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import CATALOG, clean, index_names, integer, read_json
+from .read import CATALOG, clean, index_names, read_json, screen_integer
 
 
 def command_choice_names(catalog: Path) -> dict[str, str]:
@@ -45,8 +45,8 @@ class CommandRecognition(CustomRecognition):
         scene = frame.scene()
         if scene not in {"preparation", "commandDetails"} or not frame.hit("ArkRestText"):
             return None
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
-        funds = integer(frame.text("Screen.Funds"))
+        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
         if current_round is None or funds is None:
             return None
         state = {"round": current_round, "funds": funds}

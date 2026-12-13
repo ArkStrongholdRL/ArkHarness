@@ -1,9 +1,11 @@
 import { chooseBoss9Layout } from './boss9.mjs';
+import { chooseBoss9Layout as chooseBoss10Layout } from './boss10.mjs';
 import { acceptsDirectHealing, generate } from './normal_rule_generator.mjs';
 
 const TALLULAH = 'char_4247_oxi';
 const TOCKA_SKILL = 'skchr_tocka_3';
-const BUDGET = 8;
+const BOSS9_BUDGET = 8;
+export const LIVE_BOSS10_BUDGET = 32;
 const BUDGET_MS = 4500;
 const BLUE_GATE_SEEDS = [41501, 41502];
 
@@ -164,7 +166,7 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
   const attackers = new Set(problem.pieces.filter(piece => !piece.heal && piece.dps > 0 &&
     (piece.cls === 'ranged' || piece.rec0.position === 'RANGED')).map(piece => piece.uid));
   const rules = {
-    budget: BUDGET,
+    budget: BOSS9_BUDGET,
     allowedTiles: new Set(calibratedTiles.map(tile => tile.join(','))),
     needsHealing: piece => acceptsDirectHealing(piece.rec0, bot.resolveProfile),
     coverage: sources.length ? [{ sources, target }] : [],
@@ -181,9 +183,35 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
       }, expired)
       : bot.xRehearseForTraining,
   };
-  const result = chooseBoss9Layout(adapter, m, ps, rules);
-  if (result.status !== 'selected') return reply(result.status, { details: result.details, candidates: result.candidates });
+  let rule = 'boss10';
+  const boss10 = {
+    ...adapter,
+    normalTrainingPlacement(match, seat, chosen, cap) {
+      const placement = bot.normalTrainingPlacement(match, seat, chosen, cap);
+      const legal = new Map([...placement.legal].map(([uid, tiles]) => [
+        uid, new Set([...tiles].filter(tile => rules.allowedTiles.has(tile))),
+      ]));
+      return { ...placement, legal, board: plan => [...plan].every(([, tile]) =>
+        rules.allowedTiles.has(tile)) ? placement.board(plan) : null };
+    },
+    xRehearseForTraining(match, seat, chosen, plans, seeds, salt, options) {
+      const rows = [];
+      for (const plan of plans) {
+        if (expired()) break;
+        const group = [plan];
+        const scored = bot.xRehearseForTraining(match, seat, chosen, group, seeds, salt, options);
+        rows.push(...(scored ?? group.map(() => null)));
+      }
+      return rows;
+    },
+  };
+  let result = chooseBoss10Layout(boss10, m, ps, { budget: LIVE_BOSS10_BUDGET });
+  if (result.status !== 'selected' && !expired()) {
+    rule = 'boss9';
+    result = chooseBoss9Layout(adapter, m, ps, rules);
+  }
+  if (result.status !== 'selected') return reply(result.status, { rule, details: result.details, candidates: result.candidates });
   const { chosen, plan, status, ...report } = result;
   const board = [...plan].map(([uid, key]) => ({ uid, to: key.split(',').map(Number), dir: plan.dirOf(uid) }));
-  return reply(status, { ...report, board, template });
+  return reply(status, { rule, ...report, board, template });
 }

@@ -4,6 +4,8 @@ import argparse
 import asyncio
 from collections import deque
 from contextlib import suppress
+import base64
+from datetime import date
 import json
 import logging
 import math
@@ -11,6 +13,7 @@ from pathlib import Path
 import random
 import re
 import struct
+import subprocess
 from threading import Event, Lock, Thread
 import time
 import zlib
@@ -22,6 +25,36 @@ from harness.encode.encoder import ACT, FC
 LOG = logging.getLogger(__name__)
 PORT = 8765
 PAGE = Path(__file__).with_suffix(".html")
+
+
+def logged_match_results(log_dir: Path, day: date) -> list[tuple[int, bool]]:
+    """Read this day's settled games in order, counting each game once."""
+    results = []
+    for path in log_dir.glob("game*/decisions.jsonl"):
+        suffix = path.parent.name[4:]
+        if not suffix.isdecimal():
+            continue
+        try:
+            if date.fromtimestamp(path.stat().st_mtime) < day:
+                continue
+            with path.open(encoding="utf-8") as stream:
+                for line in stream:
+                    if '"match end"' not in line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    timestamp = row.get("t")
+                    outcome = row.get("result")
+                    result = outcome.get("outcome") if isinstance(outcome, dict) else None
+                    if (row.get("decision") == "match end" and result in {"completed", "interrupted"}
+                            and isinstance(timestamp, (int, float)) and date.fromtimestamp(timestamp) == day):
+                        results.append((timestamp, int(suffix), result == "completed"))
+                        break
+        except OSError:
+            LOG.debug("Could not read HUD match history from %s", path, exc_info=True)
+    return [(game, won) for _, game, won in sorted(results)]
 
 
 def _at(rows, index):
@@ -66,7 +99,7 @@ def describe(action, state, encoder):
     return "band", f"选择指挥官 {rec.get('name') or '候选'}"
 
 
-def ranked_actions(logits, mask):
+def ranked_actions(logits, mask, limit=3):
     legal = np.flatnonzero(mask)
     scores = logits[legal].astype(np.float64)
     finite = np.isfinite(scores)
@@ -75,8 +108,10 @@ def ranked_actions(logits, mask):
         return []
     weights = np.exp(scores - scores.max())
     probabilities = weights / weights.sum()
-    return [(int(legal[i]), float(probabilities[i]))
-            for i in np.argsort(-probabilities, kind="stable")[:3]]
+    order = np.argsort(-probabilities, kind="stable")
+    if limit is not None:
+        order = order[:limit]
+    return [(int(legal[i]), float(probabilities[i])) for i in order]
 
 
 def decision_tags(top, stats, hp):
@@ -172,7 +207,7 @@ class VoteSession:
 
 
 class Hud:
-    def __init__(self, port=PORT, room_id=None, danmaku_control=False, danmaku_wait_seconds=8):
+    def __init__(self, port=PORT, room_id=None, danmaku_control=False, danmaku_wait_seconds=8, *, log_dir=None):
         self.pending = deque(maxlen=32)
         self.stopped = Event()
         self.sidecar = None
@@ -188,20 +223,73 @@ class Hud:
         self.hp_history = []
         self.value_history = []
         self.wins = self.losses = self.win_streak = self.best_streak = 0
+        self._result_day = date.today()
+        self._recorded_games = set()
+        if log_dir is not None:
+            for game, won in logged_match_results(log_dir, self._result_day):
+                self._recorded_games.add(game)
+                self._count_result(won)
+        self._now_playing_lock = Lock()
+        self._now_playing = {"title": "", "artist": "", "status": "Idle"}
         self.thread = Thread(target=self._run, args=(port,), daemon=True, name="obs-hud")
         self.thread.start()
+        Thread(target=self._poll_now_playing, daemon=True, name="obs-hud-media").start()
 
     def close(self):
         self.stopped.set()
         if self.sidecar is not None:
             self.sidecar.close()
 
+    def _poll_now_playing(self):
+        ps = (
+            "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
+            "$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]\n"
+            "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.IsGenericMethod })[0]\n"
+            "$mgr = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync())).GetAwaiter().GetResult()\n"
+            "$out = foreach ($s in @($mgr.GetSessions())) {\n"
+            "  $p = $asTask.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]).Invoke($null, @($s.TryGetMediaPropertiesAsync())).GetAwaiter().GetResult()\n"
+            "  $pb = $s.GetPlaybackInfo()\n"
+            "  @{app=[string]$s.SourceAppUserModelId; status=[string]$pb.PlaybackStatus; title=[string]$p.Title; artist=[string]$p.Artist}\n"
+            "}\n"
+            "$json = @($out) | ConvertTo-Json -Compress\n"
+            "[Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))"
+        )
+        encoded = base64.b64encode(ps.encode("utf-16le")).decode("ascii")
+        while not self.stopped.is_set():
+            track = {"title": "", "artist": "", "status": "Idle"}
+            try:
+                raw_b64 = subprocess.check_output(
+                    ["powershell.exe", "-NoProfile", "-EncodedCommand", encoded],
+                    text=True, encoding="ascii", errors="ignore", timeout=4,
+                    stderr=subprocess.DEVNULL,
+                ).strip()
+                if raw_b64:
+                    data = json.loads(base64.b64decode(raw_b64).decode("utf-8"))
+                    items = data if isinstance(data, list) else [data]
+                    apple = [x for x in items if isinstance(x, dict) and "apple" in (x.get("app") or "").lower()]
+                    pool = apple or [x for x in items if isinstance(x, dict) and x.get("title")]
+                    playing = [x for x in pool if x.get("status") == "Playing"]
+                    pick = (playing or pool or [None])[0]
+                    if pick and pick.get("title"):
+                        track = {
+                            "title": pick.get("title") or "",
+                            "artist": pick.get("artist") or "",
+                            "status": pick.get("status") or "Playing",
+                        }
+            except Exception:
+                pass
+            with self._now_playing_lock:
+                self._now_playing = track
+            self.stopped.wait(3.0)
+
     def _run(self, port):
         try:
             asyncio.run(self._serve(port))
         except ModuleNotFoundError as error:
+            print(f"OBS HUD dependency missing ({error.name}). Install aiohttp>=3.12,<4.", flush=True)
             LOG.error("OBS HUD dependency missing (%s). Install aiohttp>=3.12,<4.", error.name)
         except OSError as error:
+            print(f"OBS HUD could not bind to 127.0.0.1:{port}: {error}", flush=True)
             LOG.error("OBS HUD could not bind to 127.0.0.1:%s: %s", port, error)
         except Exception:
             LOG.exception("OBS HUD service stopped")
@@ -235,6 +323,7 @@ class Hud:
                 self.value_history[-1]["winProb"] = round(win_prob, 3)
 
     def _stats(self):
+        self._rollover_match_stats()
         return {
             "consecutiveRefreshes": self.consecutive_refreshes,
             "totalRefreshes": self.total_refreshes,
@@ -249,7 +338,14 @@ class Hud:
             },
         }
 
-    def record_result(self, won):
+    def _rollover_match_stats(self):
+        today = date.today()
+        if today != self._result_day:
+            self._result_day = today
+            self._recorded_games.clear()
+            self.wins = self.losses = self.win_streak = self.best_streak = 0
+
+    def _count_result(self, won):
         if won:
             self.wins += 1
             self.win_streak += 1
@@ -257,9 +353,17 @@ class Hud:
         else:
             self.losses += 1
             self.win_streak = 0
+
+    def record_result(self, won, *, game=None):
+        self._rollover_match_stats()
+        if game in self._recorded_games:
+            return
+        if game is not None:
+            self._recorded_games.add(game)
+        self._count_result(won)
         self.pending.append({
             "type": "phase_change",
-            "gameIndex": self.game,
+            "gameIndex": self.game if game is None else game,
             "round": self.round,
             "phase": "game_over",
             "won": bool(won),
@@ -396,11 +500,36 @@ class Hud:
 
     def _decision(self, game, state, phase, encoder, plan, obs, mask, capture, chosen, stats, ts):
         own, match = state["self"], state["match"]
+        probs = ranked_actions(capture[0][0], mask, limit=None) if capture else []
         top = []
-        for action, probability in ranked_actions(capture[0][0], mask) if capture else []:
+        for action, probability in probs[:3]:
             kind, label = describe(action, state, encoder)
             top.append({"actionId": action, "label": label, "kind": kind,
                         "prob": probability, "chosen": action == chosen})
+        shop_probs = {"slots": {}, "chosen": None}
+        if phase == "prep":
+            for action, probability in probs:
+                if action == ACT["END"]:
+                    shop_probs["end"] = probability
+                elif action == ACT["REFRESH"]:
+                    shop_probs["refresh"] = probability
+                elif action == ACT["LEVEL"]:
+                    shop_probs["level"] = probability
+                elif action == ACT["FREEZE"]:
+                    shop_probs["freeze"] = probability
+                elif ACT["BUY"] <= action < ACT["SELL"]:
+                    shop_probs["slots"][str(action - ACT["BUY"])] = probability
+            if ACT["BUY"] <= chosen < ACT["SELL"]:
+                shop_probs["chosen"] = f"slot:{chosen - ACT['BUY']}"
+            elif chosen in (ACT["END"], ACT["REFRESH"], ACT["LEVEL"], ACT["FREEZE"]):
+                shop_probs["chosen"] = ("end", "refresh", "level", "freeze")[chosen]
+        enemies = own.get("nextEnemies") or []
+        threats = {
+            "fly": sum(int(e.get("count") or 0) for e in enemies if e.get("fly")),
+            "elite": sum(int(e.get("count") or 0) for e in enemies if e.get("elite")),
+            "boss": sum(int(e.get("count") or 0) for e in enemies if e.get("boss")),
+            "total": sum(int(e.get("count") or 0) for e in enemies),
+        }
         primary = None
         plan_obs = obs[encoder.dim:]
         if plan_obs[0]:
@@ -420,6 +549,37 @@ class Hud:
                         for i, c in enumerate(cards)]
                 self.start_vote(match["round"], opts, ai_idx, ai_prob, seconds=8.0)
         win_prob = (stats.get("valueHistory") or [{}])[-1].get("winProb")
+        board = [
+            {
+                "row": piece.get("row"),
+                "col": piece.get("col"),
+                "name": (encoder.gd.chess(piece.get("id")) or {}).get("name") or "",
+                "golden": bool(encoder.gd.is_golden(piece.get("id"))),
+                "tier": encoder.gd.tier_of(piece.get("id")),
+            }
+            for piece in (own.get("board") or [])
+            if piece and piece.get("row") is not None and piece.get("col") is not None
+        ]
+        bonds = []
+        for entry in (own.get("bonds") or []):
+            bid = entry.get("bondId")
+            if not bid:
+                continue
+            count = int(entry.get("count") or 0)
+            tier = int(entry.get("tier") or 0)
+            layers = int(entry.get("layers") or 0)
+            if count <= 0 and tier <= 0 and layers <= 0:
+                continue
+            rec = encoder.gd.bond(bid) or {}
+            bonds.append({
+                "id": bid,
+                "name": rec.get("name") or bid,
+                "count": count,
+                "tier": tier,
+                "layers": layers,
+                "primary": bid == primary,
+            })
+        bonds.sort(key=lambda b: (not b["primary"], -b["tier"], -b["layers"], -b["count"]))
         return {
             "type": "decision", "ts": ts,
             "game": {"gameIndex": game, "round": match["round"], "phase": phase, "hp": hp,
@@ -427,6 +587,10 @@ class Hud:
                      "bossRevealed": bool(match.get("bossId")), "winProb": win_prob},
             "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": layers},
             "bounty": self._bounty(state, phase, encoder, obs, chosen),
+            "board": board,
+            "bonds": bonds[:6],
+            "shopProbs": shop_probs,
+            "threats": threats,
             "topK": top, "selectedLabel": describe(chosen, state, encoder)[1], "stats": stats,
             "tags": decision_tags(top, stats, hp),
         }
@@ -434,17 +598,32 @@ class Hud:
     async def _serve(self, port):
         from aiohttp import web
 
+        loop = asyncio.get_running_loop()
+        default_handler = loop.get_exception_handler()
+
+        def ignore_win_reset(current_loop, context):
+            exc = context.get("exception")
+            if isinstance(exc, ConnectionResetError):
+                return
+            if default_handler is not None:
+                default_handler(current_loop, context)
+            else:
+                current_loop.default_exception_handler(context)
+
+        loop.set_exception_handler(ignore_win_reset)
+
         clients = {}
-        latest = None
+        latest = json.dumps({"type": "stats", "stats": self._stats()}, ensure_ascii=False)
         waiting = None
 
         async def page(request):
             return web.FileResponse(PAGE)
 
         async def websocket(request):
-            # Only the local HUD page needs browser access to this endpoint.
+            # Allow local HUD pages served via 127.0.0.1 or localhost.
             origin = request.headers.get("Origin")
-            if origin and origin != f"http://127.0.0.1:{port}":
+            allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+            if origin and origin != "null" and origin not in allowed_origins:
                 raise web.HTTPForbidden()
             ws = web.WebSocketResponse(heartbeat=15)
             await ws.prepare(request)
@@ -535,10 +714,16 @@ class Hud:
                     LOG.debug("Bilibili danmaku listener reconnecting", exc_info=True)
                     await asyncio.sleep(3)
 
+        async def now_playing(request):
+            with self._now_playing_lock:
+                return web.json_response(self._now_playing)
+
         app = web.Application()
+        app.router.add_get("/", page)
         app.router.add_get("/obs_hud.html", page)
         app.router.add_get("/ws", websocket)
         app.router.add_post("/vote", post_vote)
+        app.router.add_get("/now-playing", now_playing)
         runner = web.AppRunner(app, shutdown_timeout=1)
         await runner.setup()
         danmaku_session = danmaku_task = None
@@ -548,6 +733,7 @@ class Hud:
             danmaku_task = asyncio.create_task(bilibili_danmaku(danmaku_session, self.room_id))
         try:
             await web.TCPSite(runner, "127.0.0.1", port).start()
+            print(f"HUD ready: http://127.0.0.1:{port}/?layout=deck (overlay: ?layout=overlay)", flush=True)
             while not self.stopped.is_set():
                 self.finish_vote_if_due()
                 while not clients and self.pending:
@@ -624,6 +810,25 @@ def mock(hud):
                          "winProb": win_prob},
                 "plan": {"primaryBond": "ursusShip", "primaryBondName": "乌萨斯", "layers": rnd * 2},
                 "bounty": {"active": rnd >= 2, "cardName": "悬赏 · 目标", "killChance": .82},
+                "board": [
+                    {"row": 1, "col": 2, "name": "银灰", "golden": rnd >= 3, "tier": 5},
+                    {"row": 2, "col": 3, "name": "玛恩纳", "golden": False, "tier": 4},
+                    {"row": 1, "col": 4, "name": "塞雷娅", "golden": False, "tier": 3},
+                    {"row": 2, "col": 5, "name": "伊桑", "golden": rnd >= 2, "tier": 2},
+                ],
+                "bonds": [
+                    {"id": "ursusShip", "name": "乌萨斯", "count": 4, "tier": 2, "layers": rnd * 12, "primary": True},
+                    {"id": "assaultShip", "name": "突袭", "count": 3, "tier": 1, "layers": rnd * 8, "primary": False},
+                    {"id": "skillfulShip", "name": "灵巧", "count": 2, "tier": 1, "layers": 6, "primary": False},
+                    {"id": "miraShip", "name": "奇迹", "count": 2, "tier": 0, "layers": 0, "primary": False},
+                ],
+                "shopProbs": {
+                    "slots": {"0": prob[1] if refresh else prob[0], "1": .04, "2": .01, "3": .01},
+                    "refresh": prob[0] if refresh else prob[1],
+                    "end": prob[2],
+                    "chosen": "refresh" if refresh else "slot:0",
+                },
+                "threats": {"fly": 3 if rnd >= 2 else 0, "elite": 1 if rnd >= 3 else 0, "boss": 1 if rnd == 4 else 0, "total": 12 + rnd * 2},
                 "topK": top, "selectedLabel": top[0]["label"], "stats": stats,
                 "tags": decision_tags(top, stats, hp),
             })

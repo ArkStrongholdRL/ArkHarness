@@ -30,8 +30,6 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
-    if areas == set(AREAS) and not allow_full:
-        raise ValueError("A full holdings scan requires an explicit request")
     start = perf_counter()
     hand = field = temp = None
     hand_error = None
@@ -55,7 +53,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         if "board" in areas:
             try:
                 field = read_board_tiles(tasker, reader, board, known_layout=known_layout, search_hints=search_board,
-                                         occupancy_model=occupancy_model)
+                                         occupancy_model=occupancy_model, allow_full=allow_full)
                 phases.append(field)
             except RuntimeError as error:
                 if not keep_unread_board:

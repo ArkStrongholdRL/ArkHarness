@@ -67,7 +67,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
 def screen_snapshot(frame: Frame) -> dict:
     screen = frame.scene()
     if ((screen == "drag" and frame.hit("Board.FacingCancel"))
-            or (screen in (None, "preparation") and frame.hit("Board.FacingCancelIcon") and frame.hit("ArkRestText"))):
+            or (screen in (None, "preparation", "drag") and frame.hit("Board.FacingCancelIcon"))):
         screen = "directionPicker"
     anchored = screen == "preparation"
     if screen in {None, "preparation"}:
@@ -126,7 +126,8 @@ def require_action(action: str, before: dict) -> None:
     if action == "select-tactic" and screen == "tacticSelection":
         return
     if action == "enter-layout" and screen in {
-        "gameHome", "entrance", "difficultySelection", "briefing", "strategySelection", "squadSelection", "preparation",
+        "unknown", "title", "gameHome", "multiEntrance", "entrance", "difficultySelection",
+        "briefing", "strategySelection", "squadSelection", "preparation",
     }:
         return
     if action == "close-panel" and (screen in PANELS or screen == "preparation"):

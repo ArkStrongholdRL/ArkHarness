@@ -74,7 +74,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
             try:
                 receipt = withdraw_board(screen_tasks, reader.slots, calibration, name, *step.source, step.hand_slot,
                                          expected_round=current_round, stage_confirmed=True,
-                                         summon=loc["piece"].kind == "token")
+                                         summon=loc["piece"].kind == "token", board_open=bool(receipts))
             except WithdrawNotSent:
                 if on_step:
                     on_step()
@@ -104,7 +104,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
             raise
         step = current_step
         areas = ("board", "hand") if step.source is None or step.target is None else ("board",)
-        raise LayoutUnverified(f"Layout stopped after {len(receipts)} dispatched action(s), UID {step.uid}, "
+        raise LayoutUnverified(f"Layout stopped after {len(receipts)} completed action(s), UID {step.uid}, "
                                f"source {step.source}, target {step.target}, hand slot {step.hand_slot}: {error}",
                                receipts, areas) from error
     return {"stageId": calibration["stageId"], "round": current_round, "board": result["board"],

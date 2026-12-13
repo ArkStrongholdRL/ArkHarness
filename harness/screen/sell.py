@@ -13,7 +13,7 @@ from .capture import add_session_args, session
 from .deploy import has_facing_marker, read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, integer, read_json
+from .read import ROOT, clean, integer, read_json, screen_integer
 
 
 class SellRecognition(CustomRecognition):
@@ -57,8 +57,8 @@ class SellRecognition(CustomRecognition):
                 return None
             if kind == "reset":
                 return (0, 0, 1, 1) if frame.hit("Withdraw.Icon") or frame.hit("Screen.OperatorDetails") else None
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
-        funds = integer(frame.text("Screen.Funds"))
+        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
         if current_round is None or funds is None:
             self.reason = "The round or balance was unreadable"
             return None

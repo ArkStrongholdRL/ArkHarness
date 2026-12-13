@@ -12,7 +12,7 @@ from ..execution import SaleNotSent
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, integer, read_json
+from .read import ROOT, clean, integer, read_json, screen_integer
 
 
 class HandSaleRecognition(CustomRecognition):
@@ -33,31 +33,25 @@ class HandSaleRecognition(CustomRecognition):
         kind = json.loads(argv.custom_recognition_param)
         if not frame.hit("ArkRestText"):
             return None
-        nodes = argv.task_detail.nodes
-        before = completed_data(nodes, "HandSale.Open") if kind not in {"open", "reset"} else None
         if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
             return None
         buttons = frame.rows("HandSale.Button")
         details = bool(buttons) or frame.hit("Screen.OperatorDetails")
         if kind == "reset":
             return (0, 0, 1, 1) if details or frame.hit("Withdraw.Icon") else None
-        state = self.balance(frame)
-        if state is None:
-            self.reason = "The preparation round or balance was unreadable"
-            return None
-        if self.expected_round is not None and state["round"] != self.expected_round:
-            self.reason = f"Expected round {self.expected_round}, read {state['round']}"
-            return None
         if kind == "open":
             if details:
                 self.reason = "Operator details were already open"
-            return None if details else self.AnalyzeResult(self.source, state)
-        if before is None:
-            return None
-        if kind in {"sell", "dismiss"}:
-            if state != before:
-                self.reason = "The round or balance changed while opening hand details"
                 return None
+            state = self.balance(frame)
+            if state is None:
+                self.reason = "The preparation round or balance was unreadable"
+                return None
+            if self.expected_round is not None and state["round"] != self.expected_round:
+                self.reason = f"Expected round {self.expected_round}, read {state['round']}"
+                return None
+            return self.AnalyzeResult(self.source, state)
+        if kind in {"sell", "dismiss"}:
             button = self.sell_button(frame, buttons)
             if kind == "sell":
                 if button is None:
@@ -75,12 +69,12 @@ class HandSaleRecognition(CustomRecognition):
 
     @staticmethod
     def balance(frame: Frame) -> dict | None:
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
         if current_round is None and frame.hit("Screen.PrepHud"):
             # Operator art can obscure the label while the round digits remain visible.
             current_round = integer(frame.text("ArkRoundNumber", roi=[479, 23, 35, 20],
                                                expected="^[0-9]+$", replace=[], min_score=0.90))
-        funds = integer(frame.text("Screen.Funds"))
+        funds = screen_integer(frame, "Screen.Funds")
         return None if current_round is None or funds is None else {"round": current_round, "funds": funds}
 
     def sell_button(self, frame: Frame, buttons: list) -> tuple | None:

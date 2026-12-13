@@ -185,7 +185,12 @@ class Rules:
 
     def plan_main(self, s: dict):
         """planMain: the plan's highest-priority core bond. selfPlan's own bonds (a Node-side plan) are not modelled."""
-        p = self.legacy_plan_p(s)
+        if s.get("config", {}).get("dynamicUpperPolicy"):
+            p = (s["self"].get("policyPlan") or {}).get("P")
+            if p in (s["match"].get("disabledBonds") or []):
+                return None
+        else:
+            p = self.legacy_plan_p(s)
         if p is None or not (self.gd.bond(p) or {}).get("isCore") or p in self.gd.mode_inactive_bonds:
             return None
         return p
@@ -574,7 +579,15 @@ class Rules:
         """planProtected under the natPlan advisor (plan = bonds only): an owned member of the plan's bond whose removal
         lowers that bond's active tier. 'before' comes from the distinct owned members (the bond panel's count is not
         used: it is the engine's membership, not reproduced here)."""
-        P = self.plan_main(s)
+        primary = self.plan_main(s)
+        if primary and s.get("config", {}).get("dynamicUpperPolicy"):
+            plan = s["self"].get("policyPlan") or {}
+            disabled = set(s["match"].get("disabledBonds") or []) | self.gd.mode_inactive_bonds
+            return any(self._protect_bond(s, piece, bond) for bond in [primary, *plan.get("S", [])]
+                       if bond not in disabled)
+        return self._protect_bond(s, piece, primary)
+
+    def _protect_bond(self, s: dict, piece: dict, P: str | None) -> bool:
         if P is None or piece.get("kind") != "chess" or P not in ((self.gd.chess(piece["id"]) or {}).get("bonds") or []):
             return False
         # aiEconomy.js computeBonds: distinct members on the board, plus the hand for a bond counting it (BOARD_AND_DECK)
@@ -601,36 +614,12 @@ class Rules:
         then the equipment and the elite form."""
         return self.gd.tier_of(piece["id"]) * 10 + len(piece.get("items") or []) * 2 + (5 if self.gd.is_golden(piece["id"]) else 0)
 
-    def fa_keeps(self, p: dict) -> bool:
-        """bot.js faKeeps: a piece with items, a member of a bond counting the hand, or one with a recurring layer 特质."""
-        if p.get("items"):
-            return True
-        c = self.gd.chess(p.get("id"))
-        if not c:
-            return True
-        if any((self.gd.bond(b) or {}).get("countMode") == "BOARD_AND_DECK" for b in c.get("bonds") or []):
-            return True
-        for gid in c.get("garrisonIds") or []:
-            g = self.gd.garrison(gid) or {}
-            if isinstance(g.get("effectKey"), str) and re.search("BOND|LAYER", g["effectKey"]) \
-                    and g.get("eventType") in ("SERVER_PREP_START", "SERVER_PREP_FIN", "SERVER_REFRESH_SHOP"):
-                return True
-        return False
-
     def resolve_temp(self, s: dict, pool: dict | None = None) -> list:
         """resolveTemp under equipHand (config.version.rules): tempPieces() is the overflow queue temp[TEMP_SIZE:]; a
         freed slot takes a chess piece into the hand, an item into the equipment row temp[:TEMP_SIZE]. Ops, in order:
         ('move', uid, area, idx) | ('sell', uid) | ('destroy', uid)."""
         sim = _Sim(s)
         ops: list = []
-        if s["match"].get("round") == self.gd.boss_round:
-            # bot.js faItemHunt, first step (faHunts: the Final Assault prep): the bench is sold except faKeeps / planProtected
-            # pieces. Its damage-item purchase and equipping need the boss field model and stay with the layout side.
-            for p in [q for q in sim.hand if q]:
-                if p.get("kind") != "chess" or self.fa_keeps(p) or self.plan_protected(sim.state(), p):
-                    continue
-                sim.sell(p["uid"])
-                ops.append(("sell", p["uid"]))
         for p in [q for q in sim.temp[TEMP_SIZE:] if q]:
             if not sim.in_temp(p):
                 continue

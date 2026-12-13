@@ -34,9 +34,12 @@ class WithdrawRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
-            return None
         kind = json.loads(argv.custom_recognition_param)
+        if kind == "withdraw":
+            return self.button(frame)
+        allowed_scenes = {"preparation"} if kind == "pick" else {"preparation", "operatorDetails"}
+        if frame.scene() not in allowed_scenes or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
+            return None
         if kind == "reset":
             details_open = frame.hit("Screen.OperatorDetails") or frame.hit("Withdraw.Icon")
             return (0, 0, 1, 1) if details_open else None
@@ -45,8 +48,6 @@ class WithdrawRecognition(CustomRecognition):
                 self.reason = "The requested source tile is not verified on this map"
                 return None
             return (*self.source, 1, 1)
-        if kind == "withdraw":
-            return self.button(frame)
         return None
 
     def button(self, frame: Frame) -> tuple | None:
@@ -63,7 +64,7 @@ class WithdrawRecognition(CustomRecognition):
 
 def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, col: int,
                    hand_slot: int, *, expected_round: int | None = None, stage_confirmed: bool = False,
-                   summon: bool = False) -> dict:
+                   summon: bool = False, board_open: bool = False) -> dict:
     name = clean(name)
     hand_centers = slots["hand"]["centersByView"]["normal"]
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(hand_centers):
@@ -72,7 +73,10 @@ def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int
     source = tile_point(board, row, col, view_name="normal")
     recognition = WithdrawRecognition(stage, source, name, expected_round, stage_confirmed)
     with task_recognition(tasker, "ArkWithdraw", recognition):
-        job = run_task(tasker, "Withdraw.Board")
+        if board_open:
+            job = run_task(tasker, "Withdraw.BoardKnown", {"Withdraw.PickKnown": {"target": list(source)}})
+        else:
+            job = run_task(tasker, "Withdraw.Board")
     if not job.finished("Withdraw.Click"):
         if not any(node.name == "Withdraw.Click" and node.action is not None for node in job.nodes):
             raise WithdrawNotSent(f"Withdraw was not sent: {recognition.reason}")

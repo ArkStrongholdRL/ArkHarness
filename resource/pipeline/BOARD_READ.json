@@ -9,7 +9,7 @@
     "custom_recognition_param": "reset",
     "action": "Click",
     "pre_delay": 200,
-    "post_delay": 200,
+    "post_delay": 350,
     "target": [
       1030,
       70
@@ -31,7 +31,7 @@
     "box_index": 2,
     "action": "Click",
     "pre_delay": 200,
-    "post_delay": 200,
+    "post_delay": 350,
     "max_hit": 1,
     "next": [
       "BoardRead.Anchor"
@@ -56,8 +56,7 @@
     "custom_recognition_param": "pick",
     "action": "Click",
     "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
+    "post_delay": 350,
     "next": [
       "BoardRead.ReadDetails"
     ],
@@ -69,12 +68,11 @@
     "custom_recognition_param": "read",
     "action": "Click",
     "pre_delay": 200,
-    "post_delay": 200,
+    "post_delay": 350,
     "target": [
       1030,
       70
     ],
-    "max_hit": 1,
     "timeout": 1800
   },
   "BoardRead.Empty": {

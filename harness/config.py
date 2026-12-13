@@ -1,12 +1,13 @@
 """Read and validate project settings from config.yaml."""
 
+import os
 import sys
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "config.yaml"
+CONFIG = ROOT / os.environ.get("ARK_HARNESS_CONFIG", "config.yaml")
 PROJECT_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
 
 try:
@@ -25,6 +26,8 @@ SCHEMA = {
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default")),
     "live": dict(
         mode=("observe", "confirm", "auto"),
+        backend=("local", "mcp"),
+        mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
         games=int, seed=int, policy=Path | None, overrides=bool, normal_layout=bool,
         save_battle_layout=bool,
         use_mumu=bool, stage=str | None, probe=bool, inspect_panels=bool, once=bool,
@@ -91,7 +94,8 @@ def settings(section):
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):
-        values = {"save_battle_layout": False, "multi": False, "loop": False,
+        values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
+                  "save_battle_layout": False, "multi": False, "loop": False,
                   "restart": False, "entrance_only": False, "board_occupancy_model": None, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_wait_seconds": 8, **values}

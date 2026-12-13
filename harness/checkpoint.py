@@ -28,6 +28,7 @@ class GameState:
     sold_bases: list = field(default_factory=list)
     start_uids: list = field(default_factory=list)
     bot_self: dict | None = None
+    policy_plan: dict | None = None
     preview: list | None = None
     preview_round: int | None = None
     boss_id: str | None = None
@@ -35,6 +36,8 @@ class GameState:
     leader_template: str | None = None
     boss_timing: dict | None = None
     pending_equipment_reward: dict | None = None
+    pending_mimic_recruit: dict | None = None
+    pending_sale_grant: int | None = None
     tactic_free_refreshes: int = 0
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
     shop_level: int | None = None
@@ -42,6 +45,7 @@ class GameState:
     shop_level_round: int | None = None  # the round the current shop level was reached (shop_derive.upgrade_price)
     pending_board_merges: list[dict] = field(default_factory=list)
     pending_action: PendingAction | None = None
+    end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
     layout_rng: dict | None = None

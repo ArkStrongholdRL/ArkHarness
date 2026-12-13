@@ -45,11 +45,14 @@ class BossTiming:
         life = screen_integer(frame, "Screen.Life")
         if life is not None:
             self.data.update(lastLife=life, lastLifeAt=now)
+        texts = {row.text.rstrip("！!") for row in frame.rows("Battle.ResultText")}
+        result_visible = bool(texts & {"作战结束", "完美作战"})
+        if not result_visible:
+            self.start(frame)
         if value == 0 and "zeroAt" not in self.data:
             self.data["zeroAt"] = now
             self.report("zero")
-        texts = {row.text.rstrip("！!") for row in frame.rows("Battle.ResultText")}
-        if texts & {"作战结束", "完美作战"}:
+        if result_visible:
             outcome = "cleared" if "完美作战" in texts else "failed" if life == 0 else None
             self.end(now, value, life, "settlement", outcome)
 

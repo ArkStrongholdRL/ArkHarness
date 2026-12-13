@@ -34,6 +34,13 @@ const ENEMY = ['enemyKey', 'count', 'fly', 'elite', 'boss', 'gate'];
 const BOND = ['bondId', 'count', 'active', 'tier', 'layers'];
 const COMMAND_STATE = ['currentCost', 'used', 'round', 'readyRound', 'totalUsed'];
 
+export function matchBondSets(match, gd) {
+  const inactive = new Set(gd.modeInactiveBonds ?? []);
+  const recorded = Object.hasOwn(match, 'drawnDisabledBonds') ? match.drawnDisabledBonds : match.disabledBonds;
+  const drawn = Array.isArray(recorded) ? [...new Set(recorded.filter(id => !inactive.has(id)))].sort() : null;
+  return { drawnDisabledBonds: drawn, disabledBonds: [...inactive, ...(drawn ?? [])].sort() };
+}
+
 /** Test only: the ScreenState a perfect harness would produce for seat `ps` of engine match `m`. */
 export function fromEngine(m, ps) {
   const pub = m.publicView(), own = ps.privateView();
@@ -46,7 +53,7 @@ export function fromEngine(m, ps) {
       round, stageId: pub.stageId ?? null, bossId: pub.bossId ?? null,
       // the hidden leader is on screen only from its own round on
       hiddenBossId: pub.hiddenRound && round >= pub.hiddenRound ? pub.hiddenBossId ?? null : null,
-      disabledBonds: [...(pub.disabledBonds || [])], spRound: !!pub.spRound,
+      ...matchBondSets(pub, m.gd), spRound: !!pub.spRound,
       factions: Array.isArray(m.factions) ? [...m.factions] : null,
       bondChoice: pub.bondChoice ? { groups: pub.bondChoice.groups.map((g) => [...g]), picked: pub.bondChoice.picked ?? null } : null,
       sp: pub.sp ? { cards: (pub.sp.cards || []).map((c) => pick(c, CARD)), taken: { ...(pub.sp.taken || {}) } } : null,
@@ -81,7 +88,8 @@ export function toViews(s, gd) {
   const board = S.board.map(piece);
   const pub = {
     ...C, round: M.round, stageId: M.stageId, bossId: M.bossId, hiddenBossId: M.hiddenBossId,
-    disabledBonds: M.disabledBonds, spRound: M.spRound, sp: M.sp, bondChoice: M.bondChoice ?? undefined,
+    ...matchBondSets(M, gd), spRound: M.spRound, sp: M.sp,
+    bondChoice: gd.isSolo === false ? undefined : M.bondChoice ?? undefined,
     players: [{ playerId: S.playerId, isBot: true, alive: true, lp: S.lp, bandId: S.bandId, shopLevel: S.shop.level,
       boardCount: board.filter(Boolean).length, bonds: S.bonds }],
   };

@@ -2,6 +2,10 @@
   "Entry.LaunchSoloEntrance": {
     "anchor": {"Entry.RequestedEntrance": "Entry.RouteSoloEntrance"}, "next": ["Entry.StartGame"]
   },
+  "Entry.LaunchSoloBriefing": {
+    "anchor": {"Entry.RequestedEntrance": "Entry.RouteBriefing", "Entry.ActiveRoute": "Entry.RouteBriefing"},
+    "next": ["Entry.StartGame"]
+  },
   "Entry.LaunchMultiEntrance": {
     "anchor": {"Entry.RequestedEntrance": "Entry.RouteMultiEntrance"}, "next": ["Entry.StartGame"]
   },
@@ -41,6 +45,11 @@
     "action": "Click", "target": [990, 565], "max_hit": 2, "post_delay": 450,
     "next": ["Lifecycle.Entrance", "Entry.SwitchToSolo"], "timeout": 6000
   },
+  "Entry.SwitchToSoloBriefing": {
+    "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
+    "action": "Click", "target": [990, 565], "max_hit": 2, "post_delay": 450,
+    "next": ["[Anchor]Entry.ActiveRoute"], "timeout": 6000
+  },
   "Entry.SwitchToMulti": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
     "action": "Click", "target": [1140, 565], "max_hit": 2, "post_delay": 450,
@@ -51,7 +60,7 @@
     "next": ["Entry.Route"]
   },
   "Entry.EnterBriefing": {
-    "anchor": {"Entry.ActiveRoute": "Entry.RouteBriefing"},
+    "anchor": {"Entry.RequestedEntrance": "Entry.RouteBriefing", "Entry.ActiveRoute": "Entry.RouteBriefing"},
     "next": ["Entry.RouteBriefing"]
   },
   "Entry.EnterSquad": {
@@ -66,7 +75,8 @@
   },
   "Entry.RouteBriefing": {
     "next": ["Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint",
-      "ArkReturnedRest", "Entry.ClickEvent", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
+      "ArkReturnedRest", "Entry.WakeForEntrance", "Entry.SwitchToSoloBriefing", "Entry.ClickEvent",
+      "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
     "rate_limit": 350,
     "timeout": 45000
   },
@@ -176,7 +186,6 @@
     "all_of": ["Lifecycle.Difficulty", "Entry.StartButton"],
     "box_index": 1,
     "action": "Click", "target": [1151, 657], "pre_delay": 200, "post_delay": 650,
-    "pre_wait_freezes": {"target": [1008, 620, 249, 80], "time": 350, "timeout": 1200},
     "max_hit": 1,
     "next": ["[Anchor]Entry.ActiveRoute"]
   },

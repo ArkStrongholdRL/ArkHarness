@@ -30,11 +30,13 @@ def is_multi_roster(frame: Frame, *, overlay: bool = False) -> bool:
     return frame.hit("Briefing.MultiRoster", roi=[185, 122 if overlay else 132, 315, 42])
 
 
-def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False) -> dict | None:
+def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False, mode_id: str | None = None) -> dict | None:
     """Read the cooperative roster grid, whose gray emblems mark incomplete lineups."""
     offset = -10 if overlay else 0
     rows = ((282, 237, 10), (492, 447, 10), (638, 593, 6))
-    full, incomplete = [], []
+    mode = getattr(reader, "mode_records", {}).get(mode_id) or {}
+    static_inactive = set(mode.get("inactiveBondIds") or [])
+    full, incomplete, static = [], [], []
     for row_index, (label_y, icon_y, count) in enumerate(rows):
         labels = {}
         for row in frame.rows("Briefing.MultiBondRow", roi=[18, label_y + offset, count * 86, 28]):
@@ -46,7 +48,7 @@ def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False) -> 
             x = 58 + 86 * column
             label = labels.get(column, "")
             matches = [bond_id for bond_id, bond in reader.bonds.get(label, ())
-                       if bool(bond.get("isCore")) == (row_index == 0) and bond_id not in full + incomplete]
+                       if bool(bond.get("isCore")) == (row_index == 0) and bond_id not in full + incomplete + static]
             if not matches:
                 label = clean(frame.text("Briefing.MultiBondName", roi=[x - 40, label_y + offset, 80, 28]))
                 key = match_name(label, reader.bonds)
@@ -55,18 +57,20 @@ def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False) -> 
             if len(matches) != 1:
                 return None
             roi = [x - 29, icon_y + offset - 25, 58, 58]
-            if frame.hit("Screen.EnabledBond", roi=roi):
+            if matches[0] in static_inactive:
+                static.append(matches[0])
+            elif frame.hit("Screen.EnabledBond", roi=roi):
                 full.append(matches[0])
             elif frame.hit("Briefing.MultiIncompleteBadge", roi=[x + 19, icon_y + offset - 42, 24, 23]):
                 incomplete.append(matches[0])
             else:
                 return None
-    if len(set(full + incomplete)) != 26:
+    if len(set(full + incomplete + static)) != 26:
         return None
     leader = clean(frame.text("Briefing.MultiLeader", roi=[1034, 362 + offset, 220, 43]))
     leaders = [key for key, data in reader.bosses.get(match_name(leader, reader.bosses), ())
                if not data.get("hidden")]
-    return {"completeBonds": full, "incompleteBonds": incomplete,
+    return {"completeBonds": full, "incompleteBonds": incomplete, "staticInactiveBonds": static,
             "bossId": leaders[0] if len(leaders) == 1 else None}
 
 
@@ -105,7 +109,7 @@ class BriefingRecognition(CustomRecognition):
             if mode is None:
                 self.multi_read_error = f"Joint briefing difficulty was not recognized: {label!r}"
                 return None
-            roster = read_multi_bonds(frame, self.reader)
+            roster = read_multi_bonds(frame, self.reader, mode_id=mode)
             if roster is None:
                 self.multi_read_error = "Joint briefing bond roster could not be read"
                 return None

@@ -257,6 +257,7 @@ def unread_fields(value: Any, path: str = "") -> set[str]:
 
 
 class Reader:
+    mode_id_hint: str | None = None
     stage_hint: str | None = None
     shop_level_hint: int | None = None
     deploy_cap_floor: int = 0
@@ -268,7 +269,8 @@ class Reader:
         self.slots = slots
         self.portrait_rois = slots.get("shop", {}).get("portraits", {})
         config = read_json(catalog / "config.json")
-        self.modes = index_names(config["modes"])
+        self.mode_records = config["modes"]
+        self.modes = index_names(self.mode_records)
         is_newsim = (config.get("version") or {}).get("id") == NEWSIM_VERSION
         self.portrait_folder = SHOP_PORTRAITS / "newsim" if is_newsim else SHOP_PORTRAITS
         self.stages = read_json(catalog / "stages.json")

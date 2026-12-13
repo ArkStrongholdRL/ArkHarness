@@ -16,9 +16,10 @@ from .read import CATALOG, ROOT, clean, integer, read_json
 from .session import run as run_task, task_recognition
 
 
-FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 125), "LEFT": (-182, 0)}
+# The down swipe must extend past the bottom of the picker outline.
+FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 205), "LEFT": (-182, 0)}
 FACING_MARKERS = {"UP": (0, -19), "RIGHT": (34, 4), "DOWN": (0, 25), "LEFT": (-34, 4)}
-FACING_CENTER_FROM_CANCEL = {"Board.FacingCancelIcon": (166, 143), "Board.FacingCancelText": (166, 117)}
+FACING_CENTER_FROM_CANCEL = {"Board.FacingCancelIcon": (166, 143)}
 
 
 def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] | None:
@@ -121,6 +122,7 @@ class DeployRecognition(CustomRecognition):
         self.stage_confirmed = stage_confirmed
         self.summon = summon
         self.reason = "The calibrated preparation view was not recognized"
+        self.facing_reason = "The direction picker did not open after releasing the drag"
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -132,7 +134,7 @@ class DeployRecognition(CustomRecognition):
             if anchor:
                 center = facing_outline_center(frame.image, anchor)
                 if center is None:
-                    self.reason = "The direction picker's outline could not be located"
+                    self.facing_reason = "The direction picker opened, but its swipe center could not be located"
                     return None
                 return (*center, 1, 1)
             return None
@@ -170,7 +172,7 @@ class DeployRecognition(CustomRecognition):
             labels = frame.rows("Shop.CollapseText") if expanded else []
             return self.AnalyzeResult(tuple(labels[0].box), {"round": current_round}) if len(labels) == 1 else None
         if expanded:
-            self.reason = "The normal board view was not recovered after closing the shop"
+            self.reason = "The shop is expanded at the deployment entry"
             return None
         if kind != "pick":
             return None
@@ -207,6 +209,25 @@ def matches_facing(frame: Frame, target: tuple[int, int], facing: str) -> bool:
 
 def completed_facing_swipes(nodes) -> int:
     return sum(node.name == "Board.ChooseFacing" and node.action is not None and node.action.success for node in nodes)
+
+
+def resolve_drag_source(tasker: Tasker, board: dict, candidates: tuple[tuple[int, int], tuple[int, int]],
+                        tier: int) -> tuple[int, int]:
+    """Supply the two calibrated ROIs to MaaFW and consume its source selection."""
+    templates = [f"board-operator-tier-{tier}.png", f"shop-card-tier-{tier}.png"]
+    override = {}
+    for branch, tile in zip(("First", "Second"), candidates):
+        x, y = tile_point(board, *tile, view_name="normal")
+        override[f"Board.DragSource{branch}"] = {
+            "roi": [x - 55, y - 115, 47, 57],
+            "template": templates,
+        }
+    job = run_task(tasker, "Board.ResolveDragSource", override)
+    if job.finished("Board.DragSourceOpenShop"):
+        for branch, tile in zip(("First", "Second"), candidates):
+            if f"Board.DragSource{branch}" in job.names:
+                return tile
+    raise RuntimeError(f"MaaFW could not choose a drag source from {candidates}")
 
 
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
@@ -254,7 +275,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
         return {"name": name, "stageId": stage, "row": row, "col": col, **guard,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:
-        raise RuntimeError(f"Released the drag, but the direction step did not finish: {recognition.reason}")
+        raise RuntimeError(recognition.facing_reason)
     if "Board.PickHand" in names:
         raise RuntimeError(f"No tile release was sent; drag recovery requested: {recognition.reason}")
     raise RuntimeError(f"No deployment gesture was sent: {recognition.reason}")

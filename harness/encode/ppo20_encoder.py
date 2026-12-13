@@ -5,7 +5,8 @@ import re
 from collections import Counter
 
 from ..bond_derive import _granted_by_morph
-from ..execution import PROJECTIONS, equipment_execution
+from ..execution import MIMIC_RECRUIT, PROJECTIONS, equipment_execution, mimic_recruitment
+from ..track import rightmost_free
 from .encoder import Encoder, HAND, TEMP, num
 from .ppo20_contract import validate_checkpoint_spec
 
@@ -28,8 +29,9 @@ def is_upper(item):
 
 
 class PPO20Encoder(Encoder):
-    def __init__(self, gd, spec):
-        validate_checkpoint_spec(spec)
+    def __init__(self, gd, spec, *, dynamic_upper=False):
+        if not dynamic_upper:
+            validate_checkpoint_spec(spec)
         super().__init__(gd, spec["blocks"]["bands"]["count"], v8=True)
         if self.vocab.data_id != spec["dataId"]:
             raise ValueError(f"PPO20 checkpoint catalog {spec['dataId']} differs from {self.vocab.data_id}")
@@ -322,10 +324,17 @@ class PPO20Encoder(Encoder):
         execution = equipment_execution(item)
         if not execution.supported:
             return []
+        hand_slot = rightmost_free(owned[:HAND])
+        if execution.reward == "chess" and hand_slot < 0:
+            return []
         effect = execution.effect
         if effect == "equip_use_deploy" and (state["self"].get("deployCap") or 0) >= (item.get("params") or {}).get("count", 9):
             return []
         targets = []
+        if effect == MIMIC_RECRUIT:
+            own = state["self"]
+            owned_ids = [p["id"] for area in ("hand", "temp", "board")
+                         for p in (own.get(area) or []) if p and p["kind"] == "chess"]
         for i in legal_targets:
             target = owned[i]
             if HAND <= i < HAND + TEMP:
@@ -335,6 +344,8 @@ class PPO20Encoder(Encoder):
             if chess.get("chessType") == "DIY" or len(self.worn_ids(target)) >= min(2, self.equipment_slots(identifier)):
                 continue
             if effect in PROJECTIONS and (self.gd.is_golden(identifier) or not self.gd.golden_id_of(identifier)):
+                continue
+            if effect == MIMIC_RECRUIT and mimic_recruitment(self.gd, owned_ids, identifier, hand_slot) is None:
                 continue
             if effect == "use_equip_spe_goods_first_bond" and not chess.get("bonds"):
                 continue

@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from .config import settings
-from .encode.ppo20_contract import PPO20_DATA_IDS, validate_checkpoint_spec
+from .encode.ppo20_contract import NEWSIM_DATA_ID, PPO20_DATA_IDS, validate_checkpoint_spec
 from .encode.ppo20_model import PPO20Net
 
 _paths = settings("paths")
@@ -20,24 +20,34 @@ CKPT = _paths.fallback_policy
 DATA_ID = "act2autochess-1177430123fc"
 
 
-def _model_module():
-    spec = importlib.util.spec_from_file_location("p7_model", ENGINE / "tools/rl/py/model.py")
+def _model_module(engine):
+    spec = importlib.util.spec_from_file_location("engine_policy_model", engine / "tools/rl/py/model.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 class Policy:
-    def __init__(self, ckpt: Path = CKPT, threads: int = 4):
+    def __init__(self, ckpt: Path = CKPT, threads: int = 4, *, dynamic_engine: Path | None = None):
         torch.set_num_threads(threads)
         checkpoint = torch.load(ckpt, map_location="cpu", weights_only=False)
         self.spec = checkpoint["spec"]
         data_id = self.spec.get("dataId")
-        if data_id in PPO20_DATA_IDS:
+        dynamic = self.spec.get("dynamicUpper")
+        if dynamic is not None:
+            if (dynamic.get("version") != "dynamic-upper-v1" or data_id != NEWSIM_DATA_ID
+                    or (self.spec.get("dim"), self.spec.get("actions")) != (6185, 189)):
+                raise ValueError("Unsupported dynamic upper checkpoint contract")
+            engine = dynamic_engine or _paths.newsim_engine
+            if engine is None or not (engine / "tools/rl/dynamic_plan.mjs").is_file():
+                raise ValueError("Set paths.newsim_engine to the R4 training engine")
+            del checkpoint
+            self.net, _ = _model_module(engine).load(str(ckpt), "cpu")
+        elif data_id in PPO20_DATA_IDS:
             validate_checkpoint_spec(self.spec)
             self.net = PPO20Net(self.spec, checkpoint["state"])
         elif data_id == DATA_ID:
-            self.net, _ = _model_module().load(str(ckpt), "cpu")
+            self.net, _ = _model_module(ENGINE).load(str(ckpt), "cpu")
         else:
             raise ValueError(f"Unsupported checkpoint dataId {data_id!r}")
         self.checkpoint = ckpt

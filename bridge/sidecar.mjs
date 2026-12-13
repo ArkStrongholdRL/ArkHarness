@@ -34,12 +34,14 @@ import { createInterface } from 'node:readline';
 import { previewForScreen } from './preview.mjs';
 import { killChance } from './bounty.mjs';
 import { chooseNormalLayout } from './normal_layout.mjs';
-import { chooseLiveLeaderLayout } from './leader_rule_layout.mjs';
+import { chooseLiveLeaderLayout, LIVE_BOSS10_BUDGET } from './leader_rule_layout.mjs';
 import { chooseNormalRuleLayout, hardSafeProjectedBoard, normalRuleBot, NORMAL_RULE_VERSION } from './normal_rule_layout.mjs';
-import { applyLiveNormalEnemyScale } from './live_normal_enemy_scale.mjs';
+import { applyLiveNormalEnemyScale, applyRegulation20EnemyScale } from './live_normal_enemy_scale.mjs';
 import { applyLiveBossHp } from './live_boss_hp.mjs';
 import { retreatPlans } from './retreat_layout.mjs';
 import { cannonBlastTiles, cannonCoverPlan } from './salt_cannon_layout.mjs';
+import { loadDynamicUpper } from './dynamic_upper.mjs';
+import { matchBondSets } from './screen.mjs';
 
 const NAT_ORDER = ['ursusShip', 'lethaniaShip'];
 const DIRECT_VERSION = 'act3autochess@V3_1_1';
@@ -119,7 +121,12 @@ export function installPlan(m, policyPlan = null) {
     planFor: () => {
       if ((m.bondChoice && m.bondChoice.picked === null) || (m.round || 0) < 1) return null;
       const gd = m.gd, pl = gd.bondIds.filter((b) => gd.bond(b)?.isCore && (!gd.regulationBondDraw || m.bondPlayable(b)));
-      const P = policyPlan?.P ?? NAT_ORDER.find((b) => pl.includes(b));
+      const P = policyPlan ? policyPlan.P : NAT_ORDER.find((b) => pl.includes(b));
+      if (Array.isArray(policyPlan?.S)) {
+        const priority = m.round <= 6 ? 2 : 5;
+        return P && pl.includes(P) ? { bonds: [{ id: P, priority },
+          ...policyPlan.S.map((id) => ({ id, priority: Math.max(1, priority - 2) }))] } : null;
+      }
       return P ? { bonds: [{ id: P, priority: 5 },
         ...(policyPlan?.S ? [{ id: policyPlan.S, priority: 1 }] : [])] } : null;
     } };
@@ -152,22 +159,24 @@ export function buildShadow(E, s, opts = {}) {
   m.stageId = M.stageId; m.stage = gd.stage(M.stageId);
   m.bossId = M.bossId ?? m.bossId; if (M.hiddenBossId) m.hiddenBossId = M.hiddenBossId;
   const bossCalibration = applyLiveBossHp(gd, M.round, M.bossId);
-  m.disabledBonds = [...(M.disabledBonds || [])];
+  m.disabledBonds = matchBondSets(M, gd).drawnDisabledBonds ?? [];
   // the match's pool follows its bans (Match.js: bannedChessForBonds over the drawn + static bonds)
   m.bannedChess = E.pool.bannedChessForBonds(gd, m.disabledBonds, m.staticInactiveBonds || []);
   m.pool = new E.pool.SharedPool(gd, { banned: m.bannedChess });
   if (Array.isArray(M.factions) && M.factions.length) m.factions = [...M.factions]; // 本局敌人 (match info panel)
-  if (M.bondChoice) m.bondChoice = { groups: M.bondChoice.groups.map((g) => [...g]), picked: M.bondChoice.picked };
+  m.bondChoice = gd.isSolo && M.bondChoice
+    ? { groups: M.bondChoice.groups.map((g) => [...g]), picked: M.bondChoice.picked }
+    : null;
   m.sp = null;
   const boss = M.round === gd.bossRound || M.round === gd.hiddenRound;
-  const enemyCalibration = opts.applyEnemyScale?.(gd, M.round);
+  const enemyCalibration = applyRegulation20EnemyScale(gd, M.round) ?? opts.applyEnemyScale?.(gd, M.round);
   let wave = opts.wave ?? null;
-  if (!wave) {
+  if (!wave && !(opts.encodingOnly && !S.nextEnemies?.length)) {
     const input = { round: M.round, bossId: M.round === gd.hiddenRound ? (M.hiddenBossId || m.hiddenBossId) : M.bossId,
       kinds: (S.nextEnemies || []).map((e) => e.enemyKey), factions: M.factions || null,
       bounties: S.bounties || null, match: 'set' };
     wave = previewForScreen(E.waves, gd, input).wave;
-    if (!wave) throw new Error(`wave not rebuilt for round ${M.round} (${(S.nextEnemies || []).map((e) => e.enemyKey).join(',')})`);
+    if (!wave && !opts.encodingOnly) throw new Error(`wave not rebuilt for round ${M.round} (${(S.nextEnemies || []).map((e) => e.enemyKey).join(',')})`);
   }
   if (boss) { m.wave = null; m.bossWaves = [{ players: [ps.playerId], wave }]; } else { m.wave = wave; m.bossWaves = null; }
   // seat; 自选编队 first (setDiy makes ps.gd the seat's own data view): the account's picks, config (GOAL-live §6 item 2)
@@ -227,7 +236,7 @@ export function buildShadow(E, s, opts = {}) {
   ps.bondCountBonus = {};
   const own = E.computeBonds(ps.gd, ps);
   for (const b of S.bonds || []) { const d = (b.count || 0) - (own[b.bondId]?.count || 0); if (d > 0) ps.bondCountBonus[b.bondId] = d; }
-  installPlan(m, S.policyPlan);
+  installPlan(m, S.policyPlan ?? (s.config?.dynamicUpperPolicy ? { P: null, S: [] } : null));
   if (opts.rng) m.rngBots = opts.rng;
   // The snapshot already holds these bonds. Report only subsequent changes.
   ps.bonds = E.computeBonds(ps.gd, ps);
@@ -277,7 +286,7 @@ function applyOps(ps, ops) {
 export function runOp(E, { m, ps, enemyCalibration, bossCalibration }, op, req = {}) {
   if (op === 'leaderLayout' || op === 'leaderBoss9') {
     const result = chooseLiveLeaderLayout(E, m, ps, req, op === 'leaderBoss9');
-    return bossCalibration ? { ...result, bossCalibration } : result;
+    return { ...result, ...(bossCalibration && { bossCalibration }), ...(enemyCalibration && { enemyCalibration }) };
   }
   const direct = op === 'end' && req.normalLayout && m.wave && E.direct;
   if (!direct) return runStepsForOp(E, m, ps, enemyCalibration, op, req);
@@ -332,8 +341,9 @@ function runStepsForOp(E, m, ps, enemyCalibration, op, req, direct) {
     if (!req.state?.config?.upperEquipPolicy) return bot.equipItems(m, ps);
     const itemCards = ps.itemCards;
     const ownItemCards = Object.getOwnPropertyDescriptor(ps, 'itemCards');
+    const upperEquipment = req.upperEquipment ?? isUpperEquipment;
     ps.itemCards = function () {
-      return itemCards.call(this).filter((item) => !isUpperEquipment(ps.gd.item(item.id)));
+      return itemCards.call(this).filter((item) => !upperEquipment(ps.gd.item(item.id)));
     };
     try {
       bot.equipItems(m, ps);
@@ -493,18 +503,27 @@ function addRearBondTraits(bot, m, ps) {
 
 async function main() {
   const E = await loadEngine(process.argv[2]);
+  let dynamicUpper;
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     let req;
     try { req = JSON.parse(line); } catch (e) { out({ id: null, ok: false, error: `bad JSON: ${e.message}` }); continue; }
     try {
+      if (req.op === 'dynamicContract') {
+        dynamicUpper ??= await loadDynamicUpper(E.enginePath);
+        const gd = new E.GameData(E.data, 'mode_single_20');
+        dynamicUpper.validate(gd, req.contract);
+        out({ id: req.id, ok: true });
+        continue;
+      }
       if (req.op === 'capabilities') {
         const normalRehearsal = E.direct ? null
           : (typeof E.bot.xPlaceProblemForTraining === 'function' ? 'harness'
             : typeof E.bot.rehearse === 'function' ? 'engine' : null);
         out({ id: req.id, ok: true, version: E.data.config.version?.id ?? null, normalRehearsal,
-          normalLayout: NORMAL_RULE_VERSION, enginePath: E.enginePath, dataPack: E.dataPack,
+          normalLayout: NORMAL_RULE_VERSION, leaderLayout: { giant: 'boss10', budget: LIVE_BOSS10_BUDGET, mobile: 'blue-gate' },
+          enginePath: E.enginePath, dataPack: E.dataPack,
           botSha256: sha256(resolve(E.enginePath, 'server/match/bot.js')),
           ...(E.direct ? { directModel: E.direct.model } : {}) });
         continue;
@@ -528,6 +547,10 @@ async function main() {
       if (req.op === 'selfPlan') {
         const sh = buildShadow(E, req.state);
         const { m, ps } = sh;
+        if (req.state.config?.dynamicUpperPolicy) {
+          dynamicUpper ??= await loadDynamicUpper(E.enginePath);
+          dynamicUpper.syncPlan(m, ps, req.state.self.policyPlan);
+        }
         let focus = null;
         if (E.bot.selfPlan) {
           E.bot.selfPlan(m, ps);
@@ -541,6 +564,7 @@ async function main() {
       }
       const rngState = req.rngState ?? req.state?.rngState;
       const opts = {};
+      if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
         // preceding mulberry32 state to restore internal state zero exactly.
@@ -555,6 +579,16 @@ async function main() {
       }
       const sh = buildShadow(E, req.state, opts);
       try {
+        if (req.op === 'dynamicEncode') {
+          dynamicUpper ??= await loadDynamicUpper(E.enginePath);
+          out({ id: req.id, ok: true, ...dynamicUpper.encode(sh.m, sh.ps, req.state, req.context, req.contract) });
+          continue;
+        }
+        if (req.state.config?.dynamicUpperPolicy) {
+          dynamicUpper ??= await loadDynamicUpper(E.enginePath);
+          dynamicUpper.syncPlan(sh.m, sh.ps, req.state.self.policyPlan);
+          req.upperEquipment = dynamicUpper.isUpperEquipment;
+        }
         const before = sh.m.rngBots.state();
         const r = runOp(E, sh, req.op, req);
         out({ id: req.id, ...r, rngState: before, rngStateAfter: sh.m.rngBots.state(), ms: Math.round(performance.now() - t0) });
