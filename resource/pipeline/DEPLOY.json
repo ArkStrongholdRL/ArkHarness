@@ -81,7 +81,7 @@
     "custom_recognition": "ArkDeploy",
     "custom_recognition_param": "facing",
     "action": "Swipe", "pre_delay": 0, "post_delay": 250,
-    "duration": 160,
+    "duration": 260, "end_hold": [80],
     "rate_limit": 60,
     "timeout": 1000
   },
