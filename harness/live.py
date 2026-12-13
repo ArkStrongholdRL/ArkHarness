@@ -617,7 +617,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         board = self.board_calibration(self.model_state["match"]["stageId"])
         with device_action(self.state, self.save, "layout", ("hand", "board")):
             receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.command, self.state.round,
-                                         board_open=not self._shop_open)
+                                         board_open=not self._shop_open, on_placement=self.log_placement)
             self._shop_open = False
             self.state.tracked_deploy_count_round = self.state.round
         self._receipt(receipt)

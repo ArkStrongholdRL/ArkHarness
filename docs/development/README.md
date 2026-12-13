@@ -29,11 +29,12 @@ MaaFW 模板路径相对 `resource/image/`。地图、商店、棋盘、部署�
 
 ## 干员识别训练数据
 
-启用 `live.save_battle_layout` 后，脚本保留 MaaFW 点击「准备就绪」前识别回合号的原始画面。就绪提交成功后，脚本先将画面无损写为 1280×720 PNG，再写入同一对局目录的 `decisions.jsonl`。
+启用 `live.save_battle_layout` 后，手牌部署、换人上场、场上移位和召唤物落地都会逐步采样。每步在 MaaFW 动作完成、账本更新后采集一张 1280×720 PNG，写入当前对局目录，并在 `decisions.jsonl` 中追加一条记录。纯撤回不采样。开战前的 `starting battle` 保留最终布局，不重复截图。
 
-- 筛选 `decision == "starting battle"` 且 `battleLayout.screenshot` 有值的记录。用日志所在目录拼接该字段，例如 `game06/battle-layout-g06-r02-1797140924899473000.png`。顶层 `screenshot` 与该字段相同。
-- 使用 `round`、`battleLayout.stageId` 和 `battleLayout.board` 获取回合、地图和干员标签。相同回合重复提交时按文件名区分。
-- 标签来自跟踪账本，可能有记账偏差。图片保留当时的商店、特效和遮挡。没有图片的旧记录、`ready unverified` 和带 `screenshotError` 的记录不参与配对。
+- 筛选 `decision == "deployment"` 且 `battleLayout.screenshot` 有值的记录。用日志所在目录拼接文件名，例如 `game06/battle-layout-g06-r02-1797140924899473000.png`。顶层 `screenshot` 与该字段相同。每回合可有多张图片，按文件名配对。
+- `placement` 是本次操作的回执。`round`、`battleLayout.stageId` 和 `battleLayout.board` 分别提供回合、地图和当步全场标签。
+- 旧版开战前样本可通过 `decision == "starting battle"` 且 `battleLayout.screenshot` 有值来识别。跳过带 `screenshotError` 的记录。
+- 画面可能有特效或遮挡。标签来自跟踪账本，可能存在记账偏差。截图只用于采集，不触发识别、核验或重试。
 
 ## 布阵与回放
 

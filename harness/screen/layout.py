@@ -31,9 +31,15 @@ class Motion:
         self.options = dict(expected_round=rnd, board_open=board_open, stage_confirmed=True,
                             summon=self.loc["piece"].kind == "token")
         self.hand_swap = hand_swap
+        self.placed = False
         occupant = track.hand[to["idx"]] if to["area"] == "hand" else None
         self.facts = dict(source=self.loc["area"], destination=to["area"],
                           occupied=bool(occupant and occupant.kind == "chess"))
+
+    def send(self, on_placement):
+        dispatch(self, "Motion.Send", self.facts)
+        if self.placed and on_placement is not None:
+            on_placement(self.receipt)
 
     def display_name(self, piece):
         return (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name")
@@ -59,7 +65,7 @@ class Motion:
         tile = self.to["row"], self.to["col"]
         self.receipt = deploy(self.tasker, self.reader.slots, self.board, self.reader.stages,
                               self.loc["idx"], self.name, *tile, self.direction, **self.options)
-        self.track.move(self.uid, tile, self.direction, hand_swap=self.hand_swap)
+        self.placed = self.track.move(self.uid, tile, self.direction, hand_swap=self.hand_swap)
         self.op = "deploy"
 
     def io_shift(self):
@@ -71,7 +77,7 @@ class Motion:
         self.receipt = place_operator(self.tasker, self.board, self.reader.stages, source, self.name,
                                       *tile, self.direction, from_board=True, **self.options)
         self.receipt.update(fromRow=row, fromCol=col)
-        self.track.move(self.uid, tile, self.direction)
+        self.placed = self.track.move(self.uid, tile, self.direction)
         self.op = "move"
 
     def io_invalid(self):
@@ -79,9 +85,9 @@ class Motion:
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 
-def execute_model_move(tasker, reader, board, track, action, rnd, *, board_open=False):
+def execute_model_move(tasker, reader, board, track, action, rnd, *, board_open=False, on_placement=None):
     motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd, board_open)
-    dispatch(motion, "Motion.Send", motion.facts)
+    motion.send(on_placement)
     return motion.receipt
 
 
@@ -96,7 +102,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                    screen: dict, state: dict, result: dict, *,
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
-                   on_step: Callable[[], None] | None = None) -> dict:
+                   on_step: Callable[[], None] | None = None,
+                   on_placement: Callable[[dict], None] | None = None) -> dict:
     """Dispatch the planned moves and update the tracker from the input receipts."""
     start = perf_counter()
     match = screen["match"]
@@ -146,7 +153,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
                         bool(receipts), name=name, hand_swap=False)
         try:
-            dispatch(motion, "Motion.Send", motion.facts)
+            motion.send(on_placement)
         except WithdrawNotSent:
             if on_step:
                 on_step()

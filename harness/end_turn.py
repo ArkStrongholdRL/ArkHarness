@@ -2,7 +2,6 @@
 
 import time
 from collections import deque
-from functools import partial
 from types import SimpleNamespace
 
 from .checkpoint import snapshot_holdings
@@ -52,23 +51,26 @@ class LiveEndTurnMixin:
 
         return BossTiming(data, report)
 
-    def save_layout_frame(self, row, image):
-        """Write the preparation PNG before publishing its paired decisions.jsonl row."""
+    def log_placement(self, receipt):
+        """Pair the current board ledger with a training frame before the next move."""
+        if not self.a.save_battle_layout:
+            return
         from PIL import Image
+        from .screen.capture import capture
 
-        if image is None:
-            row["screenshotError"] = "No preparation frame available"
-            return
-        name = f"battle-layout-g{self.state.game:02d}-r{row['round']:02d}-{time.time_ns()}.png"
+        rnd = self.state.round
+        layout = {"stageId": receipt["stageId"], "board": self.track.to_screen()["self"]["board"]}
+        row = {"screen": "preparation", "round": rnd, "decision": "deployment",
+               "placement": receipt, "battleLayout": layout}
         try:
-            path = self.game_dir() / name
-            Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
-        except (OSError, ValueError) as error:
-            # The ready click has already been sent. A dataset write must not repeat it.
+            image = capture(self.controller)
+            name = f"battle-layout-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}.png"
+            Image.fromarray(image[:, :, ::-1]).save(self.game_dir() / name, compress_level=1)
+        except (OSError, RuntimeError, ValueError) as error:
             row["screenshotError"] = str(error)
-            return
-        row["screenshot"] = name
-        row["battleLayout"]["screenshot"] = name
+        else:
+            row["screenshot"] = layout["screenshot"] = name
+        self.log(row)
 
     def ready_battle(self, replay_state, *, screen_tasks=None):
         with device_action(self.state, self.save, "ready"):
@@ -77,7 +79,6 @@ class LiveEndTurnMixin:
             row = {"screen": "preparation", "round": rnd, "decision": "starting battle"}
             if self._prep_timer is not None and self._prep_timer[0] == (self.state.game, rnd):
                 row["result"] = {"activePrepMs": round((time.perf_counter() - self._prep_timer[1]) * 1000)}
-            on_ready_frame = None
             if self.a.save_battle_layout:
                 row["battleLayout"] = {
                     "stageId": self.state.stage_id,
@@ -87,11 +88,8 @@ class LiveEndTurnMixin:
                     row["battleLayout"].update({
                         key: self.state.layout_rng[key] for key in ("rngState", "rngStateAfter")
                     })
-                on_ready_frame = partial(self.save_layout_frame, row)
-
             try:
-                receipt = self.flow("ready-battle", screen_tasks=screen_tasks, expected_round=rnd,
-                                    boss_timing=timing, on_ready_frame=on_ready_frame)
+                receipt = self.flow("ready-battle", screen_tasks=screen_tasks, expected_round=rnd, boss_timing=timing)
             except RuntimeError as error:
                 self.log({**row, "decision": "ready unverified", "error": str(error)})
                 raise
@@ -302,7 +300,8 @@ class LiveEndTurnMixin:
             try:
                 receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
                                                     operator_names={p["uid"]: self.name(p["id"]) for p in final},
-                                                    before_step=remember_step, on_step=commit_step)
+                                                    before_step=remember_step, on_step=commit_step,
+                                                    on_placement=self.log_placement)
             except (RuntimeError, ValueError) as error:
                 if "Expected board operator" in str(error):
                     self.state.layout_before = None
@@ -379,9 +378,11 @@ class LiveEndTurnMixin:
             self.save()
             receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
                              *tile, target["dir"], expected_round=e.rnd, stage_confirmed=True, summon=True)
-            self.track.move(summon.uid, tile, receipt["facing"])
+            placed = self.track.move(summon.uid, tile, receipt["facing"])
             self.state.layout_step = None
             self._shop_open = False
+        if placed:
+            self.log_placement(receipt)
         e.receipts.setdefault("summons", []).append({**receipt, "ownerUid": target.get("ownerUid")})
 
     def io_end_temp(self):
