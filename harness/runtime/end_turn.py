@@ -205,6 +205,7 @@ class LiveEndTurnMixin:
         calibrated = calibrated_layout_tiles(board)
         own = {**screen["self"], **{key: projected[key] for key in ("board", "hand", "temp", "bonds")}}
         report = self.sc.request("leaderLayout", {**screen, "self": own},
+                                 prepExpiresAt=self.state.prep_expires_at,
                                  template=state["bossTemplate"], calibratedTiles=sorted(calibrated),
                                  facings=self.leader_facing_overrides(state))
         placements = report.pop("board", None)

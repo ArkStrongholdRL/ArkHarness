@@ -7,7 +7,8 @@ const TALLULAH = 'char_4247_oxi';
 const TOCKA_SKILL = 'skchr_tocka_3';
 const BOSS9_BUDGET = 8;
 export const LIVE_BOSS10_BUDGET = Number(process.env.ARK_HARNESS_BOSS10_BUDGET ?? 32);
-const BUDGET_MS = 4500;
+// Reserve 22s for deployment plus the existing 3s input cutoff.
+const DEPLOY_RESERVE_MS = 25000;
 
 function currentPlan(bot, ps) {
   const plan = new bot.LayoutPlan();
@@ -133,12 +134,14 @@ function stationaryLeaderBody(E, m, ps, wave) {
   return tiles.length ? { tiles: new Set(tiles), strike: null } : null;
 }
 
-export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, facings }, boss9Only = false) {
-  const started = performance.now();
-  const expired = () => performance.now() - started >= BUDGET_MS;
+export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, facings, prepExpiresAt }, boss9Only = false) {
+  const budgetMs = !m.gd.isSolo && Number.isFinite(prepExpiresAt)
+    ? Math.max(0, Math.floor(prepExpiresAt * 1000 - Date.now() - DEPLOY_RESERVE_MS)) : null;
+  const deadline = budgetMs == null ? Infinity : performance.now() + budgetMs;
+  const expired = () => performance.now() >= deadline;
   const bot = E.ruleBot;
   const wave = m.bossGroupOf?.(ps)?.wave ?? m.bossWaves?.[0]?.wave;
-  const reply = (status, fields = {}) => ({ ok: true, source: fields.rule ?? (boss9Only ? 'boss9' : 'boss10'), status, ...fields });
+  const reply = (status, fields = {}) => ({ ok: true, source: fields.rule ?? (boss9Only ? 'boss9' : 'boss10'), status, budgetMs, ...fields });
   if (!wave || wave.templateId !== template) return reply('template_mismatch');
   const bodyModel = bot.fieldModel(m, ps, true);
   const lead = bodyModel.lead ?? stationaryLeaderBody(E, m, ps, wave);
@@ -172,6 +175,7 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
       : bot.xRehearseForTraining,
   };
   let rule = 'boss10';
+  let attemptedPlan = false;
   const boss10 = {
     ...adapter,
     normalTrainingPlacement(match, seat, chosen, cap) {
@@ -183,14 +187,13 @@ export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, fa
         rules.allowedTiles.has(tile)) ? placement.board(plan) : null };
     },
     xRehearseForTraining(match, seat, chosen, plans, seeds, salt, options) {
-      // BOSS10 places native plans before tactical ones. Solo has no prep
-      // countdown, so use its candidate budget for both scoring and confirmation.
-      if (match.gd.isSolo) {
+      if (budgetMs == null) {
         return bot.xRehearseForTraining(match, seat, chosen, plans, seeds, salt, options);
       }
       const rows = [];
       for (const plan of plans) {
-        if (expired()) break;
+        if (attemptedPlan && expired()) break;
+        attemptedPlan = true;
         const group = [plan];
         const scored = bot.xRehearseForTraining(match, seat, chosen, group, seeds, salt, options);
         rows.push(...(scored ?? group.map(() => null)));

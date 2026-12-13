@@ -184,6 +184,7 @@ function scorePlan(entry, rows, trialCount, lp) {
 
 function compareBoss(a, b) {
   return b.cleared - a.cleared
+    || a.outOfRangeDps - b.outOfRangeDps
     || (a.cleared < a.rehearsals ? Math.round(b.boss) - Math.round(a.boss) : 0)
     || a.lpLoss - b.lpLoss || a.leaks - b.leaks || (a.deaths ?? 0) - (b.deaths ?? 0);
 }
@@ -244,7 +245,16 @@ export function chooseBoss9Layout(bot, m, ps, { budget = DEFAULT_BUDGET, seeds =
     const details = violations(board, current);
     return { status: limited ? 'search_limit' : 'no_feasible_layout', details };
   }
-  const entries = [...candidates.values()];
+  // A timed search must see plans covering the leader before generic plans.
+  // Weight misses by attacker power so a support unit cannot displace a carry.
+  const entries = [...candidates.values()].map(entry => {
+    const tactical = violations(board, entry.plan);
+    const missed = new Set(tactical?.aim);
+    const outOfRangeDps = board.pieces.reduce((sum, piece) =>
+      sum + (missed.has(piece.uid) ? piece.dps : 0), 0);
+    return { ...entry, tactical, outOfRangeDps };
+  }).filter(entry => !entry.tactical?.incomplete.length)
+    .sort((a, b) => a.outOfRangeDps - b.outOfRangeDps);
   const plans = entries.map(({ plan }) => plan);
   const results = bot.xRehearseForTraining(m, ps, board.chosen, plans, seeds, '', { roster: true }) ?? [];
   const scored = entries.map((entry, i) => scorePlan(entry, results[i], seeds.length, ps.lp)).filter(Boolean);
@@ -255,7 +265,7 @@ export function chooseBoss9Layout(bot, m, ps, { budget = DEFAULT_BUDGET, seeds =
   scored.splice(previousRank, 1);
   scored.unshift(selected);
   return { status: 'selected', ...scored[0], chosen: board.chosen,
-    tactical: violations(board, selected.plan), candidates: plans.length, scored: scored.length };
+    candidates: plans.length, scored: scored.length };
 }
 
 /** Validate a fully fielded layout against the current giant BOSS geometry. */
