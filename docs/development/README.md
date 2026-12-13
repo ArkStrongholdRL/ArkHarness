@@ -27,6 +27,14 @@ MaaFW 模板路径相对 `resource/image/`。地图、商店、棋盘、部署�
 
 完整截图保存在本地 `samples/`。从调试目录筛出的样本按场景存放在 `samples/debug-captures/`，未随仓库发布。
 
+## 干员识别训练数据
+
+启用 `live.save_battle_layout` 后，脚本保留 MaaFW 点击「准备就绪」前识别回合号的原始画面。就绪提交成功后，脚本先将画面无损写为 1280×720 PNG，再写入同一对局目录的 `decisions.jsonl`。
+
+- 筛选 `decision == "starting battle"` 且 `battleLayout.screenshot` 有值的记录。用日志所在目录拼接该字段，例如 `game06/battle-layout-g06-r02-1797140924899473000.png`。顶层 `screenshot` 与该字段相同。
+- 使用 `round`、`battleLayout.stageId` 和 `battleLayout.board` 获取回合、地图和干员标签。相同回合重复提交时按文件名区分。
+- 标签来自跟踪账本，可能有记账偏差。图片保留当时的商店、特效和遮挡。没有图片的旧记录、`ready unverified` 和带 `screenshotError` 的记录不参与配对。
+
 ## 布阵与回放
 
 实验性的零预演直出需要另外准备 V3_1_1 引擎、匹配权重和 `rollout.mjs` 及其依赖。引擎须导出 `xPlaceProblemForTraining` 和 `normalTrainingPlacement`。用 `ARK_DIRECT_ROLLOUT_MODEL` 指定权重绝对路径，用 `ARK_DIRECT_ROLLOUT_MODULE` 指定模块路径。Sidecar 在启动时校验模型哈希和引擎版本，实验档仅用于普通回合。

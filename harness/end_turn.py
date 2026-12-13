@@ -2,6 +2,7 @@
 
 import time
 from collections import deque
+from functools import partial
 from types import SimpleNamespace
 
 from .checkpoint import snapshot_holdings
@@ -51,6 +52,24 @@ class LiveEndTurnMixin:
 
         return BossTiming(data, report)
 
+    def save_layout_frame(self, row, image):
+        """Write the preparation PNG before publishing its paired decisions.jsonl row."""
+        from PIL import Image
+
+        if image is None:
+            row["screenshotError"] = "No preparation frame available"
+            return
+        name = f"battle-layout-g{self.state.game:02d}-r{row['round']:02d}-{time.time_ns()}.png"
+        try:
+            path = self.game_dir() / name
+            Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
+        except (OSError, ValueError) as error:
+            # The ready click has already been sent. A dataset write must not repeat it.
+            row["screenshotError"] = str(error)
+            return
+        row["screenshot"] = name
+        row["battleLayout"]["screenshot"] = name
+
     def ready_battle(self, replay_state, *, screen_tasks=None):
         with device_action(self.state, self.save, "ready"):
             rnd = self.state.round
@@ -58,6 +77,7 @@ class LiveEndTurnMixin:
             row = {"screen": "preparation", "round": rnd, "decision": "starting battle"}
             if self._prep_timer is not None and self._prep_timer[0] == (self.state.game, rnd):
                 row["result"] = {"activePrepMs": round((time.perf_counter() - self._prep_timer[1]) * 1000)}
+            on_ready_frame = None
             if self.a.save_battle_layout:
                 row["battleLayout"] = {
                     "stageId": self.state.stage_id,
@@ -67,8 +87,11 @@ class LiveEndTurnMixin:
                     row["battleLayout"].update({
                         key: self.state.layout_rng[key] for key in ("rngState", "rngStateAfter")
                     })
+                on_ready_frame = partial(self.save_layout_frame, row)
+
             try:
-                receipt = self.flow("ready-battle", screen_tasks=screen_tasks, expected_round=rnd, boss_timing=timing)
+                receipt = self.flow("ready-battle", screen_tasks=screen_tasks, expected_round=rnd,
+                                    boss_timing=timing, on_ready_frame=on_ready_frame)
             except RuntimeError as error:
                 self.log({**row, "decision": "ready unverified", "error": str(error)})
                 raise

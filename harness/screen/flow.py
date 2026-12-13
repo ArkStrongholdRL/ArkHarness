@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -97,6 +98,7 @@ class NavigationRecognition(CustomRecognition):
         self.expected_round = expected_round
         self.bounty = bounty
         self.started_round = None
+        self.ready_frame = None
         self.snapshot = None
         self.stage_id = None
         self.inspection = None
@@ -228,6 +230,8 @@ class NavigationRecognition(CustomRecognition):
             if current is None or self.expected_round is not None and current != self.expected_round:
                 return None
             if kind == "rememberRound":
+                # MaaFW owns the capture timing. Keep the exact pre-click frame for layout logging.
+                self.ready_frame = frame.image
                 return self.AnalyzeResult(hit, {"readyRound": current})
             return hit
 
@@ -432,6 +436,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             commander_fallbacks: tuple[str, ...] = (),
             expected_groups: list[list[str]] | None = None,
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
+            on_ready_frame: Callable[[np.ndarray], None] | None = None,
             draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False) -> dict:
     buttons = slots["buttons"]
     if action == "enter-layout" and launch and stop_at == "briefing":
@@ -558,6 +563,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise RuntimeError("The event entrance was not verified")
         return {"before": before, "after": after, "steps": recognition.steps}
     if action in {"start-battle", "ready-battle"}:
+        if on_ready_frame is not None:
+            on_ready_frame(recognition.ready_frame)
         return {"startedRound": recognition.started_round, "submitted": True}
     if action == "inspect-enemies":
         inspection = recognition.inspection

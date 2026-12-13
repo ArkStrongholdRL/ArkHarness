@@ -92,7 +92,7 @@ uv run --with onnx python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 可记录每回合开战前的站位、朝向和装备。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，每次成功提交就绪都会把点击前的准备期画面保存为 PNG，并在同一条 `starting battle` 日志中记录文件名、站位、朝向和装备。见[干员识别训练数据](docs/development/README.md#干员识别训练数据)。
 
 ### R4 单人规程 20
 
