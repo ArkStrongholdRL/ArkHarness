@@ -233,7 +233,7 @@
     "roi_offset": [0, -9, 0, 9],
     "only_rec": true,
     "color_filter": "OCR.LightText",
-    "replace": [["^青积$", "青枳"]]
+    "replace": [["^青积$", "青枳"], ["^乌瞅$", "乌啾"]]
   },
   "Screen.ShopCardTier": {"recognition": "OCR", "only_rec": true},
   "Shop.CardTierBadge": {
