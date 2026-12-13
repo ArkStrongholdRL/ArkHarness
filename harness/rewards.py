@@ -233,11 +233,12 @@ class LiveRewardMixin:
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration", "result": checked})
             self.state.dirty_areas = [area for area in self.state.dirty_areas if area not in areas]
         st = self.screen_state(s)
-        if self.dynamic_upper:
-            offers = [None] * self.policy.spec["limits"]["REWARDS"]
+        from .strong import StrongPolicy
+        if self.dynamic_upper or isinstance(self.policy, StrongPolicy):
+            offers = [None] * (self.policy.spec["limits"]["REWARDS"] if self.dynamic_upper else 6)
             for slot, offer in choices:
                 if slot >= len(offers):
-                    raise Stop(f"Reward slot {slot} is outside the R4 action space")
+                    raise Stop(f"Reward slot {slot} is outside the policy action space")
                 offers[slot] = offer
             st["self"]["shop"].update(slots=[], rewardOffer={"slots": offers})
             action, row = self.decide(st, "reward", only=slice(ACT["REWARD"], ACT["PERSONAL"]))

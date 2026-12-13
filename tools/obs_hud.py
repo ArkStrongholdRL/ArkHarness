@@ -62,6 +62,9 @@ def _at(rows, index):
 
 
 def describe(action, state, encoder):
+    if action in (200, 201, 202, 203, 204):
+        return ("move", "equip", "destroy", "command", "commandChoice")[action - 200], (
+            "调整站位", "使用装备", "销毁道具", "使用指令", "选择指令")[action - 200]
     own, match, gd = state["self"], state["match"], encoder.gd
     shop = own.get("shop") or {}
     if action < ACT["BUY"]:

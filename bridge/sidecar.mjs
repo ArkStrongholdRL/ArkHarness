@@ -564,6 +564,7 @@ async function main() {
       }
       const rngState = req.rngState ?? req.state?.rngState;
       const opts = {};
+      if (req.op === 'strongFrame') opts.encodingOnly = true;
       if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
@@ -579,6 +580,21 @@ async function main() {
       }
       const sh = buildShadow(E, req.state, opts);
       try {
+        if (req.op === 'strongFrame') {
+          const { m, ps } = sh;
+          const { actionsFor } = await import(pathToFileURL(resolve(req.source, 'simulator/js/candidates.mjs')));
+          const { syncCommand } = await import(pathToFileURL(resolve(E.enginePath, 'server/match/bandCommands.js')));
+          const { self: own, match: pub } = req.state;
+          if (Number.isFinite(own.shop?.upgradePrice)) ps.shop.upgradePrice = own.shop.upgradePrice;
+          syncCommand(ps);
+          const view = ps.privateView();
+          const actions = req.phase === 'SP_DRAFT' ? [] : actionsFor(m, ps, pub, own);
+          const units = ps.board.size ? m._unitStatsOf(ps) : [];
+          out({ id: req.id, ok: true, actions, pieces: [...view.board, ...view.hand, ...view.temp].filter(Boolean),
+            command: view.command, effects: view.effects, detail: { units: units.map(({ uid, maxHp, atk, def, res, interval, blockCnt, range }) =>
+              ({ uid, maxHp, atk, def, res, interval, blockCnt, rangeLen: range?.length ?? 0 })) } });
+          continue;
+        }
         if (req.op === 'dynamicEncode') {
           dynamicUpper ??= await loadDynamicUpper(E.enginePath);
           out({ id: req.id, ok: true, ...dynamicUpper.encode(sh.m, sh.ps, req.state, req.context, req.contract) });

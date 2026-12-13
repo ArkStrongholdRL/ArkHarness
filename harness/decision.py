@@ -417,4 +417,7 @@ def create_decision_backend(policy: Policy | None = None, *, backend: str = "loc
                                   tool=mcp_tool, newsim=newsim)
     if policy is None:
         raise Stop("Local policy backend requires a Policy checkpoint")
+    from .strong import StrongBackend, StrongPolicy
+    if isinstance(policy, StrongPolicy):
+        return StrongBackend(policy)
     return LocalPolicyBackend(policy)

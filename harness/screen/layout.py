@@ -14,6 +14,43 @@ from .session import run_sequence
 from .withdraw import WithdrawNotSent, withdraw_board
 
 
+def execute_model_move(tasker, reader, board, track, action, rnd):
+    """Translate one model move into the existing MaaFW drag or withdraw task."""
+    from ..ledger import Unsupported
+    from .deploy import place_operator, tile_point
+
+    uid, to = action["uid"], action["to"]
+    loc = track._loc_by_uid(uid)
+    if not loc or loc["area"] not in ("hand", "board"):
+        raise Unsupported(f"No visible move source for {action}")
+    piece = loc["piece"]
+    name = (track.gd.chess(piece.id) or track.gd.token(piece.id) or {}).get("name")
+    options = dict(expected_round=rnd, stage_confirmed=True, summon=piece.kind == "token")
+    if to["area"] == "hand":
+        source = as_tile(loc["key"])
+        occupant = track.hand[to["idx"]]
+        if occupant and occupant.kind == "chess":
+            # A board-to-hand swap is the inverse drag of the hand operator.
+            return execute_model_move(tasker, reader, board, track, {
+                "uid": occupant.uid, "to": {"area": "board", "row": source[0], "col": source[1]},
+                "dir": piece.dir or "RIGHT"}, rnd)
+        # The game auto-packs empty hand slots on withdrawal.
+        slot = track.withdraw_slot(uid)
+        receipt = withdraw_board(tasker, reader.slots, board, name, *source, slot, **options)
+        track.bench(uid)
+        return receipt
+    tile, direction = (to["row"], to["col"]), action["dir"]
+    if loc["area"] == "hand":
+        receipt = deploy(tasker, reader.slots, board, reader.stages, loc["idx"], name,
+                         *tile, direction, **options)
+    else:
+        source = tile_point(board, *as_tile(loc["key"]), view_name="normal")
+        receipt = place_operator(tasker, board, reader.stages, source, name, *tile, direction,
+                                 from_board=True, **options)
+    track.move(uid, tile, direction)
+    return receipt
+
+
 class LayoutUnverified(RuntimeError):
     def __init__(self, message: str, receipts: list[dict], areas: tuple[str, ...]):
         super().__init__(message)

@@ -202,9 +202,21 @@ class LiveOpeningMixin:
         self.save()
 
     def opening_bond_choice(self, state, highlighted):
+        if hasattr(self.policy, "opening"):
+            groups = state["match"]["bondChoice"]["groups"]
+            actions = [dict(t="g.bondGroup", idx=i) for i in range(len(groups))]
+            group = self.policy.opening(state, "INFO_CHECK", actions)["idx"]
+            disabled = set(state["match"]["disabledBonds"]).difference(*groups)
+            return {"group": group, "bond": None, "disabledBonds": sorted(disabled.union(groups[1 - group]))}
         return self.rules.opening_bond_choice(state, highlighted)
 
     def opening_commander_options(self, state, game):
+        if hasattr(self.policy, "opening"):
+            allowed = [key for key in self.gd.band_ids()
+                       if self.gd.mode_id not in (self.gd.band(key).get("inactiveModeIds") or [])]
+            actions = [dict(t="g.band", bandId=key) for key in allowed]
+            band = self.policy.opening(state, "BAND_DRAFT", actions)["bandId"]
+            return band, {self.gd.band(band)["name"]: band}, {"source": "strong", "allowed": allowed, "pairs": []}
         if self.newsim:
             # Live matches do not expose the simulator seed. Use a reproducible match sequence.
             ids = NEWSIM_TRAINING_COMMANDERS
@@ -313,7 +325,7 @@ class LiveOpeningMixin:
         self.start_prep_timer(rnd, entered_at)
         self.apply_round_promotions(rnd)
         decision = {"screen": "equipmentSelection", "round": rnd, "decision": "supply draft"}
-        if self.dynamic_upper:
+        if self.dynamic_upper or hasattr(self.policy, "opening"):
             s["match"]["round"] = rnd
             s["match"]["stageId"] = self.state.stage_id
             st = self.screen_state(s)

@@ -36,7 +36,8 @@ from .end_turn import LiveEndTurnMixin
 from .ledger import LiveLedgerMixin, Retry, Stop, Unsupported
 from .opening import LiveOpeningMixin, MULTI_MODES, NEWSIM_COMMANDER_SOURCE, NEWSIM_TRAINING_COMMANDERS
 from .rewards import LiveRewardMixin
-from .policy import CKPT, Policy
+from .policy import CKPT
+from .strong import StrongPolicy, live_policy
 from .prep_holdings import AREAS, ITEM_GRANTS, prep_read_details, prep_read_plan, scheduled_rack_slot
 from .rules import Rules
 from .sidecar import Sidecar, SidecarError
@@ -89,9 +90,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
         self.mode = a.mode
         backend_name = getattr(a, "backend", None) or "local"
         requested = a.policy.resolve() if a.policy and backend_name == "local" else None
-        explicit_policy = Policy(ckpt=requested) if requested else None
-        is_dynamic_upper = explicit_policy is not None and "dynamicUpper" in explicit_policy.spec
+        explicit_policy = live_policy(requested) if requested else None
+        is_dynamic_upper = "dynamicUpper" in getattr(explicit_policy, "spec", {})
         self.log_dir = LOGS / "r4" if is_dynamic_upper else LOGS
+        if isinstance(explicit_policy, StrongPolicy):
+            self.log_dir = LOGS / "strong"
         self.resume_doc = self.read_checkpoint() if a.start == "resume" else None
         if a.start == "resume" and self.resume_doc is None:
             raise Stop(f"No saved match found in {self.log_dir}")
@@ -103,7 +106,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
         self.models_dir = paths.models
         live_ckpt = self.models_dir / "P14-model-81M.pt"
         default_policy = live_ckpt if live_ckpt.is_file() else CKPT.resolve()
-        policy = explicit_policy or (Policy(ckpt=saved_policy or default_policy, threads=4)
+        policy = explicit_policy or (live_policy(saved_policy or default_policy)
                                      if backend_name == "local" else None)
         self.backend = create_decision_backend(
             policy,
@@ -495,7 +498,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
         self.preview(s)
         preview_ms = round((time.perf_counter() - preview_start) * 1000)
         st = self.screen_state(s)
-        cmd = self.rules.command_start(st)
+        strong = isinstance(self.policy, StrongPolicy)
+        cmd = None if strong else self.rules.command_start(st)
         if cmd and "effectId" in cmd:
             raise Unsupported(f"prep-start command {cmd['effectId']} (active command executor not wired)")
         if (self.acting() and not self.beta and self.track._handslot("chess") >= 0
@@ -508,7 +512,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
                     st = self.screen_state(self.read())
         self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
                                  sc=self.sc, state=self.state, acting=self.acting(), save=self.save)
-        self.state.bot_self = self.sc.request("selfPlan", st)["botSelf"]
+        self.state.bot_self = None if strong else self.sc.request("selfPlan", st)["botSelf"]
         self.state.prep_round = rnd
         self.log({"screen": "preparation", "round": rnd, "decision": "prep start",
                   "result": {**holdings, "previewMs": preview_ms, "prepMs": round((time.perf_counter() - start) * 1000),
@@ -630,13 +634,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
             s = self.read()
         st = self.screen_state(s, preparation=True)
         a, row = self.decide(st, "prep")
-        if self.beta and a >= self.policy.spec["act"]["UPPER_EQUIP"]:
+        if self.beta and "strong" not in row and a >= self.policy.spec["act"]["UPPER_EQUIP"]:
             return self.upper_equipment(a, st, row, s)
         if not self.acting():
             self.log({**row, "result": "observe: not executed"})
             if self.a.once:
                 return
             return self.wait_change("preparation", rnd)
+        if "strong" in row and row["strong"]["action"]["t"] in (
+                "g.move", "g.equip", "g.destroy", "g.ready", "g.command", "g.commandChoice"):
+            return self.execute_strong(st, row)
         if a == ACT["END"]:
             if self.mode == "confirm":
                 input(f"round {rnd}: END flow next (layout, equipment, temp, ready). Enter to continue, Ctrl+C to stop: ")
@@ -648,6 +655,37 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
             if a == ACT["FREEZE"]:
                 self.state.freezes += 1
         receipt.pop("shopObservation", None)
+        self.log({**row, "result": receipt})
+
+    def execute_strong(self, st, row):
+        prediction = row["strong"]
+        action = prediction["action"]
+        kind, rnd, stage = action["t"], row["round"], st["match"]["stageId"]
+        if self.mode == "confirm":
+            input(f"round {rnd}: {action}. Enter to continue, Ctrl+C to stop: ")
+        self._shop_open = False
+        if kind == "g.ready":
+            receipt = self.ready_battle(st)
+        elif kind == "g.destroy":
+            receipt = self.resolve_visible([("destroy", action["uid"])], rnd, stage)
+        elif kind == "g.equip":
+            operation = {"item": action["itemUid"], "target": action["targetUid"]}
+            if "replaceSlot" in prediction:
+                carrier = self.track._loc_by_uid(action["targetUid"])["piece"]
+                operation["replace"] = carrier.items[prediction["replaceSlot"]].uid
+            receipt = self.apply_equipment(operation, self.board_calibration(stage), rnd)
+        elif kind == "g.move":
+            from .screen.layout import execute_model_move
+
+            board = self.board_calibration(stage)
+            with device_action(self.state, self.save, "layout", ("hand", "board")):
+                receipt = execute_model_move(self.tasker, self.reader, board, self.track, action, rnd)
+                self.state.tracked_deploy_count_round = rnd
+        else:
+            raise Unsupported(f"No MaaFW task for {action}")
+        if kind != "g.ready":
+            self.state.actions += 1
+            self.save()
         self.log({**row, "result": receipt})
 
     def upper_equipment(self, action, st, row, observation):
@@ -826,7 +864,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin)
             return r
         if a in (ACT["REFRESH"], ACT["LEVEL"], ACT["FREEZE"]):
             r = shop.change_shop(self.tasker, self.reader, {ACT["REFRESH"]: "refresh", ACT["LEVEL"]: "level", ACT["FREEZE"]: "freeze"}[a],
-                                 frozen=True if a == ACT["FREEZE"] else None)
+                                 frozen=(not sh.get("frozen") if isinstance(self.policy, StrongPolicy) else True)
+                                 if a == ACT["FREEZE"] else None)
             self.track.apply(a, st)
             if a == ACT["LEVEL"] and r["clicked"]:
                 self.state.shop_level = self.reader.shop_level_hint = r["after"]["level"]
