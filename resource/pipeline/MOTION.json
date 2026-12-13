@@ -1,0 +1,29 @@
+{
+  "Motion.Send": {
+    "pre_delay":0,"post_delay":0,"next":["Motion.Swap","Motion.Withdraw","Motion.Deploy","Motion.Shift","Motion.Invalid"],"timeout":300
+  },
+  "Motion.Swap": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"source":"board","destination":"hand","occupied":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["swap"],
+    "pre_delay":0,"post_delay":0,"next":["Motion.Deploy"],"timeout":300
+  },
+  "Motion.Withdraw": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"source":"board","destination":"hand","occupied":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["withdraw"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Motion.Deploy": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"source":"hand","destination":"board"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["deploy"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Motion.Shift": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"source":"board","destination":"board"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shift"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Motion.Invalid": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["invalid"],
+    "pre_delay":0,"post_delay":0
+  }
+}

@@ -16,7 +16,44 @@ from .deploy import read_board
 from .equipment_read import read_equipment_slots
 from .hand import read_hand
 from .read import CATALOG, Reader
+from .live_bridge import dispatch
 from .shop import set_shop_open
+
+
+class HoldingsRead:
+    """One observation request. HOLDINGS owns the order and view changes."""
+
+    def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open):
+        self.tasker, self.reader, self.board = tasker, reader, board
+        self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
+        self.view = view
+        self.phases = [view] if view else []
+        self.hand = self.field = self.temp = None
+        self.facts = {area: area in areas for area in AREAS}
+        self.facts.update(boardView=bool(areas & {"board", "hand"}),
+                          collapsed=bool(view and not view["expanded"]),
+                          expanded=bool(view and view["expanded"]),
+                          restore=bool(keep_open or (view and view["expanded"])))
+
+    def io_view(self, expanded):
+        transition = set_shop_open(self.tasker, expanded)
+        self.view = transition["after"]
+        self.phases.append(self.view)
+        self.facts.update(expanded=expanded, collapsed=not expanded,
+                          restore=self.facts["restore"] or transition["clicked"])
+
+    def io_hand(self):
+        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons)
+        self.phases.append(self.hand)
+
+    def io_board(self):
+        self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout)
+        self.phases.append(self.field)
+
+    def io_items(self):
+        hud = (self.view["round"], self.view["funds"]) if self.facts["expanded"] else None
+        self.temp = read_equipment_slots(self.tasker, self.reader, self.rack_slots, skip_bare=True, expanded_hud=hud)
+        self.phases.append(self.temp)
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
@@ -29,29 +66,11 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
-    hand = field = temp = None
-    phases = [shop_view] if shop_view else []
-    restore = keep_shop_open or bool(shop_view and shop_view["expanded"])
-    if areas & {"hand", "board"} and (shop_view is None or shop_view["expanded"]):
-        transition = set_shop_open(tasker, False)
-        restore = restore or transition["clicked"]
-        shop_view = transition["after"]
-        phases.append(shop_view)
-    try:
-        if "hand" in areas:
-            hand = read_hand(tasker, reader, skip_bare=True, known_summons=known_summons)
-            phases.append(hand)
-        if "board" in areas:
-            field = read_board_tiles(tasker, reader, board, known_layout=known_layout)
-            phases.append(field)
-    finally:
-        if restore and (shop_view is None or not shop_view["expanded"]):
-            shop_view = set_shop_open(tasker, True)["after"]
-            phases.append(shop_view)
-    if "temp" in areas:
-        hud = (shop_view["round"], shop_view["funds"]) if shop_view and shop_view["expanded"] else None
-        temp = read_equipment_slots(tasker, reader, rack_slots, skip_bare=True, expanded_hud=hud)
-        phases.append(temp)
+    request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
+                           shop_view, keep_shop_open)
+    dispatch(request, "Holdings.Start", request.facts)
+    hand, field, temp = request.hand, request.field, request.temp
+    shop_view, phases = request.view, request.phases
     if len({(part["round"], part["funds"]) for part in phases}) != 1:
         raise RuntimeError("Round or funds changed during the holdings scan")
     if hand and (hand["stageId"] != board["stageId"] or field and hand["remaining"] != field["remaining"]):
