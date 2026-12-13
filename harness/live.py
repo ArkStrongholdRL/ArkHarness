@@ -194,8 +194,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         row = {"t": time.time(), "mode": self.mode, **row}
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-        if "commandId" in row and "result" in row:
-            self.publish("receipt", row["commandId"], action=row.get("actionId"), result=row["result"])
+        if "commandId" in row and "result" in row and self.acting():
+            self.events.emit("receipt", self.state.game, row.get("round", self.state.round), row["commandId"],
+                             action=row.get("actionId"), result=row["result"])
         else:
             self.publish("diagnostic", row=row)
         print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error")},

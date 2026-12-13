@@ -238,6 +238,13 @@ class Hud:
         self.thread.start()
         Thread(target=self._poll_now_playing, daemon=True, name="obs-hud-media").start()
 
+    def flush(self, timeout=1.0):
+        """Drain final browser updates at shutdown, with a deadline for disconnected clients."""
+        if self.thread.is_alive() and not self.stopped.is_set():
+            done = Event()
+            self.pending.append(done)
+            done.wait(timeout)
+
     def close(self):
         self.stopped.set()
         if self.sidecar is not None:
@@ -644,7 +651,11 @@ class Hud:
             async def send():
                 try:
                     while True:
-                        await asyncio.wait_for(ws.send_str(await queue.get()), timeout=2)
+                        message = await queue.get()
+                        try:
+                            await asyncio.wait_for(ws.send_str(message), timeout=2)
+                        finally:
+                            queue.task_done()
                 except (TimeoutError, ConnectionError):
                     await ws.close()
 
@@ -746,7 +757,11 @@ class Hud:
             while not self.stopped.is_set():
                 self.finish_vote_if_due()
                 while not clients and self.pending:
-                    waiting = self.pending.popleft()
+                    update = self.pending.popleft()
+                    if isinstance(update, Event):
+                        update.set()
+                        continue
+                    waiting = update
                     latest = None
                 if not clients or (waiting is None and not self.pending):
                     await asyncio.sleep(.025)
@@ -755,6 +770,10 @@ class Hud:
                     item, waiting = waiting, None
                 else:
                     item = self.pending.popleft()
+                if isinstance(item, Event):
+                    await asyncio.gather(*(queue.join() for queue in tuple(clients.values())))
+                    item.set()
+                    continue
                 try:
                     event = item if isinstance(item, dict) else await asyncio.to_thread(self._decision, *item)
                     latest = json.dumps(event, ensure_ascii=False, allow_nan=False)
@@ -764,6 +783,7 @@ class Hud:
                 for queue in clients.values():
                     if queue.full():
                         queue.get_nowait()
+                        queue.task_done()
                     queue.put_nowait(latest)
         finally:
             if danmaku_task:

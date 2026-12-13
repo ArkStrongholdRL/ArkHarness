@@ -56,6 +56,7 @@ class Broadcast:
                           data["action"], probability=probability)
 
     def close(self):
+        self.hud.flush()
         self.hud.close()
 
 
