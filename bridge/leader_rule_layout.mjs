@@ -134,7 +134,52 @@ function stationaryLeaderBody(E, m, ps, wave) {
   return tiles.length ? { tiles: new Set(tiles), strike: null } : null;
 }
 
-export function chooseLiveLeaderLayout(E, m, ps, { template, calibratedTiles, facings, prepExpiresAt }, boss9Only = false) {
+// Keep the battle intact. Only the rehearsal result consumed by the selectors
+// excludes raid damage. leaderHits also attributes summons to their owner.
+function maskRaidDamage(battle, playerId, raid) {
+  const result = battle.result.bind(battle);
+  battle.result = (...args) => {
+    const raw = result(...args);
+    const seat = raw?.perPlayer?.[playerId];
+    if (!seat) return raw;
+    const masked = battle.leaderHits().reduce((sum, hit) =>
+      sum + (hit.pid === playerId && raid.has(hit.uid) ? hit.dmg : 0), 0);
+    if (!masked) return raw;
+    return {
+      ...raw,
+      reason: raw.reason === 'cleared' ? 'raid_assisted' : raw.reason,
+      bossHpLeft: raw.bossHpLeft + masked,
+      perPlayer: { ...raw.perPlayer, [playerId]: { ...seat, bossDamage: Math.max(0, seat.bossDamage - masked) } },
+    };
+  };
+  return battle;
+}
+
+export function chooseLiveLeaderLayout(E, m, ps, request, boss9Only = false) {
+  const raid = new Set([...ps.board.values()].filter(piece => piece.kind === 'chess'
+    && E.ruleBot.pieceBonds(ps.gd, piece, m.rules).includes('raidShip')).map(piece => piece.uid));
+  if (!raid.size) return selectLeader(E, m, ps, request, boss9Only);
+  const original = m.newBattle;
+  const own = Object.hasOwn(m, 'newBattle');
+  m.newBattle = (...args) => maskRaidDamage(original.apply(m, args), ps.playerId, raid);
+  const bot = {
+    ...E.ruleBot,
+    xPlaceProblemForTraining(match, seat) {
+      const problem = E.ruleBot.xPlaceProblemForTraining(match, seat);
+      return problem && { ...problem, pieces: problem.pieces.map(piece =>
+        raid.has(piece.uid) ? { ...piece, dps: 0 } : piece) };
+    },
+  };
+  try {
+    const report = selectLeader({ ...E, ruleBot: bot }, m, ps, request, boss9Only);
+    return { ...report, maskedRaidUids: [...raid] };
+  } finally {
+    if (own) m.newBattle = original;
+    else delete m.newBattle;
+  }
+}
+
+function selectLeader(E, m, ps, { template, calibratedTiles, facings, prepExpiresAt }, boss9Only) {
   const budgetMs = !m.gd.isSolo && Number.isFinite(prepExpiresAt)
     ? Math.max(0, Math.floor(prepExpiresAt * 1000 - Date.now() - DEPLOY_RESERVE_MS)) : null;
   const deadline = budgetMs == null ? Infinity : performance.now() + budgetMs;
