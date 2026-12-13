@@ -17,7 +17,9 @@ def main():
         for name in clicks:
             first = nodes[name]
             confirm = nodes[first["next"][0]]
-            if first["post_delay"] != 100 or confirm["pre_delay"] != 0 or confirm["action"] != "Click":
+            # Solo bounty confirmation missed real clicks at both 100 and 250 ms.
+            delay = 400 if name == "Bounty.ClickSlot" else 100
+            if first["post_delay"] != delay or confirm["pre_delay"] != 0 or confirm["action"] != "Click":
                 raise ValueError(name)
 
     reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, read_json(Path("calib/slots.json")))
@@ -44,7 +46,7 @@ def main():
     card = next(r for r in issues if r.get("slot") == 0)
     if card["screenSlot"] != 1 or set(card["issues"]) != {"tier", "price", "name"}:
         raise ValueError(issues)
-    print("Shop diagnostics and 100 ms click timing passed")
+    print("Shop diagnostics and 100/400 ms click timing passed")
 
 
 if __name__ == "__main__":
