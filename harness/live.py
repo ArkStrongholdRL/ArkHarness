@@ -499,9 +499,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_layout(self):
         self.recover_preparation_layout(self.observed)
 
-    def io_merge(self):
-        self.finish_board_merges(self.observed["match"]["stageId"])
-
     def io_ledger(self):
         rnd = self.state.round
         if self.state.end_round != rnd:
@@ -512,15 +509,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                           noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
                           dirty=bool(self.initial_holding_ids or self.state.dirty_areas),
                           deployDelta=type(deployed) is int and deployed != self.track.deployed_chess_count())
-
-    def io_deploy_delta(self):
-        deployed = self.observed["self"]["deployCount"]
-        tracked = self.track.deployed_chess_count()
-        merge, self._collapsed = self.recover_untracked_merge(self.observed, deployed, None)
-        self.facts["dirty"] = bool(self.initial_holding_ids or self.state.dirty_areas or self._collapsed)
-        self.save()
-        self.log({"screen": "preparation", "round": self.state.round, "decision": "deployment count recovery",
-                  "result": {"observed": deployed, "tracked": tracked, "merge": merge}})
 
     def io_commander(self):
         self.state.band_id = self.command_band()
@@ -760,7 +748,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     return 0
                 self.facts["previous"] = terminal
                 if not terminal.startswith("End.Next") and terminal not in {
-                    "Live.Yield", "Draft.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"
+                    "Live.Yield", "Draft.Next", "Merge.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"
                 }:
                     raise Stop(f"Unexpected live terminal {terminal}")
         except (RuntimeError, ValueError) as error:

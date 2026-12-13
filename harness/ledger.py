@@ -31,7 +31,15 @@ class LiveLedgerMixin:
         return (buffs[0].get("bbStr") or {}).get("bond")
 
     def read_direct_hand_gain(self, st, *, sale=False):
+        from .screen.live_bridge import dispatch
+        self._grant = None
+        self._grant_state = st, sale
+        dispatch(self, "Grant.Hand", self.facts)
+        return self._grant
+
+    def io_grant_hand(self):
         from .screen.hand import read_hand
+
         slot = self.track._handslot("chess")
         candidates = self.grant_merge_candidates(None)
         slots = {loc["idx"] for sources in candidates.values() for loc in sources if loc["area"] == "hand"}
@@ -41,9 +49,14 @@ class LiveLedgerMixin:
         cap = (self.gd.stage(read["stageId"]) or {}).get("options", {}).get("characterLimit") or 0
         remaining = max(cap, self.state.deploy_cap_floor) - self.track.deployed_chess_count()
         observed = next((row for row in read["slots"] if row["screenSlot"] == slot), None)
-        if observed and observed["status"] == "occupied" and read["remaining"] == remaining:
-            return self.record_hand_grant(st, observed["id"], slot, sale)
-        return self.read_grant_merge(st, read, candidates, remaining, slot, sale)
+        self._grant_read = read, candidates, remaining, slot, observed
+        self.facts.update(grantDirect=bool(observed and observed["status"] == "occupied"
+                                           and read["remaining"] == remaining))
+
+    def io_grant_direct(self):
+        st, sale = self._grant_state
+        _, _, _, slot, observed = self._grant_read
+        self._grant = self.record_hand_grant(st, observed["id"], slot, sale)
 
     def record_hand_grant(self, st, cid, slot, sale):
         operator = self.gd.chess(cid)
@@ -92,10 +105,9 @@ class LiveLedgerMixin:
         self.log({"screen": "prep", "round": rnd, "decision": "sale operator grant",
                   "result": grant or {"reads": self.state.dirty_areas}})
 
-    def read_grant_merge(self, st, read, candidates, remaining, slot, sale):
-        from .screen.board_read import inspect_board_positions
-
-        hud = (read["round"], read["funds"], read["remaining"])
+    def io_grant_candidates(self):
+        read, candidates, remaining, slot, _ = self._grant_read
+        self._grant_pairs = []
         observed = {row["screenSlot"]: row for row in read["slots"]}
         for cid, sources in candidates.items():
             elite = self.gd.golden_id_of(cid)
@@ -111,22 +123,38 @@ class LiveLedgerMixin:
                 continue
             if any(observed[i]["id"] != elite if i == hand_target else observed[i]["status"] != "empty" for i in slots):
                 continue
-            target = None
-            if tiles:
-                board = self.board_calibration(read["stageId"])
-                visible = inspect_board_positions(self.tasker, self.reader, board, list(tiles), hud)
-                matched = [point for point, piece in visible.items() if piece and piece["id"] == elite]
-                if len(matched) != 1 or any(piece for point, piece in visible.items() if point not in matched):
-                    continue
-                target = matched[0]
-            equipped = any(loc["piece"].items for loc in sources)
-            gained = self.track._acquire_chess(cid, "sell" if sale else "choice", st)
-            if target is not None:
-                self.track.move(gained.uid, target, tiles[target])
-            if equipped:
-                self.mark_holdings_dirty("temp")
-            return {"id": elite, "handSlot": hand_target, "merged": True, "tile": target}
-        return None
+            self._grant_pairs.append((cid, elite, sources, tiles, hand_target))
+        self.facts.update(grantMatches=len(self._grant_pairs))
+        self._grant_target = None
+
+    def io_grant_tiles(self):
+        (_, _, _, tiles, _), = self._grant_pairs
+        self.facts.update(grantTiles=len(tiles))
+
+    def io_grant_inspect(self):
+        from .screen.board_read import inspect_board_positions
+
+        (_, elite, _, tiles, _), = self._grant_pairs
+        read = self._grant_read[0]
+        hud = (read["round"], read["funds"], read["remaining"])
+        board = self.board_calibration(read["stageId"])
+        visible = inspect_board_positions(self.tasker, self.reader, board, list(tiles), hud)
+        occupied = [point for point in tiles if visible[point]]
+        if len(occupied) != 1 or visible[occupied[0]]["id"] != elite:
+            raise Stop(f"Could not identify {elite} on grant tiles {list(tiles)}")
+        self._grant_target = occupied[0]
+
+    def io_grant_record(self):
+        st, sale = self._grant_state
+        (cid, elite, sources, tiles, hand_target), = self._grant_pairs
+        target = self._grant_target
+        equipped = any(loc["piece"].items for loc in sources)
+        gained = self.track._acquire_chess(cid, "sell" if sale else "choice", st)
+        if target is not None:
+            self.track.move(gained.uid, target, tiles[target])
+        if equipped:
+            self.mark_holdings_dirty("temp")
+        self._grant = {"id": elite, "handSlot": hand_target, "merged": True, "tile": target}
 
     def uncertain_receipt(self, receipt, action, st):
         """The click was verified on screen but bookkeeping disagrees: trust the screen, mark the area for a re-read."""
@@ -229,16 +257,14 @@ class LiveLedgerMixin:
             self.track._recompute()
             self.state.tactic_upgrades[piece.kind] = remaining - 1
 
-    def recover_untracked_merge(self, s, deployed, shop_view):
-        from .screen.board_read import inspect_board_positions
-        from .screen.shop import set_shop_open
+    def io_deploy_delta(self):
+        own = self.observed["self"]
+        self._delta = dict(observed=own["deployCount"], tracked=self.track.deployed_chess_count(), merge=None)
+        self.facts.update(handDirty="hand" in self.state.dirty_areas,
+                          lostCount=self._delta["tracked"] - self._delta["observed"],
+                          deltaHud=all(type(own.get(field)) is int for field in ("funds", "deployCap")))
 
-        if ("hand" not in self.state.dirty_areas
-                or self.track.deployed_chess_count() - deployed != 1):
-            return None, shop_view
-        match, own = s["match"], s["self"]
-        if any(type(own.get(field)) is not int for field in ("funds", "deployCap")):
-            return None, shop_view
+    def io_delta_candidates(self):
         pairs = defaultdict(list)
         for key, piece in self.track.board.items():
             if piece.kind == "chess" and not self.gd.is_golden(piece.id):
@@ -254,64 +280,58 @@ class LiveLedgerMixin:
                     or self.track._placeable_tokens(elite)):
                 continue
             candidates.append((elite, keys))
-        if not candidates:
-            return None, shop_view
-        board = self.board_calibration(match["stageId"])
-        hud = (match["round"], own["funds"], own["deployCap"] - deployed)
-        outcome = None
-        if shop_view is None:
-            shop_view = set_shop_open(self.tasker, False)["after"]
-        self._shop_open = False
-        try:
-            for elite, keys in candidates:
-                tiles = [tuple(map(int, key.split(","))) for key in keys]
-                visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud)
-                if not all(tile in visible for tile in tiles):
-                    continue
-                occupied = [key for key, tile in zip(keys, tiles) if (visible[tile] or {}).get("id") == elite]
-                empty = [key for key, tile in zip(keys, tiles) if visible[tile] is None]
-                if len(occupied) == len(empty) == 1:
-                    outcome = (elite, occupied[0], empty[0])
-                    break
-        except RuntimeError:
-            return None, shop_view
-        if outcome is None:
-            return None, shop_view
-        elite, occupied, empty = outcome
-        self.track.board[occupied] = self.track._new("chess", elite, dir=self.track.board[occupied].dir)
-        del self.track.board[empty]
-        return {"id": elite, "observed": occupied, "cleared": empty}, shop_view
+        self._pairs = candidates
+        self.facts.update(pairCount=len(candidates))
 
-    def finish_board_merges(self, stage):
-        """Resolve ambiguous merge positions before a prep decision can use them."""
+    def io_delta_inspect(self):
+        from .screen.board_read import inspect_board_positions
+
+        (elite, keys), = self._pairs
+        match, own = self.observed["match"], self.observed["self"]
+        hud = (match["round"], own["funds"], own["deployCap"] - own["deployCount"])
+        board = self.board_calibration(match["stageId"])
+        tiles = [as_tile(key) for key in keys]
+        visible = inspect_board_positions(self.tasker, self.reader, board, tiles, hud)
+        occupied = [key for key in keys if (visible[as_tile(key)] or {}).get("id") == elite]
+        empty = [key for key in keys if visible[as_tile(key)] is None]
+        if len(occupied) != 1 or len(empty) != 1:
+            raise Stop(f"Cannot locate {elite} on the two recorded tiles {keys}")
+        self.track.board[occupied[0]] = self.track._new("chess", elite, dir=self.track.board[occupied[0]].dir)
+        del self.track.board[empty[0]]
+        self._delta["merge"] = {"id": elite, "observed": occupied[0], "cleared": empty[0]}
+
+    def io_delta_record(self):
+        self.save()
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "deployment count recovery",
+                  "result": self._delta})
+
+    def io_merge(self):
+        self.facts.update(sourceCount=len(self.state.pending_board_merges[0]["sources"]))
+
+    def io_merge_source(self):
         from .screen.deploy import resolve_drag_source
 
+        merge = self.state.pending_board_merges[0]
+        sources, elite = merge["sources"], merge["id"]
+        predicted = [self.track.board[key] for key in sources if key in self.track.board]
+        if len(predicted) != 1 or predicted[0].id != elite:
+            raise Stop(f"Round {self.state.round}: drag candidates {list(sources)} disagree with the ledger for {elite}")
+        board = self.board_calibration(self.observed["match"]["stageId"])
+        tile = resolve_drag_source(self.tasker, board, tuple(map(as_tile, sources)), self.gd.tier_of(elite))
+        self.track.move(predicted[0].uid, tile, sources[tile_key(tile)])
+
+    def io_merge_record(self, source):
         pending = self.state.pending_board_merges
-        rnd = self.state.round
-        for merge in tuple(pending):
-            sources = merge["sources"]
-            elite = merge["id"]
-            if len(sources) == 1:
-                key, = sources
-                source = "tracked purchases"
-            else:
-                predicted = [key for key in sources if key in self.track.board]
-                if len(predicted) != 1 or self.track.board[predicted[0]].id != elite:
-                    raise Stop(f"Round {rnd}: drag candidates {list(sources)} disagree with the ledger for {elite}")
-                piece = self.track.board[predicted[0]]
-                candidates = tuple(as_tile(key) for key in sources)
-                try:
-                    tile = resolve_drag_source(self.tasker, self.board_calibration(stage), candidates,
-                                               self.gd.tier_of(elite))
-                except (RuntimeError, ValueError) as error:
-                    raise Stop(f"Round {rnd}: {error}") from error
-                key = tile_key(tile)
-                self.track.move(piece.uid, tile, sources[key])
-                source = "MaaFW drag source"
-            pending.pop(0)
-            self.save()
-            self.log({"screen": "preparation", "round": rnd, "decision": "board merge",
-                      "result": {"ids": [elite], "source": source, "tile": key, "candidates": list(sources)}})
+        merge = pending[0]
+        keys = [k for k in merge["sources"] if k in self.track.board and self.track.board[k].id == merge["id"]]
+        if len(keys) != 1:
+            raise Stop(f"Missing unique ledger position for {merge['id']}")
+        pending.pop(0)
+        self.facts.update(merges=bool(pending))
+        self.save()
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "board merge",
+                  "result": {"ids": [merge["id"]], "source": source, "tile": keys[0],
+                             "candidates": list(merge["sources"])}})
 
     def board_ledger(self, rnd):
         layout = {tuple(map(int, tile.split(","))): (self.name(piece.id), piece.dir)

@@ -90,7 +90,7 @@
   "Prep.Merge": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"merges":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["merge"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.State"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Merge.Tracked","Merge.Pair","Merge.Invalid"],"timeout":300
   },
   "Prep.State": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["ledger"],
@@ -113,7 +113,7 @@
   "Prep.DeployDelta": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":true,"boardDirty":false,"deployDelta":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["deploy_delta"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Init"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Delta.Candidates","Delta.Record"],"timeout":300
   },
   "Prep.Init": {
     "pre_delay":0,"post_delay":0,"next":["Prep.Commander","Prep.Round"],"timeout":300
