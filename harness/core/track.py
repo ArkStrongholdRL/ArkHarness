@@ -14,7 +14,7 @@ Ported from the engine (GPL, read only), regulation rules (config.version.rules.
 
 API: Track(gd); calibrate(screen) resets from a read ScreenState (prep start; after a card or reward pick the harness re-reads);
 apply(action, read) runs one executed prep action (live ACT numbering; read = the ScreenState the policy saw before it, for
-the shop, reward offer and bonds); to_screen() gives the holdings in ScreenState form; snapshot() is the comparable view.
+the shop, reward offer and bonds); to_screen() gives the holdings in ScreenState form.
 
 Pieces carry our own uids (calibrated pieces get new ones: the screen shows none live); parity compares by content and
 position, never by uid.
@@ -772,24 +772,3 @@ class Track:
                          "temp": [pc(p) for p in (self.temp if include_overflow else self.temp[:TEMP])],
                          "board": [pc(p, r, c, p.dir) for r, c, _, p in self._board_sorted()]},
                 "hidden_temp": max(0, len(self.temp) - TEMP)}
-
-    def snapshot(self):
-        """Comparable view: hand (10), visible temp (5), board in reading order; each piece (kind, id, items)."""
-        def pc(p):
-            return None if p is None else (p.kind, p.id, tuple(it.id for it in p.items))
-        hand = tuple(pc(p) for p in self.hand)
-        temp = tuple(pc(p) for p in self.temp[:TEMP])
-        board = tuple((r, c, *pc(p)) for r, c, _, p in self._board_sorted())
-        return hand, temp, board
-
-
-def screen_snapshot(screen: dict):
-    """The same view of a ScreenState (engine truth, as the screen shows it)."""
-    S = screen["self"]
-
-    def pc(p):
-        return None if not p else (p["kind"], p["id"], tuple(p.get("items") or ()))
-    hand = tuple(pc(p) for p in ((S.get("hand") or []) + [None] * HAND)[:HAND])
-    temp = tuple(pc(p) for p in ((S.get("temp") or []) + [None] * TEMP)[:TEMP])
-    board = tuple((p["row"], p["col"], *pc(p)) for p in (S.get("board") or []) if p)
-    return hand, temp, board

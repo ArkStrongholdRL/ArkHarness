@@ -20,9 +20,11 @@ class Port:
 
     def check(self, command, expected):
         self.calls = []
-        facts = dict(command=command["name"], acting=True, once=True, previous=None, confirm=False)
+        facts = dict(command=command["name"], acting=True, previous=None, confirm=False)
         terminal = dispatch(self, "Prep.Decide", facts)
-        if self.calls != expected.split() or terminal != "Live.Done":
+        target = {"buy": "Prep.ShopNext", "level": "Prep.ShopNext", "freeze": "Prep.FrozenNext",
+                  "move": "Prep.BoardNext", "sell": "Live.Yield", "equip": "Live.Yield", "ready": "Live.Yield"}
+        if self.calls != expected.split() or terminal != target[command["name"]]:
             raise ValueError((command, self.calls, terminal))
 
 
@@ -39,7 +41,7 @@ def main():
         ("g.move", dict(uid=21, to={"area": "board", "row": 9, "col": 4}),
          dict(name="move", uid=21, to={"area": "board", "row": 9, "col": 4}), "move"),
         ("g.equip", dict(itemUid=30, targetUid=21), dict(name="equip", itemUid=30, targetUid=21), "equip"),
-        ("g.ready", {}, dict(name="ready"), "ready"),
+        ("g.ready", {}, dict(name="ready"), "ready battle"),
     ]:
         raw = dict(t=verb, **args)
         command = strong.decode(dict(action=raw), state)

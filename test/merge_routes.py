@@ -28,15 +28,15 @@ def main():
 
     live.track = SimpleNamespace(board=board, move=move)
     live.io_ledger = lambda: live.facts.update(ending=False, started=True, boardDirty=False, deployDelta=False,
-                                               noBand=False, noLp=False, dirty=False, acting=False, once=True)
-    live.io_lp = live.io_decide = live.io_observe_only = Mock()
+                                               noBand=False, noLp=False, dirty=False, acting=False)
+    live.io_watch = live.io_lp = live.io_decide = live.io_observe_only = Mock()
     with patch("harness.screen.deploy.resolve_drag_source", return_value=(9, 7)) as resolve:
         first = dispatch(live, "Prep.Merge", live.facts)
         if first != "Merge.Next" or resolve.called:
             raise ValueError(first)
         live.facts.update(previous=first)
         last = dispatch(live, "Live.Step", live.facts)
-        if last != "Live.Done" or live.state.pending_board_merges or "9,7" not in board:
+        if last != "Live.Yield" or live.state.pending_board_merges or "9,7" not in board:
             raise ValueError((last, board))
         if resolve.call_count != 1 or resolve.call_args.args[2] != ((10, 7), (9, 7)):
             raise ValueError(resolve.call_args)

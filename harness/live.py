@@ -44,6 +44,7 @@ LIVE_MODES = {f"mode_single_{level}" for level in range(10, 21)}
 
 class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
 
+    SEED = 0
     _fresh_opening = False
     _prep_timer = None
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
@@ -88,9 +89,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.check_policy_width()
         self.rules = Rules(self.gd)
         self.track = Track(self.gd, legacy_equip_snapshot=False)
-        self.rng = random.Random(a.seed)
+        self.rng = random.Random(self.SEED)
         self.state = GameState()
-        self.initial_holding_ids = dict(a.holding_ids)
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
                    if self.newsim else Sidecar())
@@ -121,15 +121,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.reader.shop_log_dir = self.game_dir
         self.slots = self.reader.slots
         self.stages = read_json(self.catalog_dir / "stages.json")
-        if self.a.stage:  # the terrain template is covered once operators stand on the board; name the map by hand
-            if self.a.stage not in self.stages:
-                raise Stop(f"unknown --stage {self.a.stage}")
-            self.state.stage_id = self.reader.stage_hint = self.a.stage
 
     def board_calibration(self, stage_id):
         from .screen.deploy import read_board
         if not isinstance(stage_id, str) or stage_id not in self.stages:
-            raise Stop(f"stage is not identified: {stage_id} (no unique terrain match; pass --stage if the stage is known)")
+            raise Stop(f"stage is not identified: {stage_id} (no unique terrain match)")
         if self.state.round is not None and self.state.round in (self.gd.boss_round, self.gd.hidden_round):
             board = self.leader_calibration(stage_id)
             if board is None:
@@ -272,9 +268,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def acting(self) -> bool:
         return self.mode in ("confirm", "auto")
-
-    def can_inspect_panels(self) -> bool:
-        return self.acting() or self.a.inspect_panels
 
     def configure_encoder(self):
         self.backend.configure(self.gd)
@@ -523,7 +516,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(ending=self.state.end_round == rnd, started=self.state.prep_round == rnd,
                           previewed=self.state.preview_round == rnd, noBand=not self.state.band_id,
                           noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
-                          dirty=bool(self.initial_holding_ids or self.state.dirty_areas),
+                          dirty=bool(self.state.dirty_areas),
                           deployDelta=type(deployed) is int and deployed != self.track.deployed_chess_count())
 
     def io_commander(self):
@@ -732,8 +725,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.resume_doc is not None:
             self.resume(self.resume_doc)
         self._games, self._completed = games, 0
-        self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi, once=self.a.once,
-                          confirm=self.mode == "confirm", acting=self.acting(), inspect=self.can_inspect_panels(),
+        self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi,
+                          confirm=self.mode == "confirm", acting=self.acting(),
                           limit=False, previous=None, collected=False)
         try:
             while True:
@@ -760,25 +753,10 @@ def validate_live_settings(options):
     error = None
     if options.games < 1:
         error = "games must be positive"
-    elif options.rescan_holdings or options.board_occupancy_model is not None:
-        error = "live holdings reads require tracked positions"
-    elif options.entrance_only and (options.start == "resume" or options.loop or options.restart or options.probe):
-        error = "entrance_only cannot be combined with resume, loop, restart or probe"
-    elif any(not isinstance(entry, str) or not entry.strip()
-             for pair in options.holding_ids.items() for entry in pair):
-        error = "holding_ids must map slot strings to ID strings"
     elif getattr(options, "loop", False) and options.mode != "auto":
         error = "loop requires auto mode"
-    elif options.probe and (options.mode != "observe" or options.start != "current"
-                            or options.inspect_panels or options.once or options.holding_ids
-                            or options.rescan_holdings):
-        error = "probe requires observe mode on the current screen without other actions"
     elif options.start in {"new", "restart"} and options.mode == "observe":
         error = "new and restart require confirm or auto mode"
-    elif (options.once or options.inspect_panels) and options.mode != "observe":
-        error = "once and inspect_panels require observe mode"
-    elif options.once and not options.inspect_panels:
-        error = "once requires inspect_panels"
     if error:
         raise SystemExit(f"{CONFIG}: live: {error}")
 
@@ -793,8 +771,12 @@ def main(live_type=None, *, launch=None):
     if launch.backend is not None:
         a.backend = launch.backend
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
+    if launch.start == "probe":
+        a.mode, a.loop, a.start = "observe", False, "current"
+    elif launch.start == "entrance":
+        a.loop = False
     validate_live_settings(a)
-    if a.entrance_only:
+    if launch.start == "entrance":
         from maa.define import MaaAdbInputMethodEnum
 
         from .screen.capture import MUMU_PATH, session
@@ -823,7 +805,7 @@ def main(live_type=None, *, launch=None):
         print(f"harness startup: {error}", file=sys.stderr)
         raise SystemExit(3) from error
     try:
-        if a.probe:
+        if launch.start == "probe":
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
         from .plugins import attach

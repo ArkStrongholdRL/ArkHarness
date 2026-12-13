@@ -17,7 +17,7 @@
 
 ## 模型适配器与插件
 
-[适配器接口](../../harness/adapters/contract.py)把对局观测、动作指令和可选指标分开。观察模式的 `probe` 输出在 `adapter` 字段提供当前适配器声明。启动时 core 先注册插件，再通过 `capabilities` 事件发送同一份声明，插件从 `event.data()["manifest"]` 读取。
+[适配器接口](../../harness/adapters/contract.py)把对局观测、动作指令和可选指标分开。`--probe` 输出在 `adapter` 字段提供当前适配器声明。启动时 core 先注册插件，再通过 `capabilities` 事件发送同一份声明，插件从 `event.data()["manifest"]` 读取。
 
 - `inputs` 列出所需观测和上下文。具体字段随阶段变化，例如指令选卡时才传入 `commandDraft`。
 - `commands` 列出可翻译的指令。`decision.command` 给出本次指令及参数，设备动作由 MaaFW Pipeline 执行。
@@ -57,15 +57,14 @@ MaaFW 模板路径相对 `resource/image/`。地图、商店、棋盘、部署�
 
 将 `live.save_battle_layout` 设为 `true` 后，每回合点击准备就绪前会把跟踪器里的最终站位、朝向和装备写到同一日志的 `starting battle` 条目，字段名为 `battleLayout`。
 
-离线模拟读取 `sim` 段。商店模板采集读取 `live` 段，使用 `mode: auto`、`overrides: true` 和 `probe: false`。
+商店模板采集读取 `live` 段，使用 `mode: auto` 和 `overrides: true`。
 
 V3_1_1 的商店按角色身份复用旧头像，识别结果返回新版目录 ID。新采集保存在 `resource/image/portrait/newsim/`。覆盖报告 `debug/shop-portrait-audit.json` 按当前目录列出缺失的名称和 ID。
 
 ```powershell
-& $run -X utf8 -m harness.sim
 & $run -X utf8 -m tools.collect_shop_portraits
 ```
 
-离线评测的 Node 入口和首领回放脚本位于 `test/`。首领回放可用 `node test/replay_boss.mjs logs/live/game12 14` 启动。
+首领回放可用 `node test/replay_boss.mjs logs/live/game12 14` 启动。
 
 回放 NEWSIM 对局时，将 `ARK_ENGINE` 指向 `paths.newsim_engine` 并设置 `ARK_ENGINE_VERSION=act3autochess@V3_1_1`。规程 20 第 14 回合 `boss_11` 的重放按 `game08` 校准共享血池，输出会标明倍率和结束时的首领剩余血量。

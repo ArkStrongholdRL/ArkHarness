@@ -30,6 +30,8 @@ $run = '.\.venv\Scripts\python.exe'
 | `paths.models`、`live.policy` | 模型目录和本次使用的权重文件 |
 | `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
+| `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
+| `live.save_battle_layout` | 每次部署后保存 PNG 和布局，开战前记录最终布局 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
 当前配置选择 **Strong v0.7.0**。开局前请按 [Strong 部署说明](docs/hyouv-fuzou/README.md) 准备权重与上游源码。引擎、游戏数据、OCR 文件和大部分权重需要另行准备。切换模型请查看[文件清单](models/README.md)。
@@ -47,13 +49,13 @@ uv run --with onnx python tools/build_digit_ocr.py
 
 ## 启动
 
-打开模拟器，进入「卫戍协议」。第一次运行建议先检查连接。在 `config.yaml` 的 `live` 段设置 `mode: observe`、`probe: true`、`loop: false`，然后运行以下命令。脚本会打印当前界面、模型和设备信息，不会点击游戏。
+打开模拟器，进入「卫戍协议」。首次运行可用 `--probe` 临时切到只读模式，检查后自动退出，不改配置。脚本会打印当前界面、模型和设备信息，不会点击游戏。
 
 ```powershell
-& ./.venv/Scripts/python.exe -B -m harness.live
+& ./.venv/Scripts/python.exe -B -m harness.live --probe
 ```
 
-检查通过后改回 **`mode: auto`、`probe: false`**。先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
+检查通过后，建议先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
 
 ```powershell
 # 从活动入口开新局
@@ -69,9 +71,11 @@ uv run --with onnx python tools/build_digit_ocr.py
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
 - **联合模拟**　非房主先设置 `live.multi: true`，手动加入私人房，再用 `--new`。脚本会就绪并等待房主开局。模型是否适用该模式需单独确认。
-- **只进入活动**　设置 `live.entrance_only: true`，关闭 `loop`、`restart`、`probe`，无参数启动。进入后将 `entrance_only` 恢复为 `false`。
+- **只进入活动**　运行 `python -m harness.live --entrance-only`，打开 `live.multi` 指定的页签后退出。
 
 ### 指定配置文件
+
+旧配置升级时，请删除整个 `sim` 段，以及 `live` 下的 `seed`、`normal_layout`、`stage`、`holding_ids`、`rescan_holdings`、`board_occupancy_model`、`inspect_panels`、`once`、`probe` 和 `entrance_only`。随机种子固定为 0，规则布阵默认用于普通关。连接检查和进入活动改用 `--probe` 和 `--entrance-only`。
 
 用 `--config` 为本次运行选择一份完整的 YAML 配置。文件路径相对当前工作目录，也支持绝对路径。配置内的相对路径仍以项目根目录为基准。优先级依次为 `--config`、环境变量 `ARK_HARNESS_CONFIG`、根目录的 `config.yaml`。
 
@@ -96,7 +100,7 @@ uv run --with onnx python tools/build_digit_ocr.py
 
 ### R4 单人规程 20
 
-把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/upper-r4-42941376.pt`、`live.multi: false` 和 `live.normal_layout: true`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
+把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
 
 ## 直播与录像
 

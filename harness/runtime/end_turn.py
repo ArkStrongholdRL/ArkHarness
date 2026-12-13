@@ -123,7 +123,7 @@ class LiveEndTurnMixin:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
         options = {}
-        if getattr(self.a, "normal_layout", False) and e.rnd not in (self.gd.boss_round, self.gd.hidden_round):
+        if e.rnd not in (self.gd.boss_round, self.gd.hidden_round):
             options["normalLayout"] = {"calibratedTiles": sorted(calibrated_layout_tiles(e.board))}
         plan = e.plan = self.sc.request("end", e.st, **options)
         e.rng = {key: plan[key] for key in ("rngState", "rngStateAfter") if key in plan}

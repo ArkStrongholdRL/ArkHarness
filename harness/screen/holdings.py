@@ -84,12 +84,10 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 
-def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int,
-                       confirmed_ids: dict[str, str] | None = None) -> dict:
+def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
-    confirmed_ids = confirmed_ids or {}
     old = {**{f"hand:{i}": piece for i, piece in enumerate(track.hand) if piece is not None},
            **{f"temp:{i}": piece for i, piece in enumerate(track.temp[:TEMP]) if piece is not None},
            **{f"board:{key}": piece for key, piece in track.board.items()}}
@@ -121,8 +119,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int,
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)
 
-    for key in confirmed_ids.keys() - rows.keys():
-        issues.append(f"{key}: supplied ID has no observed occupant")
     identities = {key: (piece.kind, piece.id, None) for key, piece in old.items()
                   if scan[key.split(":", 1)[0]] is None}
     if scan["temp"] is not None and scan.get("rackSlots") is not None:
@@ -132,12 +128,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int,
     for key, (kind, row) in rows.items():
         candidates = set(row["candidateIds"])
         exact = row["id"]
-        if key in confirmed_ids:
-            supplied = confirmed_ids[key]
-            if supplied != exact and (exact is not None or supplied not in candidates):
-                issues.append(f"{key}: supplied ID disagrees with the observed identity")
-                continue
-            exact = supplied
         if exact is None and key in old and old[key].kind == kind and old[key].id in candidates:
             exact = old[key].id
             inferred.append(key)

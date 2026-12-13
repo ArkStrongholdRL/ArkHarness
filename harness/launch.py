@@ -14,6 +14,10 @@ def parse_launch(*, live=False):
                            help="start a new match from the event entrance")
         modes.add_argument("--resume", dest="start", action="store_const", const="resume",
                            help="resume from the latest saved match")
+        modes.add_argument("--probe", dest="start", action="store_const", const="probe",
+                           help="inspect the current screen and model without device input, then exit")
+        modes.add_argument("--entrance-only", dest="start", action="store_const", const="entrance",
+                           help="open the selected event tab and exit")
         parser.add_argument("--backend", choices=("local", "mcp"),
                             help="override live.backend for this run")
         parser.set_defaults(start="current")

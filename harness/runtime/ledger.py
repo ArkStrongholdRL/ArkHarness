@@ -5,7 +5,6 @@ from collections import defaultdict
 from ..core.checkpoint import snapshot_holdings
 from ..core.actions import ACT, HAND, TEMP
 from ..core.errors import Retry, Stop
-from ..core.track import AREAS
 from ..planning.layout import as_tile, tile_key
 from .prep_holdings import ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 
@@ -381,17 +380,12 @@ class LiveLedgerMixin:
         previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s)
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
-        for slot in self.initial_holding_ids:
-            area = slot.partition(":")[0]
-            if area in AREAS:
-                plan.setdefault(area, "verify supplied holding ID")
         if previous == rnd - 1 and "board" not in plan:
             self.track.replenish_summons()
         scan_ms = 0
         rack_slots = None
         if plan:
-            if ("temp" in plan and self.state.dirty_rack_slot is not None
-                    and not any(key.startswith("temp:") for key in self.initial_holding_ids)):
+            if "temp" in plan and self.state.dirty_rack_slot is not None:
                 rack_slots = [self.state.dirty_rack_slot]
                 plan["temp"] = "single equipment grant"
             elif plan.get("temp") == "scheduled fixed equipment":
@@ -407,14 +401,12 @@ class LiveLedgerMixin:
                 self._shop_open = view["expanded"]
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
                 raise Retry("preparation round or funds changed during holdings refresh")
-            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
-                                     confirmed_ids=self.initial_holding_ids)
+            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"])
             if rec["issues"]:
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration", "result": rec})
             if "board" in plan:
                 self.state.layout_step = None
             scan_ms += scan["totalMs"]
-        self.initial_holding_ids.clear()
         self.state.dirty_areas.clear()
         self.state.dirty_rack_slot = None
         self.state.holdings_round = rnd

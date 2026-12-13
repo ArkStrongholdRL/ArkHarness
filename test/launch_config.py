@@ -30,7 +30,7 @@ def main():
             if not result.returncode or str(path) not in result.stderr or "games must be positive" not in result.stderr:
                 raise ValueError((entry, result.stderr))
         env["ARK_HARNESS_CONFIG"] = str(path)
-        for entry in ("harness.sim", "harness.catalog", "harness.live"):
+        for entry in ("harness.catalog", "harness.live"):
             result = run(entry, f"--config={bad}", env=env)
             if not result.returncode or str(bad) not in result.stderr:
                 raise ValueError((entry, result.stderr))

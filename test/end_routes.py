@@ -13,17 +13,17 @@ from .execution_routes import offline
 def exercise(tasker, pending):
     live = Live.__new__(Live)
     live.tasker = tasker
-    live.a = SimpleNamespace(normal_layout=False)
+    live.gd = SimpleNamespace(boss_round=15, hidden_round=16)
     live.mode = "auto"
     live.state = SimpleNamespace(end_round=None, pending_equipment_reward=None, pending_mimic_recruit=None,
                                  pending_sale_grant=None, dirty_areas=set())
-    live.facts = dict(command="end", acting=True, once=False)
+    live.facts = dict(command="end", acting=True)
     live.model_state = dict(match=dict(round=6, stageId="map"))
     live.row = {}
     live.save = Mock()
     live.log = Mock()
     live.rules = SimpleNamespace(command_end=lambda st: None, resolve_temp=lambda st: [("destroy", 4)])
-    live.board_calibration = lambda stage: {}
+    live.board_calibration = lambda stage: {"views": {v: {"groundCenters": []} for v in ("normal", "drag")}}
     live.sc = Mock()
     live.sc.request.side_effect = [
         dict(ops=[dict(op="sell", uid=1)]),

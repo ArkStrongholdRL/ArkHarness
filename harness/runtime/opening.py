@@ -157,7 +157,7 @@ class LiveOpeningMixin:
         return self.backend.opening_bond_choice(state, highlighted, self.rules)
 
     def opening_commander_options(self, state, game):
-        return self.backend.commander_options(state, game, self.rules, self.a.seed, self.rng)
+        return self.backend.commander_options(state, game, self.rules, self.SEED, self.rng)
 
     def opening_commander_fallbacks(self, options):
         return tuple(options) if self.mode == "auto" else ()

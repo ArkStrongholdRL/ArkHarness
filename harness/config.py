@@ -28,11 +28,8 @@ SCHEMA = {
         mode=("observe", "confirm", "auto"),
         backend=("local", "mcp"),
         mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
-        games=int, seed=int, policy=Path | None, overrides=bool, normal_layout=bool,
-        save_battle_layout=bool,
-        use_mumu=bool, stage=str | None, probe=bool, inspect_panels=bool, once=bool,
-        rescan_holdings=bool, holding_ids=dict, multi=bool, loop=bool, restart=bool, entrance_only=bool,
-        board_occupancy_model=Path | None,
+        games=int, policy=Path | None, overrides=bool,
+        save_battle_layout=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
     ),
     "recording": dict(enabled=bool),
     "hud": dict(
@@ -40,12 +37,6 @@ SCHEMA = {
         danmaku_room=int | None,
         danmaku_control=bool,
         danmaku_wait_seconds=int,
-    ),
-    "sim": dict(
-        obs=("env", "full", "info"), matches=int, seed=int, procs=int, policy=Path | None,
-        zeroed=list, kc=("live", "engine"), rebuild=bool, legacy_off=bool,
-        b7_truth_holdings=bool, b7_engine_rng=bool, b7_legacy_end=bool,
-        b7_legacy_start=bool, b7_end_compare=bool, out=Path | None,
     ),
 }
 
@@ -98,7 +89,7 @@ def settings(section):
     if section == "live" and isinstance(values, dict):
         values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
                   "save_battle_layout": False, "multi": False, "loop": False,
-                  "restart": False, "entrance_only": False, "board_occupancy_model": None, **values}
+                  "restart": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_wait_seconds": 8, **values}
     _check_keys(values, schema, section)

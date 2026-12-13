@@ -99,14 +99,14 @@ def preview_routes(tasker):
         live.state = GameState(round=rnd)
         live.gd = SimpleNamespace(boss_round=15, hidden_round=16)
         live.track = SimpleNamespace(active_bounties=lambda current: bounties)
-        live.facts = dict(previewed=False, acting=False, command="buy", once=True, expanded=True)
+        live.facts = dict(previewed=False, acting=False, command="buy", expanded=True)
         calls = []
         live.io_preview_panel = lambda scroll: calls.append(scroll)
         live.io_preview_encode = lambda: calls.append("encode")
         live.io_plan = lambda: calls.append("plan")
-        live.io_decide = live.io_observe_only = lambda: None
+        live.io_watch = live.io_decide = live.io_observe_only = lambda: None
         terminal = dispatch(live, "Prep.Preview", live.facts)
-        if terminal != "Live.Done" or calls != [expected, "encode", "plan"]:
+        if terminal != "Live.Yield" or calls != [expected, "encode", "plan"]:
             raise ValueError((rnd, calls, terminal))
 
 
