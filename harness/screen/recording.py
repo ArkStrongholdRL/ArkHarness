@@ -9,6 +9,14 @@ from uuid import uuid4
 LOG = logging.getLogger(__name__)
 
 
+def start_clip(path: Path):
+    """Expose only completion of this clip to consumers."""
+    from ..config import settings
+
+    device = settings("device")
+    return ScreenRecording(device.adb, device.address, path).finish
+
+
 class ScreenRecording:
     def __init__(self, adb: Path, address: str, path: Path):
         self.path = path

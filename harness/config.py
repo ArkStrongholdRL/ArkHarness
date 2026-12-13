@@ -34,6 +34,7 @@ SCHEMA = {
         rescan_holdings=bool, holding_ids=dict, multi=bool, loop=bool, restart=bool, entrance_only=bool,
         board_occupancy_model=Path | None,
     ),
+    "recording": dict(enabled=bool),
     "hud": dict(
         enabled=bool,
         danmaku_room=int | None,
@@ -56,6 +57,7 @@ def _read_config():
     except (OSError, ValueError, yaml.YAMLError) as error:
         raise SystemExit(f"{CONFIG}: {error}") from error
     if isinstance(data, dict):
+        data.setdefault("recording", {"enabled": True})
         data.setdefault("hud", {"enabled": False})
     _check_keys(data, SCHEMA, "")
     return data

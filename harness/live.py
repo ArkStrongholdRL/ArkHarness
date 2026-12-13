@@ -713,21 +713,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = self.facts["screen"]
         rnd = self._observation.get("round") or self.state.round
         self.state.round = rnd
-        self.facts["boss"] = rnd in (self.gd.boss_round, self.gd.hidden_round)
-        self.publish("phase", phase=screen)
-
-    def io_record(self):
-        self.start_boss_recording(self.state.round)
-
-    def io_record_stop(self):
-        self.stop_boss_recording()
+        self.publish("phase", phase=screen, observed=True, acting=self.acting(),
+                     leader=rnd is not None and rnd in (self.gd.boss_round, self.gd.hidden_round))
 
     def io_battle(self):
         rnd = self.state.round
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
         receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
-        self.publish("phase", phase=receipt["after"]["screen"])
+        self.publish("phase", phase=receipt["after"]["screen"], battleEnded=True)
 
     def io_result(self):
         final = self._observation
@@ -861,7 +855,6 @@ def main(live_type=None):
         print(f"STOP: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     finally:
-        live.stop_boss_recording()
         live.events.close()
         live.backend.close()
         live.sc.close()

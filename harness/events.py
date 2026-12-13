@@ -27,7 +27,8 @@ def _encode(value):
 
 
 class Subscription:
-    def __init__(self, plugin, kinds, capacity):
+    def __init__(self, plugin, kinds, capacity, shutdown_timeout):
+        self.shutdown_timeout = shutdown_timeout
         self.plugin, self.kinds = plugin, frozenset(kinds)
         self.pending = deque(maxlen=capacity)
         self.condition = Condition()
@@ -42,11 +43,11 @@ class Subscription:
             if len(self.pending) == self.pending.maxlen:
                 # Preserve results and recording boundaries over replaceable frames.
                 for i, old in enumerate(self.pending):
-                    if old.kind not in ("match_result", "recording"):
+                    if old.kind not in ("match_result", "boss_timing"):
                         del self.pending[i]
                         break
                 else:
-                    if event.kind not in ("match_result", "recording"):
+                    if event.kind not in ("match_result", "boss_timing"):
                         return
             self.pending.append(event)
             self.condition.notify()
@@ -77,10 +78,10 @@ class Events:
     def __init__(self):
         self.subscriptions = []
 
-    def subscribe(self, plugin, *kinds, capacity=32):
+    def subscribe(self, plugin, *kinds, capacity=32, shutdown_timeout=2):
         if capacity < 1:
             raise ValueError("An event buffer must hold at least one event")
-        sub = Subscription(plugin, kinds, capacity)
+        sub = Subscription(plugin, kinds, capacity, shutdown_timeout)
         self.subscriptions.append(sub)
         return sub
 
@@ -104,6 +105,6 @@ class Events:
         for sub in subscriptions:
             sub.stop()
         for sub in subscriptions:
-            sub.worker.join(timeout=2)
+            sub.worker.join(timeout=sub.shutdown_timeout)
             if sub.worker.is_alive():
                 LOG.warning("Subscriber still draining: %s", sub.worker.name)

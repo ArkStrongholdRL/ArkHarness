@@ -3,7 +3,6 @@
 import time
 from collections import deque
 from types import SimpleNamespace
-from subprocess import SubprocessError
 
 from .checkpoint import snapshot_holdings
 from .execution import EQUIPMENT_MUTATIONS, device_action
@@ -12,40 +11,6 @@ from .ledger import Stop, Unsupported
 
 class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
-
-    _boss_recording = None
-    _boss_recording_key = None
-
-    def start_boss_recording(self, rnd):
-        from .screen.capture import ADB_ADDRESS, ADB_PATH
-        from .screen.recording import ScreenRecording
-
-        key = self.state.game, rnd
-        if key == self._boss_recording_key:
-            return
-        self.stop_boss_recording()
-        self._boss_recording_key = key
-        path = self.game_dir() / f"boss-r{rnd}-{time.time_ns()}.mp4"
-        try:
-            self._boss_recording = ScreenRecording(ADB_PATH, ADB_ADDRESS, path)
-        except (OSError, RuntimeError, SubprocessError) as error:
-            self.log({"screen": "battle", "round": rnd, "decision": "boss recording failed", "error": str(error)})
-            return
-        self.log({"screen": "battle", "round": rnd, "decision": "boss recording started", "result": {"file": path.name}})
-
-    def stop_boss_recording(self):
-        recording, self._boss_recording = self._boss_recording, None
-        if recording is None:
-            return
-        _, rnd = self._boss_recording_key
-        try:
-            recording.finish()
-        except (OSError, RuntimeError, SubprocessError) as error:
-            self.log({"screen": "battle", "round": rnd, "decision": "boss recording failed", "error": str(error),
-                      "result": {"deviceFile": recording.remote}})
-            return
-        self.log({"screen": "battle", "round": rnd, "decision": "boss recording saved",
-                  "result": {"file": recording.path.name}})
 
     def boss_clock(self, rnd):
         from .screen.boss_timing import BossTiming
@@ -60,10 +25,7 @@ class LiveEndTurnMixin:
             self.state.boss_timing = data
 
         def report(phase):
-            if phase == "start":
-                self.start_boss_recording(rnd)
-            elif phase == "end":
-                self.stop_boss_recording()
+            self.events.emit("boss_timing", self.state.game, rnd, phase=phase)
             result = {"phase": phase, **data}
             if phase == "end":
                 started, ended = data.get("startedAt"), data["endedAt"]

@@ -7,6 +7,14 @@ LOG = logging.getLogger(__name__)
 
 
 def attach(events, log_dir, newsim):
+    if settings("recording").enabled:
+        try:
+            from ..screen.recording import start_clip
+            from .recording import BossClips
+            events.subscribe(BossClips(log_dir, start_clip), "phase", "boss_timing", "match_result",
+                             shutdown_timeout=50)
+        except Exception:
+            LOG.exception("Boss recording unavailable")
     config = settings("hud")
     if not config.enabled:
         return None
