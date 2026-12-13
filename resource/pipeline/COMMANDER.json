@@ -4,7 +4,7 @@
     "timeout": 3000
   },
   "Commander.Pick": {"next": ["Commander.GridEntry"], "timeout": 2500, "post_delay": 0},
-  "Commander.GridEntry": {"recognition": "And", "all_of": ["Lifecycle.Strategy"], "post_delay": 0, "next": ["Commander.PickCurrent", "Commander.PickCard", "Commander.Page2"], "timeout": 300},
+  "Commander.GridEntry": {"recognition": "And", "all_of": ["Lifecycle.Strategy"], "post_delay": 400, "next": ["Commander.PickCurrent", "Commander.PickCard", "Commander.Page2"], "timeout": 300},
   "Commander.PickCurrent": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "current", "next": ["Commander.Submit"], "post_delay": 0},
   "Commander.PickCard": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "card", "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"]},
   "Commander.Submit": {"action": "Click", "target": [1110, 660], "pre_delay": 0, "post_delay": 400},
