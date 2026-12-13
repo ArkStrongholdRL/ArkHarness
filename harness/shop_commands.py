@@ -28,27 +28,18 @@ class ShopCommands:
             result = self._level(ACT["LEVEL"], self.observed)
         self.log({"screen": "prep", "round": self.state.round, "decision": "shop level recovery", "result": result})
 
-    def resolve_visible(self, operations, round_number, stage_id, *, screen_tasks=None):
+    def remove_visible(self, op, uid, round_number, stage_id):
         from .screen.live_bridge import dispatch
-        receipts = []
-        for op, uid, *args in operations:
-            loc = self.track._loc_by_uid(uid)
-            if op == "move":
-                if not loc or [loc["area"], loc.get("idx")] != args:
-                    raise Unsupported(f"Untracked overflow refill for UID {uid}")
-                continue
-            if not loc:
-                raise Unsupported(f"{op} requires a visible source for UID {uid}")
-            piece, area = loc["piece"], loc["area"]
-            self._removal = request = SimpleNamespace(
-                tasker=self.tasker if screen_tasks is None else screen_tasks, piece=piece, loc=loc,
-                rnd=round_number, stage=stage_id, name=self.name(piece.id), equipped=bool(piece.items))
-            with device_action(self.state, self.save, op, (area, "temp") if request.equipped else (area,)):
-                dispatch(self, "Holding.Send", dict(operation=op, area=area, kind=piece.kind))
-            receipts.append({"op": op, "uid": uid, "receipt": request.receipt})
-            if self.state.pending_sale_grant is not None or self.state.dirty_areas:
-                break
-        return receipts
+        loc = self.track._loc_by_uid(uid)
+        if not loc:
+            raise Unsupported(f"{op} requires a visible source for UID {uid}")
+        piece, area = loc["piece"], loc["area"]
+        self._removal = request = SimpleNamespace(
+            tasker=self.tasker, piece=piece, loc=loc,
+            rnd=round_number, stage=stage_id, name=self.name(piece.id), equipped=bool(piece.items))
+        with device_action(self.state, self.save, op, (area, "temp") if request.equipped else (area,)):
+            dispatch(self, "Holding.Send", dict(operation=op, area=area, kind=piece.kind))
+        return {"op": op, "uid": uid, "receipt": request.receipt}
 
     def io_destroy_item(self):
         from .screen.equip import destroy_item
@@ -98,7 +89,7 @@ class ShopCommands:
         piece = self.track._owned()[self.action - ACT["SELL"]]
         if not piece:
             raise Stop("Empty sale source")
-        receipt, = self.resolve_visible([("sell", piece.uid)], self.state.round, self.model_state["match"]["stageId"])
+        receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"])
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
         self.note_track_gifts()
         self._receipt(receipt["receipt"])

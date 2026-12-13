@@ -1,6 +1,8 @@
 """End-of-preparation layout planning, execution, summon placement, and battle ready helpers."""
 
 import time
+from collections import deque
+from types import SimpleNamespace
 from subprocess import SubprocessError
 
 from .checkpoint import snapshot_holdings
@@ -117,40 +119,94 @@ class LiveEndTurnMixin:
             self.log({"screen": "battle", "round": rnd, "decision": "boss replay input", "state": state})
         return receipt
 
-    def plan_end(self, st, receipts):
-        """Make room for the sidecar's chosen formation using verified visible operations."""
+    def begin_end(self, st, row):
+        match = st["match"]
+        self.end = SimpleNamespace(st=st, row=row, rnd=match["round"], stage=match["stageId"],
+                                   receipts={}, removed=set(), bought=set())
+        self.state.end_round = match["round"]
+        self.save()
+        self.facts.update(incomeRules=self.income_rules)
+
+    income_rules = False
+
+    def end_operations(self, ops):
+        return ops
+
+    def io_end_plan(self):
         from .layout import calibrated_layout_tiles
 
-        match = st["match"]
-        stage, rnd = match["stageId"], match["round"]
+        e = self.end
+        cmd = self.rules.command_end(e.st)
+        if cmd and "effectId" in cmd:
+            raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
+        e.board = self.board_calibration(e.stage)
         options = {}
-        if getattr(self.a, "normal_layout", False) and rnd not in (self.gd.boss_round, self.gd.hidden_round):
-            calibrated = calibrated_layout_tiles(self.board_calibration(stage))
-            options["normalLayout"] = {"calibratedTiles": sorted(calibrated)}
-        for _ in range(len(self._uids()) + 1):
-            plan = self.sc.request("end", st, **options)
-            rng = {key: plan[key] for key in ("rngState", "rngStateAfter") if key in plan}
-            if rng:
-                self.state.layout_rng = {"round": rnd, "stageId": stage, **rng}
-                self.save()
-            room = next((op for op in plan["ops"] if op["op"] in {"sell", "destroy"}), None)
-            if room is None:
-                return st, plan
-            actions = self.resolve_visible([(room["op"], room["uid"])], rnd, stage)
-            receipts.setdefault("makeRoom", []).extend(actions)
-            self.log({"screen": "prep", "round": rnd, "decision": "make room", **rng, "result": actions})
-            if self.state.pending_sale_grant is not None:
-                return st, None
-            if not self.state.dirty_areas:
-                st = self.after_preparation_actions(st, [action["receipt"] for action in actions])
+        if getattr(self.a, "normal_layout", False) and e.rnd not in (self.gd.boss_round, self.gd.hidden_round):
+            options["normalLayout"] = {"calibratedTiles": sorted(calibrated_layout_tiles(e.board))}
+        plan = e.plan = self.sc.request("end", e.st, **options)
+        e.rng = {key: plan[key] for key in ("rngState", "rngStateAfter") if key in plan}
+        if e.rng:
+            self.state.layout_rng = {"round": e.rnd, "stageId": e.stage, **e.rng}
+            self.save()
+        e.room = next((op for op in plan["ops"] if op["op"] in {"sell", "destroy"}), None)
+        self.facts.update(makeRoom=e.room is not None)
+
+    def end_pending(self):
+        state = self.state
+        self.facts.update(endPending=bool(state.pending_equipment_reward or state.pending_mimic_recruit
+                                          or state.pending_sale_grant is not None or state.dirty_areas))
+
+    def io_end_room(self):
+        e = self.end
+        uid = e.room["uid"]
+        if uid in e.removed:
+            raise Stop(f"Layout requested an already removed UID {uid}")
+        action = self.remove_visible(e.room["op"], uid, e.rnd, e.stage)
+        e.removed.add(uid)
+        e.receipts.setdefault("makeRoom", []).append(action)
+        self.log({"screen": "prep", "round": e.rnd, "decision": "make room", **e.rng, "result": [action]})
+        self.end_pending()
+
+    def io_end_rebuild(self, key, overflow):
+        e = self.end
+        receipts = [op["receipt"] for op in e.receipts.get(key, [])]
+        e.st = self.after_preparation_actions(e.st, receipts, include_overflow=overflow)
+
+    def io_end_roster(self):
+        e = self.end
+        plan = e.plan
+        ops = self.end_operations(plan["ops"])
+        e.receipts["sidecar"] = {"ops": ops, "ms": plan.get("ms"), **e.rng}
+        e.final = [p for p in plan["board"] if p["kind"] == "chess"]
+        e.tokens = deque(p for p in plan["board"] if p["kind"] == "token")
+        e.equipment = deque(op for op in ops if op["op"] == "equip")
+        e.projected = [p["uid"] for p in e.final if self.track._loc_by_uid(p["uid"]) is None]
+        self.facts.update(projected=bool(e.projected), autoEquip=self.mode == "auto")
+
+    def io_end_recruit(self):
+        e = self.end
+        for operation in e.equipment:
+            source = self.track._loc_by_uid(operation["item"])
+            target = self.track._loc_by_uid(operation["target"])
+            if (source is None or source["area"] != "temp" or target is None
+                    or target["area"] not in {"hand", "board"} or target["piece"].kind != "chess"):
                 continue
-            observed = self.read()
-            if (observed["match"]["round"], observed["match"]["stageId"]) != (rnd, stage):
-                raise RuntimeError("Preparation changed while making room for the layout")
-            if self.state.dirty_areas:
-                self.refresh_holdings(observed, self.board_calibration(stage))
-            st = self.screen_state(observed)
-        raise RuntimeError("The layout continued to request room after all visible sources were considered")
+            item_id = source["piece"].id
+            effect = next((buff.get("key") for buff in (self.gd.item(item_id) or {}).get("buffs") or []), None)
+            if ("hand" in EQUIPMENT_MUTATIONS.get(effect, ())
+                    or self.rules.effect_key(item_id) == "use_equip_reward_char_chess"):
+                e.equipment = deque([operation])
+                return
+        raise Stop(f"Projected operators {e.projected} have no executable recruitment equipment")
+
+    def io_end_layout(self):
+        e = self.end
+        state, layout = self.choose_end_layout(e.st, e.plan, e.board, e.final, e.receipts)
+        e.receipts["rosterSource"] = ("leader" if e.board.get("deployField") == "bossLeft"
+                                      else "normal-rule" if e.receipts.get("normalLayout", {}).get("model")
+                                      else "legacy")
+        e.receipts["rosterUids"] = [entry["uid"] for entry in layout.get("board", [])]
+        self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts)
 
     def after_preparation_actions(self, st, receipts, *, include_overflow=False):
         """Rebuild holdings from the tracker and carry forward verified funds."""
@@ -182,55 +238,6 @@ class LiveEndTurnMixin:
     def leader_facing_overrides(self, state):
         """Fixed facings for mobile leader candidates, keyed by operator UID."""
         return {}
-
-    def end_flow(self, st, row):
-        """Plan the final formation, then execute preparation through ready."""
-        rnd = st["match"]["round"]
-        if self.state.end_round != rnd:
-            self.state.end_round = rnd
-            self.save()
-        cmd = self.rules.command_end(st)
-        if cmd and "effectId" in cmd:
-            raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
-        receipts = {}
-        st, r = self.plan_end(st, receipts)
-        if r is None:
-            return
-        receipts["sidecar"] = {
-            "ops": r["ops"], "ms": r.get("ms"),
-            **{key: r[key] for key in ("rngState", "rngStateAfter") if key in r},
-        }
-        board = self.board_calibration(st["match"]["stageId"])
-        final = [p for p in r["board"] if p["kind"] == "chess"]
-        projected_uids = [p["uid"] for p in final if self.track._loc_by_uid(p["uid"]) is None]
-        if projected_uids:
-            for operation in r["ops"]:
-                if operation["op"] != "equip":
-                    continue
-                source = self.track._loc_by_uid(operation["item"])
-                target = self.track._loc_by_uid(operation["target"])
-                if (source is None or source["area"] != "temp" or target is None
-                        or target["area"] not in {"hand", "board"} or target["piece"].kind != "chess"):
-                    continue
-                item_id = source["piece"].id
-                effect = next((buff.get("key") for buff in (self.gd.item(item_id) or {}).get("buffs") or []), None)
-                if ("hand" not in EQUIPMENT_MUTATIONS.get(effect, ())
-                        and self.rules.effect_key(item_id) != "use_equip_reward_char_chess"):
-                    continue
-                receipts["equipment"] = [self.apply_equipment(operation, board, rnd)]
-                self.log({**row, "result": receipts})
-                return
-            raise Stop(f"Projected operators {projected_uids} have no executable recruitment equipment")
-        state, layout = self.choose_end_layout(st, r, board, final, receipts)
-        receipts["rosterSource"] = ("leader" if board.get("deployField") == "bossLeft"
-                                    else "normal-rule" if receipts.get("normalLayout", {}).get("model")
-                                    else "legacy")
-        receipts["rosterUids"] = [entry["uid"] for entry in layout.get("board", [])]
-        self.execute_end_layout(st, r, board, final, state, layout, receipts)
-        if not (self.state.pending_equipment_reward or self.state.pending_mimic_recruit
-                or self.state.pending_sale_grant is not None or self.state.dirty_areas):
-            self.state.end_round = None
-        self.log({**row, "result": receipts})
 
     def choose_end_layout(self, st, plan, board, final, receipts):
         """Select a calibrated formation from the sidecar plan."""
@@ -288,12 +295,9 @@ class LiveEndTurnMixin:
 
         return state, result
 
-    def execute_end_layout(self, st, plan, board, final, state, layout, receipts):
+    def execute_end_layout(self, st, board, final, state, layout, receipts):
         """Submit preparation operations and persist each completed placement."""
-        from functools import partial
-
         from .screen.layout import execute_layout
-        from .screen.session import run_sequence
 
         rnd = st["match"]["round"]
 
@@ -307,108 +311,126 @@ class LiveEndTurnMixin:
             self.state.layout_step = None
             self.save()
 
-        needs_replan = False
-
-        def lay_out(screen_tasks):
-            layout_started = time.perf_counter()
-            with device_action(self.state, self.save, "layout"):
-                self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
-                                            "holdings": snapshot_holdings(self.track)}
-                try:
-                    receipts["layout"] = execute_layout(screen_tasks, self.reader, board, self.track, st, state, layout,
-                                                        operator_names={p["uid"]: self.name(p["id"]) for p in final},
-                                                        before_step=remember_step, on_step=commit_step)
-                except (RuntimeError, ValueError) as error:
-                    if "Expected board operator" in str(error):
-                        self.state.layout_before = None
-                        self.state.layout_step = None
-                        self.mark_holdings_dirty("board")
-                    raise
-                self.state.layout_before = None
-            if receipts.get("normalLayout", {}).get("model"):
-                receipts["normalLayout"]["executionMs"] = round((time.perf_counter() - layout_started) * 1000, 1)
-
-        def equip_one(screen_tasks, operation):
-            nonlocal needs_replan
-            if needs_replan:
-                return
+        layout_started = time.perf_counter()
+        with device_action(self.state, self.save, "layout"):
+            self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
+                                        "holdings": snapshot_holdings(self.track)}
             try:
-                receipt = self.apply_equipment(operation, board, rnd, screen_tasks=screen_tasks)
-            except Unsupported as error:
-                if self.mode != "auto":
-                    raise
-                receipts.setdefault("skippedEquipment", []).append({**operation, "reason": str(error)})
-                return
-            receipts.setdefault("equipment", []).append(receipt)
-            needs_replan = bool(self.state.pending_equipment_reward or self.state.pending_mimic_recruit
-                                or receipt.get("replan") or self.state.dirty_areas)
+                receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
+                                                    operator_names={p["uid"]: self.name(p["id"]) for p in final},
+                                                    before_step=remember_step, on_step=commit_step)
+            except (RuntimeError, ValueError) as error:
+                if "Expected board operator" in str(error):
+                    self.state.layout_before = None
+                    self.state.layout_step = None
+                    self.mark_holdings_dirty("board")
+                raise
+            self.state.layout_before = None
+        if receipts.get("normalLayout", {}).get("model"):
+            receipts["normalLayout"]["executionMs"] = round((time.perf_counter() - layout_started) * 1000, 1)
 
-        def finish_layout(screen_tasks):
-            if needs_replan:
-                return
-            self.place_summons(board, [p for p in plan["board"] if p["kind"] == "token"], rnd, receipts, screen_tasks=screen_tasks)
-            st2 = self.after_preparation_actions(st, receipts.get("equipment", []), include_overflow=True)
-            res = self.rules.resolve_temp(st2)
-            if res:
-                receipts["temp"] = self.resolve_visible(res, rnd, st["match"]["stageId"], screen_tasks=screen_tasks)
-                if self.state.pending_sale_grant is not None or self.state.dirty_areas:
-                    return
-                st2 = self.after_preparation_actions(
-                    st2, [action["receipt"] for action in receipts["temp"]], include_overflow=True)
-            tail = self.sc.request("tail", st2, ops=[])
-            if tail["ops"]:
-                receipts["tail"] = self.resolve_visible([(op["op"], op["uid"]) for op in tail["ops"]],
-                                                         rnd, st["match"]["stageId"], screen_tasks=screen_tasks)
-                if self.state.pending_sale_grant is not None or self.state.dirty_areas:
-                    return
-                st2 = self.after_preparation_actions(
-                    st2, [action["receipt"] for action in receipts["tail"]], include_overflow=True)
-            receipts["ready"] = self.ready_battle(st2, screen_tasks=screen_tasks)
+    def io_end_equipment(self):
+        self.facts.update(hasEquipment=bool(self.end.equipment))
 
-        equipment = [partial(equip_one, operation=op) for op in plan["ops"] if op["op"] == "equip"]
-        run_sequence(self.tasker, [lay_out, *equipment, finish_layout], name="Layout.EndPreparation")
-
-    def place_summons(self, board, planned, rnd, receipts, *, screen_tasks=None):
-        tasker = self.tasker if screen_tasks is None else screen_tasks
-        if not planned:
+    def io_end_equip(self):
+        e = self.end
+        operation = e.equipment.popleft()
+        try:
+            receipt = self.apply_equipment(operation, e.board, e.rnd)
+        except Unsupported as error:
+            e.unsupported = error
+            e.skipped = {**operation, "reason": str(error)}
+            self.facts.update(unsupportedEquip=True)
             return
-        from .screen.deploy import deploy, deployment_tiles
+        e.receipts.setdefault("equipment", []).append(receipt)
+        self.facts.update(unsupportedEquip=False, replan=bool(receipt.get("replan")))
+        self.end_pending()
 
+    def io_end_skip_equipment(self):
+        self.end.receipts.setdefault("skippedEquipment", []).append(self.end.skipped)
+
+    def io_end_unsupported(self):
+        raise self.end.unsupported
+
+    def io_end_tokens(self):
+        self.facts.update(hasToken=bool(self.end.tokens))
+
+    def io_end_token(self):
+        from .screen.deploy import deployment_tiles
+
+        e = self.end
+        target = e.tokens.popleft()
+        tile = target["row"], target["col"]
+        owner_uid = target.get("ownerUid")
+        owner = self.track._loc_by_uid(owner_uid)
+        stack = next(((i, p) for i, p in enumerate(self.track.hand)
+                      if p and p.kind == "token" and p.id == target["id"] and p.owner == owner_uid), None)
+        e.token = target, tile, stack
+        board = e.board
         field = board.get("deployField", "normal")
         stage = self.reader.stages[board["stageId"]]
-        legal_tiles = deployment_tiles(stage, field, include_changed=False)
-        device_tiles = {tuple(device["pos"]): device["name"] for device in stage.get("devices", [])
-                        if field == "normal" and device.get("active", True) and not device.get("hidden")
-                        and device.get("pos") and device.get("name")}
-        calibrated_tiles = set.intersection(*({tuple(cell[:2]) for cell in board["views"][view]["groundCenters"]}
-                                              for view in ("normal", "drag")))
-        for target in planned:
-            tile = (target["row"], target["col"])
-            owner_uid = target.get("ownerUid")
-            owner = self.track._loc_by_uid(owner_uid)
-            stack = next(((i, p) for i, p in enumerate(self.track.hand)
-                          if p and p.kind == "token" and p.id == target["id"] and p.owner == owner_uid), None)
-            if tile in device_tiles:
-                receipts.setdefault("skippedSummons", []).append({**target, "reason": f"Destination has {device_tiles[tile]}"})
-                continue
-            if tile not in legal_tiles or tile not in calibrated_tiles:
-                receipts.setdefault("skippedSummons", []).append({**target, "reason": "Destination is not calibrated"})
-                continue
-            if not owner or owner["area"] != "board" or stack is None:
-                receipts.setdefault("skippedSummons", []).append({**target, "reason": "No matching deployed owner or hand stack"})
-                continue
-            slot, summon = stack
-            if f"{tile[0]},{tile[1]}" in self.track.board:
-                receipts.setdefault("skippedSummons", []).append({**target, "reason": "Destination occupied"})
-                continue
-            step = {"round": rnd, "stageId": board["stageId"], "uid": summon.uid, "id": summon.id,
-                    "source": None, "target": tile, "handSlot": slot}
-            with device_action(self.state, self.save, "deploy summon"):
-                self.state.layout_step = step
-                self.save()
-                receipt = deploy(tasker, self.reader.slots, board, self.reader.stages, slot, self.name(summon.id),
-                                 *tile, target["dir"], expected_round=rnd, stage_confirmed=True, summon=True)
-                self.track.move(summon.uid, tile, receipt["facing"])
-                self.state.layout_step = None
-                self._shop_open = False
-            receipts.setdefault("summons", []).append({**receipt, "ownerUid": owner_uid})
+        device = next((d["name"] for d in stage.get("devices", []) if field == "normal"
+                       and d.get("active", True) and not d.get("hidden") and d.get("name")
+                       and tuple(d.get("pos") or ()) == tile), None)
+        valid = tile in deployment_tiles(stage, field, include_changed=False) and all(
+            any(tuple(cell[:2]) == tile for cell in board["views"][view]["groundCenters"])
+            for view in ("normal", "drag"))
+        self.facts.update(tokenDevice=bool(device), tokenValid=valid, tokenStack=stack is not None,
+                          tokenOwner=bool(owner and owner["area"] == "board"),
+                          tokenOccupied=f"{tile[0]},{tile[1]}" in self.track.board)
+        e.device = device
+
+    def io_end_skip_token(self, reason):
+        e = self.end
+        e.receipts.setdefault("skippedSummons", []).append({**e.token[0], "reason": reason.format(device=e.device)})
+
+    def io_end_drop(self):
+        from .screen.deploy import deploy
+
+        e = self.end
+        target, tile, (slot, summon) = e.token
+        with device_action(self.state, self.save, "deploy summon"):
+            self.state.layout_step = {"round": e.rnd, "stageId": e.stage, "uid": summon.uid, "id": summon.id,
+                                      "source": None, "target": tile, "handSlot": slot}
+            self.save()
+            receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
+                             *tile, target["dir"], expected_round=e.rnd, stage_confirmed=True, summon=True)
+            self.track.move(summon.uid, tile, receipt["facing"])
+            self.state.layout_step = None
+            self._shop_open = False
+        e.receipts.setdefault("summons", []).append({**receipt, "ownerUid": target.get("ownerUid")})
+
+    def io_end_temp(self):
+        e = self.end
+        e.st = self.after_preparation_actions(e.st, e.receipts.get("equipment", []), include_overflow=True)
+        e.queue = deque(self.rules.resolve_temp(e.st) or ())
+
+    def io_end_tail(self):
+        e = self.end
+        plan = self.sc.request("tail", e.st, ops=[])
+        e.queue = deque((op["op"], op["uid"]) for op in plan["ops"])
+
+    def io_end_head(self):
+        self.facts.update(endOp=self.end.queue[0][0] if self.end.queue else None)
+
+    def io_end_refill(self):
+        _, uid, area, index = self.end.queue.popleft()
+        loc = self.track._loc_by_uid(uid)
+        if not loc or (loc["area"], loc.get("idx")) != (area, index):
+            raise Unsupported(f"Untracked overflow refill for UID {uid}")
+
+    def io_end_remove(self, key):
+        e = self.end
+        op, uid = e.queue.popleft()
+        action = self.remove_visible(op, uid, e.rnd, e.stage)
+        e.receipts.setdefault(key, []).append(action)
+        self.end_pending()
+
+    def io_end_ready(self):
+        self.end.receipts["ready"] = self.ready_battle(self.end.st)
+        self.state.end_round = None
+        self.save()
+
+    def io_end_report(self):
+        self.log({**self.end.row, "result": self.end.receipts})
+        self.end = None

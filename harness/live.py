@@ -609,8 +609,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "battle"
 
     def io_destroy(self):
-        self._receipt(self.resolve_visible([("destroy", self.native["uid"])], self.state.round,
-                                           self.model_state["match"]["stageId"]))
+        self._receipt([self.remove_visible("destroy", self.native["uid"], self.state.round,
+                                           self.model_state["match"]["stageId"])])
 
     def io_equip(self):
         operation = {"item": self.native["itemUid"], "target": self.native["targetUid"]}
@@ -632,10 +632,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._receipt(receipt)
 
     def io_end(self):
-        self.end_flow(self.model_state, self.row)
+        self.begin_end(self.model_state, self.row)
 
     def io_end_resume(self):
-        self.end_flow(self.screen_state(self.observed, preparation=True),
+        self.begin_end(self.screen_state(self.observed, preparation=True),
                       {"screen": "prep", "round": self.state.round, "decision": "end recovery"})
 
     def command_band(self):
@@ -759,7 +759,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 if terminal == "Live.Done":
                     return 0
                 self.facts["previous"] = terminal
-                if terminal not in {"Live.Yield", "Draft.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"}:
+                if not terminal.startswith("End.Next") and terminal not in {
+                    "Live.Yield", "Draft.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"
+                }:
                     raise Stop(f"Unexpected live terminal {terminal}")
         except (RuntimeError, ValueError) as error:
             screenshot = self.screenshot("stop")

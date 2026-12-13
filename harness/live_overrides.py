@@ -48,84 +48,61 @@ class LiveOverrides(Live):
                          if funds >= price and mask[ACT["BUY"] + slot]), None)
         return None
 
-    def equip_income_dolls(self, s):
-        """Use visible dolls on an operator with zero attached equipment."""
+    income_rules = True
+
+    def io_income_offers(self):
+        e = self.end
+        own = e.st["self"]
+        funds = own.get("funds")
+        offers = [(slot, price) for slot, price in self.income_shop_offers(e.st)
+                  if slot not in e.bought and type(funds) is int]
+        e.slot = next((slot for slot, price in offers if funds >= price), None)
+        self.facts.update(incomeAffordable=e.slot is not None, incomeOffer=bool(offers),
+                          incomeFrozen=bool(own["shop"].get("frozen")))
+
+    def io_income_buy(self):
+        e = self.end
+        receipt = self._income_send(ACT["BUY"] + e.slot, self._buy)
+        e.bought.add(e.slot)
+        own = e.st["self"]
+        own["shop"]["slots"][e.slot]["sold"] = True
+        own["funds"] = receipt["fundsAfter"]
+
+    def io_income_freeze(self):
+        self._income_send(ACT["FREEZE"], self._freeze)
+
+    def _income_send(self, action, send):
+        e = self.end
+        name = action_name(action)
+        with device_action(self.state, self.save, name, self.action_areas(action, e.st)):
+            receipt = send(action, e.st)
+            self.note_track_gifts()
+            self.state.actions += 1
+        self.log({"screen": "prep", "round": e.rnd, "decision": "end shop rule",
+                  "action": name, "result": receipt})
+        self.end_pending()
+        return receipt
+
+    def io_income_items(self):
+        e = self.end
         carrier = next((piece for piece in (*self.track.board.values(), *self.track.hand)
                         if piece and piece.kind == "chess" and not piece.items), None)
-        if carrier is None:
-            return False
-        items = [piece for piece in self.track.temp[:TEMP]
-                 if piece and piece.kind == "item" and doll_id(self.gd, piece.id)]
-        if not items:
-            return False
-        rnd = s["match"]["round"]
-        board = self.board_calibration(s["match"]["stageId"])
-        for item in items:
-            receipt = self.apply_equipment({"item": item.uid, "target": carrier.uid}, board, rnd)
-            self.log({"screen": "prep", "round": rnd, "decision": "equip income doll", "result": receipt})
-            if self.state.dirty_areas:
-                break
-        return True
+        item = next((piece for piece in self.track.temp[:TEMP]
+                     if piece and piece.kind == "item" and doll_id(self.gd, piece.id)), None)
+        e.doll, e.carrier = item, carrier
+        self.facts.update(incomeItem=bool(item and carrier))
 
-    def read_after_end_rule(self, match):
-        observed = self.read()
-        current = observed["match"]
-        if (current["round"], current["stageId"]) != (match["round"], match["stageId"]):
-            raise RuntimeError("Preparation changed during an END rule")
-        if self.state.dirty_areas:
-            holdings = self.refresh_holdings(observed, self.board_calibration(current["stageId"]))
-            self.log({"screen": "preparation", "round": current["round"],
-                      "decision": "holdings refresh", "result": holdings})
-            self.save()
-        return observed
+    def io_income_equip(self):
+        e = self.end
+        operation = {"item": e.doll.uid, "target": e.carrier.uid}
+        receipt = self.apply_equipment(operation, self.board_calibration(e.stage), e.rnd)
+        self.log({"screen": "prep", "round": e.rnd, "decision": "equip income doll", "result": receipt})
+        self.end_pending()
 
-    def finish_income_shop(self, st):
-        match = st["match"]
-        rnd = match["round"]
-        bought_slots = set()
-        while True:
-            own = st["self"]
-            shop = own["shop"]
-            funds = own.get("funds")
-            if type(funds) is not int:
-                return st
-            affordable = None
-            freeze = False
-            for slot, price in self.income_shop_offers(st):
-                if slot in bought_slots:
-                    continue
-                if funds >= price:
-                    affordable = slot
-                    break
-                freeze = not shop.get("frozen")
-            if affordable is None and not freeze:
-                return st
-            action = ACT["FREEZE"] if affordable is None else ACT["BUY"] + affordable
-            name = action_name(action)
-            with device_action(self.state, self.save, name, self.action_areas(action, st)):
-                receipt = self._freeze(action, st) if affordable is None else self._buy(action, st)
-                self.note_track_gifts()
-                self.state.actions += 1
-            self.log({"screen": "prep", "round": rnd, "decision": "end shop rule",
-                      "action": name, "result": receipt})
-            observed = self.read_after_end_rule(match)
-            if action == ACT["FREEZE"]:
-                return self.screen_state(observed, preparation=True)
-            bought_slots.add(affordable)
-            # A consumed item can pull another doll from the overflow into the rack.
-            while self.equip_income_dolls(observed):
-                observed = self.read_after_end_rule(match)
-            st = self.screen_state(observed, preparation=True)
-
-    def end_flow(self, st, row):
-        return super().end_flow(self.finish_income_shop(st), row)
-
-    def plan_end(self, st, receipts):
-        st, result = super().plan_end(st, receipts)
+    def end_operations(self, ops):
         doll_uids = {piece.uid for piece in self.track.temp
                      if piece and piece.kind == "item" and doll_id(self.gd, piece.id)}
-        result["ops"] = [op for op in result["ops"] if op["op"] != "equip" or op["item"] not in doll_uids]
-        return st, result
+        return [op for op in ops if op["op"] != "equip" or op["item"] not in doll_uids]
 
     def leader_facing_overrides(self, state):
         return {piece["uid"]: "RIGHT" for piece in state["pieces"] if piece["id"] in TALULAH_IDS}
