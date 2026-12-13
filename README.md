@@ -4,7 +4,7 @@
 
 ArkHarness 在 Windows 上通过 MaaFramework 操作 MuMu 模拟器。它可以从活动入口开局，读取简报、商店、手牌和棋盘，按模型决策购买、刷新、升本、选奖励、装备和布阵，再进入战斗并等待结算。支持单局、连续开局和中断续跑。
 
-[首次准备](#首次准备) · [启动](#启动) · [模型与权重](models/README.md) · [直播与录像](#直播与录像) · [开发文档](docs/README.md)
+[首次准备](#首次准备) · [启动](#启动) · [模型与权重](models/README.md) · [直播与录像](#直播与录像) · [开发与扩展](#开发与扩展)
 
 ## 首次准备
 
@@ -34,7 +34,7 @@ $run = '.\.venv\Scripts\python.exe'
 | `live.save_battle_layout` | 每次部署后保存 PNG 和布局，开战前记录最终布局 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
-当前配置选择 **Strong v0.7.0**。开局前请按 [Strong 部署说明](docs/hyouv-fuzou/README.md) 准备权重与上游源码。引擎、游戏数据、OCR 文件和大部分权重需要另行准备。切换模型请查看[文件清单](models/README.md)。
+仓库配置选择 [Lifted 单人规程 20](models/lifted/README.md)，发布包示例选择 [Strong v0.7.0](models/strong/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](models/README.md)。
 
 ### 3. 准备识别资源
 
@@ -98,7 +98,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，每次部署或移位完成都会保存一张准备期 PNG，配套的 `deployment` 日志记录文件名和当步全场布局。`starting battle` 仍记录最终布局。见[干员识别训练数据](docs/development/README.md#干员识别训练数据)。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，每次部署或移位完成都会保存一张准备期 PNG，配套的 `deployment` 日志记录文件名和当步全场布局。`starting battle` 仍记录最终布局。
 
 ### R4 单人规程 20
 
@@ -119,6 +119,6 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 
 ## 开发与扩展
 
-依赖在 [pyproject.toml](pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。构建 Windows ZIP 和创建 GitHub Release 草稿请参阅[打包发布](docs/release/README.md)。
+依赖在 [pyproject.toml](pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。`python tools/build_release.py` 从当前提交构建 Windows ZIP 和 SHA256 文件。推送与项目版本匹配的 `vX.Y.Z` 标签后，[发布工作流](.github/workflows/release.yml) 会创建 GitHub Release 草稿。
 
-[模型适配器与插件](docs/development/README.md) · [模板和样本](docs/development/README.md#模板和样本) · [离线回放](docs/development/README.md#布阵与回放) · [项目目录](docs/README.md)
+[模型适配器](harness/adapters/) · [直播插件](harness/plugins/) · [识别模板](resource/image/) · [MaaFW Pipeline](resource/pipeline/)

@@ -12,7 +12,7 @@ DIST = ROOT / "dist"
 FILES = [
     "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "README.md",
     "public/hero.png", "models/README.md", "models/strong/README.md", "models/lifted/README.md",
-    "models/r4/README.md", "docs/*.md",
+    "models/r4/README.md",
     "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json",
     "data/stages-act3-hazard.json", "data/wave_tables.json",
     "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",
