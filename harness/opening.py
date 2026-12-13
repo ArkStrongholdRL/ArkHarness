@@ -204,15 +204,23 @@ class LiveOpeningMixin:
             raise Stop("Joint bounty turn not recognized")
         self.facts["localTurn"] = turn.finished("Multi.BountyTurn")
 
+    def draft_round(self, match, kind):
+        """The last prepared round stays put across a submitted draft and its resume."""
+        if match.get("round") is not None:
+            return match["round"]
+        saved = self.state.round
+        if saved is None:
+            raise Stop(f"The {kind} draft covers the round HUD and the previous round is unknown")
+        if self.state.holdings_round == saved - 1 and self.state.preview_round == saved - 1:
+            return saved
+        return saved + 1
+
     def io_draft_encode(self, kind):
         entered_at = time.perf_counter()
         s = self.read()
         if s["config"].get("modeId") is not None:
             self.use_mode(s["config"]["modeId"])
-        if s["match"].get("round") is None:
-            if self.state.round is None:
-                raise Stop(f"The {kind} draft covers the round HUD and the previous round is unknown")
-            s["match"]["round"] = self.state.round + 1
+        s["match"]["round"] = self.draft_round(s["match"], kind)
         self.start_prep_timer(s["match"]["round"], entered_at)
         self.apply_round_promotions(s["match"]["round"])
         s["match"]["stageId"] = self.state.stage_id
@@ -262,11 +270,7 @@ class LiveOpeningMixin:
         offers = s.get("equipmentOffers") or []
         if not offers:
             raise Retry("No equipment offer could be identified")
-        rnd = s["match"]["round"]
-        if rnd is None and self.state.round is not None:
-            rnd = self.state.round + 1
-        if rnd is None:
-            raise Stop("The supply draft covers the round HUD and no previous round is saved")
+        rnd = self.draft_round(s["match"], "supply")
         self.start_prep_timer(rnd, entered_at)
         self.apply_round_promotions(rnd)
         decision = {"screen": "equipmentSelection", "round": rnd, "decision": "supply draft"}

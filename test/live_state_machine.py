@@ -89,7 +89,19 @@ def equipment(tasker):
             raise ValueError(receipt)
 
 
+def draft_rounds():
+    live = Live.__new__(Live)
+    live.state = GameState(round=8, holdings_round=8, preview_round=8)
+    fresh = live.draft_round({}, "bounty")
+    live.state.round = fresh
+    resumed = live.draft_round({}, "bounty")
+    explicit = live.draft_round({"round": 10}, "supply")
+    if (fresh, resumed, explicit) != (9, 9, 10):
+        raise ValueError((fresh, resumed, explicit))
+
+
 if __name__ == "__main__":
+    draft_rounds()
     controller = OfflineController(np.zeros((720, 1280, 3), dtype=np.uint8))
     controller.set_screenshot_use_raw_size(True)
     controller.post_connection().wait()
