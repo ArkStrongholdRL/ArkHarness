@@ -214,7 +214,7 @@ def completed_facing_swipes(nodes) -> int:
 def resolve_drag_source(tasker: Tasker, board: dict, candidates: tuple[tuple[int, int], tuple[int, int]],
                         tier: int) -> tuple[int, int]:
     """Supply the two calibrated ROIs to MaaFW and consume its source selection."""
-    templates = [f"board-operator-tier-{tier}.png", f"shop-card-tier-{tier}.png"]
+    templates = [f"board/board-operator-tier-{tier}.png", f"shop/shop-card-tier-{tier}.png"]
     override = {}
     for branch, tile in zip(("First", "Second"), candidates):
         x, y = tile_point(board, *tile, view_name="normal")

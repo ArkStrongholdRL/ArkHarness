@@ -73,9 +73,9 @@
     "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "empty"
   },
   "BoardRead.MonstrProsthesis": {
-    "recognition": "TemplateMatch", "template": "monstr-prosthesis.png", "threshold": 0.88
+    "recognition": "TemplateMatch", "template": "board/monstr-prosthesis.png", "threshold": 0.88
   },
   "BoardRead.MonstrProsthesisTip": {
-    "recognition": "TemplateMatch", "template": "monstr-prosthesis-tip.png", "threshold": 0.90
+    "recognition": "TemplateMatch", "template": "board/monstr-prosthesis-tip.png", "threshold": 0.90
   }
 }

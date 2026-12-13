@@ -64,6 +64,6 @@
     "timeout": 2000
   },
   "Withdraw.Icon": {
-    "recognition": "TemplateMatch", "template": "withdraw-icon.png", "roi": [360, 140, 780, 440], "threshold": 0.88
+    "recognition": "TemplateMatch", "template": "deploy/withdraw-icon.png", "roi": [360, 140, 780, 440], "threshold": 0.88
   }
 }

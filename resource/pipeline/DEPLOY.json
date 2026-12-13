@@ -91,7 +91,7 @@
   },
   "Board.FacingCancelIcon": {
     "recognition": "TemplateMatch",
-    "template": ["facing-cancel.png", "facing-cancel-alt.png"],
+    "template": ["deploy/facing-cancel.png", "deploy/facing-cancel-alt.png"],
     "roi": [200, 40, 880, 500],
     "threshold": 0.72
   },
