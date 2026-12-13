@@ -106,3 +106,6 @@ tools/paired.py
 promo/
 ups_replay/
 config.yaml
+/config/launcher.yaml
+/config/launcher.tmp
+/config/launcher.lock

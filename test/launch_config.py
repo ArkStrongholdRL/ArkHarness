@@ -20,7 +20,7 @@ def main():
     env.pop("ARK_HARNESS_CONFIG", None)
     with TemporaryDirectory(dir=ROOT) as folder:
         path = Path(folder) / "配置 1.yaml"
-        data = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8-sig"))
+        data = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
         data["live"]["games"] = 0  # Stop at settings validation, before device construction.
         path.write_text(yaml.safe_dump(data), encoding="utf8")
         bad = Path(folder) / "missing.yaml"

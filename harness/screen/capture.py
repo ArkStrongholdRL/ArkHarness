@@ -67,6 +67,10 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
         if slots is None:
             slots = read_json(SAMPLES.parent / "calib/slots.json")
         reader = Reader(catalog, slots)
+    if controller is None and _device.controller == "win32":
+        from .win32 import connect_window
+
+        controller = connect_window()
     if controller is None:
         controller = connect(adb_path, address, input_methods=input_methods, mumu=mumu)
     tasker = load_ocr(controller, resource_path) if resource_path is not None else None
@@ -92,7 +96,7 @@ def connect(adb_path: Path, address: str, *,
     return controller
 
 
-def capture(controller: AdbController) -> ndarray:
+def capture(controller: Controller) -> ndarray:
     job = controller.post_screencap().wait()
     if not job.succeeded:
         raise RuntimeError("MaaFramework screenshot failed")

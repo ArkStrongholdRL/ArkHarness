@@ -781,7 +781,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.live_bridge import wait_for_entry
         wait_for_entry(self.tasker, screen, rnd)
 
-    def run(self, games: int | None):
+    def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
         if self.resume_doc is not None:
             self.resume(self.resume_doc)
@@ -793,6 +793,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                           limit=False, previous=None, collected=False)
         try:
             while True:
+                if stop_event is not None and stop_event.is_set():
+                    print("已在任务边界停止", flush=True)
+                    return 0
                 pending = self.state.pending_equipment_reward or {}
                 self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
                 try:
@@ -836,7 +839,7 @@ def validate_live_settings(options):
         raise SystemExit(f"{CONFIG}: live: {error}")
 
 
-def main(live_type=None, *, launch=None):
+def main(live_type=None, *, launch=None, stop_event=None):
     if launch is None:
         from .launch import parse_launch
         launch = parse_launch(live=True)
@@ -887,7 +890,7 @@ def main(live_type=None, *, launch=None):
         routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
         live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes)
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
-        sys.exit(live.run(None if a.loop else a.games))
+        sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except Stop as error:
