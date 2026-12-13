@@ -576,7 +576,7 @@ class Hud:
         }
         primary = metrics.get("primaryBond")
         bond = (gd.bond(primary) or {}).get("name")
-        layers = next((x.get("layers") for x in own.get("bonds") or [] if x.get("bondId") == primary), None)
+        primary_layers = None
         hp = own.get("lp")
         if phase == "card" and not self.danmaku_control:
             source = match.get("sp") if chosen >= ACT["CARD"] else own.get("personalChoice")
@@ -607,6 +607,8 @@ class Hud:
             bid = entry.get("bondId")
             if not bid:
                 continue
+            if bid == primary:
+                primary_layers = entry.get("layers")
             count = int(entry.get("count") or 0)
             tier = int(entry.get("tier") or 0)
             layers = int(entry.get("layers") or 0)
@@ -627,7 +629,7 @@ class Hud:
             "game": {"gameIndex": game, "round": match["round"], "phase": phase, "hp": hp,
                      "gold": own.get("funds"), "shopLevel": (own.get("shop") or {}).get("level"),
                      "bossRevealed": bool(match.get("bossId")), "winProb": win_prob},
-            "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": layers},
+            "plan": {"primaryBond": primary, "primaryBondName": bond, "layers": primary_layers},
             "bounty": self._bounty(state, phase, gd, metrics, chosen),
             "board": board,
             "bonds": bonds[:6],

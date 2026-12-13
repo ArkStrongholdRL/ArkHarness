@@ -1588,6 +1588,11 @@
     return false;
   }
 
+  function primaryLabel(plan, fallback) {
+    if (!plan.primaryBondName) return fallback;
+    return plan.layers == null ? plan.primaryBondName : `${plan.primaryBondName} · ${plan.layers}层`;
+  }
+
   function render(event) {
     if (event.nextPrimary) renderPrimary(event.nextPrimary);
     if (event.type === "primary_poll") return;
@@ -1643,9 +1648,7 @@
       game.shopLevel == null ? "" : `Lv.${game.shopLevel}`,
     ].filter(Boolean).join(" · "));
 
-    text("plan", plan.primaryBondName
-      ? `${plan.primaryBondName} · ${plan.layers ?? "—"}层`
-      : "未锁定主盟约");
+    text("plan", primaryLabel(plan, "未锁定主盟约"));
 
     hud.classList.toggle("attention", tags.includes("CLOSE_CALL") || tags.includes("TILT_REFRESH"));
     hud.classList.toggle("danger", tags.includes("LOW_HP"));
@@ -1812,7 +1815,7 @@
 
     if (event.type !== "decision") return;
     const { game = {}, plan = {}, topK = [], shopProbs = null, bounty = {}, selectedLabel } = event;
-    text("dk-plan", plan.primaryBondName ? `${plan.primaryBondName} · ${plan.layers ?? 0}层` : "未锁定");
+    text("dk-plan", primaryLabel(plan, "未锁定"));
     text("dk-winprob", game.winProb != null ? `预测胜率 ${percent(game.winProb)}` : "预测胜率 —");
 
     const chosen = topK.find(x => x.chosen) || topK[0];

@@ -132,6 +132,27 @@ def forecast():
     check(predicted == [first, first, None, {"round": 4, "hp": 6, "loss": 0}], "forecast lifecycle")
 
 
+def current_primary():
+    from harness.catalog import NEWSIM_CATALOG, load
+
+    gd = load(NEWSIM_CATALOG).for_mode("mode_single_20")
+    with patch("tools.obs_hud.Thread.start"):
+        hud = Hud()
+    primary = {"bondId": "ursusShip", "layers": 17}
+    other = {"bondId": "yanShip", "layers": 42}
+    for entries, expected in [
+        ([primary, other], 17), ([other, primary], 17),
+        ([dict(primary, layers=0), other], 0), ([other], None),
+        ([other, dict(primary, layers=None)], None),
+    ]:
+        state = {"self": {"bonds": entries}, "match": {"round": 3}}
+        hud.decision(1, state, "prep", gd, {"primaryBond": "ursusShip"}, ACT["END"])
+        event = hud._decision(*hud.pending.pop())
+        check(event["plan"] == {"primaryBond": "ursusShip", "primaryBondName": "乌萨斯", "layers": expected},
+              f"primary mismatch for {entries}: {event['plan']}")
+    hud.close()
+
+
 def next_primary():
     from dataclasses import asdict
     from harness.adapters.lifted import LiftedBackend, ROUTES
@@ -182,6 +203,7 @@ if __name__ == "__main__":
     isolation()
     decision()
     forecast()
+    current_primary()
     next_primary()
     replay()
     print("Broadcast snapshots, backpressure, disconnect, sparse votes and result replay passed")
