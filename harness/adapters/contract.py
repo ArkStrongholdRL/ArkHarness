@@ -36,6 +36,11 @@ class Prediction:
     row: dict
     command: dict
 
+    def __iter__(self):
+        # Keep the public action, log-row unpacking protocol.
+        yield self.action
+        yield self.row
+
 
 def indexed_command(action, state):
     """Translate the legacy integer protocol shared by checkpoint and MCP clients."""
