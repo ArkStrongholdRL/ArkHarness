@@ -5,9 +5,9 @@ from copy import copy, deepcopy
 from .checkpoint import restore_track
 from .layout import as_tile
 from .screen.board_read import inspect_board_positions
-from .screen.equipment_read import read_equipment_slots
+from .screen.holdings import HoldingsRead
 from .screen.hand import read_hand
-from .screen.shop import set_shop_open
+from .screen.live_bridge import dispatch
 from .track import TEMP
 
 
@@ -75,6 +75,16 @@ def recover_layout_batch(tasker, reader, board, track, baseline, screen, pending
                             possible=possible, require_count=True)
 
 
+class InterruptedRead(HoldingsRead):
+    """Use the standard view graph with only checkpoint-specific slots and tiles."""
+
+    def io_hand(self):
+        self.hand = read_hand(self.tasker, self.reader, self.slots, skip_bare=True, known_summons=self.summons)
+
+    def io_board(self):
+        self.field = inspect_board_positions(self.tasker, self.reader, self.board, self.tiles, self.hud)
+
+
 def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
                      summon_slot=None, possible=None, require_count=False, previous=None):
     rnd, own = screen["match"]["round"], screen["self"]
@@ -112,23 +122,17 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
     if not (tiles or slots or rack_slots):
         # With no observable changes, retain the recorded facing and UID assignments.
         return {"applied": False, "handSlots": [], "rackSlots": [], "tiles": []}
-    view = set_shop_open(tasker, False)
-    try:
-        if (view["before"]["round"], view["before"]["funds"]) != (rnd, funds):
-            raise RuntimeError("Preparation changed before layout recovery")
-        hand = read_hand(tasker, reader, slots, skip_bare=True,
-                         known_summons=(summon_slot,) if summon_slot is not None else ()) if slots else None
-        if hand and (hand["stageId"], hand["round"], hand["funds"], hand["remaining"]) != (
-                board["stageId"], rnd, funds, cap - count):
-            raise RuntimeError("The affected hand slots were not read in the original preparation state")
-        observed_hand = {row["screenSlot"]: None if row["status"] == "empty" else row
-                         for row in hand["slots"]} if hand else {}
-        observed_board = inspect_board_positions(tasker, reader, board, tiles, (rnd, funds, cap - count))
-    finally:
-        restored = set_shop_open(tasker, view["before"]["expanded"])["after"]
-    if (restored["round"], restored["funds"]) != (rnd, funds):
-        raise RuntimeError("Preparation changed during layout recovery")
-    rack = read_equipment_slots(tasker, reader, rack_slots) if rack_slots else None
+    areas = {area for area, selected in (("hand", slots), ("board", tiles), ("temp", rack_slots)) if selected}
+    summons = (summon_slot,) if summon_slot is not None else ()
+    request = InterruptedRead(tasker, reader, board, areas, rack_slots, None, summons, None, True)
+    request.slots, request.tiles, request.hud = slots, tiles, (rnd, funds, cap - count)
+    dispatch(request, "Holdings.Start", request.facts)
+    hand, observed_board, rack = request.hand, request.field or {}, request.temp
+    if hand and (hand["stageId"], hand["round"], hand["funds"], hand["remaining"]) != (
+            board["stageId"], rnd, funds, cap - count):
+        raise RuntimeError("The affected hand slots were not read in the original preparation state")
+    observed_hand = {row["screenSlot"]: None if row["status"] == "empty" else row
+                     for row in hand["slots"]} if hand else {}
     if rack and (rack["round"], rack["funds"]) != (rnd, funds):
         raise RuntimeError("The affected rack slots were not read in the original preparation state")
     observed_rack = {row["screenSlot"]: None if row["status"] == "empty" else row

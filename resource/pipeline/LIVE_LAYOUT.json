@@ -1,0 +1,21 @@
+{
+  "Recovery.DirtyBatch": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutBaseline":true,"layoutDirty":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_batch"],
+    "pre_delay":0,"post_delay":0,"next":["Recovery.Clear"],"timeout":300
+  },
+  "Recovery.CountBatch": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutBaseline":true,"layoutDelta":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_batch"],
+    "pre_delay":0,"post_delay":0,"next":["Recovery.Clear"],"timeout":300
+  },
+  "Recovery.Step": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutPending":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_step"],
+    "pre_delay":0,"post_delay":0,"next":["Recovery.Clear"],"timeout":300
+  },
+  "Recovery.Clear": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_clear"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Pending"],"timeout":300
+  }
+}

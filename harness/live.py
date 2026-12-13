@@ -496,8 +496,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_sale(self):
         self.finish_sale_grant(self.observed)
 
-    def io_layout(self):
-        self.recover_preparation_layout(self.observed)
 
     def io_ledger(self):
         rnd = self.state.round

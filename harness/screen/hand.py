@@ -10,6 +10,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from .capture import add_session_args, session
+from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
 from .read import CATALOG, Reader, chess_identity, screen_integer
@@ -76,6 +77,48 @@ class HandSlotUnread(RuntimeError):
     pass
 
 
+class HandRead:
+    def __init__(self, tasker, reader, selected, skip_bare, summons):
+        self.tasker, self.selected, self.summons = tasker, selected, summons
+        self.recognition = HandRecognition(reader)
+        self.facts = dict(skipBare=skip_bare, multiple=len(selected) > 1, slots=True)
+        self.anchor = None
+        self.observations = []
+
+    def io_bare(self):
+        job = run_task(self.tasker, "Hand.ScanBare")
+        scan = completed_data(job.nodes, "Hand.BareSlots")
+        if not job.succeeded or scan is None:
+            raise HandSlotUnread("Hand row entry unavailable")
+        self.anchor = scan["hud"]
+        clear = set(scan["empty"]).difference(self.summons)
+        self.observations.extend(empty_slot_row(slot) for slot in self.selected if slot in clear)
+        self.selected = [slot for slot in self.selected if slot not in clear]
+        self.facts.update(slots=bool(self.selected))
+
+    def io_slots(self, check_slot):
+        recognition = self.recognition
+        centers = recognition.reader.slots["hand"]["centersByView"]["normal"]
+
+        def inspect_slot(screen_tasks, position, slot):
+            recognition.center, recognition.anchor = centers[slot], self.anchor
+            recognition.bare_slot = slot if check_slot and slot not in self.summons else None
+            job = run_task(screen_tasks, "Hand.InspectNext" if position else "Hand.Inspect")
+            nodes = job.nodes
+            if job.finished("Hand.BareSlot") and (clear := completed_data(nodes, "Hand.BareSlot")):
+                self.anchor = clear["hud"]
+                self.observations.append(clear["row"])
+                return
+            result = completed_data(nodes, "Hand.Empty", "Hand.ReadDetails")
+            self.anchor = completed_data(nodes, "Hand.Pick")
+            if not job.succeeded or result is None or self.anchor is None:
+                raise HandSlotUnread(f"Hand slot {slot} could not be read")
+            self.observations.append({"screenSlot": slot, **result})
+
+        run_sequence(self.tasker, [partial(inspect_slot, position=position, slot=slot)
+                                   for position, slot in enumerate(self.selected)], name="Hand.InspectSequence")
+
+
 def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
               skip_bare: bool = False, known_summons: tuple[int, ...] = ()) -> dict:
     """Return hand slots from one preparation round and restore its anchor.
@@ -85,46 +128,15 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
     centers = reader.slots["hand"]["centersByView"]["normal"]
     capacity = len(centers)
     selected = list(range(capacity)) if indices is None else indices
-    bare = []
     if not selected or any(type(slot) is not int or not 0 <= slot < capacity for slot in selected):
         raise ValueError("Expected valid zero-based screen hand slots")
     if len(set(selected)) != len(selected):
         raise ValueError("Hand slots must be unique")
 
-    anchor = None
-    observations = []
-    recognition = HandRecognition(reader)
-    check_slot = skip_bare
-    with task_recognition(tasker, "ArkHand", recognition):
-        if skip_bare and len(selected) > 1:
-            job = run_task(tasker, "Hand.ScanBare")
-            scan = completed_data(job.nodes, "Hand.BareSlots")
-            if job.succeeded and scan is not None:
-                check_slot = False
-                anchor = scan["hud"]
-                clear = set(scan["empty"]).difference(known_summons)
-                bare = [slot for slot in selected if slot in clear]
-                selected = [slot for slot in selected if slot not in bare]
-        def inspect_slot(screen_tasks, position, slot):
-            nonlocal anchor
-            recognition.center, recognition.anchor = centers[slot], anchor
-            recognition.bare_slot = slot if check_slot and slot not in known_summons else None
-            job = run_task(screen_tasks, "Hand.InspectNext" if position else "Hand.Inspect")
-            nodes = job.nodes
-            if job.finished("Hand.BareSlot") and (clear := completed_data(nodes, "Hand.BareSlot")):
-                anchor = clear["hud"]
-                observations.append(clear["row"])
-                return
-            result = completed_data(nodes, "Hand.Empty", "Hand.ReadDetails")
-            anchor = completed_data(nodes, "Hand.Pick")
-            if not job.succeeded or result is None or anchor is None:
-                raise HandSlotUnread(f"Hand slot {slot} could not be read")
-            observations.append({"screenSlot": slot, **result})
-        run_sequence(tasker, [partial(inspect_slot, position=position, slot=slot)
-                              for position, slot in enumerate(selected)], name="Hand.InspectSequence")
-    observations.extend(empty_slot_row(slot) for slot in bare)
-    observations.sort(key=lambda row: row["screenSlot"])
-    return {**anchor, "slots": observations}
+    request = HandRead(tasker, reader, selected, skip_bare, known_summons)
+    with task_recognition(tasker, "ArkHand", request.recognition):
+        dispatch(request, "Bench.Read", request.facts)
+    return {**request.anchor, "slots": sorted(request.observations, key=lambda row: row["screenSlot"])}
 
 
 def main() -> None:

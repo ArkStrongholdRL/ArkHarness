@@ -76,8 +76,39 @@ def movement(tasker):
             raise ValueError("Wrong movement route")
 
 
+def slot_routes(tasker):
+    from harness.screen.hand import read_hand
+    from harness.screen.equipment_read import read_equipment_slots
+
+    centers = [(100, 100), (200, 100)]
+    reader = SimpleNamespace(slots={"hand": {"centersByView": {"normal": centers}},
+                                    "equipment": {"centersByView": {"shopExpanded": centers}, "liftOffset": (0, -10)}})
+    hud = dict(round=1, funds=3, stageId="map", remaining=5)
+    job = SimpleNamespace(succeeded=True, nodes=())
+    with (patch("harness.screen.hand.run_task", return_value=job) as run,
+          patch("harness.screen.hand.completed_data", return_value=dict(hud=hud, empty=[0, 1]))):
+        result = read_hand(tasker, reader, skip_bare=True)
+        if len(result["slots"]) != 2 or run.call_count != 1:
+            raise ValueError(result)
+    with (patch("harness.screen.equipment_read.run_task", return_value=job) as run,
+          patch("harness.screen.equipment_read.completed_data", return_value=dict(empty=[0, 1])),
+          patch("harness.screen.equipment_read.set_shop_open", return_value=dict(after=hud, clicked=True)) as view):
+        result = read_equipment_slots(tasker, reader, skip_bare=True)
+        if len(result["slots"]) != 2 or run.call_count != 1 or [c.args[1] for c in view.call_args_list] != [True, False]:
+            raise ValueError(result)
+        job.succeeded = False
+        try:
+            read_equipment_slots(tasker, reader, skip_bare=True)
+        except RuntimeError as error:
+            if "entry unavailable" not in str(error) or view.call_count != 3 or run.call_count != 2:
+                raise
+        else:
+            raise ValueError("Missing rack entry continued into per-slot reads")
+
+
 if __name__ == "__main__":
     tasker = offline()
     holdings(tasker)
     movement(tasker)
+    slot_routes(tasker)
     print("Holdings and movement routes passed")

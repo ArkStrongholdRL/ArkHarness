@@ -436,38 +436,34 @@ class LiveLedgerMixin:
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
                 **({"rackSlots": rack_slots} if rack_slots is not None else {})}
 
-    def recover_preparation_layout(self, s):
-        from .layout_recovery import recover_layout_batch, recover_layout_step
-
+    def io_layout(self):
         step, baseline = self.state.layout_step, self.state.layout_before
-        rnd, stage = s["match"]["round"], s["match"]["stageId"]
-        count = s["self"].get("deployCount")
-        board = self.board_calibration(stage)
-        pending = step if step and "uid" in step else None
-        scope = pending or baseline or step
+        rnd, stage = self.observed["match"]["round"], self.observed["match"]["stageId"]
+        self._pending_step = step if step and "uid" in step else None
+        scope = self._pending_step or baseline or step
         if (scope.get("stageId"), scope.get("round")) != (stage, rnd):
             raise Stop(f"Round {rnd}: interrupted layout belongs to round {scope.get('round')} on {scope.get('stageId')}")
-        try:
-            if baseline is not None and ("board" in self.state.dirty_areas
-                                         or count != self.track.deployed_chess_count()):
-                result = recover_layout_batch(self.tasker, self.reader, board, self.track, baseline, s, pending)
-                decision = "layout recovery"
-            elif pending:
-                result = recover_layout_step(self.tasker, self.reader, board, self.track, pending, s, baseline)
-                decision = "layout step recovery"
-            else:
-                result = None
-        except (RuntimeError, ValueError) as error:
-            self.state.layout_step = self.state.layout_before = None
-            self.mark_holdings_dirty("board", "hand")
-            self.save()
-            self.log({"screen": "preparation", "round": rnd, "decision": "layout recovery fallback",
-                      "result": {"reason": str(error)}})
-            return
+        self.facts.update(layoutBaseline=baseline is not None, layoutPending=self._pending_step is not None,
+                          layoutDirty="board" in self.state.dirty_areas,
+                          layoutDelta=self.observed["self"].get("deployCount") != self.track.deployed_chess_count())
+
+    def io_layout_batch(self):
+        from .layout_recovery import recover_layout_batch
+        board = self.board_calibration(self.observed["match"]["stageId"])
+        result = recover_layout_batch(self.tasker, self.reader, board, self.track, self.state.layout_before,
+                                      self.observed, self._pending_step)
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "layout recovery", "result": result})
+
+    def io_layout_step(self):
+        from .layout_recovery import recover_layout_step
+        board = self.board_calibration(self.observed["match"]["stageId"])
+        result = recover_layout_step(self.tasker, self.reader, board, self.track, self._pending_step,
+                                     self.observed, self.state.layout_before)
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "layout step recovery", "result": result})
+
+    def io_layout_clear(self):
         self.state.layout_step = self.state.layout_before = None
         self.save()
-        if result is not None:
-            self.log({"screen": "preparation", "round": rnd, "decision": decision, "result": result})
 
     def refresh_dirty_holdings(self, s, *, shop_view=None):
         rnd = s["match"]["round"]
