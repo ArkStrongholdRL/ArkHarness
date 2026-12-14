@@ -1,9 +1,9 @@
 {
   "Observe.Scene": {
-    "next": ["Observe.ScenedScreen"],
+    "next": ["Observe.Observed"],
     "timeout": 4500, "rate_limit": 250
   },
-  "Observe.ScenedScreen": {
+  "Observe.Observed": {
     "recognition": "And",
     "all_of": [
       {"recognition": "Or", "any_of": [

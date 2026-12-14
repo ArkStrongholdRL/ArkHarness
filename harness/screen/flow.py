@@ -28,7 +28,7 @@ from .state import (
 
 
 ENTRIES = {
-    "observe": ("Observe.Scene", "Observe.ScenedScreen"),
+    "observe": ("Observe.Scene", "Observe.Observed"),
     "enter-layout": ("Entry.EnterLayout", "Rest.ReturnedRest"),
     "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
     "close-panel": ("Panel.ClosePanel", "Rest.ReturnedRest"),
