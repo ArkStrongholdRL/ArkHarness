@@ -60,7 +60,7 @@
     "action": "Click",
     "pre_delay": 0,
     "max_hit": 1,
-    "post_delay": 100,
+    "post_delay": 325,
     "next": ["Shop.BuyPopup"],
     "timeout": 800
   },
@@ -91,7 +91,7 @@
     "next": ["Shop.Submitted"]
   },
   "Shop.UpgradeKnown": {
-    "action": "Click", "pre_delay": 0, "post_delay": 100,
+    "action": "Click", "pre_delay": 0, "post_delay": 325,
     "next": ["Shop.UpgradeKnownConfirm"]
   },
   "Shop.UpgradeKnownConfirm": {
@@ -137,7 +137,7 @@
     "action": "Click",
     "pre_delay": 0,
     "max_hit": 1,
-    "post_delay": 100,
+    "post_delay": 325,
     "next": ["Shop.LevelPopup"],
     "timeout": 1200
   },

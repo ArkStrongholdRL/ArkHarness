@@ -125,6 +125,17 @@ def check_brief():
     brief, actions = turn()
     assert "陨星" in brief and "持有2/3" in brief and "★" in brief and "清零" in brief
     assert actions["buy1"] == 5 and "#5 购买 2费 陨星" in brief
+    assert brief.count("职业特性 攻击造成群体物理伤害") == 1
+    assert brief.count("卫戍特质 <战斗中>") == 1 and "每回合至多叠加2层" in brief
+    me["bonds"] = [dict(bondId="skillfulShip", count=2, tier=1, layers=4, active=True),
+                   dict(bondId="swiftShip", count=1, tier=0, layers=None, active=False)]
+    assert "迅捷 未激活 计数1 档位0 层数未知" in turn()[0]
+    state["match"]["disabledBonds"] = ["swiftShip"]
+    brief, _ = turn()
+    assert "禁用盟约 迅捷" in brief and "迅捷 未激活" not in brief
+    assert "【迅捷·禁用】【灵巧】层数+1" in brief
+    assert "盟约[灵巧]" in brief and "灵巧 已激活 计数2 档位1 层数4 场上去重2人" in brief
+    assert brief.count("<达到40层>生效范围变为") == 1
     assert not {"level", "buy2", "buy3", "sell10"} & actions.keys()
     assert "end" in PLAYBOOK and "ready" in PLAYBOOK and "guide_context" in PLAYBOOK
     me["bandId"] = "band_cannot"
@@ -140,10 +151,17 @@ def check_brief():
     brief, actions = turn("reward")
     assert actions == {"reward1": ACT["REWARD"] + 1} and "领取 陨星" in brief
     me["hand"][0]["id"] = gd.golden_id_of(meteorite["id"])
-    assert "★" not in turn("reward")[0]
+    brief, _ = turn("reward")
+    assert "★" not in brief and "金色陨星 ｜" in brief and "每回合至多叠加4层" in brief
     state["match"]["sp"] = {"cards": [None, {"name": "补给", "idx": 1}]}
     brief, actions = turn("card")
     assert actions == {"card1": ACT["CARD"] + 1} and "选牌 补给" in brief
+    state["match"]["round"] += 1
+    me.update(lp=3, nextEnemies=[dict(enemyKey="enemy_1043_zomsbr", count=5)] * 2)
+    me["board"][0]["items"] = ["chess_item_3_14_e_a"]
+    brief, _ = turn()
+    assert "10 → 3（-7）" in brief and "宿主士兵×10" in brief
+    assert "装备[伊比利亚骨刺刀" in brief and "攻680" in brief and "阻挡1 可对空" in brief
 
 
 def main():

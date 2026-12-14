@@ -7,13 +7,60 @@ PROFESSIONS = {
 }
 
 
-def decision_brief(state, gd, legal):
+def _bond_line(gd, key, progress=None):
+    bond = gd.bond(key) or {}
+    fields = [bond.get("name") or key]
+    if progress:
+        fields.append({True: "已激活", False: "未激活"}.get(progress.get("active"), "激活状态未知"))
+        for field, label in (("count", "计数"), ("tier", "档位"), ("layers", "层数")):
+            value = progress.get(field)
+            fields.append(label + (str(value) if value is not None else "未知"))
+    thresholds = bond.get("thresholds") or [bond.get("activeCount")]
+    rule = {"BOARD_AND_DECK": "场上及手牌去重", "BOARD_ALL_CHESS": "场上全部精锐"}.get(
+        bond.get("countMode"), "场上去重")
+    if bond.get("thresholdTemplate") == "count_threshold_downward":
+        rule = "场上仅限"
+    if thresholds[0] is not None:
+        fields.append(rule + "/".join(map(str, thresholds)) + "人")
+    fields.append(" ".join((bond.get("desc") or "").splitlines()))
+    return " ".join(fields).strip()
+
+
+def _traits(gd, chess, disabled_names):
+    parts = []
+    trait = (chess.get("trait") or {}).get("desc")
+    if trait:
+        parts.append("职业特性 " + trait)
+    for key in chess.get("garrisonIds") or ():
+        desc = (gd.garrison(key) or {}).get("desc")
+        if desc:
+            for name in disabled_names:
+                desc = desc.replace(f"【{name}】", f"【{name}·禁用】")
+            parts.append("卫戍特质 " + desc)
+    return " ｜ ".join(parts)
+
+
+def _combat(chess):
+    stats = chess.get("stats") or {}
+    parts = [label + str(stats[k]) for k, label in (
+        ("maxHp", "血"), ("atk", "攻"), ("def", "防"), ("res", "抗"), ("blockCnt", "阻挡"),
+    ) if stats.get(k) is not None]
+    if chess.get("canHitFly") is not None:
+        parts.append("可对空" if chess["canHitFly"] else "不对空")
+    return " ".join(parts)
+
+
+def decision_brief(state, gd, legal, previous_lp=None):
     me, match = state["self"], state["match"]
     shop = me.get("shop") or {}
     band_id = me.get("bandId")
     band = gd.band(band_id) or {}
     economy = gd.raw.get("config", {}).get("economy", {})
-    disabled = set(match.get("disabledBonds") or ())
+    disabled = gd.mode_inactive_bonds.union(match.get("disabledBonds") or ())
+    progress = {b["bondId"]: b for b in me.get("bonds") or ()
+                if b and b.get("bondId") and b["bondId"] not in disabled}
+    relevant = dict.fromkeys(progress)
+    operators = {}
     counts = Counter()
     lines = []
     actions = {a["name"]: a["id"] for a in legal}
@@ -30,7 +77,14 @@ def decision_brief(state, gd, legal):
         name = ("金色" if info.get("isGolden") else "") + (info.get("name") or key or "未知")
         if chess:
             tags = [PROFESSIONS.get(chess.get("profession")), chess.get("subProfessionName")]
-            tags.extend(bond_name(b) for b in chess.get("bonds") or [] if b not in disabled)
+            operators[key] = name
+            bonds = [b for b in chess.get("bonds") or () if b not in disabled]
+            relevant.update(dict.fromkeys(bonds))
+            if bonds:
+                tags.append("盟约[" + "、".join(map(bond_name, bonds)) + "]")
+            for item_id in piece.get("items") or ():
+                gear = gd.item(item_id) or {}
+                tags.append(f"装备[{gear.get('name') or item_id} {gear.get('desc') or ''}]")
             return " ".join(filter(None, [name, *tags]))
         if item:
             return f"{name} {(item.get('desc') or '')[:80]}".strip()
@@ -44,24 +98,30 @@ def decision_brief(state, gd, legal):
         balance += "（回合结束清零）"
     lines.append(f"R{match['round']} 生命{me.get('lp', '?')} {balance} 商店Lv.{shop.get('level', '?')} "
                  f"部署{me.get('deployCount', '?')}/{me.get('deployCap', '?')}")
+    if previous_lp is not None and me.get("lp") is not None:
+        lines.append(f"较上回合准备阶段生命变化 {previous_lp} → {me['lp']}（{me['lp'] - previous_lp:+}）")
     if "deployTiles" in me:
         lines.append("可部署格（行,列） " + (" | ".join(me["deployTiles"]) or "无"))
     if band:
         ability = " ".join((band.get("desc") or "").splitlines())
         lines.append(f"指挥官 {band['name']} {ability}")
-    enemies = []
+    enemies = Counter()
     for enemy in me.get("nextEnemies") or []:
         if not enemy:
             continue
         key = enemy.get("enemyKey")
         name = (gd.enemy(key) or {}).get("name") or key or "未知"
         tags = "".join(label for k, label in (("fly", "空中"), ("elite", "精英"), ("boss", "首领")) if enemy.get(k))
-        enemies.append(f"{name}×{enemy.get('count', '?')}{tags}")
+        enemies[name + tags] += enemy.get("count") or 0
     if enemies:
-        lines.append("敌情 " + "、".join(enemies))
-    active = [bond_name(b["bondId"]) for b in me.get("bonds") or [] if b and b.get("active") and b.get("bondId")]
-    if active:
-        lines.append("已激活 " + "、".join(active))
+        lines.append("敌情合计 " + "、".join(f"{name}×{n or '?'}" for name, n in enemies.items()))
+    choice = match.get("bondChoice") or {}
+    picked, groups = choice.get("picked"), choice.get("groups") or []
+    if isinstance(picked, int) and 0 <= picked < len(groups):
+        lines.append("已选主盟约组（选中不等于激活） " + "、".join(map(bond_name, groups[picked])))
+    disabled_names = sorted(map(bond_name, disabled))
+    if disabled_names:
+        lines.append("禁用盟约 " + "、".join(disabled_names))
 
     for area, title in (("board", "场上"), ("hand", "手牌"), ("temp", "整备区")):
         roster = []
@@ -118,6 +178,16 @@ def decision_brief(state, gd, legal):
             other.append(f"#{actions[name]} {label}")
     if other:
         lines.append(" ｜ ".join(other))
+    if operators:
+        lines.append("干员基础面板（未计装备和盟约）")
+    for key, name in operators.items():
+        chess = gd.chess(key)
+        detail = " ｜ ".join(filter(None, (_combat(chess), _traits(gd, chess, disabled_names))))
+        if detail:
+            lines.append(f"{name} ｜ {detail}")
+    if relevant:
+        lines.append("相关盟约（无计数记录时仅列规则）")
+        lines.extend(_bond_line(gd, key, progress.get(key)) for key in relevant)
     return "\n".join(lines)
 
 
@@ -130,8 +200,11 @@ def opening_brief(state, gd, legal):
         return "、".join((gd.bond(k) or {}).get("name", k) for k in keys) or "无"
 
     lines = [f"R0 单人开局 ｜ 首领 {boss}", "禁用盟约 " + names(match["disabledBonds"])]
+    relevant = {}
     if choice["picked"] is not None:
-        lines.append("已选组 " + names(choice["groups"][choice["picked"]]))
+        group = choice["groups"][choice["picked"]]
+        lines.append("已选组 " + names(group))
+        relevant.update(dict.fromkeys(group))
     if match.get("priorityBond"):
         lines.append("指定盟约 " + names([match["priorityBond"]]))
     if state["self"].get("bandId"):
@@ -145,20 +218,18 @@ def opening_brief(state, gd, legal):
         lines.append("自选编队决定商店候选，最多两名。选择一个完整组合。")
         for op in state["self"]["squadCandidates"]:
             lines.append(f"{op['name']} {PROFESSIONS.get(op.get('profession'), '')} {names(op['bonds'])}")
+            relevant.update(dict.fromkeys(op["bonds"]))
     for entry in legal:
         cmd = entry["command"]
         label = f"#{entry['id']} "
         if phase == "bondGroup":
             group = choice["groups"][cmd["group"]]
             lines.append(label + names(group))
-            for key in group:
-                bond = gd.bond(key) or {}
-                desc = (bond.get("desc") or "").splitlines()
-                if desc:
-                    lines.append(f"  {bond['name']}（{bond.get('activeCount', '?')}人）{desc[0]}")
+            lines.extend("  " + _bond_line(gd, key) for key in group)
         elif phase == "commander":
             band = gd.band(cmd["bandId"])
             lines.append(label + f"{band['name']} 生命{gd.start_lp(cmd['bandId'])} " + " ".join((band.get("desc") or "").splitlines()))
         else:
             lines.append(label + ("、".join(cmd["picks"]) or "保留当前选择"))
+    lines.extend(_bond_line(gd, key) for key in relevant)
     return "\n".join(lines)

@@ -72,7 +72,7 @@
   },
   "Bounty.MultiClick": {
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 400, "max_hit": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
     "next": ["Bounty.SendConfirm"], "timeout": 300
   },
   "Bounty.MultiConfirm": {
@@ -89,7 +89,7 @@
     "recognition": "And",
     "all_of": ["Bounty.Screen", "Bounty.ExpectedOffer"],
     "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 400,
+    "action": "Click", "pre_delay": 0, "post_delay": 325,
     "max_hit": 1,
     "next": ["Bounty.SendConfirm"], "timeout": 300
   },
@@ -113,7 +113,7 @@
   },
   "Supply.ClickSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 400, "max_hit": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
     "next": ["Supply.SendConfirm"], "timeout": 300
   },
   "Supply.ConfirmSlot": {
@@ -132,23 +132,23 @@
   },
   "Tactic.SubmitClick": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250, "max_hit": 1,
+    "action": "Click", "pre_delay": 200, "post_delay": 325, "max_hit": 1,
     "next": ["Tactic.SubmitConfirm"], "timeout": 3500
   },
   "Tactic.SubmitConfirm": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250, "max_hit": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 250, "max_hit": 1,
     "next": ["Draft.Submitted"]
   },
   "Tactic.ClickSlot": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
+    "action": "Click", "pre_delay": 200, "post_delay": 325,
     "max_hit": 1,
     "next": ["Tactic.ConfirmSlot"], "timeout": 3500
   },
   "Tactic.ConfirmSlot": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
+    "action": "Click", "pre_delay": 0, "post_delay": 250,
     "max_hit": 1,
     "next": ["Draft.Submitted"]
   },

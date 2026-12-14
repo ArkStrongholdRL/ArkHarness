@@ -551,6 +551,47 @@ function addRearBondTraits(bot, m, ps) {
   }
 }
 
+// One disposable match per alternative. Use the engine's quick formation, without
+// the multi-seed placement search that runs when the player actually ends prep.
+function evaluateLineup(E, shadow, req) {
+  const { m, ps } = shadow;
+  if (!m.wave || !req.state.self.nextEnemies?.length) throw new Error('需要普通回合的敌情预览');
+  ps.prepsEnded = m.round - 1;
+  for (const cmd of req.actions) {
+    let result;
+    if (cmd.name === 'buy') {
+      const offer = req.state.self.shop.slots[cmd.slot];
+      if (!offer || offer.sold || !Number.isInteger(offer.price)) throw new Error('商品不可用');
+      // The observed price already includes discounts.
+      const slot = ps.shop.slots[cmd.slot];
+      const priceOf = ps.priceOf;
+      ps.priceOf = function (s) { return s === slot ? offer.price : priceOf.call(this, s); };
+      try { result = ps.buy(cmd.slot); } finally { ps.priceOf = priceOf; }
+    } else if (cmd.name === 'sell') result = ps.sell(cmd.uid);
+    else throw new Error('仅支持购买和出售');
+    if (!result?.ok || result.error) throw new Error(result?.error || '无法执行假设动作');
+  }
+  const pendingRewards = ps.offers.length;
+  const funds = ps.funds;
+  const plan = runOp(E, shadow, 'end', req);
+  if (plan.ops.some(o => ['sell', 'destroy'].includes(o.op))) throw new Error('需要先腾出空间');
+  const lp = ps.lp;
+  ps.ready = true;
+  ps.resolveTemp();
+  m.dispatch(ps, 'onPrepEnd', { round: m.round });
+  ps.endPrep();
+  const battle = m.newBattle(m._normalOpts(ps, { preview: true }), { preview: true });
+  while (!battle.finished) battle.step();
+  const result = battle.result();
+  const outcome = result.perPlayer?.[ps.playerId];
+  if (!outcome || result.synthetic || result.errors) throw new Error('没有有效战斗结果');
+  const leaks = outcome.leaked.filter(leak => leak.counted !== false).length;
+  const loss = Math.min(lp, m.gd.lpCapPerRound, leaks);
+  if (!Number.isFinite(loss)) throw new Error('无法预测扣血');
+  return { ok: true, loss, remainingLp: lp - loss, defeated: loss >= lp, leaks,
+    funds, board: plan.board, ...(pendingRewards ? { warning: '未计入待选招募奖励' } : {}) };
+}
+
 async function main() {
   const E = await loadEngine(process.argv[2]);
   let dynamicUpper;
@@ -622,7 +663,7 @@ async function main() {
         opts.rng = E.createRng(rngState === 0 ? (-0x6d2b79f5) >>> 0 : rngState);
         if (rngState === 0) opts.rng();
       }
-      if (req.op === 'end' && req.normalLayout && !E.direct) {
+      if (req.op === 'evaluateLineup' || (req.op === 'end' && req.normalLayout && !E.direct)) {
         opts.applyEnemyScale = (gd, round) => applyLiveNormalEnemyScale(gd, round, {
           ppo20: req.state?.config?.upperEquipPolicy === true,
           newsim: E.data.config.version?.id === 'act3autochess@V3_1_1',
@@ -660,7 +701,7 @@ async function main() {
           req.upperEquipment = dynamicUpper.isUpperEquipment;
         }
         const before = sh.m.rngBots.state();
-        const r = runOp(E, sh, req.op, req);
+        const r = req.op === 'evaluateLineup' ? evaluateLineup(E, sh, req) : runOp(E, sh, req.op, req);
         out({ id: req.id, ...r, rngState: before, rngStateAfter: sh.m.rngBots.state(), ms: Math.round(performance.now() - t0) });
       } finally {
         try { sh.m.dispose(); } catch { /* */ }

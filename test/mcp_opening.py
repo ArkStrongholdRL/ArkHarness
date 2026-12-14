@@ -70,6 +70,7 @@ def main():
         p = decision("bondGroup")
         assert p["state"]["match"]["disabledBonds"] == ["arcaneShip"]
         assert "乌萨斯" in p["brief"] and p["ctx"]["guideRecommendations"]
+        assert "<在场6名不同【乌萨斯】干员>" in p["brief"]
         try:
             choose(p, 99)
         except ValueError:
@@ -81,6 +82,7 @@ def main():
         assert p["state"]["match"]["disabledBonds"] == sorted(groups[0] + ["arcaneShip"])
         choice = next(a for a in p["legalActions"] if a["command"]["bandId"] == "band_cannot")
         assert "坎诺特" in p["brief"] and "利滚利" in p["brief"]
+        assert "<在场6名不同【乌萨斯】干员>" in p["brief"]
         choose(p, choice["id"])
         work.result(3)
         assert live.state.pending_opening["group"] == 1

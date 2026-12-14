@@ -10,6 +10,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from harness.adapters.mcp import decode
+from harness.adapters.mcp_analysis import ANALYSIS_TOOLS, inspect_catalog
 from harness.core.errors import Stop
 from tools.guide_rag.guide_mcp import DECISIONS, PLAYBOOK, TOOLS, call, local_index
 
@@ -19,7 +20,8 @@ def decision_client(url):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def decide(payload):
-        print("等待 Agent 决策…", flush=True)
+        if "lineupReply" not in payload:
+            print("等待 Agent 决策…", flush=True)
         request = urllib.request.Request(
             url, json.dumps(payload, ensure_ascii=False).encode(), {"Content-Type": "application/json"}
         )
@@ -37,9 +39,10 @@ def decision_client(url):
 
 
 def agent_tools():
+    yield from ANALYSIS_TOOLS
     yield {
         "name": "next_decision",
-        "description": "读取待决策局面，先看 brief 中的资金、合金机会和动作编号。idle 表示等待用户在启动器操作。可用 wait=20 等待首个或下一个决策。",
+        "description": "读取待决策局面，先看 brief 中的盟约进度、干员特质、资金、合金机会和动作编号。idle 表示等待用户在启动器操作。可用 wait=20 等待首个或下一个决策。",
         "inputSchema": {
             "type": "object",
             "properties": {"wait": {"type": "integer", "minimum": 0, "maximum": 20},
@@ -68,6 +71,7 @@ class Bridge:
         self.failure = None
         self.session_file = session_file
         self.changed = threading.Condition()
+        self.lineup = None
         self.pending = self.answer = self.worker_path = None
         self.closed = False
         self.ended = False
@@ -114,6 +118,9 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
 收到 decisionId 后按以下规则决策。
 {PLAYBOOK}
 
+不熟悉的干员、盟约、敌人、装备可按中文名或目录 ID 调用 inspect_operator、inspect_bond、inspect_enemy、inspect_item。
+普通回合准备阶段，尤其连续掉血、满员换人或准备花大笔资金升级前，用 evaluate_lineup 对比当前阵容与一到三个买卖方案。传当前 decisionId 和 plans，每个方案是按顺序执行的买卖 actionId 数组。看预测扣血、漏怪和实际入选阵容，优先避免被淘汰。推演只供参考，不会提交动作。不可用时按当前局面判断。
+
 每次只提交一个动作，并附当前 decisionId。choose_action 的 actionId 必须来自本次 legalActions。未受限的 prep 阶段才可使用 move、equip、destroy、ready。提交成功后用 next_decision(wait=20, after=刚提交的decisionId) 等待下一步。决策失效时重新读取局面，不要重复提交。"""
 
     def start(self):
@@ -131,7 +138,7 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
         with self.changed:
             self.failure = failure
             self.ended = True
-            self.worker_path = self.pending = self.answer = None
+            self.worker_path = self.pending = self.answer = self.lineup = None
             self.changed.notify_all()
 
     def close(self):
@@ -148,18 +155,33 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
 
     def publish(self, path, payload):
         with self.changed:
-            if path != self.worker_path or self.pending:
-                return {"error": "对局已停止或已有待处理决策。"}
-            self.pending = {**payload, "decisionId": secrets.token_hex(8)}
-            self.first_decision = True
-            self.changed.notify_all()
-            # Allow time to register MCP and connect after the launcher starts.
-            self.changed.wait_for(lambda: self.first_delivered or self.worker_path != path)
-            self.changed.wait_for(lambda: self.answer is not None or self.worker_path != path, 180)
+            if path != self.worker_path:
+                return {"error": "Agent 对局已停止。"}
+            if "lineupReply" in payload:
+                if not self.lineup or self.lineup["id"] != payload["lineupReply"]:
+                    return {"error": "推演请求已失效。"}
+                self.lineup["reply"] = payload
+                self.lineup = None
+                self.changed.notify_all()
+            else:
+                if self.pending:
+                    return {"error": "已有待处理决策。"}
+                self.pending = {**payload, "decisionId": secrets.token_hex(8)}
+                self.first_decision = True
+                self.changed.notify_all()
+                self.changed.wait_for(lambda: self.first_delivered or self.worker_path != path)
+                self.deadline = time.monotonic() + 180
+            # Return a read-only job over the worker's existing long poll. Its
+            # reply resumes this same decision without extending the deadline.
+            self.changed.wait_for(lambda: self.answer is not None or self.worker_path != path or self.lineup,
+                                  max(0, self.deadline - time.monotonic()))
             if self.worker_path != path:
                 return {"error": "Agent 对局已停止。"}
+            if self.lineup and not self.answer:
+                return {"lineupRequest": self.lineup["id"], "plans": self.lineup["plans"]}
             answer = self.answer
-            self.answer = self.pending = None
+            self.answer = self.pending = self.lineup = None
+            self.changed.notify_all()
             return answer or {"error": "等待 Agent 决策超时，请确认 Agent 已连接。"}
 
     def invoke(self, name, args):
@@ -184,6 +206,25 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
                 if not self.worker_path:
                     return {"status": "idle", "next": "next_decision", "wait": 20}
                 return {"status": "waiting" if self.first_decision else "starting"}
+        if name == "evaluate_lineup":
+            with self.changed:
+                pending = self.pending
+                if not pending or self.answer or pending["decisionId"] != args.get("decisionId"):
+                    raise ValueError("该决策已失效，请重新读取 next_decision。")
+                if self.lineup:
+                    raise ValueError("已有推演正在运行。")
+                job = self.lineup = {"id": secrets.token_hex(8), "plans": args.get("plans", [])}
+                self.changed.notify_all()
+                if not self.changed.wait_for(lambda: "reply" in job or self.pending is not pending or self.answer, 22):
+                    raise ValueError("推演超时，未提交动作。")
+                if self.pending is not pending or self.answer:
+                    raise ValueError("推演期间决策已失效。")
+                reply = job["reply"]
+                if "error" in reply:
+                    raise ValueError(reply["error"])
+                return {"decisionId": pending["decisionId"], **reply["result"]}
+        if name in {item["name"] for item in ANALYSIS_TOOLS}:
+            return inspect_catalog(name, args.get("query"))
         if name not in {item["name"] for item in TOOLS}:
             raise ValueError("未知工具。请用 next_decision 等待启动器提供局面。")
         if name not in {item["name"] for item in DECISIONS}:
