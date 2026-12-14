@@ -14,7 +14,11 @@ def window_pid(hwnd):
     return pid.value
 
 
-def windows():
+def game_window(class_name, title):
+    return class_name == "UnityWndClass" and ("明日方舟" in title or "arknights" in title.casefold())
+
+
+def windows(show_all=False):
     """Map display names to process-bound handles, scoped to one launcher session."""
     result = {}
 
@@ -25,6 +29,10 @@ def windows():
             pid = window_pid(hwnd)
             title = ctypes.create_unicode_buffer(256)
             if pid and pid != os.getpid() and user.GetWindowTextW(hwnd, title, len(title)):
+                cls = ctypes.create_unicode_buffer(256)
+                user.GetClassNameW(hwnd, cls, len(cls))
+                if not show_all and not game_window(cls.value, title.value):
+                    return True
                 result[f"{title.value}  ·  {handle:X}"] = f"{handle}:{pid}"
         return True
 
@@ -41,7 +49,25 @@ def selected_window():
     return int(handle), int(pid)
 
 
-def connect_window():
+def near_widescreen(width, height):
+    return width > 0 and height > 0 and abs(width * 9 - height * 16) * 100 <= height * 16
+
+
+def normalize_frame(image):
+    # Maa keeps the aspect ratio. Align the few extra/missing rows to the
+    # recognition grid without another capture or any change to the window.
+    if image.shape == (720, 1280, 3):
+        return image
+    height, width = image.shape[:2]
+    if width != 1280 or abs(height - 720) > 8 or image.shape[2:] != (3,):
+        raise RuntimeError(f"Win32 截图为 {width} × {height}，请将游戏设为 16:9 窗口模式。")
+    import numpy as np
+    from PIL import Image
+
+    return np.array(Image.fromarray(image).resize((1280, 720), Image.Resampling.BILINEAR))
+
+
+def connect_window(input_method):
     from maa.controller import Win32Controller
     from maa.define import MaaWin32InputMethodEnum, MaaWin32ScreencapMethodEnum
 
@@ -55,12 +81,15 @@ def connect_window():
     rect = wintypes.RECT()
     if (
         not user.GetClientRect(hwnd, ctypes.byref(rect))
-        or not rect.bottom
-        or rect.right * 9 != rect.bottom * 16
+        or not near_widescreen(rect.right, rect.bottom)
     ):
         raise RuntimeError(f"游戏客户区为 {rect.right} × {rect.bottom}，请将游戏设为 16:9 窗口模式。")
-    method = MaaWin32InputMethodEnum.PostMessage
-    controller = Win32Controller(hwnd, MaaWin32ScreencapMethodEnum.FramePool, method, method)
+    methods = MaaWin32InputMethodEnum
+    mouse, keyboard = {
+        "seize": (methods.Seize, methods.Seize),
+        "anchored_touch": (methods.AnchoredTouch, methods.Null),
+    }[input_method]
+    controller = Win32Controller(hwnd, MaaWin32ScreencapMethodEnum.FramePool, mouse, keyboard)
     if (
         not controller.set_screenshot_target_long_side(1280)
         or not controller.post_connection().wait().succeeded
@@ -70,6 +99,6 @@ def connect_window():
     if image.max() < 5:
         raise RuntimeError("Win32 截图为黑屏，请确认游戏画面正常、未最小化。")
     print(
-        f"Win32 已连接  ·  {rect.right} × {rect.bottom} → 1280 × 720  ·  FramePool / PostMessage", flush=True
+        f"Win32 已连接  ·  {rect.right} × {rect.bottom} → 1280 × 720  ·  FramePool / {mouse.name}", flush=True
     )
     return controller

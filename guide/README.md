@@ -226,7 +226,7 @@ uv sync --locked
 .\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --strong ..\ArkHarness-engine\hyouv-strong-v070
 ```
 
-构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。它会在打包前和重新解压后分别检查启动器、两个模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。
+构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 `python tools/build_release.py` 从已提交的源码生成 `-source.zip`。推送与项目版本匹配的 `vX.Y.Z` 标签后，[发布工作流](../.github/workflows/release.yml) 会创建包含源码包的 GitHub Release 草稿。公开发布前需另行上传同版本的便携包和对应的校验文件。
 

@@ -20,7 +20,7 @@ class ArkHarness {
                     throw new FileNotFoundException("请在项目根目录执行 uv sync --locked 初始化开发环境。");
             }
             var start = new ProcessStartInfo(Path.Combine(pythonDir, "pythonw.exe"),
-                "-B -X utf8 -m tools.launcher" + (smoke ? " --smoke" : ""));
+                "-B -X utf8 -m tools.bootstrap" + (smoke ? " --smoke" : ""));
             start.UseShellExecute = false;
             start.WorkingDirectory = root;
             start.CreateNoWindow = true;

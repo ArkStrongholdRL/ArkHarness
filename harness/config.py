@@ -24,7 +24,8 @@ except ModuleNotFoundError as error:
 SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
-                   controller=("adb", "modavd", "win32"), modavd=Path | None),
+                   controller=("adb", "modavd", "win32"), modavd=Path | None,
+                   win32_input=("seize", "anchored_touch")),
     "live": dict(
         mode=("observe", "confirm", "auto"),
         backend=("local", "mcp"),
@@ -92,7 +93,7 @@ def settings(section):
     if section == "doctor" and isinstance(values, dict):
         values = {"enabled": False, "agent": "local", "auto_fix": False, **values}
     if section == "device" and isinstance(values, dict):
-        values = {"controller": "adb", "modavd": None, **values}
+        values = {"controller": "adb", "modavd": None, "win32_input": "seize", **values}
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from harness.catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from harness.config import settings
@@ -16,12 +17,24 @@ from harness.sidecar import Sidecar
 from tools.adb_discovery import scan
 from tools.agent_bridge import Bridge
 from tools.guide_rag.guide_mcp import local_index
+from tools.bootstrap import digest
 from tools.launcher_log import display_line
 
 root = Path.cwd()
+manifest = json.loads((root / "version.json").read_text(encoding="utf-8"))
+for name, value in manifest["files"].items():
+    assert digest(root / name) == value, f"version.json does not match {name}"
+assert (root / "tools/bootstrap.py").is_file() and "tools/bootstrap.py" not in manifest["files"]
 subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=30)
 assert Path(sys.executable).parent == root / "runtime"
 assert not any((root / "logs/live").rglob("state.json")), "Only run in a fresh extraction"
+# Resume can now attach without a checkpoint. Stop deterministically at the
+# offline device preflight, even on a build machine with a running emulator.
+offline = root / "logs/verify/offline.yaml"
+offline.parent.mkdir(parents=True, exist_ok=True)
+config = yaml.safe_load((root / "config.yaml").read_text(encoding="utf8"))
+config["device"].update(controller="adb", address="")
+offline.write_text(yaml.safe_dump(config), encoding="utf8")
 resume = subprocess.run(
     [
         sys.executable,
@@ -32,7 +45,7 @@ resume = subprocess.run(
         "tools.launcher",
         "--worker",
         "--config",
-        root / "config.yaml",
+        offline,
         "--resume",
     ],
     check=False,
@@ -41,7 +54,7 @@ resume = subprocess.run(
     encoding="utf8",
     timeout=30,
 )
-assert resume.returncode == 2 and "No saved match found" in resume.stderr, resume.stderr
+assert resume.returncode == 1 and "请填写 ADB 地址或序列号" in resume.stderr, resume.stderr
 paths = settings("paths")
 assert callable(scan)
 assert display_line('{"decision":"starting battle"}', dev=False) == "开始战斗"

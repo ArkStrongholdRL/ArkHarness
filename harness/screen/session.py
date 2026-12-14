@@ -39,12 +39,15 @@ SCREEN_RECOGNIZERS = (
 
 
 class _TaskRecognizer(CustomRecognition):
-    def __init__(self):
+    def __init__(self, normalize=None):
         super().__init__()
+        self.normalize = normalize
         self.active = None
 
     def analyze(self, context, argv):
         recognition = self.active
+        if recognition is not None and self.normalize:
+            argv.image = self.normalize(argv.image)
         return recognition.analyze(context, argv) if recognition is not None else None
 
 
@@ -59,7 +62,7 @@ class _TaskAction(CustomAction):
 
 
 class SessionRecognizers:
-    def __init__(self, resource):
+    def __init__(self, resource, normalize=None):
         self.resource = resource
         self.router = None
         self.live = _TaskAction()
@@ -68,7 +71,7 @@ class SessionRecognizers:
             raise RuntimeError("Could not register ArkLive")
         if not resource.register_custom_recognition("ArkLiveFact", self.facts):
             raise RuntimeError("Could not register ArkLiveFact")
-        self._recognizers = {name: _TaskRecognizer() for name in SCREEN_RECOGNIZERS}
+        self._recognizers = {name: _TaskRecognizer(normalize) for name in SCREEN_RECOGNIZERS}
         self._task_lock = Lock()
         for name, recognizer in self._recognizers.items():
             if not resource.register_custom_recognition(name, recognizer):

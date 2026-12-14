@@ -74,7 +74,7 @@ def github_token():
 
 
 def latest_release(token=None):
-    """Return (tag, url) of the newest GitHub release if it is newer than this build, else None."""
+    """Return the newest GitHub release if it is newer than this build, else None."""
     from urllib.request import Request, urlopen
 
     request = Request(
@@ -85,8 +85,7 @@ def latest_release(token=None):
         request.add_header("Authorization", f"Bearer {token}")
     with urlopen(request, timeout=8) as response:
         data = json.load(response)
-    tag = data["tag_name"]
-    return (tag, data["html_url"]) if version_key(tag) > version_key(local_version()) else None
+    return data if version_key(data["tag_name"]) > version_key(local_version()) else None
 
 
 def worker(agent_url=None):
@@ -229,7 +228,7 @@ def load_config():
         if source.name == "config_example.yaml" and "doctor" in previous:
             cfg["doctor"] = previous["doctor"]
         for section, keys in (
-            ("device", ("mumu", "modavd", "adb", "address", "controller")),
+            ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input")),
             (
                 "live",
                 ("policy", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
@@ -936,22 +935,44 @@ def run_gui(*, prewarm=True):
     row.pack(fill="x")
     choices = {}
     target = ttk.Combobox(row, state="readonly", font=font(13), width=1)
+    show_all = False
 
     def refresh():
         previous = choices.get(target.get())
         choices.clear()
-        choices.update(windows())
+        choices.update(windows(show_all))
         target.configure(values=list(choices))
-        target.set(next((name for name, token in choices.items() if token == previous), "请选择游戏窗口"))
+        default = "请选择游戏窗口" if choices else "未找到游戏窗口"
+        if not show_all and len(choices) == 1:
+            default = next(iter(choices))
+        target.set(next((name for name, token in choices.items() if token == previous), default))
         target.event_generate("<<ComboboxSelected>>")
+
+    def toggle_windows():
+        nonlocal show_all
+        show_all = not show_all
+        all_button.configure(text="仅游戏窗口" if show_all else "显示全部窗口")
+        refresh()
 
     reload_button = button(row, "刷新", refresh, quiet=True)
     reload_button.pack(side="right", padx=(px(6), 0))
     target.pack(side="left", fill="x", expand=True, ipady=px(5))
-    controls.extend((reload_button, target))
-    label(pc, "使用 16:9 窗口模式，建议 1280 × 720。").pack(fill="x", pady=(px(12), 0))
-    label(pc, "运行期间请勿最小化或调整窗口大小。").pack(fill="x")
-    label(pc, "后台点击和拖拽兼容性待验证。", JADE).pack(fill="x")
+    all_button = button(pc, "显示全部窗口", toggle_windows, quiet=True)
+    all_button.pack(anchor="e", pady=px(4))
+    controls.extend((reload_button, target, all_button))
+    foreground, background = "前台（推荐）", "后台（实验）"
+    win_input = options(pc, "输入方式", background if device.get("win32_input") == "anchored_touch"
+                        else foreground, (foreground, background))
+    input_hint = label(pc, "", JADE)
+    input_hint.pack(fill="x")
+
+    def update_input_hint(*_):
+        input_hint.configure(text="前台会接管鼠标，运行时请勿移动。" if win_input.get() == foreground
+                             else "后台使用触摸输入，窗口可能短暂置顶。")
+
+    win_input.trace_add("write", update_input_hint)
+    update_input_hint()
+    label(pc, "使用 16:9 窗口模式，请勿最小化或调整大小。").pack(fill="x")
 
     profiles = {}
     active = None
@@ -998,6 +1019,7 @@ def run_gui(*, prewarm=True):
             address=address.get().strip(),
         )
         device["controller"] = {desktop: "win32", mod: "modavd"}.get(transport.get(), "adb")
+        device["win32_input"] = "anchored_touch" if win_input.get() == background else "seize"
         device["modavd"] = modavd.get().strip() or None
         live.update(
             policy=MODELS.get(model.get(), live["policy"]),
@@ -1025,7 +1047,14 @@ def run_gui(*, prewarm=True):
     agent_error = None
     messages = queue.Queue()
 
+    checking = False
+    announced = None
+
     def check_update(manual=False):
+        nonlocal checking
+        if checking:
+            return
+        checking = True
         found = queue.Queue()
         if manual:
             TOKEN_FILE.parent.mkdir(exist_ok=True)
@@ -1034,29 +1063,59 @@ def run_gui(*, prewarm=True):
 
         def fetch():
             try:
-                found.put(latest_release(token))
+                release = latest_release(token)
+                patch = None
+                if release:
+                    from tools.updater import stage
+
+                    patch = stage(release)
+                found.put((release, patch))
             except Exception as exc:
                 found.put(exc)
 
         def poll():
+            nonlocal checking, announced
             try:
                 result = found.get_nowait()
             except queue.Empty:
                 app.after(200, poll)
                 return
+            checking = False
             if isinstance(result, Exception):
                 if manual:
                     log(f"检查更新失败：{result}", "error")
-            elif result:
-                log(f"发现新版本 {result[0]}（当前 {local_version()}），下载页已在浏览器打开。" if manual else
-                    f"发现新版本 {result[0]}（当前 {local_version()}）：{result[1]}", "accent")
+                return
+            release, patch = result
+            if not release:
                 if manual:
-                    webbrowser.open(result[1])
+                    log(f"已是最新版本 {local_version()}。", "accent")
+                return
+            tag = release["tag_name"]
+            if patch:
+                restart_button.pack(side="right")
+                if manual or announced != tag:
+                    log(f"已下载更新 {tag}（当前 {local_version()}），点击「更新并重启」或下次启动时生效。", "accent")
             elif manual:
-                log(f"已是最新版本 {local_version()}。", "accent")
+                log(f"发现新版本 {tag}（当前 {local_version()}），需下载完整包，下载页已在浏览器打开。", "accent")
+                webbrowser.open(release["html_url"])
+            elif announced != tag:
+                log(f"发现新版本 {tag}（当前 {local_version()}）：{release['html_url']}", "accent")
+            announced = tag
 
         threading.Thread(target=fetch, daemon=True).start()
         poll()
+
+    restarting = False
+
+    def restart_for_update():
+        nonlocal restarting
+        if proc:
+            log("请先停止当前任务，再更新并重启。", "error")
+            return
+        restarting = True
+        close()
+
+    restart_button = button(head, "更新并重启", restart_for_update, symbol="refresh", quiet=True)
 
     def warm():
         nonlocal idle
@@ -1348,12 +1407,18 @@ def run_gui(*, prewarm=True):
     else:
         app.attributes("-alpha", 1)
         app.after_idle(warm)
+        app.after(3000, check_update)
         try:
             app.mainloop()
         finally:
             discard_idle()
             if bridge:
                 bridge.close()
+            lock.close()
+    if restarting:
+        from tools.bootstrap import RESTART
+
+        return RESTART
 
 
 if __name__ == "__main__":
@@ -1363,4 +1428,4 @@ if __name__ == "__main__":
         del sys.argv[1]
         worker(os.environ.pop("ARK_HARNESS_AGENT_WORKER", None))
     else:
-        run_gui()
+        sys.exit(run_gui() or 0)

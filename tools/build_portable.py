@@ -129,6 +129,8 @@ def assemble(out, engine, strong):
         "tools/obs_hud.html",
         "tools/launcher.py",
         "tools/launcher_log.py",
+        "tools/bootstrap.py",
+        "tools/updater.py",
         "tools/agent_bridge.py",
         "tools/agent_mcp.py",
         "tools/adb_discovery.py",
@@ -203,6 +205,50 @@ def assemble(out, engine, strong):
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
 
 
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_manifest(out, version):
+    """Record app files and the base fingerprint that decides whether a hot patch fits."""
+    sys.path.insert(0, str(ROOT))
+    from tools.bootstrap import patchable
+
+    app, base = {}, []
+    for path in sorted(out.rglob("*")):
+        name = path.relative_to(out).as_posix()
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if patchable(name):
+            app[name] = sha256(path)
+        elif name == "uv.lock":
+            # Only third-party packages define the runtime; our own version bumps every release.
+            lock = tomllib.loads(path.read_text(encoding="utf-8"))
+            packages = [p for p in lock["package"] if p["name"] != "arkharness"]
+            base.append((name, hashlib.sha256(json.dumps(packages, sort_keys=True).encode()).hexdigest()))
+        elif name.split("/")[0] != "runtime" and name not in {"ArkHarness.exe", "config.yaml", "version.json"}:
+            # The bundled Python and node are identified by version and uv.lock, not by bytes.
+            base.append((name, sha256(path)))
+    node = subprocess.check_output([out / "runtime/node.exe", "-v"], text=True).strip()
+    identity = json.dumps({"python": sys.version.split()[0], "node": node, "files": base}, sort_keys=True)
+    manifest = {"version": version, "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
+    (out / "version.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return manifest
+
+
+def patch(out, manifest):
+    """Release assets for hot updates: the manifest and every app file it lists."""
+    # Names must match tools/updater.assets: ArkHarness-<tag>-update.{json,zip}.
+    stem = f"ArkHarness-v{manifest['version']}-update"
+    archive = DIST / f"{stem}.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
+        for name in manifest["files"]:
+            bundle.write(out / name, name)
+    (DIST / f"{stem}.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    print(archive, archive.stat().st_size, len(manifest["files"]), "files", "base", manifest["base"], flush=True)
+
+
 def check(out):
     env = dict(os.environ)
     env.pop("ARK_HARNESS_CONFIG", None)
@@ -218,13 +264,12 @@ def check(out):
     )
 
 
-def archive(stage, target, seven_zip=None):
+def archive(stage, target, seven_zip=None, *, release=False):
     root = stage.parent
     pending = root / target.name
-    destination = root / ("解压 测试 " + target.suffix[1:])
     members = [
         file.relative_to(root).as_posix() for file in sorted(stage.rglob("*"))
-        if file.is_file() and file.relative_to(stage).parts[0] not in {"logs", "debug", "samples", "config"}
+        if file.is_file() and file.relative_to(stage).parts[0] not in {"logs", "debug", "samples", "config", "update"}
         and "__pycache__" not in file.parts
     ]
     if seven_zip:
@@ -234,14 +279,18 @@ def archive(stage, target, seven_zip=None):
             [seven_zip, "a", "-t7z", "-mx=7", "-md=64m", "-ms=on", "-mmt=4", "-scsUTF-8",
              pending, "@" + manifest.name], cwd=root, check=True,
         )
-        subprocess.run([seven_zip, "x", pending, "-o" + str(destination)], cwd=root, check=True)
     else:
         with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
             for name in members:
                 bundle.write(root / name, name)
-        with zipfile.ZipFile(pending) as bundle:
-            bundle.extractall(destination)
-    check(destination / "ArkHarness")
+    if release:
+        destination = root / ("解压 测试 " + target.suffix[1:])
+        if seven_zip:
+            subprocess.run([seven_zip, "x", pending, "-o" + str(destination)], cwd=root, check=True)
+        else:
+            with zipfile.ZipFile(pending) as bundle:
+                bundle.extractall(destination)
+        check(destination / "ArkHarness")
     pending.replace(target)
     with target.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -257,6 +306,8 @@ def main():
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
     parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
+    parser.add_argument("--release", action="store_true",
+                        help="Recheck each extracted package under a path with spaces and Chinese characters")
     args = parser.parse_args()
     if args.launcher_only:
         build_launcher(ROOT)
@@ -269,10 +320,12 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
         assemble(stage, args.engine, args.strong)
+        manifest = write_manifest(stage, version)
         check(stage)
-        archive(stage, target)
+        patch(stage, manifest)
+        archive(stage, target, release=args.release)
         if args.seven_zip:
-            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve())
+            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release)
 
 
 if __name__ == "__main__":

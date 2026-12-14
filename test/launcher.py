@@ -16,6 +16,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import yaml
 
 from harness.adb import check_endpoint, require_online
@@ -124,6 +125,17 @@ def exercise(window):
         for title in ("检查连接", "开始新局", "继续对局", "检查连接"):
             if len(flags) == 3:
                 buttons["Win32（实验）"].invoke()
+                pc = next(w for w in widgets if isinstance(w, ttk.Combobox) and w is not combo)
+                assert pc.get() == "测试窗口"
+                buttons["显示全部窗口"].invoke()
+                assert "其他窗口" in pc["values"]
+                buttons["显示全部窗口"].invoke()
+                assert "其他窗口" not in pc["values"]
+                buttons["后台（实验）"].invoke()
+                win32.windows.return_value = {"测试窗口": "123:456", "另一个游戏": "234:567"}
+                pc.set("")
+                buttons["刷新"].invoke()
+                assert pc.get() == "请选择游戏窗口"
                 buttons["检查连接"].invoke()
                 assert len(flags) == 3
                 for field in widgets:
@@ -131,7 +143,7 @@ def exercise(window):
                         field.delete(0, "end")
                         field.insert(0, "missing")
                 buttons["刷新"].invoke()
-                next(w for w in widgets if isinstance(w, ttk.Combobox) and w is not combo).current(0)
+                pc.current(0)
             buttons[title].invoke()
             window.update_idletasks()
             banner = next(w for w in widgets if hasattr(w, "art_size"))
@@ -173,6 +185,7 @@ def exercise(window):
         assert "检查连接超时" in console.get("1.0", "end")
         assert all(child.wait(timeout=1) != 0 for child in probes)
         assert launcher.load_config()["device"]["controller"] == "win32"
+        assert launcher.load_config()["device"]["win32_input"] == "anchored_touch"
         assert "123:456" not in launcher.SETTINGS.read_text(encoding="utf8")
         live = launcher.load_config()["live"]
         assert live["backend"] == "local" and not live["use_mumu"]
@@ -354,7 +367,21 @@ def check_adb_preflight():
                 raise AssertionError(expected)
 
 
+def check_win32():
+    assert win32.game_window("UnityWndClass", "明日方舟")
+    assert win32.game_window("UnityWndClass", "ARKNIGHTS")
+    assert not win32.game_window("Chrome_WidgetWin_1", "明日方舟")
+    assert not win32.game_window("UnityWndClass", "Other")
+    assert win32.near_widescreen(1366, 768) and win32.near_widescreen(1280, 724)
+    assert not win32.near_widescreen(1280, 800) and not win32.near_widescreen(0, 0)
+    frame = np.zeros((724, 1280, 3), dtype=np.uint8)
+    normalized = win32.normalize_frame(frame)
+    assert normalized.shape == (720, 1280, 3)
+    assert win32.normalize_frame(normalized) is normalized
+
+
 def main():
+    check_win32()
     check_adb_preflight()
     check_log_display()
     with socket.socket() as endpoint:
@@ -393,7 +420,8 @@ def main():
             patch.object(launcher, "ROOT", root),
             patch.object(launcher, "SETTINGS", root / "config/launcher.yaml"),
             patch.object(launcher, "find_mumu", lambda current: current),
-            patch.object(win32, "windows", return_value={"测试窗口": "123:456"}),
+            patch.object(win32, "windows", return_value={"测试窗口": "123:456"},
+                         side_effect=lambda show_all: {"其他窗口": "111:222"} if show_all else win32.windows.return_value),
             patch.object(tk.Tk, "mainloop", exercise),
         ):
             launcher.run_gui(prewarm=False)
