@@ -91,6 +91,15 @@ def draft_routes(tasker):
                 raise ValueError((entry, multi, terminal, calls))
 
 
+def decision_route(tasker):
+    """A folded decision panel is reopened by its own button before the unknown-screen stop."""
+    import json
+    nodes = json.loads((Path(__file__).resolve().parents[1] / "resource/pipeline/LIVE.json").read_text(encoding="utf-8"))
+    after = nodes["Live.Snapshot"]["next"]
+    if nodes["Live.Decision"]["action"] != "Click" or after.index("Live.Decision") > after.index("Live.Unknown"):
+        raise ValueError("Live.Decision must click and precede Live.Unknown")
+
+
 def transition_route(tasker):
     """The match-start objective banner waits for the next screen instead of stopping."""
     for acting in (True, False):
@@ -219,5 +228,6 @@ if __name__ == "__main__":
     opening(screen.tasker)
     draft_routes(screen.tasker)
     transition_route(screen.tasker)
+    decision_route(screen.tasker)
     equipment(screen.tasker)
     print("Passed 4 opening choices, 4 resume screens, 4 draft routes and 7 equipment cases")

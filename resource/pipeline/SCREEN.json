@@ -16,6 +16,9 @@
   "Screen.ObjectiveBanner": {
     "recognition": "OCR", "roi": [340, 300, 260, 50], "expected": "^全局作战目标$"
   },
+  "Screen.ReturnToDecision": {
+    "recognition": "OCR", "roi": [1190, 362, 95, 34], "expected": "回到决策"
+  },
   "Screen.CommandDetails": {
     "recognition": "And", "all_of": ["Screen.PrepHud", "Command.Panel"]
   },
