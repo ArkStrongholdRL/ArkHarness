@@ -126,6 +126,8 @@ def assemble(out, engine, strong, slim):
         "public/arkharness.ico",
         "package.json",
         "LICENSE",
+        "NOTICE",
+        "licenses/*.txt",
         "tools/obs_hud.py",
         "tools/obs_hud.html",
         "tools/launcher.py",
