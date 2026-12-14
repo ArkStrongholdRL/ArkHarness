@@ -2,6 +2,9 @@
   "Live.Wait": {
     "next":["Live.StopRequested","Live.Changed"],"timeout":600000,"rate_limit":2500
   },
+  "Live.WaitTransition": {
+    "next":["Live.StopRequested","Live.Changed"],"timeout":30000,"rate_limit":1000
+  },
   "Live.StopRequested": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"stopRequested":true},
     "pre_delay":0,"post_delay":0
