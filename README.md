@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="public/arkharness-small.webp" alt="" width="24" height="24" align="absmiddle">
+  <img src="public/arkharness-small.webp" alt="" width="32" height="32" align="absmiddle">
   <strong>ArkHarness · 《明日方舟》「卫戍协议」AI 自动化框架</strong>
   &nbsp;<a href="https://github.com/ModAVD/ModAVD"><img src="public/modavd.svg" alt="推荐使用 ModAVD" height="36" align="absmiddle"></a>
 </p>

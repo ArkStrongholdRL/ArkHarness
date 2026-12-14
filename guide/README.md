@@ -153,11 +153,11 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 ## LLM 接入
 
-在「对局」页选择 MCP，打开顶部「MCP」页签。
+在「对局」页选择 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
 
 1. 点击「复制 Prompt」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
-2. Agent 调用 `next_decision` 后，启动器会显示「Agent 已连接」。此时点击「继续对局」或「开始新局」。「检查连接」只检测游戏设备。
-3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。单次决策限时 180 秒，点击「停止」会解除等待。
+2. Harness 会在第一次需要决策时等待 Agent。Agent 用 `next_decision` 读取当前局面，无需重复开局。也可以先连接 Agent，再由它调用 `start_match`。
+3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。首条决策从 Agent 取到局面后开始计时，单次限时 180 秒。点击「停止」会解除等待。游戏内倒计时仍会继续。
 
 重开启动器后再次复制 Prompt 即可复用注册。移动安装目录后需更新客户端中的服务路径。仅向可信的 Agent 授予工具权限。
 
@@ -187,6 +187,29 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 ## 开发与扩展
 
 依赖在 [pyproject.toml](../pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。
+
+### Doctor 故障诊断
+
+Doctor 默认关闭。在项目根目录的 `config.yaml` 中配置。使用开发启动器且没有该文件时，修改 `config/launcher.yaml`，下一次开局生效。
+
+```yaml
+doctor:
+  enabled: true
+  agent: codex
+  auto_fix: true
+```
+
+| 配置 | 发生故障时 |
+| --- | --- |
+| `agent: local` | 只保存现场，不调用 Codex |
+| `agent: codex` 和 `auto_fix: false` | 用 Codex CLI 只读分析 |
+| `agent: codex` 和 `auto_fix: true` | 允许 Codex 在当前工作区修改代码并运行离线测试 |
+
+启动对局初始化失败、对局 STOP 或未处理异常时，查看启动器日志中的 `logs/doctor/<时间-编号>/`。打开 `incident.json` 查看异常栈、Git 版本和运行选项。对局中还会记录当前记账、手牌、棋盘、最近最多 30 条决策、MaaFramework 日志末尾和已有的停机截图。手动停止、检查连接和启动前的 ADB 离线检查不会触发修复。
+
+调用 Codex 需要 Git 开发仓库和已登录、可从 PATH 启动的 Codex CLI。每次故障会启动独立的后台任务，无需打开聊天。已有任务运行时，新现场只归档。查看 `status.json` 了解进度，结束后阅读 `report.md` 并检查 `git diff`。失败时查看 `doctor.log`。Doctor 不自动提交或恢复对局。
+
+**隐私提示**　日志会过滤常见凭据和连接地址，截图保留原图。Codex 模式会让模型访问现场和项目文件，可能产生用量。只想在本机留档时选 `local`。
 
 ### Windows 便携包
 

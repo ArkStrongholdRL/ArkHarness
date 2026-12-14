@@ -17,7 +17,7 @@ from tools import agent_mcp
 
 def native_server(folder):
     session = Path(folder) / "agent-session.json"
-    bridge = Bridge(session)
+    bridge = Bridge(session, lambda mode: bridge.start() if mode == "resume" else None)
     entry = f"import sys; sys.path.insert(0, {str(agent_mcp.ROOT)!r}); from tools.agent_mcp import main, Path; main(Path({str(session)!r}))"
     proc = subprocess.Popen(
         [sys.executable, "-I", "-B", "-c", entry], cwd=folder,
@@ -45,7 +45,11 @@ def native_server(folder):
             request("tools/list")
             assert not bridge.connected
             assert not tool("next_decision").get("isError") and bridge.connected
-            backend = create_decision_backend(backend="mcp", mcp_handler=decision_client(bridge.start()))
+            assert decision()["status"] == "idle"
+            assert tool("start_match", mode="invalid")["isError"]
+            assert not tool("start_match", mode="resume").get("isError")
+            assert tool("start_match", mode="new")["isError"]
+            backend = create_decision_backend(backend="mcp", mcp_handler=decision_client(bridge.base + bridge.worker_path))
             state = {"match": {"round": 2}, "self": {"shop": {"slots": []}}}
             task = pool.submit(backend.decide, state, "prep", ctx=Ctx())
             first = decision()["decisionId"]
@@ -65,6 +69,9 @@ def native_server(folder):
             bridge = Bridge(session)
             bridge.prompt()
             assert not tool("next_decision").get("isError") and bridge.connected
+            bridge.start()
+            bridge.end("ADB 设备未上线")
+            assert decision() == {"status": "ended", "error": "ADB 设备未上线"}
             proc.stdin.close()
             assert proc.wait(5) == 0
         finally:
@@ -96,8 +103,8 @@ def main():
         assert url not in bridge.prompt()
         assert "tools" in rpc("initialize")["capabilities"]
         names = {item["name"] for item in rpc("tools/list")["tools"]}
-        assert {"next_decision", "guide_context", "move", "choose_action"} <= names
-        assert json.loads(call("next_decision"))["status"] == "waiting"
+        assert {"start_match", "next_decision", "guide_context", "move", "choose_action"} <= names
+        assert json.loads(call("next_decision"))["status"] == "idle"
         worker = bridge.start()
         assert worker not in bridge.prompt()
         backend = create_decision_backend(backend="mcp", mcp_handler=decision_client(worker))

@@ -209,6 +209,8 @@ def load_config():
     cfg = yaml.safe_load(source.read_text(encoding="utf-8-sig"))
     if saved:
         previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
+        if source.name == "config_example.yaml" and "doctor" in previous:
+            cfg["doctor"] = previous["doctor"]
         for section, keys in (
             ("device", ("mumu", "modavd", "adb", "address", "controller")),
             (
@@ -761,10 +763,10 @@ def run_gui(*, prewarm=True):
         log("已复制 Prompt，请发给 Agent。", "accent")
 
     label(service, "让 Agent 接管对局", INK, 17, "bold").pack(fill="x", pady=(px(6), px(10)))
-    for step in ("1   复制 Prompt 发给 Agent。", "2   默认继续对局，开新局请告诉 Agent。"):
+    for step in ("1   点击「继续对局」或「开始新局」。", "2   复制 Prompt 发给 Agent，接管当前对局。"):
         label(service, step, INK, 14).pack(fill="x", pady=px(4))
     button(service, "复制 Prompt", copy_prompt, True).pack(fill="x", pady=px(16))
-    agent_status = label(service, "等待复制连接信息", JADE)
+    agent_status = label(service, "可先启动对局，再连接 Agent", JADE)
     agent_status.pack(fill="x", pady=(0, px(6)))
     desktop = "Win32（实验）"
     mod = "ModAVD Extras"
@@ -1011,6 +1013,7 @@ def run_gui(*, prewarm=True):
     idle = None
     probe_timer = None
     closing = False
+    agent_error = None
     messages = queue.Queue()
 
     def check_update(manual=False):
@@ -1082,7 +1085,7 @@ def run_gui(*, prewarm=True):
     def finish(text, failed=False):
         nonlocal proc, probe_timer
         if bridge and bridge.worker_path:
-            bridge.end()
+            bridge.end((agent_error or "运行失败，请查看启动器日志。") if failed else None)
         if probe_timer is not None:
             app.after_cancel(probe_timer)
             probe_timer = None
@@ -1116,6 +1119,7 @@ def run_gui(*, prewarm=True):
         finish("检查超时" if timeout else "已取消", timeout)
 
     def pump():
+        nonlocal agent_error
         scan_results()
         # The MCP handler runs off-thread. Only Tk may inspect controls or launch a worker.
         try:
@@ -1154,6 +1158,11 @@ def run_gui(*, prewarm=True):
             if isinstance(item, str):
                 if "No saved match found" in item:
                     item = "当前模型没有可继续的存档，请检查模型选择或开始新局。"
+                if bridge and bridge.worker_path and item.startswith((
+                    "STOP:", "harness startup:", "ADB ", "无法启动 ADB", "设备 ", "实例地址", "请填写 ADB",
+                    "当前模型没有可继续的存档", "运行停止",
+                )):
+                    agent_error = item[:500]
                 log(item)
                 continue
             if probe_timer is not None:
@@ -1166,9 +1175,10 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle
+        nonlocal proc, probe_timer, idle, agent_error
         if proc:
             return
+        agent_error = None
         try:
             env = os.environ.copy()
             env.pop(TARGET, None)
@@ -1202,13 +1212,10 @@ def run_gui(*, prewarm=True):
                     show_manual(True)
                     raise ValueError("请指定含 extras/modavd_extras.dll 的 ModAVD 安装目录。")
             use_agent = flag != "--probe" and model.get() == "MCP"
-            if use_agent and (not bridge or not bridge.connected):
-                show(service)
-                raise ValueError("请先将 Prompt 发给 Agent，连接后再开局。")
             device, live = save(flag)
             if flag != "--probe" and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
-            agent_url = bridge.start() if use_agent else None
+            agent_url = agent_bridge().start() if use_agent else None
             if flag != "--probe" and idle is not None:
                 if idle.poll() is None:
                     try:
@@ -1245,6 +1252,9 @@ def run_gui(*, prewarm=True):
         else:
             action = "正在开始新局" if flag == "--new" else "正在继续对局"
             log(f"{action}  ·  {model.get()}  ·  {mode.get()}  ·  {destination}", "accent")
+            if use_agent and not bridge.connected:
+                show(service)
+                log("等待 Agent 接管。请复制 MCP 页的 Prompt 发给 Agent。", "accent")
         threading.Thread(target=stream, args=(proc, messages), daemon=True).start()
 
     def stop():

@@ -79,6 +79,11 @@ def decode(result, legal, own, prep):
 class McpDecisionBackend(DecisionBackend):
     """External / MCP decision backend supporting stdio MCP servers, HTTP JSON-RPC, or a Python callback."""
 
+    log_subdir = "mcp"
+
+    def checkpoint_ref(self):
+        return "mcp"
+
     def __init__(self, handler=None, *, command: str | None = None, url: str | None = None,
                  tool: str = "decide_action", newsim: bool = False):
         self.handler = handler

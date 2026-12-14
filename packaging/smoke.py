@@ -55,8 +55,8 @@ try:
         cwd=root.parent, stdout=subprocess.PIPE, timeout=10, check=True,
     )
     names = {tool["name"] for tool in json.loads(probe.stdout)["result"]["tools"]}
-    assert {"next_decision", "guide_context", "choose_action", "move"} <= names
-    assert bridge.invoke("next_decision", {}) == {"status": "waiting"}
+    assert {"start_match", "next_decision", "guide_context", "choose_action", "move"} <= names
+    assert bridge.invoke("next_decision", {})["status"] == "idle"
 finally:
     bridge.close()
 agent_engine = Sidecar()

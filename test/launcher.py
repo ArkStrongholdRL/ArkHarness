@@ -166,15 +166,32 @@ def exercise(window):
         assert live["backend"] == "local" and not live["use_mumu"]
         assert live["multi"] and live["loop"] and live["policy"] == launcher.MODELS["Strong"]
         buttons["MCP"].invoke()
-        buttons["开始新局"].invoke()
-        assert not any(worker_urls)
+        session = launcher.SETTINGS.with_name("agent-session.json")
+        session.unlink(missing_ok=True)
+        buttons["继续对局"].invoke()
+        if not worker_urls[-1] or flags[-1] != "--resume" or not session.exists():
+            raise ValueError("MCP resume must start the worker before the first agent connects")
         url = json.loads(launcher.SETTINGS.with_name("agent-session.json").read_text("utf8"))
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(url, b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}', timeout=2) as response:
             assert json.load(response)["result"]["tools"]
-        buttons["开始新局"].invoke()
-        assert not any(worker_urls)
         request = b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"next_decision"}}'
+        with patch.object(window, "clipboard_clear"), patch.object(window, "clipboard_append") as copy:
+            buttons["复制 Prompt"].invoke()
+            if not copy.called or json.loads(session.read_text("utf8")) != url:
+                raise ValueError("Copying the prompt must preserve a running session")
+        with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
+            if json.loads(json.load(response)["result"]["content"][0]["text"])["round"] != 1:
+                raise ValueError("Agent did not receive the pending turn")
+        buttons["停止"].invoke()
+        deadline = time.monotonic() + 4
+        while buttons["开始新局"]["state"] == "disabled":
+            if time.monotonic() > deadline:
+                raise TimeoutError("Stopping the MCP worker timed out")
+            window.update()
+            time.sleep(0.02)
+        with patch.object(window, "clipboard_clear"), patch.object(window, "clipboard_append"):
+            buttons["复制 Prompt"].invoke()
         with opener.open(url, request, timeout=2) as response:
             assert "idle" in json.load(response)["result"]["content"][0]["text"]
 

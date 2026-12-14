@@ -14,7 +14,7 @@
 在「对局」页选择 MCP，打开「MCP」页。
 
 1. 点击「复制 Prompt」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
-2. Agent 调用 `next_decision` 后，启动器会显示「Agent 已连接」。此时点击「继续对局」或「开始新局」。「检查连接」只检测游戏设备。
+2. Agent 通过 `start_match` 默认继续对局。要开新局，请在发 Prompt 时明确说「开始新局」，个人模拟会放弃旧局。也可以在 Agent 已连接后手动点击启动器按钮。「检查连接」只检测游戏设备。
 3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。单次决策限时 180 秒，点击「停止」会解除等待。
 
 重开启动器后再次复制 Prompt 即可复用注册。移动安装目录后需更新客户端中的服务路径。仅向可信的 Agent 授予工具权限。

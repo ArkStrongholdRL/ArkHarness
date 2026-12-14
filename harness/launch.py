@@ -20,6 +20,10 @@ def parse_launch(*, live=False):
                            help="open the selected event tab and exit")
         parser.add_argument("--backend", choices=("local", "mcp"),
                             help="override live.backend for this run")
+        parser.add_argument("--commander", metavar="ID_OR_NAME",
+                            help="override live.commander: target commander for new matches, e.g. band_bonus or 复奏")
+        parser.add_argument("--bond", metavar="ID_OR_NAME",
+                            help="override live.bond: keep this bond in the briefing group choice, e.g. ursusShip")
         parser.set_defaults(start="current")
     args = parser.parse_args()
     if args.config is not None:

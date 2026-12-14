@@ -52,15 +52,16 @@ class LiveOpeningMixin:
         s = {"config": cfg, "match": {"round": 0, "disabledBonds": merge_disabled_bonds(b.get("disabledBonds"), addon_off),
                                      "bossId": b.get("bossId"),
                                      "bondChoice": {"groups": groups, "picked": None}}, "self": opening_view(self.gd)}
-        vote = self.primary_poll.take() if self.primary_poll else None
+        vote = self.take_primary_vote()
         highlighted = b.get("previewSelected")
         opening = (self.backend.opening_bond_choice(s, highlighted, self.rules, vote=vote)
                    if vote else self.opening_bond_choice(s, highlighted))
+        opening = self.apply_target_bond(s, opening)
         group = opening["group"]
         s["match"]["bondChoice"] = {"groups": groups, "picked": group}
         s["match"]["disabledBonds"] = opening["disabledBonds"]
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
-        band, passive, bw = self.opening_commander_options(s, game)
+        band, passive, bw = self.apply_target_commander(*self.opening_commander_options(s, game))
         name = (self.gd.band(band) or {}).get("name")
         if not name:
             name = next(iter(passive), None)
@@ -124,7 +125,7 @@ class LiveOpeningMixin:
         self.use_mode(briefing["modeId"])
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
-                               primary_vote=self.primary_poll.take() if self.primary_poll else None,
+                               primary_vote=self.take_primary_vote(),
                                incomplete_bonds=briefing["incompleteBonds"])
         self.track = Track(self.gd, legacy_equip_snapshot=False)
         self.state.pending_opening = {"modeId": self.gd.mode_id}
@@ -140,7 +141,7 @@ class LiveOpeningMixin:
         from ..screen.commander import select
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
-        band, options, _ = self.opening_commander_options(opening, self.state.game)
+        band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
         choice = select(self.tasker, self.slots["commander"], self.gd.band(band)["name"],
                         fallback_names=tuple(options), catalog=self.catalog_dir, multiplayer=True)
         self.state.band_id = next((key for key in self.gd.band_ids()
@@ -199,6 +200,48 @@ class LiveOpeningMixin:
 
     def opening_commander_fallbacks(self, options):
         return tuple(options) if self.mode == "auto" else ()
+
+    # ---------- configured opening targets (live.commander / live.bond) ----------
+    def target_id(self, kind):
+        """Resolve live.commander or live.bond, given as an id or a displayed name, against the catalog."""
+        value = getattr(self.a, "commander" if kind == "band" else "bond", None)
+        if not value:
+            return None
+        table = self.gd.raw.get(kind + "s") or {}
+        if value in table:
+            return value
+        found = [key for key, info in table.items() if (info or {}).get("name") == value]
+        if len(found) != 1:
+            raise Stop(f"Unknown target {'commander' if kind == 'band' else 'bond'} {value!r}")
+        return found[0]
+
+    def take_primary_vote(self):
+        """A configured bond outranks the danmaku poll in the primary-route order (Lifted)."""
+        vote = self.primary_poll.take() if self.primary_poll else None
+        bond = self.target_id("bond")
+        if bond and "primaryVote" in self.backend.capabilities.controls:
+            return {"counts": {bond: 1}, "source": "config"}
+        return vote
+
+    def apply_target_bond(self, state, opening):
+        bond = self.target_id("bond")
+        if not bond:
+            return opening
+        match = state["match"]
+        groups = match["bondChoice"]["groups"]
+        fixed = set(match.get("disabledBonds") or []).difference(*groups)
+        keep = [i for i in (0, 1) if bond not in fixed.union(groups[1 - i])]
+        if not keep:
+            raise Stop(f"Target bond {bond} is disabled in this briefing")
+        group = opening["group"] if opening["group"] in keep else keep[0]
+        return {"group": group, "bond": bond, "disabledBonds": sorted(fixed.union(groups[1 - group]))}
+
+    def apply_target_commander(self, band, options, weights):
+        target = self.target_id("band")
+        if not target:
+            return band, options, weights
+        name = self.gd.band(target)["name"]
+        return target, {name: target, **options}, {**(weights or {}), "source": "config", "forced": target}
 
     # ---------- combat drafts ----------
     def io_bounty_turn(self):

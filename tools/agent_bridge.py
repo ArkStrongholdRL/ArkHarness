@@ -24,7 +24,8 @@ def decision_client(url):
             url, json.dumps(payload, ensure_ascii=False).encode(), {"Content-Type": "application/json"}
         )
         try:
-            with opener.open(request, timeout=190) as response:
+            # The bridge owns the decision deadline and wakes this request on stop.
+            with opener.open(request, timeout=None) as response:
                 result = json.load(response)
         except (OSError, ValueError) as error:
             raise Stop("与启动器的 Agent 连接已断开。") from error
@@ -73,6 +74,7 @@ class Bridge:
     def __init__(self, session_file=None, start_match=None):
         self.start_match = start_match
         self.first_decision = False
+        self.failure = None
         self.session_file = session_file
         self.changed = threading.Condition()
         self.pending = self.answer = self.worker_path = None
@@ -89,14 +91,19 @@ class Bridge:
     def connected(self):
         return bool(self.last_contact and not self.ended and time.monotonic() - self.last_contact < 45)
 
-    def prompt(self):
+    def _write_session(self):
         if self.session_file:
+            self.session_file.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.session_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.base + self.path), encoding="utf8")
             tmp.replace(self.session_file)
+
+    def prompt(self):
+        self._write_session()
         with self.changed:
             if self.ended:
                 self.ended = False
+                self.failure = None
                 self.last_contact = 0
         python = Path(sys.executable)
         if python.name.lower() == "pythonw.exe":
@@ -117,15 +124,19 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
 每次只提交一个动作。choose_action 从 legalActions 选 actionId。未受限的 prep 阶段也可使用 move、equip、destroy、ready，均须附带当前 decisionId。提交成功后用 next_decision(wait=20, after=刚提交的decisionId) 等待下一步。决策失效时重新读取局面，不要重复提交。"""
 
     def start(self):
+        self._write_session()
         with self.changed:
             self.ended = False
+            self.failure = None
             self.first_decision = False
+            self.first_delivered = False
             self.worker_path = "/worker/" + secrets.token_urlsafe(24)
             self.changed.notify_all()
             return self.base + self.worker_path
 
-    def end(self):
+    def end(self, failure=None):
         with self.changed:
+            self.failure = failure
             self.ended = True
             self.worker_path = self.pending = self.answer = None
             self.changed.notify_all()
@@ -149,6 +160,8 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
             self.pending = {**payload, "decisionId": secrets.token_hex(8)}
             self.first_decision = True
             self.changed.notify_all()
+            # Allow time to register MCP and connect after the launcher starts.
+            self.changed.wait_for(lambda: self.first_delivered or self.worker_path != path)
             self.changed.wait_for(lambda: self.answer is not None or self.worker_path != path, 180)
             if self.worker_path != path:
                 return {"error": "Agent 对局已停止。"}
@@ -180,8 +193,12 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
                     max(0, min(20, int(args.get("wait", 0)))),
                 )
                 if available():
+                    self.first_delivered = True
+                    self.changed.notify_all()
                     return self.pending
                 if self.closed or self.ended:
+                    if self.failure:
+                        return {"status": "ended", "error": self.failure}
                     return {"status": "ended"}
                 return {"status": "waiting" if self.first_decision else "starting"}
         if name not in {item["name"] for item in DECISIONS}:

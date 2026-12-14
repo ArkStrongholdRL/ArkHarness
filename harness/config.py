@@ -31,8 +31,10 @@ SCHEMA = {
         mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
         games=int, policy=Path | None, overrides=bool,
         save_battle_layout=bool, recognition_overlay=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
+        commander=str | None, bond=str | None,
     ),
     "recording": dict(enabled=bool),
+    "doctor": dict(enabled=bool, agent=("local", "codex"), auto_fix=bool),
     "hud": dict(
         enabled=bool,
         danmaku_room=int | None,
@@ -51,6 +53,7 @@ def _read_config():
         raise SystemExit(f"{CONFIG}: {error}") from error
     if isinstance(data, dict):
         data.setdefault("recording", {"enabled": True})
+        data.setdefault("doctor", {})
         data.setdefault("hud", {"enabled": False})
     _check_keys(data, SCHEMA, "")
     return data
@@ -86,6 +89,8 @@ def _value(value, expected, key):
 def settings(section):
     schema = SCHEMA[section]
     values = _read_config()[section]
+    if section == "doctor" and isinstance(values, dict):
+        values = {"enabled": False, "agent": "local", "auto_fix": False, **values}
     if section == "device" and isinstance(values, dict):
         values = {"controller": "adb", "modavd": None, **values}
     if section == "paths" and isinstance(values, dict):
@@ -93,7 +98,7 @@ def settings(section):
     if section == "live" and isinstance(values, dict):
         values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
                   "save_battle_layout": False, "recognition_overlay": False, "multi": False, "loop": False,
-                  "restart": False, **values}
+                  "restart": False, "commander": None, "bond": None, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
                   "danmaku_wait_seconds": 8, **values}

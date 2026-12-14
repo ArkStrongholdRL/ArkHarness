@@ -18,11 +18,19 @@ live:
   multi: false
   loop: false
   restart: false
+  # 新局目标指挥官 / 盟约，可填 id 或显示名（如 band_bonus / 复奏，ursusShip / 乌萨斯）；null 由模型或规则决定
+  commander: null
+  bond: null
   policy: models/strong/distill_run02_abyss_best.pt
   overrides: false
   save_battle_layout: false
   recognition_overlay: false  # Windows 上显示本次读屏结果
   use_mumu: true
+
+doctor:
+  enabled: false
+  agent: local  # local 仅归档，codex 在开发仓库内调用本机 Codex CLI
+  auto_fix: false  # 仅 codex 模式可开启，允许修改工作区并运行测试
 
 hud:
   enabled: false
