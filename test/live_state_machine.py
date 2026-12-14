@@ -91,6 +91,26 @@ def draft_routes(tasker):
                 raise ValueError((entry, multi, terminal, calls))
 
 
+def transition_route(tasker):
+    """The match-start objective banner waits for the next screen instead of stopping."""
+    for acting in (True, False):
+        calls = []
+        port = SimpleNamespace(tasker=tasker, io_watch=lambda: calls.append("watch"),
+                               io_stop=lambda reason: calls.append("stop"))
+        terminal = dispatch(port, "Live.Transient", dict(acting=acting, screen="transition"))
+        if terminal != "Live.Yield" or calls != ["watch"]:
+            raise ValueError((acting, terminal, calls))
+    calls = []
+    port = SimpleNamespace(tasker=tasker, io_watch=lambda: calls.append("watch"),
+                           io_stop=lambda reason: calls.append("stop"))
+    try:
+        dispatch(port, "Live.Transient", dict(acting=True, screen="unknown"))
+    except RuntimeError:
+        pass
+    if calls:
+        raise ValueError(calls)
+
+
 def equipment(tasker):
     live = Live.__new__(Live)
     live.tasker = tasker
@@ -198,5 +218,6 @@ if __name__ == "__main__":
     resume_holdings(screen.tasker)
     opening(screen.tasker)
     draft_routes(screen.tasker)
+    transition_route(screen.tasker)
     equipment(screen.tasker)
     print("Passed 4 opening choices, 4 resume screens, 4 draft routes and 7 equipment cases")

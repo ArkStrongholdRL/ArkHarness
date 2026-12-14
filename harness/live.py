@@ -275,7 +275,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.flow import observe_snapshot
         from .screen.state import LIVE_SCREENS
         self._observation = observe_snapshot(self.tasker)
-        return LIVE_SCREENS.get(self._observation["screen"], "unknown")
+        screen = self._observation["screen"]
+        return LIVE_SCREENS.get(screen, "transition" if screen == "transition" else "unknown")
 
     def read(self, *, screen_tasks=None):
         tasker = self.tasker if screen_tasks is None else screen_tasks

@@ -36,7 +36,7 @@ LiveScreen = Literal[
     "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
     "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
     "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
-    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "unknown",
+    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "transition", "unknown",
 ]
 LIVE_SCREENS: dict[str, LiveScreen] = {
     "briefing": "briefing",
@@ -89,6 +89,8 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen is None or screen in {"preparation", "enemyPreview", "bondDetail", "commandDetails", "drag", "directionPicker",
                                    *DRAFT_SCREENS, "battle", "readyWaiting", "settlement"}:
         current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+    if screen is None and current_round is None and frame.hit("Screen.ObjectiveBanner"):
+        screen = "transition"  # The match-start objective banner covers the HUD for a few seconds.
     snapshot = {
         "screen": screen or ("roundHud" if current_round is not None else "unknown"),
         "round": current_round,
