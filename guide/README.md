@@ -141,7 +141,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 使用 Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
 
-适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 和 MCP 目前未声明，自选页直接确认。若中途接入、没有本局盟约信息，也会保留当前选择。
+适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 保留当前选择。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
 ### 空场样张
 
@@ -152,6 +152,10 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/r4/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
 
 ## LLM 接入
+
+单人模式从第 0 回合开始规划。Agent 先选保留的盟约组，再选指挥官和自选编队。用户指定的盟约、指挥官优先。指挥官候选限当前模式支持且有头像模板的被动指挥官，不会自动换成另一名。联合模拟沿用原开局流程。
+
+开局的 `bondGroup`、`commander`、`squad` 阶段都用 `choose_action` 选择当前 `legalActions` 中的编号。只有一个选项时自动跳过。可根据首领、盟约效果和指挥官被动，在 `guide_context` 中按第 1 回合查询开局攻略。
 
 在「对局」页选择 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
 

@@ -97,7 +97,57 @@ def check_recommendations():
     assert rank.cache_info().misses > misses
 
 
+def check_brief():
+    from harness.catalog import NEWSIM_CATALOG, load
+    from tools.guide_rag.guide_mcp import PLAYBOOK
+
+    gd = load(NEWSIM_CATALOG)
+    seen = []
+
+    def choose(payload):
+        seen.append(payload)
+        return {"actionId": payload["legalActions"][0]["id"]}
+
+    backend = create_decision_backend(backend="mcp", mcp_handler=choose)
+    backend.configure(gd)
+    meteorite = dict(kind="chess", id="chess_char_1_17_a")
+    shop = dict(level=2, maxLevel=6, refreshPrice=1, upgradePrice=7,
+                slots=[None, dict(meteorite, price=2), dict(meteorite, price=5), dict(meteorite, price=None)])
+    me = dict(bandId="band_takecare", funds=4, lp=10, shop=shop,
+              hand=[dict(meteorite, uid=1)], board=[dict(meteorite, uid=2)],
+              temp=[dict(uid=3, id="chess_item_1_03_e_a", kind="item")])
+    state = dict(match=dict(round=5), self=me)
+
+    def turn(kind="prep"):
+        backend.decide(state, kind, ctx=Ctx())
+        return seen[-1]["brief"], {a["name"]: a["id"] for a in seen[-1]["legalActions"]}
+
+    brief, actions = turn()
+    assert "陨星" in brief and "持有2/3" in brief and "★" in brief and "清零" in brief
+    assert actions["buy1"] == 5 and "#5 购买 2费 陨星" in brief
+    assert not {"level", "buy2", "buy3", "sell10"} & actions.keys()
+    assert "end" in PLAYBOOK and "ready" in PLAYBOOK and "guide_context" in PLAYBOOK
+    me["bandId"] = "band_cannot"
+    me["funds"] = 0
+    shop.update(level=6, upgradePrice=0, refreshPrice=0)
+    brief, actions = turn()
+    assert "可留存" in brief and "清零" not in brief and "★" not in brief
+    assert "refresh" in actions and "level" not in actions and "buy1" not in actions
+    shop.update(level=5, refreshPrice=1)
+    _, actions = turn()
+    assert "refresh" not in actions and "level" in actions
+    shop["rewardOffer"] = {"slots": [None, meteorite]}
+    brief, actions = turn("reward")
+    assert actions == {"reward1": ACT["REWARD"] + 1} and "领取 陨星" in brief
+    me["hand"][0]["id"] = gd.golden_id_of(meteorite["id"])
+    assert "★" not in turn("reward")[0]
+    state["match"]["sp"] = {"cards": [None, {"name": "补给", "idx": 1}]}
+    brief, actions = turn("card")
+    assert actions == {"card1": ACT["CARD"] + 1} and "选牌 补给" in brief
+
+
 def main():
+    check_brief()
     check_recommendations()
     state = dict(match=dict(round=3), self=dict(hand=[None, dict(uid=8)], shop=dict(
         slots=[None, dict(id="a", price=2)], rewardOffer=dict(slots=[None, dict(id="b")]))))

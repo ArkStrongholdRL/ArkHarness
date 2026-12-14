@@ -32,7 +32,7 @@ from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
 from .runtime.ledger import LiveLedgerMixin
-from .runtime.opening import LiveOpeningMixin, NEWSIM_TRAINING_COMMANDERS
+from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .sidecar import Sidecar, SidecarError
@@ -626,6 +626,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_decide(self):
         self.state.check_prep_time("decide")
         self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
+        if "deployTiles" in self.backend.capabilities.inputs:
+            from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
+            stage = st["match"]["stageId"]
+            board = self.board_calibration(stage)
+            tiles = layout_tiles(self.stages[stage], board.get("deployField", "normal"))
+            calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
+            st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
         name = self.command["name"]

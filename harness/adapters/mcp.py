@@ -5,7 +5,7 @@ import subprocess
 import time
 import urllib.request
 
-from ..core.actions import ACT, HAND, action_name, owned
+from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
 from .contract import (
     INPUTS,
@@ -18,7 +18,7 @@ from .contract import (
 
 
 def choices(st, kind, only):
-    """Addressable screen slots. Strategy, affordability and team preferences belong to the client."""
+    """Preserve stable IDs while excluding unavailable shop actions."""
     own = st["self"]
     shop = own.get("shop") or {}
     if kind == "card":
@@ -31,16 +31,28 @@ def choices(st, kind, only):
             if offer and not offer.get("sold"):
                 yield ACT["REWARD"] + i, dict(name="reward", slot=i)
     elif kind == "prep":
+        funds = own.get("funds")
+
+        def affordable(price):
+            return type(price) is int and price >= 0 and (funds is None or price <= funds)
+
         for i in range(ACT["BUY"]):
+            if i == ACT["REFRESH"] and not affordable(shop.get("refreshPrice")):
+                continue
+            if i == ACT["LEVEL"]:
+                if not affordable(shop.get("upgradePrice")):
+                    continue
+                if shop.get("maxLevel") and (shop.get("level") or 0) >= shop["maxLevel"]:
+                    continue
             command = indexed_command(i, st)
             if i == ACT["FREEZE"]:
                 command["frozen"] = not shop.get("frozen")
             yield i, command
         for i, offer in enumerate(shop.get("slots") or []):
-            if offer and not offer.get("sold"):
+            if offer and offer.get("id") and not offer.get("sold") and affordable(offer.get("price")):
                 yield ACT["BUY"] + i, dict(name="buy", slot=i)
         for i, piece in enumerate(owned(own)):
-            if piece:
+            if piece and piece.get("kind", "chess") == "chess" and not HAND <= i < HAND + TEMP:
                 yield ACT["SELL"] + i, dict(name="sell", uid=piece["uid"])
 
 
@@ -72,6 +84,11 @@ def decode(result, legal, own, prep):
                     return 200, value
                 if (to.get("area") == "board" and all(type(to.get(k)) is int for k in ("row", "col"))
                         and value.get("dir") in ("LEFT", "RIGHT", "UP", "DOWN")):
+                    tiles = own.get("deployTiles")
+                    key = f"{to['row']},{to['col']}"
+                    if tiles is not None and key not in tiles:
+                        raise Stop(f"坐标 ({key}) 不在本次可部署区域。请从 state.self.deployTiles 选择行,列。"
+                                   f"可选坐标：{' | '.join(tiles) or '无'}")
                     return 200, value
     raise Stop(f"MCP returned an unavailable action: {result!r}")
 
@@ -96,9 +113,9 @@ class McpDecisionBackend(DecisionBackend):
 
     @property
     def capabilities(self):
-        return Capabilities("mcp", INPUTS + ("actionContext", "legalActions"), (),
+        return Capabilities("mcp", INPUTS + ("actionContext", "legalActions", "deployTiles"), (),
                             SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy"),
-                            commander="rotation" if self.newsim else "rules", bond_group="rules")
+                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True)
 
     def probe_info(self) -> dict:
         transport = ("callback" if self.handler is not None else
@@ -184,6 +201,21 @@ class McpDecisionBackend(DecisionBackend):
                 self._proc.kill()
         self._proc = None
 
+    def choose_opening(self, phase, state, options):
+        from .guides import opening_recommendations
+        from .mcp_brief import opening_brief
+
+        legal = [dict(id=i, name=f"{phase}{i}", command=cmd) for i, cmd in enumerate(options)]
+        try:
+            guides = opening_recommendations(state, self.gd, options)
+        except (OSError, ValueError, TypeError, LookupError, AttributeError):
+            guides = []
+        payload = dict(brief=opening_brief(state, self.gd, legal), screen=phase, round=0,
+                       state=state, ctx={"guideRecommendations": guides},
+                       legalActions=legal, only=None, selectedUid=None)
+        action, _ = decode(self._request(payload), legal, state["self"], False)
+        return action
+
     def decide(self, st, kind, *, ctx, only=None, selected_uid=None, **kwargs):
         start = time.perf_counter()
         legal = [dict(id=i, name=action_name(i), command=cmd) for i, cmd in choices(st, kind, only)]
@@ -193,6 +225,9 @@ class McpDecisionBackend(DecisionBackend):
                        only=[only.start, only.stop] if only is not None else None)
         if getattr(self, "gd", None) is not None and payload["round"]:
             from .guides import recommendations
+            from .mcp_brief import decision_brief
+
+            payload = {"brief": decision_brief(st, self.gd, legal), **payload}
 
             try:
                 suggestions = recommendations(st, self.gd)
@@ -200,6 +235,15 @@ class McpDecisionBackend(DecisionBackend):
                 suggestions = []
             if suggestions:
                 payload["ctx"]["guideRecommendations"] = suggestions
+        result = self._request(payload)
+        action, command = decode(result, legal, st["self"], kind == "prep" and only is None)
+        label = command["name"] if action >= 200 or command["name"] == "ready" else action_name(action)
+        row = dict(screen=kind, round=payload["round"], decision=kind, action=label, actionId=action,
+                   itemUid=selected_uid, backend="mcp", legal=[item["name"] for item in legal],
+                   state=st, inferMs=round((time.perf_counter() - start) * 1000, 1))
+        return Prediction(action, row, command)
+
+    def _request(self, payload):
         # Give in-process clients exactly the same detached JSON as HTTP and stdio.
         result = self._call_mcp_tool(json.loads(json.dumps(payload)))
         request = result.get("command") if isinstance(result, dict) else None
@@ -209,7 +253,7 @@ class McpDecisionBackend(DecisionBackend):
             # A lookup is read-only. Continue this same decision with the original
             # state and legal actions; only the final command reaches the game.
             try:
-                brief = call(local_index(), "guide_context", {**request, "round": payload["round"]})
+                brief = call(local_index(), "guide_context", {**request, "round": payload["round"] or 1})
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 brief = "本次攻略不可用，请根据当前局面直接选择动作。"
             payload["ctx"]["guideResult"] = brief
@@ -217,9 +261,4 @@ class McpDecisionBackend(DecisionBackend):
             followup = result.get("command") if isinstance(result, dict) else None
             if isinstance(followup, dict) and followup.get("name") == "guide_context":
                 raise Stop("本次决策已返回攻略，请选择一个游戏动作。")
-        action, command = decode(result, legal, st["self"], kind == "prep" and only is None)
-        label = command["name"] if action >= 200 or command["name"] == "ready" else action_name(action)
-        row = dict(screen=kind, round=payload["round"], decision=kind, action=label, actionId=action,
-                   itemUid=selected_uid, backend="mcp", legal=[item["name"] for item in legal],
-                   state=st, inferMs=round((time.perf_counter() - start) * 1000, 1))
-        return Prediction(action, row, command)
+        return result

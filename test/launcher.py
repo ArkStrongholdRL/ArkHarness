@@ -60,8 +60,21 @@ def exercise(window):
         return original([sys.executable, "-c", command], **options)
 
     devices = {"emulator-5554": ["AVD", sys.executable, None]}
+    launch, resume = buttons["开始新局"], buttons["继续对局"]
+    assert int(launch.grid_info()["columnspan"]) == 2 and launch["bg"] == launcher.JADE
+    assert not resume.winfo_manager()
+    game = launcher.ROOT / "logs/live/strong/game00"
+    game.mkdir(parents=True)
+    (game / "state.json").write_text("{}", encoding="utf8")
+    buttons["Strong"].invoke()
+    assert resume.winfo_manager() == "grid" and resume["bg"] == launcher.JADE
+    assert int(launch.grid_info()["columnspan"]) == 1 and launch["bg"] == launcher.RAISED
+    (game / "decisions.jsonl").write_text('{"decision": "match end"}\n', encoding="utf8")
+    buttons["Lifted"].invoke()
+    buttons["Strong"].invoke()
+    assert not resume.winfo_manager() and launch["bg"] == launcher.JADE
     with patch.object(subprocess, "Popen", stub), patch("tools.adb_discovery.scan", return_value=devices):
-        tabs = {w["text"]: w for w in widgets if isinstance(w, tk.Button)}
+        tabs ={w["text"]: w for w in widgets if isinstance(w, tk.Button)}
         assert not tabs["MCP"].winfo_manager()
         buttons["MCP"].invoke()
         assert tabs["MCP"].winfo_manager() == "grid"
@@ -131,7 +144,7 @@ def exercise(window):
                 assert box.instate(["disabled"])
                 assert style.lookup("TCombobox", "fieldbackground", box.state()) == launcher.FIELD
                 assert style.lookup("TCombobox", "foreground", box.state()) == launcher.DISABLED
-            assert not buttons["继续对局"].winfo_manager()
+            assert not buttons["继续对局"].winfo_manager() and not buttons["开始新局"].winfo_manager()
             assert buttons["停止"].winfo_manager() == "grid"
             buttons["停止"].invoke()
             if title == "检查连接":
@@ -143,7 +156,7 @@ def exercise(window):
                 assert time.monotonic() < deadline
                 window.update()
                 time.sleep(0.02)
-            assert buttons["继续对局"].winfo_manager() == "grid"
+            assert buttons["开始新局"].winfo_manager() == "grid"
             assert combo.instate(["readonly", "!disabled"])
             assert style.lookup("TCombobox", "foreground", combo.state()) == launcher.INK
             assert not buttons["停止"].winfo_manager()

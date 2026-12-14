@@ -42,6 +42,23 @@ def version_key(tag):
 TOKEN_FILE = ROOT / "config/github_token"
 
 
+def saved_match(choice, multi):
+    """Whether --resume would find an unfinished match, mirroring Live's checkpoint lookup."""
+    from harness.adapters import MODEL_DIRS
+    from harness.core.checkpoint import latest_session, match_ended
+
+    logs = ROOT / "logs/live"
+    if choice == "MCP":
+        path, _ = latest_session([logs / "mcp", *(logs / name for name in MODEL_DIRS.values())], multi=multi)
+    else:
+        # A launcher model is an explicit policy: Live reads the newest game in its own folder.
+        folder = logs / MODEL_DIRS[Path(MODELS[choice]).name]
+        games = [d for d in folder.glob("game*") if d.name[4:].isdigit() and (d / "state.json").is_file()]
+        path = max(games, key=lambda d: int(d.name[4:]), default=None)
+        path = path and path / "state.json"
+    return path is not None and not match_ended(path.parent)
+
+
 def local_version():
     import tomllib
 
@@ -385,14 +402,20 @@ def run_gui(*, prewarm=True):
             pady=px(3 if quiet else 10),
             takefocus=True,
         )
+        b.base, b.hover, b.symbol_name = base, JADE_HOVER if primary else HOVER, symbol
         if symbol:
             decorate(b, symbol, color)
-        b.bind(
-            "<Enter>",
-            lambda _: b.configure(bg=JADE_HOVER if primary else HOVER) if b["state"] == "normal" else None,
-        )
-        b.bind("<Leave>", lambda _: b.configure(bg=base))
+        b.bind("<Enter>", lambda _: b.configure(bg=b.hover) if b["state"] == "normal" else None)
+        b.bind("<Leave>", lambda _: b.configure(bg=b.base))
         return b
+
+    def emphasize(b, primary):
+        """Restyle a filled footer button as the primary or secondary action."""
+        b.base, b.hover = (JADE, JADE_HOVER) if primary else (RAISED, HOVER)
+        color = BG if primary else INK
+        b.configure(bg=b.base, fg=color, activebackground=JADE_HOVER if primary else PRESSED,
+                    activeforeground=color)
+        decorate(b, b.symbol_name, color)
 
     app.configure(bg=BG)
     app.geometry(f"{px(1010)}x{px(640)}")
@@ -1083,7 +1106,7 @@ def run_gui(*, prewarm=True):
         for widget in controls:
             widget.configure(state="readonly" if widget in (target, found) else "normal")
         stop_button.grid_remove()
-        resume.grid()
+        arrange_actions()
         compact_banner(False)
         status.configure(text=text, fg=DANGER if failed else JADE, bg=DANGER_BG if failed else JADE_BG)
         app.after_idle(warm)
@@ -1206,6 +1229,7 @@ def run_gui(*, prewarm=True):
             return str(exc)
         for widget in controls:
             widget.configure(state="disabled")
+        launch.grid_remove()
         resume.grid_remove()
         stop_button.grid()
         if flag == "--probe":
@@ -1255,15 +1279,33 @@ def run_gui(*, prewarm=True):
     actions.pack(side="bottom", fill="x")
     actions.columnconfigure(0, weight=2, uniform="actions")
     actions.columnconfigure(1, weight=3, uniform="actions")
-    # Resuming is the safe default; a new solo run abandons any match in progress.
     launch = button(actions, "开始新局", lambda: start("--new"), symbol="play")
-    launch.grid(row=0, column=0, sticky="ew", padx=(0, px(9)))
-    resume = button(actions, "继续对局", lambda: start("--resume"), True, symbol="resume")
-    resume.grid(row=0, column=1, sticky="ew")
+    resume = button(actions, "继续对局", lambda: start("--resume"), symbol="resume")
     controls.extend((resume, launch))
     stop_button = button(actions, "停止", stop, symbol="stop")
-    stop_button.grid(row=0, column=1, sticky="ew")
+    stop_button.grid(row=0, column=0, columnspan=2, sticky="ew")
     stop_button.grid_remove()
+
+    def arrange_actions(*_):
+        # With an unfinished match, resuming is the safe default: a new solo run abandons it.
+        if proc:
+            return
+        try:
+            saved = saved_match(model.get(), mode.get() == "联合模拟")
+        except (OSError, ValueError, KeyError):
+            saved = True
+        emphasize(launch, not saved)
+        emphasize(resume, saved)
+        if saved:
+            launch.grid(row=0, column=0, columnspan=1, sticky="ew", padx=(0, px(9)))
+            resume.grid(row=0, column=1, sticky="ew")
+        else:
+            launch.grid(row=0, column=0, columnspan=2, sticky="ew", padx=0)
+            resume.grid_remove()
+
+    for var in (model, mode):
+        var.trace_add("write", arrange_actions)
+    arrange_actions()
     connection = tk.Frame(right, bg=CARD)
     # Reserve the footer before letting the current page use the remaining space.
     actions.pack_configure(before=pages)

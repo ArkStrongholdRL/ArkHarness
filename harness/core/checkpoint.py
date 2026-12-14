@@ -104,6 +104,14 @@ def latest_session(directories, *, multi):
     return None, None
 
 
+def match_ended(game_dir: Path) -> bool:
+    """Live.io_result logs this row; a later state.json save does not reopen the match."""
+    try:
+        return b'"decision": "match end"' in (game_dir / "decisions.jsonl").read_bytes()
+    except OSError:
+        return False
+
+
 def snapshot_holdings(track: Track) -> dict:
     def piece(p):
         return asdict(p) if p else None

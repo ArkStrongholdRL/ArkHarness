@@ -1,21 +1,8 @@
-"""Opening observations and the explicit rule strategy for adapters without a draft head."""
-from ..core.actions import HAND, TEMP
-from ..core.shop_derive import refresh_price, upgrade_price
+"""Rule strategy for adapters without an opening head."""
+from ..core.opening import opening_view
 
 NEWSIM_TRAINING_COMMANDERS = ("band_jesica", "band_takecare", "band_bonus")
 NEWSIM_COMMANDER_SOURCE = "newsim-training-band-rule"
-
-
-def opening_view(gd):
-    """PlayerState before startRound(1), including every unoccupied slot."""
-    economy = gd.raw["config"]["economy"]
-    return {
-        "hand": [None] * HAND, "temp": [None] * TEMP, "board": [], "bonds": [],
-        "funds": 0, "deployCount": 0, "deployCap": economy["deployCap"], "stashCount": 0,
-        "shop": {"level": 1, "maxLevel": gd.mode["maxShopLevel"], "slots": [],
-                 "upgradePrice": upgrade_price(gd, 1, 1, 1), "refreshPrice": refresh_price(gd),
-                 "freeRefreshes": 0, "frozen": False},
-    }
 
 
 def rule_commander(gd, state, game, rules, seed, rng, newsim):

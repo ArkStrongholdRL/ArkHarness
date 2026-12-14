@@ -4,13 +4,13 @@ import re
 import time
 from functools import lru_cache
 
-from ..core.bond_derive import disabled_bonds_from_choice, merge_disabled_bonds
+from ..core.bond_derive import disabled_bonds_from_choice
 from ..core.checkpoint import GameState
 from ..core.execution import device_action
 from ..core.errors import Retry, Stop
 from ..core.modes import MULTI_MODES
 from ..core.track import Track
-from ..adapters.opening import NEWSIM_TRAINING_COMMANDERS, opening_view
+from ..core.opening import commander_options, group_options, opening_view, select_option, solo_view, squad_options
 
 
 @lru_cache(maxsize=2)
@@ -42,26 +42,22 @@ class LiveOpeningMixin:
         b = self._briefing
         if b.get("modeId"):
             self.use_mode(b["modeId"])
-        groups = (b.get("bondChoice") or {}).get("groups") or b.get("groups")
-        if not groups or len(groups) != 2:
-            raise Stop(f"briefing groups not read: {b}")
-        cfg = {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty, "lastRound": self.gd.last_round,
-               "bossRound": self.gd.boss_round, "hiddenRound": self.gd.hidden_round,
-               "hasHiddenBossPool": any(w > 0 for w in (self.gd.mode.get("hiddenBossWeights") or {}).values())}
-        addon_off = b["disabledAddonBonds"]
-        s = {"config": cfg, "match": {"round": 0, "disabledBonds": merge_disabled_bonds(b.get("disabledBonds"), addon_off),
-                                     "bossId": b.get("bossId"),
-                                     "bondChoice": {"groups": groups, "picked": None}}, "self": opening_view(self.gd)}
+        s = solo_view(self.gd, b)
+        groups = s["match"]["bondChoice"]["groups"]
         vote = self.take_primary_vote()
-        highlighted = b.get("previewSelected")
-        opening = (self.backend.opening_bond_choice(s, highlighted, self.rules, vote=vote)
-                   if vote else self.opening_bond_choice(s, highlighted))
-        opening = self.apply_target_bond(s, opening)
-        group = opening["group"]
-        s["match"]["bondChoice"] = {"groups": groups, "picked": group}
-        s["match"]["disabledBonds"] = opening["disabledBonds"]
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
-        band, passive, bw = self.apply_target_commander(*self.opening_commander_options(s, game))
+        if self.backend.capabilities.solo_draft:
+            opening, commander = self.draft_solo(s)
+        else:
+            highlighted = b.get("previewSelected")
+            opening = (self.backend.opening_bond_choice(s, highlighted, self.rules, vote=vote)
+                       if vote else self.opening_bond_choice(s, highlighted))
+            opening = self.apply_target_bond(s, opening)
+            s["match"]["bondChoice"] = {"groups": groups, "picked": opening["group"]}
+            s["match"]["disabledBonds"] = opening["disabledBonds"]
+            commander = self.apply_target_commander(*self.opening_commander_options(s, game))
+        group = opening["group"]
+        band, passive, bw = commander
         name = (self.gd.band(band) or {}).get("name")
         if not name:
             name = next(iter(passive), None)
@@ -70,11 +66,34 @@ class LiveOpeningMixin:
         self.state = GameState(game=game, mode_id=self.gd.mode_id, primary_vote=vote, pending_opening={
             "groups": groups, "group": group, "priorityBond": opening["bond"],
             "band": band, "name": name, "passive": passive, "weights": bw,
-            "addonDisabled": addon_off, "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
+            "addonDisabled": b["disabledAddonBonds"], "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
         })
         self.track = Track(self.gd, legacy_equip_snapshot=False)
         self.save()
         self.facts.update(group=group, preview=b.get("previewSelected"), noMode=False, jointOpening=False)
+
+    def draft_solo(self, state):
+        from ..screen.commander import available_portraits
+
+        match = state["match"]
+        target = self.target_id("bond")
+        band = self.target_id("band")
+        if target:
+            match["priorityBond"] = target
+        if band:
+            state["self"]["bandId"] = band
+        match["disabledBonds"], options = group_options(match, target)
+        group = select_option(self.backend, "bondGroup", state, options)
+        state = {**state, "match": {**match, "disabledBonds": group["disabledBonds"],
+                                    "bondChoice": {**match["bondChoice"], "picked": group["group"]}}}
+        if not band:
+            names = (self.gd.band(key)["name"] for key in self.gd.band_ids())
+            options = commander_options(self.gd, available_portraits(names))
+            band = select_option(self.backend, "commander", state, options)["bandId"]
+        weights = {"source": "config" if state["self"].get("bandId") else self.backend.capabilities.adapter,
+                   "forced": band}
+        # Never substitute a different commander for the model's choice.
+        return {**group, "bond": target}, (band, {}, weights)
 
     def io_resume_briefing(self):
         from ..screen.briefing import choose_bond_group
@@ -100,6 +119,10 @@ class LiveOpeningMixin:
                  else disabled_bonds_from_choice(choice))
         addon = pending.get("addonDisabled", self.state.addon_disabled_bonds)
         off = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
+        if (self.backend.capabilities.solo_draft and not self.facts["jointOpening"]
+                and drawn is not None and pending.get("groups")):
+            self.draft_squad(pending, off)
+            return
         picks = self.backend.capabilities.squad_picks
         catalog = squad_catalog(self.catalog_dir) if picks else {}
         self.facts.update(squadAvailable1=False, squadAvailable2=False)
@@ -110,6 +133,30 @@ class LiveOpeningMixin:
                 drawn is not None and op is not None and not self.rules.plan.excluded(op, off))
             override[f"Entry.SquadName{i}"] = {"expected": [f"^{re.escape(name)}$"]}
         self.io_phase_entry("Entry.LiveSquad", override)
+
+    def draft_squad(self, pending, off):
+        from ..screen.squad import read_candidates, submit_squad
+
+        catalog = squad_catalog(self.catalog_dir)
+        eligible = {name: op for name, op in catalog.items() if not self.rules.plan.excluded(op, off)}
+        page = read_candidates(self.tasker, eligible)
+        if page is None:
+            self.facts["phaseNode"] = "Screen.PrepHud"
+            return
+        candidates = [dict(name=name, profession=eligible[name].get("profession"),
+                           bonds=[b for b in eligible[name].get("bonds") or [] if b not in off])
+                      for name in page["positions"]]
+        state = solo_view(self.gd, dict(groups=pending["groups"], bossId=pending.get("bossId"),
+                                        disabledAddonBonds=sorted(off)))
+        state["match"]["bondChoice"]["picked"] = pending["group"]
+        state["match"]["priorityBond"] = pending.get("priorityBond")
+        state["self"].update(bandId=self.state.band_id or pending["band"], squadCandidates=candidates)
+        options = squad_options(page["positions"])
+        selected = select_option(self.backend, "squad", state, options)
+        submit_squad(self.tasker, page, selected["picks"])
+        pending["squadPicks"] = selected["picks"]
+        self.facts["phaseNode"] = "Entry.DraftConfirm"
+        self.save()
 
     def io_solo_roster(self):
         opening = self.state.pending_opening
@@ -183,6 +230,7 @@ class LiveOpeningMixin:
         self.log({"screen": "briefing", "decision": "match start",
                   "action": {"mode": self.gd.mode_id, "band": self.state.band_id,
                              "requestedBand": opening.get("band"), "weights": opening.get("weights"),
+                             "squadPicks": opening.get("squadPicks"),
                              "group": opening.get("group"), "priorityBond": opening.get("priorityBond"),
                              "primaryVote": self.state.primary_vote,
                              "disabledAddon": self.state.addon_disabled_bonds,
@@ -227,14 +275,9 @@ class LiveOpeningMixin:
         bond = self.target_id("bond")
         if not bond:
             return opening
-        match = state["match"]
-        groups = match["bondChoice"]["groups"]
-        fixed = set(match.get("disabledBonds") or []).difference(*groups)
-        keep = [i for i in (0, 1) if bond not in fixed.union(groups[1 - i])]
-        if not keep:
-            raise Stop(f"Target bond {bond} is disabled in this briefing")
-        group = opening["group"] if opening["group"] in keep else keep[0]
-        return {"group": group, "bond": bond, "disabledBonds": sorted(fixed.union(groups[1 - group]))}
+        _, options = group_options(state["match"], bond)
+        selected = next((opt for opt in options if opt["group"] == opening["group"]), options[0])
+        return {"group": selected["group"], "bond": bond, "disabledBonds": selected["disabledBonds"]}
 
     def apply_target_commander(self, band, options, weights):
         target = self.target_id("band")

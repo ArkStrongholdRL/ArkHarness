@@ -19,6 +19,7 @@ SCREEN_RECOGNIZERS = (
     "ArkBriefing",
     "ArkCommand",
     "ArkCommander",
+    "ArkSquad",
     "ArkDeploy",
     "ArkEquip",
     "ArkEquipChoice",

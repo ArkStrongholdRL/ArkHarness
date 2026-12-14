@@ -123,12 +123,18 @@ def main():
         worker = bridge.start()
         assert worker not in bridge.prompt()
         backend = create_decision_backend(backend="mcp", mcp_handler=decision_client(worker))
-        state = {"match": {"round": 2}, "self": {"shop": {"slots": []}}}
+        state = {"match": {"round": 2}, "self": {"shop": {"slots": []}, "hand": [{"uid": 8}],
+                                                 "deployTiles": {"10,6": "melee"}}}
         task = pool.submit(backend.decide, state, "prep", ctx=Ctx())
         pending = json.loads(call("next_decision", wait=2))
         assert pending["round"] == 2
         assert "乌萨斯" in call("guide_context", bonds=["乌萨斯"], round=2)
         args = {"decisionId": pending["decisionId"], "actionId": 0}
+        move = dict(decisionId=pending["decisionId"], uid=8, dir="RIGHT", to=dict(area="board", row=10, col=8))
+        rejected = rpc("tools/call", name="move", arguments=move)
+        if (not rejected.get("isError") or "10,6" not in rejected["content"][0]["text"]
+                or json.loads(call("next_decision"))["decisionId"] != pending["decisionId"] or task.done()):
+            raise ValueError(rejected)
         assert rpc("tools/call", name="choose_action", arguments={**args, "actionId": 1234})["isError"]
         assert json.loads(call("choose_action", **args))["accepted"]
         assert task.result(2).command == {"name": "end"}

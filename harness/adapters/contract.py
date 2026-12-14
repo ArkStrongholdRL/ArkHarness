@@ -19,12 +19,15 @@ class Capabilities:
     self_plan: bool = True
     regulation: tuple[int, int] = (10, 20)
     squad_picks: tuple[str, ...] = ()
+    solo_draft: bool = False
 
     def describe(self):
+        opening = dict(commander=self.commander, bondGroup=self.bond_group, squadPicks=list(self.squad_picks))
+        if self.solo_draft:
+            opening["soloDraft"] = True
         return dict(adapter=self.adapter, inputs=list(self.inputs), outputs=list(self.outputs),
                     commands=list(self.commands), controls=list(self.controls),
-                    opening=dict(commander=self.commander, bondGroup=self.bond_group,
-                                 squadPicks=list(self.squad_picks)),
+                    opening=opening,
                     rewardSlots=self.reward_slots, supply=self.supply, selfPlan=self.self_plan,
                     regulation=list(self.regulation))
 
@@ -99,6 +102,10 @@ class DecisionBackend:
 
     def opening_bond_choice(self, state, highlighted, rules):
         return rules.opening_bond_choice(state, highlighted)
+
+    def choose_opening(self, phase, state, options):
+        """Return one zero-based index for a solo draft advertised by solo_draft."""
+        raise NotImplementedError(phase)
 
     def commander_options(self, state, game, rules, seed, rng):
         from .opening import rule_commander
