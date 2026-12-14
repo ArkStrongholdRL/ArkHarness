@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 
@@ -14,7 +15,7 @@ HEADER = {
     "interface_version": 2,
     "name": "ArkHarness",
     "label": "ArkHarness 卫戍协议读屏",
-    "version": "v0.1.0",
+    "version": "v" + tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"],
     "description": ("ArkHarness 的 MaaFramework 资源包，仅供调试（MaaDebugger 等）查看节点识别结果。"
                     "harness 本身在 Python 里加载 resource/ 并注册自定义识别，不经过本文件。"
                     "基准分辨率 1280×720（原始尺寸截图）。"),

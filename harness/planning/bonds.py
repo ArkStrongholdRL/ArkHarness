@@ -16,7 +16,7 @@ class BondPool:
         self.visible = [i for i in sorted(raw) if raw[i].get("visible") and not raw[i].get("isGolden")
                         and not raw[i].get("isDiy") and not raw[i].get("isHidden") and isinstance(raw[i].get("tier"), int)]
 
-    def _excluded(self, rec, off: set) -> bool:
+    def excluded(self, rec, off: set) -> bool:
         bonds = rec.get("bonds") if isinstance(rec.get("bonds"), list) else []
         if not self.gd.regulation_bond_draw:
             return bool(bonds) and all(b in off for b in bonds)
@@ -29,7 +29,7 @@ class BondPool:
         if bond_id in gd.mode_inactive_bonds:
             return False
         off = set(disabled) | gd.mode_inactive_bonds
-        in_pool = any(bond_id in (gd.chess(i).get("bonds") or []) and not self._excluded(gd.chess(i), off) for i in self.visible)
+        in_pool = any(bond_id in (gd.chess(i).get("bonds") or []) and not self.excluded(gd.chess(i), off) for i in self.visible)
         if not in_pool:
             return False
         return not (gd.regulation_bond_draw and (gd.bond(bond_id) or {}).get("isCore") and bond_id in disabled)

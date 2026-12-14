@@ -6,7 +6,8 @@ if __name__ == "__main__":
 
 from .core.actions import ACT, SHOP, TEMP, action_name
 from .core.execution import device_action
-from .live import NEWSIM_TRAINING_COMMANDERS, Live, main
+from .adapters.opening import NEWSIM_TRAINING_COMMANDERS
+from .live import Live, main
 
 
 # Minimum remaining rounds are exclusive and measured to the Final Assault.

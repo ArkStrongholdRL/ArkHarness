@@ -130,6 +130,7 @@ def assemble(out, engine, strong):
         "tools/launcher.py",
         "tools/launcher_log.py",
         "tools/agent_bridge.py",
+        "tools/agent_mcp.py",
         "tools/adb_discovery.py",
         "tools/guide_rag/guide_mcp.py",
         "tools/guide_rag/guide_rag.py",

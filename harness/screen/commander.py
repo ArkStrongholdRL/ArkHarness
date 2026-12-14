@@ -227,6 +227,10 @@ def portrait_template(name: str) -> str:
     return f"commander/{sha256(name.encode()).hexdigest()}.png"
 
 
+def available_portraits(names):
+    return {name for name in names if (OCR_RESOURCE / "image" / portrait_template(name)).is_file()}
+
+
 def load_masked_templates(tasker: Tasker, image_dir: Path, names: tuple[str, ...]) -> dict[str, str]:
     cache = image_dir / "commander-masked"
     templates = {}

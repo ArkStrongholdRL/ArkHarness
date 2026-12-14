@@ -60,7 +60,10 @@ class HandSaleRecognition(CustomRecognition):
                 target = (x + width // 2, y + height // 2, 1, 1)
             quote = self.quote(frame, button) if button is not None else None
             if kind == "sell":
-                if quote is None or self.expected_price not in (None, quote):
+                if quote is None:
+                    self.reason = f"无法读出{self.name}的出售价格，未点击出售"
+                    return None
+                if self.expected_price is not None and self.expected_price != quote:
                     self.reason = f"Expected sale price {self.expected_price}, read {quote}"
                     return None
                 return self.AnalyzeResult(target, {"price": quote})
@@ -91,13 +94,26 @@ class HandSaleRecognition(CustomRecognition):
     @staticmethod
     def quote(frame: Frame, button: tuple) -> int | None:
         x, y = button[:2]
-        return integer(frame.text("Board.SellButtonPrice", roi=[x + 55, y - 58, 58, 34]), r"[+＋]([0-9]+)")
+        left, top, width, height = x + 55, y - 58, 58, 34
+        # HandSale.Button filters to 出售, but its cached OCR often also has
+        # the full quote. The smaller price crop can lose the thin digit in +1.
+        prices = set()
+        for row in frame.node("HandSale.Button").all_results:
+            bx, by, bw, bh = row.box
+            if (row.score >= 0.90 and left <= bx + bw // 2 < left + width
+                    and top <= by + bh // 2 < top + height):
+                price = integer(row.text, r"[+＋]([0-9]+)")
+                if price is not None:
+                    prices.add(price)
+        if prices:
+            return next(iter(prices)) if len(prices) == 1 else None
+        return integer(frame.text("Board.SellButtonPrice", roi=[left, top, width, height]), r"[+＋]([0-9]+)")
 
 
 def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
               inspect: bool = False, expected_price: int | None = None,
               expected_round: int | None = None, by_balance: bool = False) -> dict:
-    """Sell a verified operator and check the transaction in the same round."""
+    """Sell a named operator and derive the receipt from the pre-click quote."""
     centers = slots["hand"]["centersByView"]["normal"]
     name = clean(name)
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(centers):
@@ -105,8 +121,7 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if (expected_price is not None or not (inspect or by_balance)) and (
             type(expected_price) is not int or expected_price < 0):
         raise ValueError("A sale requires a nonnegative expected price")
-    required_price = None if by_balance else expected_price
-    recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, required_price,
+    recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, expected_price,
                                       expected_round=expected_round)
     with task_recognition(tasker, "ArkHandSale", recognition):
         override = {"HandSale.Open": {"next": ["HandSale.Dismiss"]}} if inspect else None

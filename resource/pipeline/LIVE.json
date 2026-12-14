@@ -1,6 +1,10 @@
 {
   "Live.Wait": {
-    "next":["Live.Changed"],"timeout":600000,"rate_limit":2500
+    "next":["Live.StopRequested","Live.Changed"],"timeout":600000,"rate_limit":2500
+  },
+  "Live.StopRequested": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"stopRequested":true},
+    "pre_delay":0,"post_delay":0
   },
   "Live.Changed": {
     "recognition":"Custom","custom_recognition":"ArkNavigation","custom_recognition_param":"next"
@@ -28,7 +32,7 @@
   },
   "Live.Snapshot": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
-    "pre_delay":0,"post_delay":0,"next":["Live.MultiLaunch","Live.MultiNavigate","Live.New","Live.InvalidStart","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Live.Unknown","Live.Resume","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.MultiLaunch","Live.MultiNavigate","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
   },
   "Live.MultiLaunch": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"start":"new","screen":"unknown"},
@@ -70,6 +74,29 @@
   },
   "Live.Resume": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","acting":true,"screen":["title","gameHome","entrance"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.ResumeEntrance"],
+    "pre_delay":0,"post_delay":0,"next":["Live.ResumeNewMulti","Live.ResumeNew","Live.MissingCheckpoint","Live.ResumeSaved"],"timeout":300
+  },
+  "Live.ResumeRoom": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","acting":true,"multi":true,"screen":"privateRoom"},
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
+  },
+  "Live.ResumeNewMulti": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"phaseNode":"Entry.NoSavedMatch"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["multi_launch","Entry.NavigateMultiEntrance"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
+  },
+  "Live.ResumeNew": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":["Entry.NoSavedMatch","Entry.ResumeMulti"]},
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
+  },
+  "Live.MissingCheckpoint": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","hasCheckpoint":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","No saved match found for this model and no new match entrance confirmed"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.ResumeSaved": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Entry.SavedMatch"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["recover"],
     "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },

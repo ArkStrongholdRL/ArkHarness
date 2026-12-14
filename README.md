@@ -1,4 +1,4 @@
-<a href="guide/README.md"><img src="public/hero.png" alt="ArkHarness · 明日方舟卫戍协议" width="100%"></a>
+<a href="guide/README.md"><img src="public/hero.webp" alt="ArkHarness · 明日方舟卫戍协议" width="100%"></a>
 
 <p align="center">
   <a href="guide/README.md#下载说明"><img src="public/install.svg" alt="下载说明" height="42"></a>
@@ -8,14 +8,14 @@
 </p>
 
 <p align="center">
-  <img src="public/arkharness-small.png" alt="" width="24" height="24" align="absmiddle">
+  <img src="public/arkharness-small.webp" alt="" width="32" height="32" align="absmiddle">
   <strong>ArkHarness · 《明日方舟》「卫戍协议」AI 自动化框架</strong>
   &nbsp;<a href="https://github.com/ModAVD/ModAVD"><img src="public/modavd.svg" alt="推荐使用 ModAVD" height="36" align="absmiddle"></a>
 </p>
 
 - **多人联合模拟** 单人、联合模拟都支持！
-- **自动决策**　内置强化学习模型，根据商店、手牌和棋盘决定买谁、何时刷新或升级。亦可使用MCP协议供大模型接入！
-- **插件化架构**　自己训练了模型？只需写好适配器即可直接接入，无需重复造轮子！
+- **自动决策**　内置强化学习模型，根据商店、手牌和棋盘自动决定。亦可使用MCP协议供大模型接入！
+- **插件化架构**　自己训练了模型？只需写好适配器即可直接接入，无需重复造轮子！也可以接入直播插件、实时胜率插件等~
 
 <img src="public/start.svg" alt="01 快速启动" width="100%">
 
@@ -32,7 +32,7 @@
 1. **房主** 建房后点击「开始新局」，等待全体准备就绪。
 2. **队员** 进房后点击「开始新局」，等待房主开局。
 
-![联合模拟准备阶段](public/multiplayer.png)
+![联合模拟准备阶段](public/multiplayer.webp)
 
 <img src="public/adapters.svg" alt="03 扩展开发" width="100%">
 

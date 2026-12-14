@@ -6,7 +6,18 @@ from ..config import settings
 LOG = logging.getLogger(__name__)
 
 
-def attach(events, log_dir, newsim, primary_routes=()):
+def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=False):
+    doctor = settings("doctor")
+    if doctor.enabled:
+        from .doctor import Doctor
+        events.subscribe(Doctor(log_dir, doctor), "incident", shutdown_timeout=8)
+    if recognition_overlay:
+        try:
+            from .recognition_overlay import RecognitionOverlay
+            overlay = RecognitionOverlay(settings("device").controller)
+            events.subscribe(overlay, "recognition", "phase", "match_result", "receipt")
+        except Exception:
+            LOG.exception("Recognition overlay unavailable")
     if settings("recording").enabled:
         try:
             from ..screen.recording import start_clip

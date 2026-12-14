@@ -32,6 +32,15 @@ def windows():
     return result
 
 
+def selected_window():
+    """Return the window and process selected by the launcher for this run."""
+    token = os.environ.get(TARGET, "")
+    handle, _, pid = token.partition(":")
+    if not handle.isdecimal() or not pid.isdecimal() or not int(handle) or not int(pid):
+        raise ValueError("请在启动器中选择游戏窗口。")
+    return int(handle), int(pid)
+
+
 def connect_window():
     from maa.controller import Win32Controller
     from maa.define import MaaWin32InputMethodEnum, MaaWin32ScreencapMethodEnum
@@ -39,12 +48,9 @@ def connect_window():
     from .capture import capture
 
     user.SetProcessDPIAware()
-    token = os.environ.get(TARGET, "")
-    handle, _, pid = token.partition(":")
-    if not handle.isdecimal() or not pid.isdecimal() or not int(handle) or not int(pid):
-        raise ValueError("请在启动器中选择游戏窗口。")
-    hwnd = wintypes.HWND(int(handle))
-    if window_pid(hwnd) != int(pid) or not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd):
+    handle, pid = selected_window()
+    hwnd = wintypes.HWND(handle)
+    if window_pid(hwnd) != pid or not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd):
         raise RuntimeError("窗口已关闭、变更或最小化，请恢复窗口后重新选择。")
     rect = wintypes.RECT()
     if (

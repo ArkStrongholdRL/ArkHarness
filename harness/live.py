@@ -20,7 +20,9 @@ from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_fr
                                fill_unread_bonds, merge_disabled_bonds)
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import refresh_price, upgrade_price
-from .core.checkpoint import GameState, load_checkpoint, restore_track, save_checkpoint
+from .core.checkpoint import GameState, latest_session, load_checkpoint, restore_track, save_checkpoint
+from .adapters import MODEL_DIRS
+from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, device_action, recover_action
@@ -30,7 +32,7 @@ from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
 from .runtime.ledger import LiveLedgerMixin
-from .runtime.opening import LiveOpeningMixin, NEWSIM_TRAINING_COMMANDERS
+from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .sidecar import Sidecar, SidecarError
@@ -70,16 +72,24 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         explicit = checkpoint_backend(requested) if requested else None
         self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
         self.resume_doc = None
-        if backend_name == "local" and requested is None and a.start == "resume":
-            latest = max((*LOGS.glob("game*/state.json"), *LOGS.glob("*/game*/state.json")),
-                         key=lambda p: p.stat().st_mtime_ns, default=None)
+        if backend_name == "mcp":
+            self.log_dir = LOGS / McpDecisionBackend.log_subdir
+            if a.start == "resume":
+                sources = [self.log_dir, *(LOGS / name for name in MODEL_DIRS.values())]
+                source, self.resume_doc = latest_session(sources, multi=a.multi)
+                if source and source.parent.parent != self.log_dir:
+                    state = self.resume_doc["state"]
+                    state["game"] = max(state["game"], max((i for i, _ in self.game_checkpoints()), default=-1) + 1)
+                    print(f"MCP 接管 {source.parent.parent.name}/{source.parent.name}，原存档保留。", flush=True)
+        elif backend_name == "local" and requested is None and a.start == "resume":
+            latest, self.resume_doc = latest_session((LOGS / name for name in MODEL_DIRS.values()), multi=a.multi)
             if latest:
                 self.log_dir = latest.parent.parent
-                self.resume_doc = load_checkpoint(latest)
         elif a.start == "resume":
             self.resume_doc = self.read_checkpoint()
-        if a.start == "resume" and self.resume_doc is None:
-            raise Stop(f"No saved match found in {self.log_dir}")
+        if backend_name == "local" and explicit is None and self.resume_doc is None:
+            explicit = checkpoint_backend(default_policy(paths, multi=a.multi))
+            self.log_dir = LOGS / explicit.log_subdir
         if a.start == "resume":
             require_online(settings("device"))
         saved_policy = None
@@ -97,7 +107,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 mcp_command=getattr(a, "mcp_command", None),
                 mcp_url=getattr(a, "mcp_url", None),
                 mcp_tool=getattr(a, "mcp_tool", "decide_action"),
-                newsim=bool(getattr(a, "newsim", False)),
+                newsim=True,
             )
         self.newsim_engine = paths.newsim_engine if self.newsim else None
         if self.newsim and self.newsim_engine is None:
@@ -186,6 +196,22 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def publish(self, kind, command_id=None, **data):
         self.events.emit(kind, self.state.game, self.state.round, command_id, **data)
+
+    def report_incident(self, error, screenshot=None):
+        stop = getattr(self, "stop_event", None)
+        if not self.events.wants("incident") or (stop and stop.is_set()):
+            return
+        import traceback
+        from dataclasses import asdict
+        from .core.checkpoint import snapshot_holdings
+
+        try:
+            snapshot = dict(state=asdict(self.state), track=snapshot_holdings(self.track))
+        except Exception:
+            snapshot = {}
+        self.publish("incident", error=str(error), traceback="".join(traceback.format_exception(error)),
+                     screen=getattr(self, "facts", {}).get("screen"), screenshot=screenshot,
+                     start=self.a.start, **snapshot)
 
     def log(self, row: dict):
         row = {"t": time.time(), "mode": self.mode, **row}
@@ -600,6 +626,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_decide(self):
         self.state.check_prep_time("decide")
         self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
+        if "deployTiles" in self.backend.capabilities.inputs:
+            from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
+            stage = st["match"]["stageId"]
+            board = self.board_calibration(stage)
+            tiles = layout_tiles(self.stages[stage], board.get("deployField", "normal"))
+            calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
+            st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
         name = self.command["name"]
@@ -730,14 +763,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._match_start_owed = True
         self.facts["start"] = "current"
 
-    def io_squad(self):
-        import re
-        picks = self.backend.capabilities.squad_picks
-        self.io_phase_entry("Entry.LiveSquad", {
-            f"Entry.SquadPick{i}": {"enabled": True, "expected": [f"^{re.escape(name)}$"]}
-            for i, name in enumerate(picks, 1)
-        })
-
     def io_phase_entry(self, entry, override=None):
         from .screen.session import run
         result = run(self.tasker, entry, override)
@@ -770,6 +795,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
         receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
+        if receipt is None:
+            self.save()
+            return
         self.publish("phase", phase=receipt["after"]["screen"], battleEnded=True)
 
     def io_result(self):
@@ -793,12 +821,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
+        self.stop_event = stop_event
         if self.resume_doc is not None:
             self.resume(self.resume_doc)
             if self.primary_poll and not self.state.pending_opening:
                 self.primary_poll.start()
         self._games, self._completed = games, 0
-        self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi,
+        self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
+                          loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm", acting=self.acting(),
                           limit=False, previous=None, collected=False, fullScan=False)
         try:
@@ -830,9 +860,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     raise Stop(f"Unexpected live terminal {terminal}")
         except (RuntimeError, ValueError) as error:
             screenshot = self.screenshot("stop")
-            self.save()
+            # A failed entrance probe has no match state to checkpoint.
+            if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+                self.save()
             self.log({"screen": self.facts["screen"], "decision": "stop", "error": str(error),
                       "screenshot": screenshot})
+            self.report_incident(error, screenshot)
             print(f"STOP: {error}", flush=True)
             return 2
 
@@ -860,6 +893,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
         a.mcp_handler = launch.mcp_handler
     if launch.backend is not None:
         a.backend = launch.backend
+    for key in ("commander", "bond"):
+        if getattr(launch, key, None):
+            setattr(a, key, getattr(launch, key))
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
     if launch.start == "probe":
         a.mode, a.loop, a.start = "observe", False, "current"
@@ -890,10 +926,15 @@ def main(live_type=None, *, launch=None, stop_event=None):
         live_type = LiveOverrides
     try:
         live = live_type(a)
-    except Stop as error:
-        print(f"STOP: {error}", file=sys.stderr)
-        raise SystemExit(2) from error
-    except (OSError, RuntimeError, ValueError) as error:
+    except Exception as error:
+        if launch.start != "probe" and settings("doctor").enabled and not (stop_event and stop_event.is_set()):
+            from .plugins.doctor import startup_incident
+            startup_incident(LOGS, error, a.start)
+        if isinstance(error, Stop):
+            print(f"STOP: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
+        if not isinstance(error, (OSError, RuntimeError, ValueError)):
+            raise
         print(f"harness startup: {error}", file=sys.stderr)
         raise SystemExit(3) from error
     try:
@@ -902,12 +943,19 @@ def main(live_type=None, *, launch=None, stop_event=None):
             return
         from .plugins import attach
         routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
-        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes)
+        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
+                                                       recognition_overlay=a.recognition_overlay)
+        if live.events.wants("recognition"):
+            live.reader.report_recognition = live.publish
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:
         raise SystemExit(130) from None
-    except Stop as error:
+    except Exception as error:
+        if live.events.wants("incident") and not (stop_event and stop_event.is_set()):
+            live.report_incident(error, live.screenshot("stop"))
+        if not isinstance(error, Stop):
+            raise
         print(f"STOP: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     finally:

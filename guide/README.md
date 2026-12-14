@@ -53,6 +53,7 @@ $run = '.\.venv\Scripts\python.exe'
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，仅在 m03、m12 采集部署截图 |
+| `live.recognition_overlay` | 在 Windows 游戏窗口上叠加本次读屏的识别结果，默认关闭 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
 仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。
@@ -76,7 +77,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 & ./.venv/Scripts/python.exe -B -m harness.live --entrance-only
 ```
 
-首次登录、更新或遇到公告遮挡时，请先手动处理。只想检查连接可用 `--probe`，它会打印当前界面、模型和设备信息，不会点击游戏或更改配置。
+登录时会自动关闭「今日配给」、月签到和公告页。首次登录和游戏更新仍需手动处理。只想检查连接可用 `--probe`，它会打印当前界面、模型和设备信息，不会点击游戏或更改配置。
 
 ```powershell
 & ./.venv/Scripts/python.exe -B -m harness.live --probe
@@ -88,13 +89,14 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 # 开新局，个人模拟可直接从模拟器桌面启动
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
-# 按最新存档继续未完成的对局
+# 继续对局，入口明确显示没有进度时自动开新局
 & ./.venv/Scripts/python.exe -B -m harness.live --resume
 
 # 从当前界面接管
 & ./.venv/Scripts/python.exe -B -m harness.live
 ```
 
+- **继续对局**　启动器的「继续对局」和 `--resume` 共用入口。个人模拟显示「独立模拟」时自动开新局，显示「当前回合」但缺少本地存档时保留进度并停止。联合模拟沿用私人房流程，不会自动搜寻队友。
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
 - **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。续跑时保持同一份多人配置。
@@ -124,7 +126,22 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署或移位时的全场布局，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存部署截图，用于分析布局遮挡。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署、移位或撤回后的棋盘和手牌，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存截图和同名 JSON。
+
+训练整备区识别时，将截图与同名 JSON 配对，使用[整备区标定](../calib/hand.json)中商店收起时的 `normal` 坐标。JSON 的 `hand` 与日志的 `battleLayout.hand` 相同，从左到右固定 10 格，空位为 `null`。标签来自记账，未经画面核验。建议先排除 `handUncertain: true` 的样本，再抽查遮挡、动画和错账。相邻帧可能重复，训练集与验证集请按对局划分。
+
+### 识别叠层
+
+在启动器日志栏勾选「识别叠层」后启动任务，或在配置中设置 `live.recognition_overlay: true`。叠层只显示 Harness 当次读屏识别到的内容，不额外截图。鼠标点击会穿透叠层。结果超过 3 秒、窗口失焦或最小化时隐藏。
+
+- **模拟器** 支持按窗口标题自动定位 ModAVD 和 MuMu。若窗口未识别或标记偏移，保持模拟器在前台，将鼠标依次移到游戏画面左上角和右下角，各按一次 `Ctrl+Alt+F8`。避开工具栏和黑边。校准仅本次运行有效。
+- **Win32** 直接绑定启动器选中的游戏窗口，按 16:9 客户区定位，无需手动校准。
+
+### 自选编队
+
+使用 Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+
+适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 保留当前选择。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
 ### 空场样张
 
@@ -136,13 +153,17 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 ## LLM 接入
 
-在「对局」页选择 MCP，打开顶部「MCP」页签。
+单人模式从第 0 回合开始规划。Agent 先选保留的盟约组，再选指挥官和自选编队。用户指定的盟约、指挥官优先。指挥官候选限当前模式支持且有头像模板的被动指挥官，不会自动换成另一名。联合模拟沿用原开局流程。
 
-1. 点击「复制 Prompt」，把完整内容发给可信的本机 Agent。它需要能连接本机 MCP 服务或在本机发送 HTTP 请求。纯聊天客户端无法直接控制对局。
-2. 看到「Agent 已连接」后点击「开始新局」或「继续存档」。「检查连接」只检测游戏设备。
-3. Agent 通过 `next_decision` 读取局面和推荐攻略，每回合可用 `guide_context` 查询攻略，再带上当前 `decisionId` 提交一个动作。停止会解除等待，单次决策最多等待 180 秒。
+开局的 `bondGroup`、`commander`、`squad` 阶段都用 `choose_action` 选择当前 `legalActions` 中的编号。只有一个选项时自动跳过。可根据首领、盟约效果和指挥官被动，在 `guide_context` 中按第 1 回合查询开局攻略。
 
-Prompt 含本次启动器生成的临时连接地址，持有地址的本机程序可以读取局面和提交动作。不要公开分享。关闭启动器后地址失效，重新打开时请重新复制。
+在「对局」页选择 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
+
+1. 点击「复制 Prompt」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
+2. 开局、续局和停止由启动器控制。Agent 用 `next_decision` 等待局面。若返回 `idle`，在启动器中选择「继续对局」或「开始新局」即可。
+3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。首条决策从 Agent 取到局面后开始计时，单次限时 180 秒。点击「停止」会解除等待。游戏内倒计时仍会继续。
+
+重开启动器后再次复制 Prompt 即可复用注册。移动安装目录后需更新客户端中的服务路径。仅向可信的 Agent 授予工具权限。
 
 ### 已有决策服务
 
@@ -170,6 +191,29 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 ## 开发与扩展
 
 依赖在 [pyproject.toml](../pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。
+
+### Doctor 故障诊断
+
+Doctor 默认关闭。在项目根目录的 `config.yaml` 中配置。使用开发启动器且没有该文件时，修改 `config/launcher.yaml`，下一次开局生效。
+
+```yaml
+doctor:
+  enabled: true
+  agent: codex
+  auto_fix: true
+```
+
+| 配置 | 发生故障时 |
+| --- | --- |
+| `agent: local` | 只保存现场，不调用 Codex |
+| `agent: codex` 和 `auto_fix: false` | 用 Codex CLI 只读分析 |
+| `agent: codex` 和 `auto_fix: true` | 允许 Codex 在当前工作区修改代码并运行离线测试 |
+
+启动对局初始化失败、对局 STOP 或未处理异常时，查看启动器日志中的 `logs/doctor/<时间-编号>/`。打开 `incident.json` 查看异常栈、Git 版本和运行选项。对局中还会记录当前记账、手牌、棋盘、最近最多 30 条决策、MaaFramework 日志末尾和已有的停机截图。手动停止、检查连接和启动前的 ADB 离线检查不会触发修复。
+
+调用 Codex 需要 Git 开发仓库和已登录、可从 PATH 启动的 Codex CLI。每次故障会启动独立的后台任务，无需打开聊天。已有任务运行时，新现场只归档。查看 `status.json` 了解进度，结束后阅读 `report.md` 并检查 `git diff`。失败时查看 `doctor.log`。Doctor 不自动提交或恢复对局。
+
+**隐私提示**　日志会过滤常见凭据和连接地址，截图保留原图。Codex 模式会让模型访问现场和项目文件，可能产生用量。只想在本机留档时选 `local`。
 
 ### Windows 便携包
 

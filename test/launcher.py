@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -53,11 +52,29 @@ def exercise(window):
             probes.append(child)
             return child
         command = "import sys; assert sys.stdin.readline().strip() == 'stop'; print('worker OK')"
+        if worker_urls[-1]:
+            command = (
+                "import os; from tools.agent_bridge import decision_client; "
+                "decision_client(os.environ['ARK_HARNESS_AGENT_WORKER'])({'round': 1}); "
+            ) + command
         return original([sys.executable, "-c", command], **options)
 
     devices = {"emulator-5554": ["AVD", sys.executable, None]}
+    launch, resume = buttons["开始新局"], buttons["继续对局"]
+    assert int(launch.grid_info()["columnspan"]) == 2 and launch["bg"] == launcher.JADE
+    assert not resume.winfo_manager()
+    game = launcher.ROOT / "logs/live/strong/game00"
+    game.mkdir(parents=True)
+    (game / "state.json").write_text("{}", encoding="utf8")
+    buttons["Strong"].invoke()
+    assert resume.winfo_manager() == "grid" and resume["bg"] == launcher.JADE
+    assert int(launch.grid_info()["columnspan"]) == 1 and launch["bg"] == launcher.RAISED
+    (game / "decisions.jsonl").write_text('{"decision": "match end"}\n', encoding="utf8")
+    buttons["Lifted"].invoke()
+    buttons["Strong"].invoke()
+    assert not resume.winfo_manager() and launch["bg"] == launcher.JADE
     with patch.object(subprocess, "Popen", stub), patch("tools.adb_discovery.scan", return_value=devices):
-        tabs = {w["text"]: w for w in widgets if isinstance(w, tk.Button)}
+        tabs ={w["text"]: w for w in widgets if isinstance(w, tk.Button)}
         assert not tabs["MCP"].winfo_manager()
         buttons["MCP"].invoke()
         assert tabs["MCP"].winfo_manager() == "grid"
@@ -95,7 +112,8 @@ def exercise(window):
             buttons["复制 Prompt"].invoke()
             prompt = copy.call_args.args[0]
             assert "每回合" in prompt and "guide_context" in prompt and "move" in prompt
-            assert "http://127.0.0.1:" in prompt and "next_decision" in prompt
+            assert "http://127.0.0.1:" not in prompt and "next_decision" in prompt
+            assert "agent_mcp.py" in prompt and "pythonw.exe" not in prompt
         assert not {"Agent", "HTTP", "stdio", "保存并使用 MCP"}.intersection(buttons)
         assert not any(isinstance(w, tk.Entry) for w in descendants(buttons["复制 Prompt"].master))
         assert any(isinstance(w, tk.Entry) and w.get() == "emulator-5554" for w in widgets)
@@ -103,7 +121,7 @@ def exercise(window):
         assert manual.winfo_manager() and not buttons["手动配置"].winfo_manager()
         for title in ("Strong", "联合模拟", "连续开局"):
             buttons[title].invoke()
-        for title in ("检查连接", "开始新局", "继续存档", "检查连接"):
+        for title in ("检查连接", "开始新局", "继续对局", "检查连接"):
             if len(flags) == 3:
                 buttons["Win32（实验）"].invoke()
                 buttons["检查连接"].invoke()
@@ -121,7 +139,12 @@ def exercise(window):
             if banner.compact:
                 assert banner.image.height() == round(banner.image.width() * 114 / 1193)
             assert buttons["开始新局"]["state"] == "disabled"
-            assert not buttons["开始新局"].winfo_manager()
+            for box in (w for w in widgets if isinstance(w, ttk.Combobox)):
+                style = ttk.Style(window)
+                assert box.instate(["disabled"])
+                assert style.lookup("TCombobox", "fieldbackground", box.state()) == launcher.FIELD
+                assert style.lookup("TCombobox", "foreground", box.state()) == launcher.DISABLED
+            assert not buttons["继续对局"].winfo_manager() and not buttons["开始新局"].winfo_manager()
             assert buttons["停止"].winfo_manager() == "grid"
             buttons["停止"].invoke()
             if title == "检查连接":
@@ -134,6 +157,8 @@ def exercise(window):
                 window.update()
                 time.sleep(0.02)
             assert buttons["开始新局"].winfo_manager() == "grid"
+            assert combo.instate(["readonly", "!disabled"])
+            assert style.lookup("TCombobox", "foreground", combo.state()) == launcher.INK
             assert not buttons["停止"].winfo_manager()
         assert flags == ["--probe", "--new", "--resume", "--probe"]
         assert targets == [None, None, None, "123:456"]
@@ -153,13 +178,46 @@ def exercise(window):
         assert live["backend"] == "local" and not live["use_mumu"]
         assert live["multi"] and live["loop"] and live["policy"] == launcher.MODELS["Strong"]
         buttons["MCP"].invoke()
-        buttons["开始新局"].invoke()
-        assert not any(worker_urls)
-        url = re.search(r"http://127\.0\.0\.1:\d+/mcp/[\w-]+", prompt)[0]
+        session = launcher.SETTINGS.with_name("agent-session.json")
+        session.unlink(missing_ok=True)
+        buttons["继续对局"].invoke()
+        if not worker_urls[-1] or flags[-1] != "--resume" or not session.exists():
+            raise ValueError("MCP resume must start the worker before the first agent connects")
+        url = json.loads(launcher.SETTINGS.with_name("agent-session.json").read_text("utf8"))
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(url, b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}', timeout=2) as response:
             assert json.load(response)["result"]["tools"]
+        request = b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"next_decision"}}'
+        with patch.object(window, "clipboard_clear"), patch.object(window, "clipboard_append") as copy:
+            buttons["复制 Prompt"].invoke()
+            if not copy.called or json.loads(session.read_text("utf8")) != url:
+                raise ValueError("Copying the prompt must preserve a running session")
+        with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
+            if json.loads(json.load(response)["result"]["content"][0]["text"])["round"] != 1:
+                raise ValueError("Agent did not receive the pending turn")
+        buttons["停止"].invoke()
+        deadline = time.monotonic() + 4
+        while buttons["开始新局"]["state"] == "disabled":
+            if time.monotonic() > deadline:
+                raise TimeoutError("Stopping the MCP worker timed out")
+            window.update()
+            time.sleep(0.02)
+        with patch.object(window, "clipboard_clear"), patch.object(window, "clipboard_append"):
+            buttons["复制 Prompt"].invoke()
+        with opener.open(url, request, timeout=2) as response:
+            assert "idle" in json.load(response)["result"]["content"][0]["text"]
+
+        def start_match():
+            body = b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"start_match","arguments":{"mode":"new"}}}'
+            with opener.open(url, body, timeout=5) as response:
+                return json.load(response)["result"]
+
+        if not start_match().get("isError") or flags[-1] != "--resume":
+            raise ValueError("Agent must not launch a game")
         buttons["开始新局"].invoke()
+        assert flags[-1] == "--new" and launcher.load_config()["live"]["backend"] == "mcp"
+        with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
+            assert json.loads(json.load(response)["result"]["content"][0]["text"])["round"] == 1
         assert worker_urls[-1] and worker_urls[-1] != url
         saved_text = launcher.SETTINGS.read_text(encoding="utf8")
         assert url not in saved_text and worker_urls[-1] not in saved_text

@@ -64,6 +64,17 @@
     "rate_limit": 180
   },
   "BoardRead.Anchor": {
+    "recognition": "Or", "any_of": ["BoardRead.Field", "BoardRead.Markers"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "BoardRead.Field": {
+    "recognition": "Custom", "custom_recognition": "ArkBoardRead",
+    "custom_recognition_param": {
+      "kind": "field", "identity": 0.8, "direction": 0.8,
+      "assistStages": ["act3autochess_m03", "act3autochess_m12"], "corroboratedDirection": 0.6
+    }
+  },
+  "BoardRead.Markers": {
     "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "scan",
     "pre_delay": 0, "post_delay": 0
   },

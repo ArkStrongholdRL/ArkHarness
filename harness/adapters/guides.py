@@ -78,3 +78,21 @@ def rank(index, rnd, band, board, bench, core, disabled):
         )
     candidates.sort(key=lambda item: item[:2], reverse=True)
     return [entry for _, _, entry in candidates[:2]]
+
+
+def opening_recommendations(state, gd, options):
+    """Compare groups separately, without presenting candidate bonds as already active."""
+    match = state["match"]
+    groups = match["bondChoice"]["groups"]
+    picked = match["bondChoice"]["picked"]
+    choices = options if picked is None else [{"group": picked, "disabledBonds": match["disabledBonds"]}]
+    suggestions = []
+    for option in choices:
+        group = option["group"]
+        disabled = frozenset(gd.bond(k)["name"] for k in option["disabledBonds"] if gd.bond(k))
+        available = frozenset(gd.bond(k)["name"] for k in groups[group] if gd.bond(k)) - disabled
+        hits = rank(local_index(), 1, state["self"].get("bandId"), frozenset(), frozenset(), available, disabled)
+        for hit in hits[:1 if picked is None else 2]:
+            suggestions.append(dict(group=group, guideId=hit["guideId"], title=hit["title"],
+                                    routeBonds=hit["matchedBonds"], commanderMatch=hit["commanderMatch"]))
+    return suggestions

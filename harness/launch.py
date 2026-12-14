@@ -13,13 +13,17 @@ def parse_launch(*, live=False):
         modes.add_argument("--new", dest="start", action="store_const", const="new",
                            help="start a new match from the event entrance")
         modes.add_argument("--resume", dest="start", action="store_const", const="resume",
-                           help="resume from the latest saved match")
+                           help="resume the latest saved match or start fresh at an empty entrance")
         modes.add_argument("--probe", dest="start", action="store_const", const="probe",
                            help="inspect the current screen and model without device input, then exit")
         modes.add_argument("--entrance-only", dest="start", action="store_const", const="entrance",
                            help="open the selected event tab and exit")
         parser.add_argument("--backend", choices=("local", "mcp"),
                             help="override live.backend for this run")
+        parser.add_argument("--commander", metavar="ID_OR_NAME",
+                            help="override live.commander: target commander for new matches, e.g. band_bonus or 复奏")
+        parser.add_argument("--bond", metavar="ID_OR_NAME",
+                            help="override live.bond: keep this bond in the briefing group choice, e.g. ursusShip")
         parser.set_defaults(start="current")
     args = parser.parse_args()
     if args.config is not None:

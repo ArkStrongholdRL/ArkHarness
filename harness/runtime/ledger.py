@@ -415,6 +415,10 @@ class LiveLedgerMixin:
             known_summons = () if force else tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
+                                 saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
+                                            if p.kind == "chess"},
+                                 saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
+                                                if p.kind == "chess" and p.dir},
                                  known_layout=layout, known_summons=known_summons,
                                  shop_view=shop_view, keep_shop_open=shop_view is not None)
             if view := scan.get("shopView"):
@@ -442,6 +446,7 @@ class LiveLedgerMixin:
         self.track.gift_rack_slots.clear()
         self.track.unpredicted.clear()
         return {"scanMs": scan_ms, "boardSource": scan["boardSource"] if plan else "track",
+                **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
                 **({"rackSlots": rack_slots} if rack_slots is not None else {})}
 

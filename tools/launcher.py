@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import yaml
@@ -29,6 +30,63 @@ BG, CARD, FIELD, LINE, INK, MUTED, JADE = (
 RAISED, HOVER, PRESSED = "#28333e", "#334451", "#3d5160"
 JADE_HOVER, JADE_BG, SELECT = "#9df5e2", "#16342f", "#295049"
 DANGER, DANGER_BG, DISABLED = "#ffab92", "#482d2e", "#788894"
+
+
+RELEASES = "ArkStrongholdRL/ArkHarness"
+
+
+def version_key(tag):
+    return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
+
+
+TOKEN_FILE = ROOT / "config/github_token"
+
+
+def saved_match(choice, multi):
+    """Whether --resume would find an unfinished match, mirroring Live's checkpoint lookup."""
+    from harness.adapters import MODEL_DIRS
+    from harness.core.checkpoint import latest_session, match_ended
+
+    logs = ROOT / "logs/live"
+    if choice == "MCP":
+        path, _ = latest_session([logs / "mcp", *(logs / name for name in MODEL_DIRS.values())], multi=multi)
+    else:
+        # A launcher model is an explicit policy: Live reads the newest game in its own folder.
+        folder = logs / MODEL_DIRS[Path(MODELS[choice]).name]
+        games = [d for d in folder.glob("game*") if d.name[4:].isdigit() and (d / "state.json").is_file()]
+        path = max(games, key=lambda d: int(d.name[4:]), default=None)
+        path = path and path / "state.json"
+    return path is not None and not match_ended(path.parent)
+
+
+def local_version():
+    import tomllib
+
+    return "v" + tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def github_token():
+    try:
+        saved = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        saved = ""
+    return saved or os.environ.get("GITHUB_TOKEN", "")
+
+
+def latest_release(token=None):
+    """Return (tag, url) of the newest GitHub release if it is newer than this build, else None."""
+    from urllib.request import Request, urlopen
+
+    request = Request(
+        f"https://api.github.com/repos/{RELEASES}/releases/latest",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "ArkHarness"},
+    )
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    with urlopen(request, timeout=8) as response:
+        data = json.load(response)
+    tag = data["tag_name"]
+    return (tag, data["html_url"]) if version_key(tag) > version_key(local_version()) else None
 
 
 def worker(agent_url=None):
@@ -168,11 +226,13 @@ def load_config():
     cfg = yaml.safe_load(source.read_text(encoding="utf-8-sig"))
     if saved:
         previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
+        if source.name == "config_example.yaml" and "doctor" in previous:
+            cfg["doctor"] = previous["doctor"]
         for section, keys in (
             ("device", ("mumu", "modavd", "adb", "address", "controller")),
             (
                 "live",
-                ("policy", "multi", "loop", "backend", "use_mumu"),
+                ("policy", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
             ),
         ):
             for key in keys:
@@ -244,8 +304,10 @@ def run_gui(*, prewarm=True):
         ("bordercolor", LINE),
         ("lightcolor", FIELD),
         ("darkcolor", FIELD),
+        ("arrowcolor", JADE),
     ):
-        style.map("TCombobox", **{prop: [("readonly", color)]})
+        disabled = DISABLED if prop in ("foreground", "selectforeground", "arrowcolor") else color
+        style.map("TCombobox", **{prop: [("disabled", disabled), ("", color)]})
     app.option_add("*TCombobox*Listbox.background", FIELD)
     app.option_add("*TCombobox*Listbox.foreground", INK)
     app.option_add("*TCombobox*Listbox.selectBackground", SELECT)
@@ -340,14 +402,20 @@ def run_gui(*, prewarm=True):
             pady=px(3 if quiet else 10),
             takefocus=True,
         )
+        b.base, b.hover, b.symbol_name = base, JADE_HOVER if primary else HOVER, symbol
         if symbol:
             decorate(b, symbol, color)
-        b.bind(
-            "<Enter>",
-            lambda _: b.configure(bg=JADE_HOVER if primary else HOVER) if b["state"] == "normal" else None,
-        )
-        b.bind("<Leave>", lambda _: b.configure(bg=base))
+        b.bind("<Enter>", lambda _: b.configure(bg=b.hover) if b["state"] == "normal" else None)
+        b.bind("<Leave>", lambda _: b.configure(bg=b.base))
         return b
+
+    def emphasize(b, primary):
+        """Restyle a filled footer button as the primary or secondary action."""
+        b.base, b.hover = (JADE, JADE_HOVER) if primary else (RAISED, HOVER)
+        color = BG if primary else INK
+        b.configure(bg=b.base, fg=color, activebackground=JADE_HOVER if primary else PRESSED,
+                    activeforeground=color)
+        decorate(b, b.symbol_name, color)
 
     app.configure(bg=BG)
     app.geometry(f"{px(1010)}x{px(640)}")
@@ -407,7 +475,6 @@ def run_gui(*, prewarm=True):
     status.pack(side="left", padx=px(12))
     logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
-    button(head, "打开目录", lambda: os.startfile(logs), symbol="folder", quiet=True).pack(side="right")
     board = tk.Frame(body, bg=CARD, padx=px(14), pady=px(10))
     board.pack(fill="x", pady=(px(14), 0))
     facts = {}
@@ -498,7 +565,7 @@ def run_gui(*, prewarm=True):
     nav.pack(fill="x")
     pages = tk.Frame(right, bg=CARD)
     pages.pack(fill="both", expand=True, pady=(px(24), 0))
-    game, devices, service = (tk.Frame(pages, bg=CARD) for _ in range(3))
+    game, devices, service, prefs = (tk.Frame(pages, bg=CARD) for _ in range(4))
     tabs = {}
 
     def show(page):
@@ -511,7 +578,12 @@ def run_gui(*, prewarm=True):
         page.pack(fill="both", expand=True)
 
     for i, (page, title, symbol) in enumerate(
-        ((game, "对局", "settings"), (devices, "设备", "link"), (service, "MCP", "MCP"))
+        (
+            (game, "对局", "play"),
+            (devices, "设备", "link"),
+            (service, "MCP", "MCP"),
+            (prefs, "设置", "settings"),
+        )
     ):
         nav.columnconfigure(i, weight=1, uniform="tab")
         tab = button(nav, title, lambda panel=page: show(panel), quiet=True)
@@ -586,8 +658,16 @@ def run_gui(*, prewarm=True):
         update()
         return var
 
-    def field(parent, title, value, browse=None):
-        label(parent, title).pack(fill="x", pady=(px(6), px(3)))
+    def field(parent, title, value, browse=None, link=None):
+        if link:
+            head_row = tk.Frame(parent, bg=parent["bg"])
+            head_row.pack(fill="x", pady=(px(6), px(3)))
+            b = button(head_row, link[0], link[1], quiet=True)
+            b.configure(pady=px(0))
+            b.pack(side="right")
+            label(head_row, title).pack(side="left")
+        else:
+            label(parent, title).pack(fill="x", pady=(px(6), px(3)))
         row = tk.Frame(parent, bg=FIELD)
         row.pack(fill="x")
         var = tk.StringVar(value=value)
@@ -644,6 +724,30 @@ def run_gui(*, prewarm=True):
     mode = options(game, "模拟模式", "联合模拟" if live["multi"] else "个人模拟", ("个人模拟", "联合模拟"))
     loop = options(game, "运行次数", "连续开局" if live["loop"] else "仅一局", ("仅一局", "连续开局"))
 
+    overlay = options(
+        prefs, "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
+    )
+    try:
+        version = f"  ·  当前版本 {local_version()}"
+    except (OSError, KeyError, ValueError):
+        version = ""
+    label(prefs, "更新" + version, INK, 15, "bold").pack(fill="x")
+    try:
+        saved_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        saved_token = ""
+    github_token_var = field(
+        prefs,
+        "GitHub Token（可选，避免 API 限流）",
+        saved_token,
+        link=("生成 Token", lambda: webbrowser.open("https://github.com/settings/personal-access-tokens/new")),
+    )
+    update_button = button(prefs, "检查更新", lambda: check_update(True), symbol="refresh")
+    update_button.pack(fill="x", pady=(px(10), px(17)))
+    controls.append(update_button)
+    label(prefs, "日志", INK, 15, "bold").pack(fill="x")
+    button(prefs, "打开日志目录", lambda: os.startfile(logs), symbol="folder").pack(fill="x", pady=(px(9), 0))
+
     bridge = None
 
     def agent_bridge():
@@ -651,7 +755,7 @@ def run_gui(*, prewarm=True):
         if bridge is None:
             from tools.agent_bridge import Bridge
 
-            bridge = Bridge()
+            bridge = Bridge(SETTINGS.with_name("agent-session.json"))
         return bridge
 
     def copy_prompt():
@@ -668,10 +772,10 @@ def run_gui(*, prewarm=True):
         log("已复制 Prompt，请发给 Agent。", "accent")
 
     label(service, "让 Agent 接管对局", INK, 17, "bold").pack(fill="x", pady=(px(6), px(10)))
-    for step in ("1   复制 Prompt 发给 Agent。", "2   连接后开始新局或继续存档。"):
+    for step in ("1   点击「继续对局」或「开始新局」。", "2   复制 Prompt 发给 Agent，接管当前对局。"):
         label(service, step, INK, 14).pack(fill="x", pady=px(4))
     button(service, "复制 Prompt", copy_prompt, True).pack(fill="x", pady=px(16))
-    agent_status = label(service, "等待复制连接信息", JADE)
+    agent_status = label(service, "可先启动对局，再连接 Agent", JADE)
     agent_status.pack(fill="x", pady=(0, px(6)))
     desktop = "Win32（实验）"
     mod = "ModAVD Extras"
@@ -899,6 +1003,7 @@ def run_gui(*, prewarm=True):
             policy=MODELS.get(model.get(), live["policy"]),
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
+            recognition_overlay=overlay.get() == "开启",
             games=1,
             restart=flag == "--new" and mode.get() == "个人模拟",
             mode="auto",
@@ -917,7 +1022,41 @@ def run_gui(*, prewarm=True):
     idle = None
     probe_timer = None
     closing = False
+    agent_error = None
     messages = queue.Queue()
+
+    def check_update(manual=False):
+        found = queue.Queue()
+        if manual:
+            TOKEN_FILE.parent.mkdir(exist_ok=True)
+            TOKEN_FILE.write_text(github_token_var.get().strip(), encoding="utf-8")
+        token = github_token()
+
+        def fetch():
+            try:
+                found.put(latest_release(token))
+            except Exception as exc:
+                found.put(exc)
+
+        def poll():
+            try:
+                result = found.get_nowait()
+            except queue.Empty:
+                app.after(200, poll)
+                return
+            if isinstance(result, Exception):
+                if manual:
+                    log(f"检查更新失败：{result}", "error")
+            elif result:
+                log(f"发现新版本 {result[0]}（当前 {local_version()}），下载页已在浏览器打开。" if manual else
+                    f"发现新版本 {result[0]}（当前 {local_version()}）：{result[1]}", "accent")
+                if manual:
+                    webbrowser.open(result[1])
+            elif manual:
+                log(f"已是最新版本 {local_version()}。", "accent")
+
+        threading.Thread(target=fetch, daemon=True).start()
+        poll()
 
     def warm():
         nonlocal idle
@@ -955,7 +1094,7 @@ def run_gui(*, prewarm=True):
     def finish(text, failed=False):
         nonlocal proc, probe_timer
         if bridge and bridge.worker_path:
-            bridge.end()
+            bridge.end((agent_error or "运行失败，请查看启动器日志。") if failed else None)
         if probe_timer is not None:
             app.after_cancel(probe_timer)
             probe_timer = None
@@ -967,10 +1106,11 @@ def run_gui(*, prewarm=True):
         for widget in controls:
             widget.configure(state="readonly" if widget in (target, found) else "normal")
         stop_button.grid_remove()
-        launch.grid()
+        arrange_actions()
         compact_banner(False)
         status.configure(text=text, fg=DANGER if failed else JADE, bg=DANGER_BG if failed else JADE_BG)
         app.after_idle(warm)
+        app.after(1500, check_update)
 
     def cancel_probe(timeout=False):
         nonlocal messages
@@ -988,11 +1128,12 @@ def run_gui(*, prewarm=True):
         finish("检查超时" if timeout else "已取消", timeout)
 
     def pump():
+        nonlocal agent_error
         scan_results()
         if bridge:
             if bridge.ended:
                 hint = "对局已结束，再次复制 Prompt 可重新连接"
-            elif bridge.last_contact and time.monotonic() - bridge.last_contact < 45:
+            elif bridge.connected:
                 hint = "Agent 已连接"
             else:
                 hint = "等待 Agent 连接"
@@ -1009,6 +1150,11 @@ def run_gui(*, prewarm=True):
             if isinstance(item, str):
                 if "No saved match found" in item:
                     item = "当前模型没有可继续的存档，请检查模型选择或开始新局。"
+                if bridge and bridge.worker_path and item.startswith((
+                    "STOP:", "harness startup:", "ADB ", "无法启动 ADB", "设备 ", "实例地址", "请填写 ADB",
+                    "当前模型没有可继续的存档", "运行停止",
+                )):
+                    agent_error = item[:500]
                 log(item)
                 continue
             if probe_timer is not None:
@@ -1021,9 +1167,10 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle
+        nonlocal proc, probe_timer, idle, agent_error
         if proc:
             return
+        agent_error = None
         try:
             env = os.environ.copy()
             env.pop(TARGET, None)
@@ -1057,13 +1204,10 @@ def run_gui(*, prewarm=True):
                     show_manual(True)
                     raise ValueError("请指定含 extras/modavd_extras.dll 的 ModAVD 安装目录。")
             use_agent = flag != "--probe" and model.get() == "MCP"
-            if use_agent and (not bridge or bridge.ended or not bridge.last_contact):
-                show(service)
-                raise ValueError("请先将 Prompt 发给 Agent，连接后再开局。")
             device, live = save(flag)
             if flag != "--probe" and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
-            agent_url = bridge.start() if use_agent else None
+            agent_url = agent_bridge().start() if use_agent else None
             if flag != "--probe" and idle is not None:
                 if idle.poll() is None:
                     try:
@@ -1082,10 +1226,11 @@ def run_gui(*, prewarm=True):
             if bridge and bridge.worker_path:
                 bridge.end()
             log(str(exc), "error")
-            return
+            return str(exc)
         for widget in controls:
             widget.configure(state="disabled")
         launch.grid_remove()
+        resume.grid_remove()
         stop_button.grid()
         if flag == "--probe":
             probe_timer = app.after(PROBE_TIMEOUT_MS, cancel_probe, True)
@@ -1098,8 +1243,11 @@ def run_gui(*, prewarm=True):
         if flag == "--probe":
             log(f"正在检查连接  ·  {destination}")
         else:
-            action = "正在开始新局" if flag == "--new" else "正在继续存档"
+            action = "正在开始新局" if flag == "--new" else "正在继续对局"
             log(f"{action}  ·  {model.get()}  ·  {mode.get()}  ·  {destination}", "accent")
+            if use_agent and not bridge.connected:
+                show(service)
+                log("等待 Agent 接管。请复制 MCP 页的 Prompt 发给 Agent。", "accent")
         threading.Thread(target=stream, args=(proc, messages), daemon=True).start()
 
     def stop():
@@ -1131,14 +1279,33 @@ def run_gui(*, prewarm=True):
     actions.pack(side="bottom", fill="x")
     actions.columnconfigure(0, weight=2, uniform="actions")
     actions.columnconfigure(1, weight=3, uniform="actions")
-    resume = button(actions, "继续存档", lambda: start("--resume"), symbol="resume")
-    resume.grid(row=0, column=0, sticky="ew", padx=(0, px(9)))
-    launch = button(actions, "开始新局", lambda: start("--new"), True, symbol="play")
-    launch.grid(row=0, column=1, sticky="ew")
+    launch = button(actions, "开始新局", lambda: start("--new"), symbol="play")
+    resume = button(actions, "继续对局", lambda: start("--resume"), symbol="resume")
     controls.extend((resume, launch))
     stop_button = button(actions, "停止", stop, symbol="stop")
-    stop_button.grid(row=0, column=1, sticky="ew")
+    stop_button.grid(row=0, column=0, columnspan=2, sticky="ew")
     stop_button.grid_remove()
+
+    def arrange_actions(*_):
+        # With an unfinished match, resuming is the safe default: a new solo run abandons it.
+        if proc:
+            return
+        try:
+            saved = saved_match(model.get(), mode.get() == "联合模拟")
+        except (OSError, ValueError, KeyError):
+            saved = True
+        emphasize(launch, not saved)
+        emphasize(resume, saved)
+        if saved:
+            launch.grid(row=0, column=0, columnspan=1, sticky="ew", padx=(0, px(9)))
+            resume.grid(row=0, column=1, sticky="ew")
+        else:
+            launch.grid(row=0, column=0, columnspan=2, sticky="ew", padx=0)
+            resume.grid_remove()
+
+    for var in (model, mode):
+        var.trace_add("write", arrange_actions)
+    arrange_actions()
     connection = tk.Frame(right, bg=CARD)
     # Reserve the footer before letting the current page use the remaining space.
     actions.pack_configure(before=pages)

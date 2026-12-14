@@ -17,7 +17,7 @@ FILES = [
     "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
     "public/hero.png", "public/hero-compact.png", "public/arkharness.ico", "public/arkharness*.png", "public/*.svg",
     "models/README.md", "models/strong/README.md", "models/lifted/README.md",
-    "models/r4/README.md", "guide/README.md", "public/multiplayer.png",
+    "models/r4/README.md", "guide/README.md", "public/hero.webp", "public/arkharness-small.webp", "public/multiplayer.webp",
     "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json",
     "data/stages-act3-hazard.json",
     "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",
@@ -67,7 +67,7 @@ def main():
         bundle.writestr(zipfile.ZipInfo("ArkHarness/data/wave_tables.json", timestamp),
                         json.dumps(waves, ensure_ascii=False, separators=(",", ":")), zipfile.ZIP_DEFLATED)
         for path in ("harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
-                     "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py",
+                     "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
                      "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
                      "tools/guide_rag/guide_index.json", "public/modavd.svg"):
             bundle.getinfo("ArkHarness/" + path)

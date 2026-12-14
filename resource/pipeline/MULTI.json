@@ -101,7 +101,7 @@
       {"recognition": "ColorMatch", "roi": [727, 598, 70, 36], "method": 40,
        "lower": [70, 130, 105], "upper": [98, 255, 255], "count": 2000}
     ],
-    "next": ["ArkMatchEnded", "ArkDisconnected", "ArkRestAfterBattle"],
+    "next": ["Live.StopRequested", "ArkMatchEnded", "ArkDisconnected", "ArkRestAfterBattle"],
     "timeout": 1800000, "rate_limit": 1500, "post_delay": 0
   },
   "Multi.WaitStrategy": {

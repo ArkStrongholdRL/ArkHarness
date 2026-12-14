@@ -309,7 +309,10 @@ class Reader:
                 self.chess_detail_expected = expected_names(self.chess_detail_names)
             for name, entries in by_name.items():
                 self.shop_names.setdefault(name, []).extend((kind, key, row) for key, row in entries)
-                base = [(key, row) for key, row in entries if row.get("isGolden") is not True]
+                # Keep hidden units in board details, never in shop/recruitment
+                # candidates. Legacy portraits can duplicate a visible operator.
+                base = [(key, row) for key, row in entries
+                        if not row.get("isGolden") and not (kind == "chess" and row.get("isHidden"))]
                 if base:
                     self.shop_base_names[kind][name] = base
                 for key, row in base:
@@ -645,6 +648,17 @@ class Reader:
         for position in positions:
             output[position["engineIndex"]] = self.read_shop_slot(frame, position, reward_kind=reward_kind,
                                                                 reward_phase=reward_phase, paid_mode=paid_mode)
+        if report := getattr(self, "report_recognition", None):
+            cells = []
+            for pos in positions:
+                index = pos["engineIndex"]
+                card = output[index] or {}
+                raw = getattr(frame, "shop_evidence", {}).get(str(index), {})
+                item = self.shop_catalog.get(card.get("kind"), {}).get(card.get("id")) or {}
+                cells.append(dict(point=pos["center"], name=raw.get("text") if raw.get("source") == "ocr"
+                                  else item.get("name"), sold=card.get("sold"), price=raw.get("price"),
+                                  source=raw.get("source")))
+            report("recognition", source="shop", cells=cells)
         return output
 
     def shop_positions(self, mode: dict, level: int | None) -> list[dict]:
@@ -762,10 +776,12 @@ class Reader:
                                       portraits, position["nameROI"], self.shop_name_expected[kind])
         if key:
             evidence["source"] = "portrait"
+            evidence["price"] = price
             if paid_mode and price != 0:
                 price = self.fixed_shop_price(kind, key, paid_mode)
                 if price is None:
                     price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+                    evidence["price"] = price
             return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
         evidence.update(source="ocr", text=raw_name, price=price)
         name = clean(raw_name)
@@ -807,6 +823,7 @@ class Reader:
             price = self.fixed_shop_price(kind, key, paid_mode)
             if price is None:
                 price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+                evidence["price"] = price
         return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
 
 

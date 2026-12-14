@@ -91,6 +91,27 @@ def load_checkpoint(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def latest_session(directories, *, multi):
+    """Find the latest initialized match in compatible adapter directories."""
+    from .modes import MULTI_MODES
+    files = (p for directory in directories for p in directory.glob("game*/state.json"))
+    for path in sorted(files, key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        doc = load_checkpoint(path)
+        state = doc["state"]
+        mode = state.get("mode_id") or (state.get("pending_opening") or {}).get("modeId")
+        if mode and (mode in MULTI_MODES) == multi and (state.get("round") or state.get("pending_opening")):
+            return path, doc
+    return None, None
+
+
+def match_ended(game_dir: Path) -> bool:
+    """Live.io_result logs this row; a later state.json save does not reopen the match."""
+    try:
+        return b'"decision": "match end"' in (game_dir / "decisions.jsonl").read_bytes()
+    except OSError:
+        return False
+
+
 def snapshot_holdings(track: Track) -> dict:
     def piece(p):
         return asdict(p) if p else None
@@ -103,7 +124,7 @@ def snapshot_holdings(track: Track) -> dict:
     }
 
 
-def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path) -> None:
+def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path | str) -> None:
     payload = {"state": asdict(state), "track": snapshot_holdings(track),
                "bounties": [[*key, card] for key, card in track._bounty_picks.items()], "policy": str(policy)}
     pending = path.with_suffix(".tmp")

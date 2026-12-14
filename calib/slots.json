@@ -57,7 +57,7 @@
   },
   "sale": {
     "boardDetailsButtonROI": [700, 315, 105, 50],
-    "priceROIFromButton": [45, -66, 56, 41]
+    "priceROIFromButton": [55, -55, 36, 24]
   },
   "temp": {"capacity": 5, "slots": null},
   "equipment": {
