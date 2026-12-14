@@ -727,26 +727,12 @@ def run_gui(*, prewarm=True):
 
     bridge = None
 
-    agent_requests = queue.Queue()
-
-    def request_match(mode):
-        from concurrent.futures import Future
-
-        result = Future()
-        agent_requests.put((mode, result))
-        try:
-            result.result(timeout=5)
-        except TimeoutError:
-            if result.cancel():
-                raise ValueError("启动器未响应，开局请求已取消。") from None
-            result.result()
-
     def agent_bridge():
         nonlocal bridge
         if bridge is None:
             from tools.agent_bridge import Bridge
 
-            bridge = Bridge(SETTINGS.with_name("agent-session.json"), request_match)
+            bridge = Bridge(SETTINGS.with_name("agent-session.json"))
         return bridge
 
     def copy_prompt():
@@ -1121,23 +1107,6 @@ def run_gui(*, prewarm=True):
     def pump():
         nonlocal agent_error
         scan_results()
-        # The MCP handler runs off-thread. Only Tk may inspect controls or launch a worker.
-        try:
-            mode_request, result = agent_requests.get_nowait()
-        except queue.Empty:
-            pass
-        else:
-            if result.set_running_or_notify_cancel():
-                try:
-                    if closing or proc or model.get() != "MCP":
-                        raise ValueError("请确认启动器空闲且已选择 MCP。")
-                    error = start("--new" if mode_request == "new" else "--resume")
-                    if error:
-                        raise ValueError(error)
-                except Exception as exc:
-                    result.set_exception(ValueError(str(exc)))
-                else:
-                    result.set_result(None)
         if bridge:
             if bridge.ended:
                 hint = "对局已结束，再次复制 Prompt 可重新连接"

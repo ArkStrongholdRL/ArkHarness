@@ -156,7 +156,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 在「对局」页选择 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
 
 1. 点击「复制 Prompt」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
-2. Harness 会在第一次需要决策时等待 Agent。Agent 用 `next_decision` 读取当前局面，无需重复开局。也可以先连接 Agent，再由它调用 `start_match`。
+2. 开局、续局和停止由启动器控制。Agent 用 `next_decision` 等待局面。若返回 `idle`，在启动器中选择「继续对局」或「开始新局」即可。
 3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。首条决策从 Agent 取到局面后开始计时，单次限时 180 秒。点击「停止」会解除等待。游戏内倒计时仍会继续。
 
 重开启动器后再次复制 Prompt 即可复用注册。移动安装目录后需更新客户端中的服务路径。仅向可信的 Agent 授予工具权限。

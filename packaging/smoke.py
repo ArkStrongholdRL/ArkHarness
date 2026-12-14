@@ -55,7 +55,8 @@ try:
         cwd=root.parent, stdout=subprocess.PIPE, timeout=10, check=True,
     )
     names = {tool["name"] for tool in json.loads(probe.stdout)["result"]["tools"]}
-    assert {"start_match", "next_decision", "guide_context", "choose_action", "move"} <= names
+    if "start_match" in names or not {"next_decision", "guide_context", "choose_action", "move"} <= names:
+        raise ValueError(names)
     assert bridge.invoke("next_decision", {})["status"] == "idle"
 finally:
     bridge.close()

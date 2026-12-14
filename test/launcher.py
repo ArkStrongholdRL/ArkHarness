@@ -11,7 +11,6 @@ import threading
 import time
 import tkinter as tk
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import ttk
 from types import SimpleNamespace
@@ -200,13 +199,9 @@ def exercise(window):
             with opener.open(url, body, timeout=5) as response:
                 return json.load(response)["result"]
 
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(start_match)
-            while not future.done():
-                window.update()
-                time.sleep(0.02)
-            assert "starting" in future.result()["content"][0]["text"]
-        assert start_match()["isError"]
+        if not start_match().get("isError") or flags[-1] != "--resume":
+            raise ValueError("Agent must not launch a game")
+        buttons["开始新局"].invoke()
         assert flags[-1] == "--new" and launcher.load_config()["live"]["backend"] == "mcp"
         with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
             assert json.loads(json.load(response)["result"]["content"][0]["text"])["round"] == 1
