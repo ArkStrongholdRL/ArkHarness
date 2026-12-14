@@ -152,8 +152,10 @@ def assemble(out, engine, strong, slim):
             copy(ROOT / folder / name, out / folder / name)
     for name in WEIGHTS[:1] if slim else WEIGHTS:
         copy(ROOT / name, out / name)
-    for suffix in (".onnx", ".spec.json"):
-        copy((ROOT / WEIGHTS[0]).with_suffix(suffix), out / Path(WEIGHTS[0]).with_suffix(suffix))
+    if slim:
+        # The Lifted-only package has no torch; it needs the pair written by tools/export_onnx.py.
+        for suffix in (".onnx", ".spec.json"):
+            copy((ROOT / WEIGHTS[0]).with_suffix(suffix), out / Path(WEIGHTS[0]).with_suffix(suffix))
     files(
         engine,
         out / ENGINE,

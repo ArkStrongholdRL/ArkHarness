@@ -3,6 +3,7 @@
 The network class is the engine's own tools/rl/py/model.py (SPNet), imported by file path (the engine stays read only).
 """
 
+import hashlib
 import importlib.util
 import json
 import time
@@ -37,15 +38,24 @@ class Policy:
         self.checkpoint = ckpt
         self.session = None
         onnx = ckpt.with_suffix(".onnx")
-        if onnx.is_file() and ckpt.with_suffix(".spec.json").is_file():
+        if onnx.is_file() and self.sidecar(ckpt) is not None:
             self._load_onnx(onnx, threads)
             return
         self._load_torch(ckpt, threads, dynamic_engine)
 
+    @staticmethod
+    def sidecar(ckpt: Path) -> dict | None:
+        """The export record written next to a checkpoint by tools/export_onnx.py."""
+        path = ckpt.with_suffix(".spec.json")
+        return json.loads(path.read_text(encoding="utf8")) if path.is_file() else None
+
     def _load_onnx(self, onnx: Path, threads: int):
         import onnxruntime as ort
 
-        sidecar = json.loads(self.checkpoint.with_suffix(".spec.json").read_text(encoding="utf8"))
+        sidecar = self.sidecar(self.checkpoint)
+        # The record must describe this exact file, otherwise a stale or misplaced ONNX would load silently.
+        if hashlib.sha256(onnx.read_bytes()).hexdigest() != sidecar.get("onnx"):
+            raise ValueError(f"{onnx.name} does not match its export record; re-run tools/export_onnx.py")
         self.spec, self.sha256 = sidecar["spec"], sidecar["sha256"]
         if self.spec.get("dynamicUpper") is not None:
             self.validate_dynamic()
