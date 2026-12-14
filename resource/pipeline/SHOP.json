@@ -14,7 +14,7 @@
     "recognition": "And",
     "all_of": [
       "Shop.DismissibleDetails",
-      "Rest.ActiveText",
+      "Rest.Text",
       "Shop.ViewPreparation"
     ],
     "action": "Click",

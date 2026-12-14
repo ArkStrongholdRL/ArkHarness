@@ -19,7 +19,7 @@
     "recognition": "And",
     "all_of": [
       {"recognition": "OCR", "roi": [178, 29, 171, 50], "expected": "悬[赏賞][决決]策"},
-      {"recognition": "OCR", "roi": [363, 30, 254, 29], "expected": "选定悬[赏賞]目标"}
+      {"recognition": "OCR", "roi": [320, 26, 300, 33], "expected": "悬[赏賞]目标"}
     ]
   },
   "Supply.Screen": {

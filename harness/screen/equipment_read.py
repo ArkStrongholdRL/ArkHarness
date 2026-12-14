@@ -21,7 +21,7 @@ from .slot_scan import empty_slot_row, empty_slots
 
 def hud_status(frame: Frame) -> tuple[int, int] | None:
     """Round and funds on the expanded preparation HUD. The rack does not depend on the shop level (whose heading OCR is unstable)."""
-    if not frame.hit("Rest.ActiveText") or len(frame.rows("Shop.RefreshText")) != 1:
+    if not frame.hit("Rest.Text") or len(frame.rows("Shop.RefreshText")) != 1:
         return None
     current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
     funds = screen_integer(frame, "Screen.Funds")

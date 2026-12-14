@@ -64,7 +64,7 @@ class EquipmentChoice(CustomRecognition):
         return None
 
     def replacement(self, frame, kind, rnd, argv):
-        if not frame.hit("Rest.ActiveText"):
+        if not frame.hit("Rest.Text"):
             return None
         opened = frame.hit("EquipChoice.ReplaceTitle")
         if not opened or rnd != self.round:

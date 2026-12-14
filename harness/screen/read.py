@@ -863,7 +863,7 @@ class ScreenRecognition(CustomRecognition):
     def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
                          hud: tuple[int, int] | None = None,
                          verified_level: int | None = None, allow_reward: bool = False) -> dict | None:
-        if not frame.hit("Rest.ActiveText") or not frame.hit("Shop.Expanded"):
+        if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
             return None
         if hud is None:
             rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")

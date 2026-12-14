@@ -23,7 +23,7 @@
   "Withdraw.CloseShop": {
     "recognition": "And",
     "all_of": [
-      "Rest.ActiveText",
+      "Rest.Text",
       "Shop.Expanded",
       "Shop.CollapseText"
     ],

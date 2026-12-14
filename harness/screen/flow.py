@@ -245,7 +245,7 @@ class NavigationRecognition(CustomRecognition):
         if kind == "namedBond":
             return self.named_bond(frame)
         if kind in ("snapshot", "returnedRest"):
-            if kind == "returnedRest" and not frame.hit("Rest.ActiveText"):
+            if kind == "returnedRest" and not frame.hit("Rest.Text"):
                 return None
             snapshot = screen_snapshot(frame)
             if kind == "returnedRest" and snapshot["screen"] != "preparation":
@@ -259,7 +259,7 @@ class NavigationRecognition(CustomRecognition):
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
-            return hit if frame.hit("Rest.ActiveText") and frame.scene() == "preparation" else None
+            return hit if frame.hit("Rest.Text") and frame.scene() == "preparation" else None
         screen = frame.scene()
         if kind == "enemyPreview":
             return self.panel_result(frame, "inspect-enemies", self.point(kind)) if screen == kind else None

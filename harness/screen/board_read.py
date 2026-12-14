@@ -69,7 +69,7 @@ class BoardReadRecognition(CustomRecognition):
             if model is None or not (model.is_validated(self.stage) or self.stage in params.get("assistStages", ())):
                 return None
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("Rest.ActiveText") or frame.hit("Shop.Expanded"):
+        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         if self.field != "normal" and self.leader_round != current_round:

@@ -139,7 +139,7 @@ class DeployRecognition(CustomRecognition):
                 return (*center, 1, 1)
             return None
         if kind == "noFacing":
-            return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("Rest.ActiveText") else None
+            return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("Rest.Text") else None
         return self.preparation(frame, kind)
 
     def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
@@ -154,7 +154,7 @@ class DeployRecognition(CustomRecognition):
         return None
 
     def preparation(self, frame: Frame, kind: str) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if not frame.hit("Rest.ActiveText"):
+        if not frame.hit("Rest.Text"):
             self.reason = "The calibrated preparation view was not recognized"
             return None
         # Moving a unit can cover a stage landmark. The map was verified before the drag.

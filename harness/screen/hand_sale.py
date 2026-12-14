@@ -31,7 +31,7 @@ class HandSaleRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if not frame.hit("Rest.ActiveText"):
+        if not frame.hit("Rest.Text"):
             return None
         if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
             return None

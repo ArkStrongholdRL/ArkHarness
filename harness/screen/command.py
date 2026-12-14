@@ -49,7 +49,7 @@ class CommandRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         scene = frame.scene()
-        if scene not in {"preparation", "commandDetails"} or not frame.hit("Rest.ActiveText"):
+        if scene not in {"preparation", "commandDetails"} or not frame.hit("Rest.Text"):
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")

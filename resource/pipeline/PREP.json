@@ -10,7 +10,7 @@
   },
   "Screen.PrepHud": {
     "recognition": "And",
-    "all_of": ["Rest.ActiveText", {
+    "all_of": ["Rest.Text", {
       "recognition": "Or",
       "any_of": ["Prep.ReadyText", "Screen.ShopFundsNotice"]
     }]
@@ -22,7 +22,7 @@
       "Shop.Expanded"
     ]
   },
-  "Rest.ActiveText": {
+  "Rest.Text": {
     "recognition": "OCR",
     "roi": [617, 14, 85, 34],
     "only_rec": true,

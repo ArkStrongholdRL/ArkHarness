@@ -34,7 +34,7 @@ class HandRecognition(CustomRecognition):
             if self.bare_slot is None or not empty_slots(argv.image, "hand", self.centers, [self.bare_slot]):
                 return None
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("Rest.ActiveText") or frame.hit("Shop.Expanded"):
+        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")

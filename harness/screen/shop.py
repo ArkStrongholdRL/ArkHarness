@@ -72,7 +72,7 @@ def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict,
 
 
 def shop_status(frame: Frame, known_level: int | None = None) -> tuple[int, int, int] | None:
-    if not frame.hit("Rest.ActiveText") or not frame.hit("Shop.Expanded"):
+    if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
         return None
     current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
     level = known_level if known_level is not None else expanded_shop_level(frame)
@@ -101,7 +101,7 @@ class ShopViewRecognition(CustomRecognition):
         buttons = frame.rows(label)
         if len(buttons) != 1 or (not expanded and frame.hit("Shop.Expanded")):
             return None
-        if not frame.hit("Rest.ActiveText") or frame.scene() != "preparation" or frame.hit("Shop.DismissibleDetails"):
+        if not frame.hit("Rest.Text") or frame.scene() != "preparation" or frame.hit("Shop.DismissibleDetails"):
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")

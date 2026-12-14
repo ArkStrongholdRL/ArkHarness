@@ -39,7 +39,7 @@ class SellRecognition(CustomRecognition):
         return self.preparation(frame, kind, argv.task_detail.nodes)
 
     def preparation(self, frame: Frame, kind: str, nodes) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if not frame.hit("Rest.ActiveText"):
+        if not frame.hit("Rest.Text"):
             return None
         if kind != "verify":
             if frame.scene() != "preparation":
