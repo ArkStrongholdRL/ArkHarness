@@ -5,7 +5,8 @@
     "expected": "请重新同步\\s*\\[TIME_OUT\\]"
   },
   "Recovery.Route": {
-    "next": ["Recovery.Returned", "Recovery.Acknowledge", "Recovery.Wake", "Recovery.OpenEvent", "Recovery.Resume"],
+    "next": ["Recovery.Returned", "[JumpBack]Recovery.Acknowledge", "[JumpBack]Recovery.Wake",
+             "[JumpBack]Recovery.OpenEvent", "Recovery.Resume"],
     "timeout": 30000,
     "rate_limit": 500
   },
@@ -16,8 +17,7 @@
       {"recognition": "ColorMatch", "roi": [618, 470, 44, 42], "method": 40,
        "lower": [0, 0, 235], "upper": [179, 25, 255], "count": 400}
     ],
-    "action": "Click", "target": [640, 492], "max_hit": 1,
-    "next": ["Recovery.Route"]
+    "action": "Click", "target": [640, 492]
   },
   "Recovery.Wake": {
     "recognition": "And",
@@ -25,13 +25,11 @@
       "Lifecycle.Title",
       {"recognition": "OCR", "roi": [548, 461, 184, 91], "expected": "^开始唤醒$"}
     ],
-    "action": "Click", "target": [640, 511], "max_hit": 1,
-    "next": ["Recovery.Route"]
+    "action": "Click", "target": [640, 511]
   },
   "Recovery.OpenEvent": {
     "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"],
-    "action": "Click", "target": [1150, 237], "max_hit": 1,
-    "next": ["Recovery.Route"]
+    "action": "Click", "target": [1150, 237]
   },
   "Recovery.Resume": {
     "recognition": "And",
