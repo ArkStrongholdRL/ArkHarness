@@ -22,8 +22,9 @@ from .shop import set_shop_open
 class HoldingsRead:
     """One observation request. HOLDINGS owns the order and view changes."""
 
-    def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open):
+    def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open, saved_ids=None):
         self.tasker, self.reader, self.board = tasker, reader, board
+        self.saved_ids = saved_ids
         self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
         self.view = view
         self.phases = [view] if view else []
@@ -46,7 +47,8 @@ class HoldingsRead:
         self.phases.append(self.hand)
 
     def io_board(self):
-        self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout)
+        self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout,
+                                      saved_ids=self.saved_ids)
         self.phases.append(self.field)
 
     def io_items(self):
@@ -56,6 +58,7 @@ class HoldingsRead:
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
+                  saved_ids: dict[tuple[int, int], str] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
@@ -66,7 +69,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
     request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
-                           shop_view, keep_shop_open)
+                           shop_view, keep_shop_open, saved_ids)
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
@@ -81,6 +84,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
             "unreadTiles": field["unreadTiles"] if field else [], "boardSource": "screen" if field else "track",
+            "fieldIdentities": field.get("fieldIdentities", 0) if field else 0,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 

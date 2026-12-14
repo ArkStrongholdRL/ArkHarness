@@ -17,7 +17,7 @@ FILES = [
     "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
     "public/hero.png", "public/hero-compact.png", "public/arkharness.ico", "public/arkharness*.png", "public/*.svg",
     "models/README.md", "models/strong/README.md", "models/lifted/README.md",
-    "models/r4/README.md", "guide/README.md", "public/multiplayer.png",
+    "models/r4/README.md", "guide/README.md", "public/hero.webp", "public/arkharness-small.webp", "public/multiplayer.webp",
     "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json",
     "data/stages-act3-hazard.json",
     "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",

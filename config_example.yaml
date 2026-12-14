@@ -21,6 +21,7 @@ live:
   policy: models/strong/distill_run02_abyss_best.pt
   overrides: false
   save_battle_layout: false
+  recognition_overlay: false  # Windows 上显示本次读屏结果
   use_mumu: true
 
 hud:

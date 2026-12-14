@@ -95,12 +95,12 @@
   },
   "Battle.WaitingForTeam": {
     "recognition": "And", "all_of": ["Battle.MultiReadyWaiting"],
-    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
     "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.Wave": {
     "recognition": "Or", "any_of": ["Battle.InProgress", "Battle.LeaderActive"],
-    "next": ["Multi.Spectating", "Battle.JointDefense", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
     "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.JointDefense": {
@@ -108,7 +108,7 @@
       {"recognition": "OCR", "roi": [592, 10, 101, 38], "only_rec": true, "expected": "^联防开始$"},
       {"recognition": "OCR", "roi": [607, 327, 180, 59], "only_rec": true, "expected": "^联防阶段$"}
     ],
-    "next": ["Multi.Spectating", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
+    "next": ["Live.StopRequested", "Multi.Spectating", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
     "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {

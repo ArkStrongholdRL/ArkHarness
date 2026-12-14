@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import yaml
@@ -29,6 +30,46 @@ BG, CARD, FIELD, LINE, INK, MUTED, JADE = (
 RAISED, HOVER, PRESSED = "#28333e", "#334451", "#3d5160"
 JADE_HOVER, JADE_BG, SELECT = "#9df5e2", "#16342f", "#295049"
 DANGER, DANGER_BG, DISABLED = "#ffab92", "#482d2e", "#788894"
+
+
+RELEASES = "ArkStrongholdRL/ArkHarness"
+
+
+def version_key(tag):
+    return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
+
+
+TOKEN_FILE = ROOT / "config/github_token"
+
+
+def local_version():
+    import tomllib
+
+    return "v" + tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def github_token():
+    try:
+        saved = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        saved = ""
+    return saved or os.environ.get("GITHUB_TOKEN", "")
+
+
+def latest_release(token=None):
+    """Return (tag, url) of the newest GitHub release if it is newer than this build, else None."""
+    from urllib.request import Request, urlopen
+
+    request = Request(
+        f"https://api.github.com/repos/{RELEASES}/releases/latest",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "ArkHarness"},
+    )
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    with urlopen(request, timeout=8) as response:
+        data = json.load(response)
+    tag = data["tag_name"]
+    return (tag, data["html_url"]) if version_key(tag) > version_key(local_version()) else None
 
 
 def worker(agent_url=None):
@@ -172,7 +213,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller")),
             (
                 "live",
-                ("policy", "multi", "loop", "backend", "use_mumu"),
+                ("policy", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
             ),
         ):
             for key in keys:
@@ -244,8 +285,10 @@ def run_gui(*, prewarm=True):
         ("bordercolor", LINE),
         ("lightcolor", FIELD),
         ("darkcolor", FIELD),
+        ("arrowcolor", JADE),
     ):
-        style.map("TCombobox", **{prop: [("readonly", color)]})
+        disabled = DISABLED if prop in ("foreground", "selectforeground", "arrowcolor") else color
+        style.map("TCombobox", **{prop: [("disabled", disabled), ("", color)]})
     app.option_add("*TCombobox*Listbox.background", FIELD)
     app.option_add("*TCombobox*Listbox.foreground", INK)
     app.option_add("*TCombobox*Listbox.selectBackground", SELECT)
@@ -408,6 +451,7 @@ def run_gui(*, prewarm=True):
     logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
     button(head, "打开目录", lambda: os.startfile(logs), symbol="folder", quiet=True).pack(side="right")
+    button(head, "检查更新", lambda: check_update(True), quiet=True).pack(side="right")
     board = tk.Frame(body, bg=CARD, padx=px(14), pady=px(10))
     board.pack(fill="x", pady=(px(14), 0))
     facts = {}
@@ -493,6 +537,11 @@ def run_gui(*, prewarm=True):
         console.configure(state="disabled")
 
     controls = []
+    overlay = tk.BooleanVar(value=live.get("recognition_overlay", False))
+    overlay_toggle = tk.Checkbutton(head, variable=overlay, text="识别叠层", font=font(12), bg=BG, fg=INK,
+                                    activebackground=BG, activeforeground=JADE, selectcolor=FIELD, bd=0)
+    overlay_toggle.pack(side="right", padx=px(4))
+    controls.append(overlay_toggle)
 
     nav = tk.Frame(right, bg=CARD)
     nav.pack(fill="x")
@@ -586,8 +635,16 @@ def run_gui(*, prewarm=True):
         update()
         return var
 
-    def field(parent, title, value, browse=None):
-        label(parent, title).pack(fill="x", pady=(px(6), px(3)))
+    def field(parent, title, value, browse=None, link=None):
+        if link:
+            head_row = tk.Frame(parent, bg=parent["bg"])
+            head_row.pack(fill="x", pady=(px(6), px(3)))
+            b = button(head_row, link[0], link[1], quiet=True)
+            b.configure(pady=px(0))
+            b.pack(side="right")
+            label(head_row, title).pack(side="left")
+        else:
+            label(parent, title).pack(fill="x", pady=(px(6), px(3)))
         row = tk.Frame(parent, bg=FIELD)
         row.pack(fill="x")
         var = tk.StringVar(value=value)
@@ -643,6 +700,17 @@ def run_gui(*, prewarm=True):
     update_service_tab()
     mode = options(game, "模拟模式", "联合模拟" if live["multi"] else "个人模拟", ("个人模拟", "联合模拟"))
     loop = options(game, "运行次数", "连续开局" if live["loop"] else "仅一局", ("仅一局", "连续开局"))
+
+    try:
+        saved_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        saved_token = ""
+    github_token_var = field(
+        game,
+        "GitHub Token",
+        saved_token,
+        link=("生成 Token", lambda: webbrowser.open("https://github.com/settings/personal-access-tokens/new")),
+    )
 
     bridge = None
 
@@ -899,6 +967,7 @@ def run_gui(*, prewarm=True):
             policy=MODELS.get(model.get(), live["policy"]),
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
+            recognition_overlay=overlay.get(),
             games=1,
             restart=flag == "--new" and mode.get() == "个人模拟",
             mode="auto",
@@ -918,6 +987,39 @@ def run_gui(*, prewarm=True):
     probe_timer = None
     closing = False
     messages = queue.Queue()
+
+    def check_update(manual=False):
+        found = queue.Queue()
+        if manual:
+            TOKEN_FILE.parent.mkdir(exist_ok=True)
+            TOKEN_FILE.write_text(github_token_var.get().strip(), encoding="utf-8")
+        token = github_token()
+
+        def fetch():
+            try:
+                found.put(latest_release(token))
+            except Exception as exc:
+                found.put(exc)
+
+        def poll():
+            try:
+                result = found.get_nowait()
+            except queue.Empty:
+                app.after(200, poll)
+                return
+            if isinstance(result, Exception):
+                if manual:
+                    log(f"检查更新失败：{result}", "error")
+            elif result:
+                log(f"发现新版本 {result[0]}（当前 {local_version()}），下载页已在浏览器打开。" if manual else
+                    f"发现新版本 {result[0]}（当前 {local_version()}）：{result[1]}", "accent")
+                if manual:
+                    webbrowser.open(result[1])
+            elif manual:
+                log(f"已是最新版本 {local_version()}。", "accent")
+
+        threading.Thread(target=fetch, daemon=True).start()
+        poll()
 
     def warm():
         nonlocal idle
@@ -971,6 +1073,7 @@ def run_gui(*, prewarm=True):
         compact_banner(False)
         status.configure(text=text, fg=DANGER if failed else JADE, bg=DANGER_BG if failed else JADE_BG)
         app.after_idle(warm)
+        app.after(1500, check_update)
 
     def cancel_probe(timeout=False):
         nonlocal messages

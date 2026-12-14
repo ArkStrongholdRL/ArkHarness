@@ -308,6 +308,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     recognition.collect_results(steps)
     last = job.last
     recognition.steps = job.names
+    if job.finished("Live.StopRequested"):
+        return
     if recognition.action in {"inspect-enemies", "inspect-info", "inspect-bond"} and job.finished(terminal):
         return
     if recognition.action == "close-panel" and job.finished(
@@ -421,6 +423,8 @@ def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
     recognition.started_round = battle_round
     recognition.boss_timing = boss_timing
     run_navigation(tasker, recognition, timeout_ms)
+    if recognition.steps[-1:] == ["Live.StopRequested"]:
+        return None
     require_return(action, {"round": battle_round}, recognition.snapshot)
     if boss_timing is not None:
         boss_timing.finish(recognition.snapshot)

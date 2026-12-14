@@ -76,7 +76,7 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 & ./.venv/Scripts/python.exe -B -m harness.live --entrance-only
 ```
 
-首次登录、更新或遇到公告遮挡时，请先手动处理。只想检查连接可用 `--probe`，它会打印当前界面、模型和设备信息，不会点击游戏或更改配置。
+登录时会自动关闭「今日配给」、月签到和公告页。首次登录和游戏更新仍需手动处理。只想检查连接可用 `--probe`，它会打印当前界面、模型和设备信息，不会点击游戏或更改配置。
 
 ```powershell
 & ./.venv/Scripts/python.exe -B -m harness.live --probe

@@ -16,7 +16,12 @@ class Facts(CustomRecognition):
         try:
             fields = self.port.facts
             for key, expected in json.loads(argv.custom_recognition_param).items():
-                if fields[key] not in (expected if isinstance(expected, list) else [expected]):
+                if key == "stopRequested":
+                    event = getattr(self.port.live, "stop_event", None)
+                    value = event is not None and event.is_set()
+                else:
+                    value = fields[key]
+                if value not in (expected if isinstance(expected, list) else [expected]):
                     return None
             return (0, 0, 1, 1)
         except Exception as error:
@@ -110,5 +115,5 @@ def wait_for_entry(tasker, screen, rnd):
     from .session import task_recognition
     with task_recognition(tasker, "ArkNavigation", NextScreen(screen, rnd)):
         result = run(tasker, "Live.Wait")
-    if not result.finished("Live.Changed"):
+    if not result.finished("Live.Changed", "Live.StopRequested"):
         raise RuntimeError(f"Timed out waiting for the next screen after {screen}")

@@ -115,3 +115,5 @@ config.yaml
 /config/launcher.tmp
 /config/launcher.lock
 /ArkHarness.exe
+/integrations/field-recognition/
+/config/github_token

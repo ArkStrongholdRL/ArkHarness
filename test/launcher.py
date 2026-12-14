@@ -121,6 +121,11 @@ def exercise(window):
             if banner.compact:
                 assert banner.image.height() == round(banner.image.width() * 114 / 1193)
             assert buttons["开始新局"]["state"] == "disabled"
+            for box in (w for w in widgets if isinstance(w, ttk.Combobox)):
+                style = ttk.Style(window)
+                assert box.instate(["disabled"])
+                assert style.lookup("TCombobox", "fieldbackground", box.state()) == launcher.FIELD
+                assert style.lookup("TCombobox", "foreground", box.state()) == launcher.DISABLED
             assert not buttons["开始新局"].winfo_manager()
             assert buttons["停止"].winfo_manager() == "grid"
             buttons["停止"].invoke()
@@ -134,6 +139,8 @@ def exercise(window):
                 window.update()
                 time.sleep(0.02)
             assert buttons["开始新局"].winfo_manager() == "grid"
+            assert combo.instate(["readonly", "!disabled"])
+            assert style.lookup("TCombobox", "foreground", combo.state()) == launcher.INK
             assert not buttons["停止"].winfo_manager()
         assert flags == ["--probe", "--new", "--resume", "--probe"]
         assert targets == [None, None, None, "123:456"]

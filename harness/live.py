@@ -770,6 +770,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
         receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
+        if receipt is None:
+            self.save()
+            return
         self.publish("phase", phase=receipt["after"]["screen"], battleEnded=True)
 
     def io_result(self):
@@ -793,6 +796,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
+        self.stop_event = stop_event
         if self.resume_doc is not None:
             self.resume(self.resume_doc)
             if self.primary_poll and not self.state.pending_opening:
@@ -902,7 +906,10 @@ def main(live_type=None, *, launch=None, stop_event=None):
             return
         from .plugins import attach
         routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
-        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes)
+        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
+                                                       recognition_overlay=a.recognition_overlay)
+        if live.events.wants("recognition"):
+            live.reader.report_recognition = live.publish
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:

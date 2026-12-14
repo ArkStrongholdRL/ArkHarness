@@ -14,6 +14,7 @@ from ..planning.layout import MONSTR_PROSTHESIS
 from .capture import add_session_args, session
 from .deploy import FACING_MARKERS, deployment_tiles, field_facing, matches_facing, read_board, tile_point
 from .native import Frame, completed_data
+from .field import field_observation, recognizer
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import CATALOG, ROOT, Reader, chess_identity, screen_integer
 
@@ -37,6 +38,8 @@ class BoardReadRecognition(CustomRecognition):
         self.hud = None
         self.tile = None
         self.markers = {}
+        self.saved_ids = {}
+        self.field_pieces = None
         self.scan_reason = "The preparation board was not visible"
 
     def directions(self, frame: Frame, tile: tuple[int, int]) -> tuple[str, ...]:
@@ -56,10 +59,17 @@ class BoardReadRecognition(CustomRecognition):
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
+        params = json.loads(argv.custom_recognition_param)
+        kind = params["kind"] if isinstance(params, dict) else params
+        if kind == "field":
+            if self.field != "normal" or self.deploy_cap is None or self.expected_remaining is not None:
+                return None
+            model = recognizer()
+            if model is None or not model.is_validated(self.stage):
+                return None
         frame = Frame(context, argv.image)
         if frame.scene() != "preparation" or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
             return None
-        kind = json.loads(argv.custom_recognition_param)
         current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
         if self.field != "normal" and self.leader_round != current_round:
             mode = self.reader.read_mode(frame)
@@ -99,6 +109,14 @@ class BoardReadRecognition(CustomRecognition):
             if kind == "scan":
                 self.scan_reason = "Operator details were still open" if details else "Stage was not recognized"
             return None
+        if kind == "field":
+            result = field_observation(model, self.reader, argv.image, self.stage, self.points, self.known_layout,
+                                       self.saved_ids, self.deploy_cap - hud[2], params)
+            if result is None:
+                return None
+            self.hud = hud
+            self.markers, self.field_pieces = result
+            return hit
         if kind == "scan":
             if self.expected_remaining is not None and hud[2] != self.expected_remaining:
                 self.scan_reason = f"Read {hud[2]} remaining deployments, expected {self.expected_remaining}"
@@ -113,6 +131,10 @@ class BoardReadRecognition(CustomRecognition):
                 self.markers = {tile: (facing,) for tile, (_, facing) in self.known_layout.items()}
                 return hit
             directions = {tile: self.directions(frame, tile) for tile in self.points}
+            if report := getattr(self.reader, "report_recognition", None):
+                report("recognition", source="markers", stage=self.stage,
+                       cells=[dict(point=self.points[tile], dir=seen[0] if len(seen) == 1 else None)
+                              for tile, seen in directions.items() if seen])
             if self.deploy_cap is not None:
                 # Idle animations can cover an arrow entirely for part of a cycle.
                 self.markers = {tile: tuple(sorted(set(seen).union(self.markers.get(tile, ()))))
@@ -148,7 +170,7 @@ class BoardReadRecognition(CustomRecognition):
         if kind == "pick":
             if self.tile is None:
                 return None
-            if not self.allow_missing:
+            if not self.allow_missing and self.field_pieces is None:
                 visible = self.directions(frame, self.tile)
                 if visible and visible != self.markers[self.tile]:
                     return None
@@ -191,12 +213,13 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
 
 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
+                     saved_ids: dict[tuple[int, int], str] | None = None,
                      inspect_tiles: set[tuple[int, int]] | None = None,
                      expected_facings: dict[tuple[int, int], str] | None = None,
                      verified_up: set[tuple[int, int]] | None = None,
                      expected_remaining: int | None = None,
                      known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None) -> dict:
-    """With a live ledger, verify occupant identities and carry its facing values forward."""
+    """Read the requested board area using the Pipeline's selected observation source."""
     stage = board["stageId"]
     field = board.get("deployField", "normal")
     tiles = deployment_tiles(reader.stages[stage], field)
@@ -214,6 +237,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         raise ValueError("The saved layout must use calibrated board tiles")
     recognition = BoardReadRecognition(reader, stage, points, expected_facings, verified_up, expected_remaining,
                                        deploy_cap, known_layout, field)
+    recognition.saved_ids = saved_ids or {}
     pieces = {}
 
     def inspect(screen_tasks, tile):
@@ -237,7 +261,9 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
             raise RuntimeError(f"{error}: {recognition.scan_reason}") from error
         candidates = [tile for tile, directions in recognition.markers.items()
                       if directions and (inspect_tiles is None or tile in inspect_tiles)]
-        run_sequence(tasker, [partial(inspect, tile=tile) for tile in candidates], name="BoardRead.InspectCandidates")
+        pieces.update(recognition.field_pieces or {})
+        run_sequence(tasker, [partial(inspect, tile=tile) for tile in candidates if tile not in pieces],
+                     name="BoardRead.InspectCandidates")
         if recognition.allow_missing:
             expected = deploy_cap - recognition.hud[2]
             chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
@@ -248,10 +274,11 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     ordered = [pieces[tile] for tile in candidates if tile in pieces]
     scanned_markers = ({(p["row"], p["col"]): (p["facing"],) for p in ordered}
                        if recognition.allow_missing else recognition.markers)
+    facing_source = "track" if known_layout is not None or any(p["facing"] is None for p in ordered) else "markers"
     return {"stageId": stage, "round": recognition.hud[0], "funds": recognition.hud[1],
             "remaining": recognition.hud[2], "pieces": ordered,
-            "facingSource": "track" if known_layout is not None or any(p["facing"] is None for p in ordered)
-            else "markers",
+            "fieldIdentities": len(recognition.field_pieces or {}),
+            "facingSource": "field" if recognition.field_pieces is not None else facing_source,
             "markedTiles": [tile for tile, directions in scanned_markers.items() if directions],
             "facings": [{"row": row, "col": col, "facing": directions[0] if len(directions) == 1 else None}
                         for (row, col), directions in scanned_markers.items() if directions],
