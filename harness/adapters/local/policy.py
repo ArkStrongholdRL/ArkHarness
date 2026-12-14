@@ -4,15 +4,14 @@ The network class is the engine's own tools/rl/py/model.py (SPNet), imported by 
 """
 
 import importlib.util
+import json
 import time
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from ...config import settings
 from .ppo20_contract import NEWSIM_DATA_ID, PPO20_DATA_IDS, validate_checkpoint_spec
-from .ppo20_model import PPO20Net
 
 _paths = settings("paths")
 ENGINE = _paths.engine
@@ -35,6 +34,31 @@ class Policy:
             raise ValueError("Unsupported dynamic upper checkpoint contract")
 
     def __init__(self, ckpt: Path = CKPT, threads: int = 4, *, dynamic_engine: Path | None = None):
+        self.checkpoint = ckpt
+        self.session = None
+        onnx = ckpt.with_suffix(".onnx")
+        if onnx.is_file() and ckpt.with_suffix(".spec.json").is_file():
+            self._load_onnx(onnx, threads)
+            return
+        self._load_torch(ckpt, threads, dynamic_engine)
+
+    def _load_onnx(self, onnx: Path, threads: int):
+        import onnxruntime as ort
+
+        sidecar = json.loads(self.checkpoint.with_suffix(".spec.json").read_text(encoding="utf8"))
+        self.spec, self.sha256 = sidecar["spec"], sidecar["sha256"]
+        if self.spec.get("dynamicUpper") is not None:
+            self.validate_dynamic()
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        self.session = ort.InferenceSession(str(onnx), options, providers=["CPUExecutionProvider"])
+        self.dim, self.actions = self.spec["dim"], self.spec["actions"]
+
+    def _load_torch(self, ckpt: Path, threads: int, dynamic_engine: Path | None):
+        import torch
+
+        from .ppo20_model import PPO20Net
+
         torch.set_num_threads(threads)
         checkpoint = torch.load(ckpt, map_location="cpu", weights_only=False)
         self.spec = checkpoint["spec"]
@@ -54,20 +78,24 @@ class Policy:
             self.net, _ = _model_module(ENGINE).load(str(ckpt), "cpu")
         else:
             raise ValueError(f"Unsupported checkpoint dataId {data_id!r}")
-        self.checkpoint = ckpt
         self.net.eval()
         self.dim, self.actions = self.spec["dim"], self.spec["actions"]
 
-    @torch.no_grad()
     def act(self, obs: np.ndarray, mask: np.ndarray, *, capture: list[np.ndarray] | None = None) -> np.ndarray:
         """Return greedy actions, optionally appending logits and value from the same forward pass."""
-        o = torch.from_numpy(np.ascontiguousarray(obs, np.float32).reshape(-1, self.dim))
-        m = torch.from_numpy(np.ascontiguousarray(mask, np.uint8).reshape(-1, self.actions).astype(bool))
-        logits, value = self.net(o, m)
+        o = np.ascontiguousarray(obs, np.float32).reshape(-1, self.dim)
+        m = np.ascontiguousarray(mask, np.uint8).reshape(-1, self.actions).astype(bool)
+        if self.session is not None:
+            logits, value = self.session.run(None, {"obs": o, "mask": m})
+        else:
+            import torch
+
+            with torch.no_grad():
+                logits, value = (t.numpy() for t in self.net(torch.from_numpy(o), torch.from_numpy(m)))
         if capture is not None:
-            capture.append(logits.numpy())
-            capture.append(value.numpy())
-        return logits.argmax(1).numpy()
+            capture.append(logits)
+            capture.append(value)
+        return logits.argmax(1)
 
     def timing(self, n: int = 200) -> float:
         """Median ms of one single-row inference."""

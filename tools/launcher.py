@@ -18,6 +18,8 @@ SETTINGS = ROOT / "config/launcher.yaml"
 PROBE_TIMEOUT_MS = 60_000
 ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 MODELS = {"Lifted": "models/lifted/lifted.pt", "Strong": "models/strong/distill_run02_abyss_best.pt"}
+# The Lifted-only package ships no Strong weights; offer only what is installed.
+MODELS = {name: path for name, path in MODELS.items() if (ROOT / path).is_file()} or MODELS
 BG, CARD, FIELD, LINE, INK, MUTED, JADE = (
     "#0d131a",
     "#131d26",
@@ -135,9 +137,9 @@ def worker(agent_url=None):
 def warm_worker():
     # Import only the runtime here. Game code and settings must reflect the
     # working tree at the moment Start is clicked.
-    import torch
+    import onnxruntime
 
-    print(f"PyTorch {torch.__version__} 已就绪。", flush=True)
+    print(f"ONNX Runtime {onnxruntime.__version__} 已就绪。", flush=True)
 
     # Keep stdin unbuffered so an immediately following stop signal is not lost.
     request = bytearray()
@@ -703,7 +705,7 @@ def run_gui(*, prewarm=True):
         if file:
             adb.set(file)
 
-    local_model = "Strong" if Path(live["policy"] or "").name == Path(MODELS["Strong"]).name else "Lifted"
+    local_model = "Strong" if "Strong" in MODELS and Path(live["policy"] or "").name == Path(MODELS["Strong"]).name else next(iter(MODELS))
     model = options(
         game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*MODELS, "MCP"), tiles=True
     )

@@ -16,10 +16,14 @@ ROUTES = (*CHECKPOINT_ROUTES, "yanShip", "victoriaShip", "kjeragShip", "siracusa
 
 class LiftedPolicy(Policy):
     def __init__(self, ckpt, **kwargs):
-        with ckpt.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
-                raise ValueError("lifted.pt does not match the ArkGuardRL Lifted BC checkpoint")
         super().__init__(ckpt, **kwargs)
+        if self.session is not None:
+            digest = self.sha256
+        else:
+            with ckpt.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != SHA256:
+            raise ValueError("lifted.pt does not match the ArkGuardRL Lifted BC checkpoint")
 
     def validate_dynamic(self):
         spec = self.spec
