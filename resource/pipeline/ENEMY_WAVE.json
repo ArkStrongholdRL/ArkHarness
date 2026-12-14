@@ -1,38 +1,38 @@
 {
-  "ArkInspectEnemies": {
-    "next": ["ArkOpenEnemyPreview"],
+  "Panel.InspectEnemies": {
+    "next": ["Panel.OpenEnemyPreview"],
     "timeout": 1500
   },
-  "ArkInspectEnemiesScrolled": {
-    "next": ["ArkOpenEnemyPreviewForScroll"],
+  "Panel.InspectEnemiesScrolled": {
+    "next": ["Panel.OpenEnemyPreviewForScroll"],
     "timeout": 1500
   },
-  "ArkOpenEnemyPreview": {
+  "Panel.OpenEnemyPreview": {
     "recognition": "And",
-    "all_of": ["ArkEnemyPreviewButton", "ArkRest", "ArkExpectedRound"],
+    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
     "action": "LongPress", "duration": 200, "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 350,
-    "next": ["ArkCloseEnemyPreview"],
+    "next": ["Panel.CloseEnemyPreview"],
     "timeout": 1500
   },
-  "ArkCloseEnemyPreview": {
+  "Panel.CloseEnemyPreview": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "enemyPreview",
     "action": "Click", "pre_delay": 0, "post_delay": 250,
     "max_hit": 1
   },
-  "ArkOpenEnemyPreviewForScroll": {
+  "Panel.OpenEnemyPreviewForScroll": {
     "recognition": "And",
-    "all_of": ["ArkEnemyPreviewButton", "ArkRest", "ArkExpectedRound"],
+    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
     "action": "LongPress", "duration": 200, "pre_delay": 0,
     "max_hit": 1,
     "post_delay": 350,
-    "next": ["ArkScrollEnemyPreview"],
+    "next": ["Panel.ScrollEnemyPreview"],
     "timeout": 1500
   },
-  "ArkScrollEnemyPreview": {
+  "Panel.ScrollEnemyPreview": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "enemyPreview",
@@ -41,17 +41,17 @@
     "end": [1110, 210],
     "duration": 320, "post_delay": 300,
     "max_hit": 1,
-    "next": ["ArkCloseEnemyPreviewScrolled"],
+    "next": ["Panel.CloseEnemyPreviewScrolled"],
     "timeout": 1500
   },
-  "ArkCloseEnemyPreviewScrolled": {
+  "Panel.CloseEnemyPreviewScrolled": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "enemyPreviewScrolled",
     "action": "Click", "pre_delay": 0, "post_delay": 250,
     "max_hit": 1
   },
-  "ArkEnemyPreviewButton": {
+  "Panel.EnemyPreviewButton": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "enemyPreviewButton"

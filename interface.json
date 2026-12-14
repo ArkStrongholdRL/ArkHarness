@@ -44,54 +44,54 @@
       "description": "需要 ArkReadScreen。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/SCREEN.json"
     },
     {
-      "name": "ArkObserve",
+      "name": "Observe.Scene",
       "label": "导航：观察当前界面",
-      "entry": "ArkObserve",
+      "entry": "Observe.Scene",
       "group": [
         "flow"
       ],
       "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/NAV_COMMON.json"
     },
     {
-      "name": "ArkClosePanel",
+      "name": "Panel.ClosePanel",
       "label": "导航：关闭面板回到准备界面",
-      "entry": "ArkClosePanel",
+      "entry": "Panel.ClosePanel",
       "group": [
         "flow"
       ],
       "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/NAV_COMMON.json"
     },
     {
-      "name": "ArkInspectMatchInfo",
+      "name": "Panel.InspectMatchInfo",
       "label": "导航：打开本局信息",
-      "entry": "ArkInspectMatchInfo",
+      "entry": "Panel.InspectMatchInfo",
       "group": [
         "flow"
       ],
       "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/MATCH_INFO.json"
     },
     {
-      "name": "ArkInspectEnemies",
+      "name": "Panel.InspectEnemies",
       "label": "导航：打开敌人预告",
-      "entry": "ArkInspectEnemies",
+      "entry": "Panel.InspectEnemies",
       "group": [
         "flow"
       ],
       "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/ENEMY_WAVE.json"
     },
     {
-      "name": "ArkInspectBond",
+      "name": "Panel.InspectBond",
       "label": "导航：打开盟约详情",
-      "entry": "ArkInspectBond",
+      "entry": "Panel.InspectBond",
       "group": [
         "flow"
       ],
       "description": "需要 ArkNavigation（参数：盟约名）。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/BOND.json"
     },
     {
-      "name": "ArkStartBattle",
+      "name": "Battle.StartBattle",
       "label": "导航：准备就绪并核对开战",
-      "entry": "ArkStartBattle",
+      "entry": "Battle.StartBattle",
       "group": [
         "flow"
       ],
@@ -376,8 +376,8 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCH_INFO.json"
     },
     {
-      "name": "ArkRoundNumber",
-      "entry": "ArkRoundNumber",
+      "name": "Round.Number",
+      "entry": "Round.Number",
       "group": [
         "probe"
       ],

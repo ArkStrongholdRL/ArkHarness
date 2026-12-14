@@ -30,7 +30,7 @@ class EquipmentChoice(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        rnd = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+        rnd = integer(frame.text("Round.Number"), r"回合([0-9]+)")
         if self.replace_on is not None:
             return self.replacement(frame, kind, rnd, argv)
         heading = frame.rows("Bounty.NameLeft", roi=[100, 18, 1080, 220], expected=self.heading_pattern)
@@ -64,7 +64,7 @@ class EquipmentChoice(CustomRecognition):
         return None
 
     def replacement(self, frame, kind, rnd, argv):
-        if not frame.hit("ArkRestText"):
+        if not frame.hit("Rest.ActiveText"):
             return None
         opened = frame.hit("EquipChoice.ReplaceTitle")
         if not opened or rnd != self.round:

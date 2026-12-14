@@ -391,7 +391,7 @@ class Reader:
             match["stageId"] = self.stage_hint or frame.stage_id()
 
         if scene in ("preparation", "bondDetail", "enemyPreview", "drag"):
-            match["round"] = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+            match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             own["lp"] = integer(frame.text("Screen.Life"))
             schedule = mode.get("rounds", {}).get(str(match["round"]))
             if schedule is not None:
@@ -433,7 +433,7 @@ class Reader:
             state["equipmentOffers"] = [offer[0] for slot in range(len(BOUNTY_SLOTS))
                                         if (offer := self.equipment_offer(frame, slot))]
         elif scene in ("bountySelection", "tacticSelection"):
-            match["round"] = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+            match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             match["spRound"] = True
             kind = "tactic" if scene == "tacticSelection" else "bounty"
             read_offer = self.tactic_offer if kind == "tactic" else self.bounties.offer
@@ -863,10 +863,10 @@ class ScreenRecognition(CustomRecognition):
     def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
                          hud: tuple[int, int] | None = None,
                          verified_level: int | None = None, allow_reward: bool = False) -> dict | None:
-        if not frame.hit("ArkRestText") or not frame.hit("Shop.Expanded"):
+        if not frame.hit("Rest.ActiveText") or not frame.hit("Shop.Expanded"):
             return None
         if hud is None:
-            rnd = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+            rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             funds = screen_integer(frame, "Screen.Funds")
         else:
             rnd, funds = hud

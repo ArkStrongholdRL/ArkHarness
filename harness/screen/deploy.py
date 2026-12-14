@@ -139,7 +139,7 @@ class DeployRecognition(CustomRecognition):
                 return (*center, 1, 1)
             return None
         if kind == "noFacing":
-            return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("ArkRestText") else None
+            return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("Rest.ActiveText") else None
         return self.preparation(frame, kind)
 
     def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
@@ -154,7 +154,7 @@ class DeployRecognition(CustomRecognition):
         return None
 
     def preparation(self, frame: Frame, kind: str) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if not frame.hit("ArkRestText"):
+        if not frame.hit("Rest.ActiveText"):
             self.reason = "The calibrated preparation view was not recognized"
             return None
         # Moving a unit can cover a stage landmark. The map was verified before the drag.
@@ -163,7 +163,7 @@ class DeployRecognition(CustomRecognition):
             return None
         current_round = self.expected_round
         if not self.stage_confirmed or current_round is None:
-            current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+            current_round = integer(frame.text("Round.Number"), r"回合([0-9]+)")
             if current_round is None or self.expected_round is not None and current_round != self.expected_round:
                 self.reason = f"Expected preparation round {self.expected_round}, read {current_round}"
                 return None

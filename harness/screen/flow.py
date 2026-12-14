@@ -28,16 +28,16 @@ from .state import (
 
 
 ENTRIES = {
-    "observe": ("ArkObserve", "ArkObservedScreen"),
-    "enter-layout": ("Entry.EnterLayout", "ArkReturnedRest"),
+    "observe": ("Observe.Scene", "Observe.ScenedScreen"),
+    "enter-layout": ("Entry.EnterLayout", "Rest.ReturnedRest"),
     "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
-    "close-panel": ("ArkClosePanel", "ArkReturnedRest"),
-    "inspect-info": ("ArkInspectMatchInfo", "ArkCloseMatchInfo"),
-    "inspect-enemies": ("ArkInspectEnemies", "ArkCloseEnemyPreview"),
-    "inspect-bond": ("ArkInspectBond", "ArkCloseBondDetail"),
-    "start-battle": ("ArkStartBattle", "ArkReadySubmitted"),
-    "ready-battle": ("ArkReadyBattle", "ArkReadySubmitted"),
-    "wait-battle": ("ArkWaitBattle", "ArkRestAfterBattle"),
+    "close-panel": ("Panel.ClosePanel", "Rest.ReturnedRest"),
+    "inspect-info": ("Panel.InspectMatchInfo", "Panel.CloseMatchInfo"),
+    "inspect-enemies": ("Panel.InspectEnemies", "Panel.CloseEnemyPreview"),
+    "inspect-bond": ("Panel.InspectBond", "Panel.CloseBondDetail"),
+    "start-battle": ("Battle.StartBattle", "Battle.ReadySubmitted"),
+    "ready-battle": ("Battle.ReadyBattle", "Battle.ReadySubmitted"),
+    "wait-battle": ("Battle.WaitBattle", "Battle.RestAfterBattle"),
     "return-home": ("Result.Exit", "Result.ReturnedHome"),
     "leave-match": ("Interrupt.Leave", "Interrupt.SavedEntrance"),
     "interrupt-match": ("Interrupt.End", "Interrupt.NewEntrance"),
@@ -60,10 +60,10 @@ def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool =
 
 ERRORS = {
     "Entry.SavedMatch": "A saved match is displayed at the entrance; no opening input was sent",
-    "ArkUnexpectedScreen": "Expected the preparation anchor or a supported panel for close-panel",
-    "ArkPanelNotFound": "Panel did not open after one click",
-    "ArkRestNotRecovered": "Panel close clicked once; the preparation anchor was not recovered",
-    "ArkBattleWaitExpired": "The requested battle or post-battle phase was not verified",
+    "Observe.UnexpectedScreen": "Expected the preparation anchor or a supported panel for close-panel",
+    "Panel.PanelNotFound": "Panel did not open after one click",
+    "Rest.ActiveNotRecovered": "Panel close clicked once; the preparation anchor was not recovered",
+    "Battle.WaitExpired": "The requested battle or post-battle phase was not verified",
 }
 ENTRY_CHECKPOINTS = {"briefing": "Entry.BriefingCheckpoint", "squadSelection": "Entry.SquadCheckpoint"}
 READY_TRANSITION_MS = 8_000
@@ -79,7 +79,7 @@ class ReadyAction(CustomAction):
                              if "readyRound" in data), None)
         if round_number is None:
             return False
-        click = context.run_action("ArkClickReady", argv.box)
+        click = context.run_action("Battle.ClickReady", argv.box)
         if click is None or not click.success:
             return False
         self.navigation.started_round = round_number
@@ -210,7 +210,7 @@ class NavigationRecognition(CustomRecognition):
                 return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
         if kind in ("expectedRound", "rememberRound", "laterRound", "startedRound"):
-            current = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+            current = integer(frame.text("Round.Number"), r"回合([0-9]+)")
             if kind == "laterRound":
                 advancing = current is not None and self.started_round is not None and current > self.started_round
                 return hit if advancing else None
@@ -234,7 +234,7 @@ class NavigationRecognition(CustomRecognition):
         if kind == "enemyPreviewScrolled":
             first_page_read = any(
                 "inspection" in data
-                for node in argv.task_detail.nodes if node.name == "ArkScrollEnemyPreview" and node.completed
+                for node in argv.task_detail.nodes if node.name == "Panel.ScrollEnemyPreview" and node.completed
                 for data in recognition_data(node.recognition)
             )
             if first_page_read and self.reader is not None and frame.scene() == "enemyPreview":
@@ -245,7 +245,7 @@ class NavigationRecognition(CustomRecognition):
         if kind == "namedBond":
             return self.named_bond(frame)
         if kind in ("snapshot", "returnedRest"):
-            if kind == "returnedRest" and not frame.hit("ArkRestText"):
+            if kind == "returnedRest" and not frame.hit("Rest.ActiveText"):
                 return None
             snapshot = screen_snapshot(frame)
             if kind == "returnedRest" and snapshot["screen"] != "preparation":
@@ -259,7 +259,7 @@ class NavigationRecognition(CustomRecognition):
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
-            return hit if frame.hit("ArkRestText") and frame.scene() == "preparation" else None
+            return hit if frame.hit("Rest.ActiveText") and frame.scene() == "preparation" else None
         screen = frame.scene()
         if kind == "enemyPreview":
             return self.panel_result(frame, "inspect-enemies", self.point(kind)) if screen == kind else None
@@ -274,8 +274,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
                    launch: bool = False) -> None:
     entry, terminal = ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
-        entry = "ArkInspectEnemiesScrolled"
-        terminal = "ArkCloseEnemyPreviewScrolled"
+        entry = "Panel.InspectEnemiesScrolled"
+        terminal = "Panel.CloseEnemyPreviewScrolled"
     if recognition.action == "enter-layout" and checkpoint is not None:
         if launch and checkpoint == "briefing":
             entry = "Entry.LaunchSoloBriefing"
@@ -284,9 +284,9 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
                      "afterCommander": "Entry.AfterCommander", "afterCommanderSquad": "Entry.AfterCommanderSquad"}[checkpoint]
     ready_timeout = min(timeout_ms, READY_TRANSITION_MS) if recognition.action == "ready-battle" else timeout_ms
     override = {
-        "ArkReadyOnce": {"timeout": ready_timeout},
-        "ArkConfirmReady": {"timeout": ready_timeout},
-        "ArkWaitBattle": {"timeout": timeout_ms},
+        "Battle.ReadyOnce": {"timeout": ready_timeout},
+        "Battle.ConfirmReady": {"timeout": ready_timeout},
+        "Battle.WaitBattle": {"timeout": timeout_ms},
     }
     if draft_entry:
         entry = draft_entry
@@ -300,7 +300,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         confirm = "Supply.SendConfirm" if recognition.action == "select-equipment" else "Bounty.SendConfirm"
         override[confirm] = {"target": [x, y]}
     if recognition.boss_timing is not None:
-        override["ArkBossTiming"] = {"enabled": True}
+        override["Battle.BossTiming"] = {"enabled": True}
     ready_action = ReadyAction(recognition) if recognition.action in {"start-battle", "ready-battle"} else None
     with task_recognition(tasker, "ArkNavigation", recognition, ready_action=ready_action):
         job = run_task(tasker, entry, override)
@@ -313,17 +313,17 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action in {"inspect-enemies", "inspect-info", "inspect-bond"} and job.finished(terminal):
         return
     if recognition.action == "close-panel" and job.finished(
-            "ArkCloseEnemyPreview", "ArkCloseMatchInfo", "ArkCloseBondDetail", "Command.ClosePanel"):
+            "Panel.CloseEnemyPreview", "Panel.CloseMatchInfo", "Panel.CloseBondDetail", "Command.ClosePanel"):
         return
     if recognition.action in DRAFT_ACTIONS and job.finished("Draft.Submitted"):
         return
     if recognition.action in {"start-battle", "ready-battle"}:
-        if job.finished("ArkReadySubmitted") and recognition.started_round is not None:
+        if job.finished("Battle.ReadySubmitted") and recognition.started_round is not None:
             return
         raise RuntimeError("Ready input did not complete")
     message = job.failure(ERRORS)
     if message:
-        if last == "ArkReturnedRest":
+        if last == "Rest.ReturnedRest":
             message += "; returned to the preparation anchor"
         raise RuntimeError(message)
     opening_stop = (
@@ -334,7 +334,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         )
     )
     battle_stop = recognition.action in BATTLE_ACTIONS and last in {
-        "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected",
+        "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected",
     }
     if not job.succeeded or (last != terminal and not opening_stop and not battle_stop) or recognition.snapshot is None:
         if recognition.action in DRAFT_ACTIONS:
@@ -447,7 +447,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         before = {"screen": {"select-bounty": "bountySelection", "select-equipment": "equipmentSelection",
                              "select-tactic": "tacticSelection"}[action], "round": expected_round}
     elif action == "ready-battle" and type(expected_round) is int and expected_round > 0:
-        # ArkReadyOnce recognizes the ready button and reads this round before clicking.
+        # Battle.ReadyOnce recognizes the ready button and reads this round before clicking.
         before = {"screen": "preparation", "round": expected_round, "canReady": True}
     elif (action in {"inspect-enemies", "inspect-info"} and inspection_reader is not None
             and inspection_reader.stage_hint and type(expected_round) is int and expected_round > 0):
@@ -576,7 +576,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             result["wave"] = match_preview(inspection, stage_id, before["round"])
         return result
     if action == "close-panel" and recognition.steps[-1:] in (
-            ["ArkCloseEnemyPreview"], ["ArkCloseMatchInfo"], ["ArkCloseBondDetail"], ["Command.ClosePanel"]):
+            ["Panel.CloseEnemyPreview"], ["Panel.CloseMatchInfo"], ["Panel.CloseBondDetail"], ["Command.ClosePanel"]):
         return {"submitted": True}
     if action not in {"inspect-info", "inspect-bond"}:
         require_return(action, before, after)

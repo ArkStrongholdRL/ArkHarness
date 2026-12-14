@@ -88,7 +88,7 @@ def screen_snapshot(frame: Frame) -> dict:
     current_round = None
     if screen is None or screen in {"preparation", "enemyPreview", "bondDetail", "commandDetails", "drag", "directionPicker",
                                    *DRAFT_SCREENS, "battle", "readyWaiting", "settlement"}:
-        current_round = integer(frame.text("ArkRoundNumber"), r"回合([0-9]+)")
+        current_round = integer(frame.text("Round.Number"), r"回合([0-9]+)")
     if screen is None and current_round is None and frame.hit("Screen.ObjectiveBanner"):
         screen = "transition"  # The match-start objective banner covers the HUD for a few seconds.
     snapshot = {

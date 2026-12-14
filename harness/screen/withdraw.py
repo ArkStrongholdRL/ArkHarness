@@ -38,7 +38,7 @@ class WithdrawRecognition(CustomRecognition):
         if kind == "withdraw":
             return self.button(frame)
         allowed_scenes = {"preparation"} if kind == "pick" else {"preparation", "operatorDetails"}
-        if frame.scene() not in allowed_scenes or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
+        if frame.scene() not in allowed_scenes or not frame.hit("Rest.ActiveText") or frame.hit("Shop.Expanded"):
             return None
         if kind == "reset":
             details_open = frame.hit("Screen.OperatorDetails") or frame.hit("Withdraw.Icon")

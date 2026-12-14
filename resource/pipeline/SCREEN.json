@@ -30,7 +30,7 @@
     "recognition": "Or", "any_of": ["Screen.OperatorDetails", "HandSale.Button", "Withdraw.Icon"]
   },
   "Screen.MatchInfoPanel": {
-    "recognition": "And", "all_of": ["Screen.MatchInfoCross", "ArkMatchInfoTitle"]
+    "recognition": "And", "all_of": ["Screen.MatchInfoCross", "Panel.MatchInfoTitle"]
   },
   "Screen.FullText": {"recognition": "OCR"}
 }

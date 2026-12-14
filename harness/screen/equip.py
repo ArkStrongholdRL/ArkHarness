@@ -47,7 +47,7 @@ class EquipRecognition(CustomRecognition):
             return None
         if frame.scene() != "preparation" or self.stage is not None and frame.stage_id() != self.stage:
             return None
-        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")
         if current_round is None or funds is None:
             return None

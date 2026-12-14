@@ -15,7 +15,7 @@
   },
   "BattleRead.Counter": {
     "recognition": "And", "all_of": [
-      "ArkRoundNumber",
+      "Round.Number",
       {"recognition": "OCR", "roi": [615, 13, 85, 32], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"}
     ]
   },

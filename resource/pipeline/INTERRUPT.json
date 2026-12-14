@@ -51,7 +51,7 @@
     "timeout": 6000
   },
   "Interrupt.Preparation": {
-    "recognition": "And", "all_of": ["ArkRest", "ArkExpectedRound"]
+    "recognition": "And", "all_of": ["Rest.Active", "Round.Expected"]
   },
   "Interrupt.ConfirmLeave": {
     "recognition": "And",
@@ -139,10 +139,10 @@
     "timeout": 18000
   },
   "Interrupt.SavedEntrance": {
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Interrupt.SavedRound", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Interrupt.SavedRound", "Observe.Snapshot"]
   },
   "Interrupt.NewEntrance": {
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Entry.NewSoloText", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Entry.NewSoloText", "Observe.Snapshot"]
   },
   "Interrupt.SavedRound": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "savedRound"

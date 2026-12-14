@@ -34,7 +34,7 @@ class HandRecognition(CustomRecognition):
             if self.bare_slot is None or not empty_slots(argv.image, "hand", self.centers, [self.bare_slot]):
                 return None
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
+        if frame.scene() != "preparation" or not frame.hit("Rest.ActiveText") or frame.hit("Shop.Expanded"):
             return None
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
@@ -57,7 +57,7 @@ class HandRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
         hud = {
-            "round": screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)"),
+            "round": screen_integer(frame, "Round.Number", r"回合([0-9]+)"),
             "funds": screen_integer(frame, "Screen.Funds"),
             "remaining": screen_integer(frame, "Screen.DeployCollapsed"),
             "stageId": self.reader.stage_hint or frame.stage_id(),

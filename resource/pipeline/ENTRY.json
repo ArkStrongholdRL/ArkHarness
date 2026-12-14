@@ -171,10 +171,10 @@
     "next": ["Screen.PrepHud"], "timeout": 60000, "rate_limit": 500
   },
   "Entry.AfterCommander": {
-    "next": ["Entry.ClickSquadReady", "ArkReturnedRest"], "timeout": 60000, "rate_limit": 500
+    "next": ["Entry.ClickSquadReady", "Rest.ReturnedRest"], "timeout": 60000, "rate_limit": 500
   },
   "Entry.AfterCommanderSquad": {
-    "next": ["Entry.SquadCheckpoint", "ArkReturnedRest"], "timeout": 6000
+    "next": ["Entry.SquadCheckpoint", "Rest.ReturnedRest"], "timeout": 6000
   },
   "Entry.EnterLayout": {
     "anchor": {"Entry.ActiveRoute": "Entry.Route"},
@@ -188,7 +188,7 @@
     "anchor": {"Entry.Landing": "Entry.RouteBriefing"},
     "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
       "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
-      "Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "ArkReturnedRest",
+      "Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "Rest.ReturnedRest",
       "Entry.SwitchToSoloBriefing", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
     "rate_limit": 350, "timeout": 45000
   },
@@ -197,20 +197,20 @@
     "next": ["Entry.RouteSquad"]
   },
   "Entry.Route": {
-    "next": ["ArkReturnedRest", "Entry.ClickEvent", "Entry.ClickSolo", "Entry.ClickStart",
+    "next": ["Rest.ReturnedRest", "Entry.ClickEvent", "Entry.ClickSolo", "Entry.ClickStart",
       "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady"],
     "rate_limit": 350,
     "timeout": 45000
   },
   "Entry.RouteBriefing": {
     "next": ["Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint",
-      "ArkReturnedRest", "Entry.SwitchToSoloBriefing",
+      "Rest.ReturnedRest", "Entry.SwitchToSoloBriefing",
       "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
     "rate_limit": 350,
     "timeout": 45000
   },
   "Entry.RouteSquad": {
-    "next": ["ArkReturnedRest", "Entry.ClickEvent", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
+    "next": ["Rest.ReturnedRest", "Entry.ClickEvent", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
       "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint"],
     "rate_limit": 350,
     "timeout": 45000
@@ -237,7 +237,7 @@
   "Entry.EventFromHome": {
     "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"], "box_index": 1
   },
-  "Entry.EventEntrance": {"recognition": "And", "all_of": ["Lifecycle.Entrance", "ArkSnapshot"]},
+  "Entry.EventEntrance": {"recognition": "And", "all_of": ["Lifecycle.Entrance", "Observe.Snapshot"]},
   "Lifecycle.GameHome": {
     "recognition": "And", "all_of": [
       {"recognition": "OCR", "roi": [882, 70, 168, 106], "expected": "^终端$"},
@@ -351,14 +351,14 @@
     ]
   },
   "Entry.BriefingCheckpoint": {
-    "recognition": "And", "all_of": ["Lifecycle.Briefing", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Lifecycle.Briefing", "Observe.Snapshot"]
   },
   "Entry.CommanderRequired": {
     "recognition": "And",
-    "all_of": ["Lifecycle.Strategy", "ArkSnapshot"]
+    "all_of": ["Lifecycle.Strategy", "Observe.Snapshot"]
   },
   "Entry.SquadCheckpoint": {
-    "recognition": "And", "all_of": ["Lifecycle.Squad", "ArkSnapshot"]
+    "recognition": "And", "all_of": ["Lifecycle.Squad", "Observe.Snapshot"]
   },
   "Entry.ClickSquadReady": {
     "recognition": "And",
@@ -369,7 +369,7 @@
     "next": ["Entry.WaitLayout"]
   },
   "Entry.WaitLayout": {
-    "next": ["ArkReturnedRest"],
+    "next": ["Rest.ReturnedRest"],
     "rate_limit": 500,
     "timeout": 60000
   },

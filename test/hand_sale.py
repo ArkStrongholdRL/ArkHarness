@@ -27,8 +27,8 @@ def main():
             if node == "Board.SellButtonPrice":
                 assert overrides[node]["roi"] == [674, 222, 58, 34]
                 return SimpleNamespace(filtered_results=[OCRResult(quote.box, 0.99, crop)] if crop != "+" else [])
-            assert node in ("ArkRestText", "Shop.Expanded")
-            return SimpleNamespace(hit=node == "ArkRestText")
+            assert node in ("Rest.ActiveText", "Shop.Expanded")
+            return SimpleNamespace(hit=node == "Rest.ActiveText")
 
         reader = HandSaleRecognition((450, 550), "灰喉", expected)
         with patch.object(Frame, "scene", return_value="preparation"):

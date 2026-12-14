@@ -39,7 +39,7 @@ class SellRecognition(CustomRecognition):
         return self.preparation(frame, kind, argv.task_detail.nodes)
 
     def preparation(self, frame: Frame, kind: str, nodes) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if not frame.hit("ArkRestText"):
+        if not frame.hit("Rest.ActiveText"):
             return None
         if kind != "verify":
             if frame.scene() != "preparation":
@@ -57,7 +57,7 @@ class SellRecognition(CustomRecognition):
                 return None
             if kind == "reset":
                 return (0, 0, 1, 1) if frame.hit("Withdraw.Icon") or frame.hit("Screen.OperatorDetails") else None
-        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")
         if current_round is None or funds is None:
             self.reason = "The round or balance was unreadable"

@@ -31,7 +31,7 @@ class HandSaleRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if not frame.hit("ArkRestText"):
+        if not frame.hit("Rest.ActiveText"):
             return None
         if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
             return None
@@ -72,10 +72,10 @@ class HandSaleRecognition(CustomRecognition):
 
     @staticmethod
     def balance(frame: Frame) -> dict | None:
-        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         if current_round is None and frame.hit("Screen.PrepHud"):
             # Operator art can obscure the label while the round digits remain visible.
-            current_round = integer(frame.text("ArkRoundNumber", roi=[479, 23, 35, 20],
+            current_round = integer(frame.text("Round.Number", roi=[479, 23, 35, 20],
                                                expected="^[0-9]+$", replace=[], min_score=0.90))
         funds = screen_integer(frame, "Screen.Funds")
         return None if current_round is None or funds is None else {"round": current_round, "funds": funds}

@@ -1,25 +1,25 @@
 {
-  "ArkInspectBond": {
-    "next": ["ArkOpenBondDetail"],
+  "Panel.InspectBond": {
+    "next": ["Panel.OpenBondDetail"],
     "timeout": 1500
   },
-  "ArkOpenBondDetail": {
+  "Panel.OpenBondDetail": {
     "recognition": "And",
-    "all_of": ["ArkRest", "ArkNamedBond", "ArkExpectedRound"],
+    "all_of": ["Rest.Active", "Panel.NamedBond", "Round.Expected"],
     "box_index": 1,
     "action": "Click", "pre_delay": 200, "post_delay": 200,
     "max_hit": 1,
-    "next": ["ArkCloseBondDetail"],
+    "next": ["Panel.CloseBondDetail"],
     "timeout": 1500
   },
-  "ArkCloseBondDetail": {
+  "Panel.CloseBondDetail": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "bondDetail",
     "action": "Click", "pre_delay": 200, "post_delay": 250,
     "max_hit": 1
   },
-  "ArkNamedBond": {
+  "Panel.NamedBond": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "namedBond"

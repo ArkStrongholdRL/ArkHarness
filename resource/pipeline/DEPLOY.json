@@ -11,12 +11,12 @@
     "next": ["Board.DragSourceCloseShop", "Board.DragSourceBoard"], "timeout": 0
   },
   "Board.DragSourceCloseShop": {
-    "recognition": "And", "all_of": ["ArkRestText", "Shop.CollapseText"], "box_index": 1,
+    "recognition": "And", "all_of": ["Rest.ActiveText", "Shop.CollapseText"], "box_index": 1,
     "action": "Click", "post_delay": 350,
     "next": ["Board.DragSourceAmbiguous", "Board.DragSourceFirst", "Board.DragSourceSecond"], "timeout": 0
   },
   "Board.DragSourceBoard": {
-    "recognition": "And", "all_of": ["ArkRestText", "Shop.ExpandText"],
+    "recognition": "And", "all_of": ["Rest.ActiveText", "Shop.ExpandText"],
     "pre_delay": 0, "post_delay": 0,
     "next": ["Board.DragSourceAmbiguous", "Board.DragSourceFirst", "Board.DragSourceSecond"], "timeout": 0
   },
