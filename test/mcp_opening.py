@@ -95,7 +95,7 @@ def main():
             if node == "Entry.ReadyButton":
                 return [SimpleNamespace(box=(1080, 630, 60, 30))]
             assert node == "Entry.SquadName1"
-            return [SimpleNamespace(text=n, score=1, box=(100 + i * 150, 200, 40, 20))
+            return [SimpleNamespace(text=n, score=1, box=(970 + i * 150, 280, 40, 20))
                     for i, n in enumerate(catalog)]
         with patch("harness.runtime.opening.squad_catalog", return_value=catalog), patch(
             "harness.screen.squad.Frame"
@@ -109,7 +109,7 @@ def main():
             choose(p, 3)
             work.result(5)
             assert frame.call_count == 1
-        assert controller.points == [(120, 210), (270, 210), (1110, 645)], controller.points
+        assert controller.points == [(980, 190), (1130, 190), (1110, 645)], controller.points
         assert live.state.pending_opening["squadPicks"] == ["赤刃明霄陈", "莫菲丝"]
         assert len(squad_options(range(6))) == 22
 

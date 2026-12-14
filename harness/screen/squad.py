@@ -19,7 +19,7 @@ class SquadEntrance(CustomRecognition):
 
     def analyze(self, context, argv):
         frame = Frame(context, argv.image)
-        if not frame.hit("Lifecycle.Squad"):
+        if not frame.hit("Entry.SquadAnchor"):
             return None
         ready = frame.rows("Entry.ReadyButton")
         if len(ready) != 1:
@@ -48,12 +48,8 @@ def read_candidates(tasker, eligible):
 
 def submit_squad(tasker, page, picks):
     targets = [page["positions"][name] for name in picks] + [page["confirm"]]
-    nodes = [f"Entry.DraftPick{i}" for i in range(len(picks))] + ["Entry.DraftConfirm"]
-    override = {
-        node: dict(action="Click", target=point, pre_delay=0, post_delay=350 if node == nodes[-1] else 250,
-                   max_hit=1, next=nodes[i + 1:i + 2])
-        for i, (node, point) in enumerate(zip(nodes, targets))
-    }
+    nodes = ("Entry.DraftPick0", "Entry.DraftPick1", "Entry.DraftConfirm")[-len(targets):]
+    override = {node: {"target": point} for node, point in zip(nodes, targets, strict=True)}
     result = run(tasker, nodes[0], override)
     if not result.finished(nodes[-1]):
         raise Stop(f"Squad selection stopped at {result.last}")
