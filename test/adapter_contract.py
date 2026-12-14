@@ -42,6 +42,10 @@ def main():
     ppo = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test"}))
     r4 = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test", "upperEquip": True,
                                                   "dynamicUpper": {}, "limits": {"REWARDS": 6}}))
+    for adapter in (lifted, r4, ppo, strong, mcp):
+        expected = [] if adapter in (strong, mcp) else ["赤刃明霄陈", "莫菲丝"]
+        if adapter.capabilities.describe()["opening"]["squadPicks"] != expected:
+            raise ValueError(adapter.capabilities)
     for adapter, slot in [(ppo, 1), (mcp, 1), (r4, 4), (strong, 4)]:
         st = {"self": {"shop": {"slots": []}}}
         first, last = dict(id="a"), dict(id="b")

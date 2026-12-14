@@ -67,7 +67,7 @@ def main():
         bundle.writestr(zipfile.ZipInfo("ArkHarness/data/wave_tables.json", timestamp),
                         json.dumps(waves, ensure_ascii=False, separators=(",", ":")), zipfile.ZIP_DEFLATED)
         for path in ("harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
-                     "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py",
+                     "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
                      "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
                      "tools/guide_rag/guide_index.json", "public/modavd.svg"):
             bundle.getinfo("ArkHarness/" + path)

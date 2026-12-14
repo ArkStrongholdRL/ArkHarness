@@ -1,5 +1,6 @@
 """End-of-preparation layout planning, execution, summon placement, and battle ready helpers."""
 
+import json
 import time
 from collections import deque
 from types import SimpleNamespace
@@ -55,11 +56,21 @@ class LiveEndTurnMixin:
         return BossTiming(data, report)
 
     def log_placement(self, receipt):
-        """Pair the current board ledger with a training frame before the next move."""
+        """Snapshot the ledger at the same step as the training frame, without device reads for labels."""
         if not self.a.save_battle_layout:
             return
         rnd = self.state.round
-        layout = {"stageId": receipt["stageId"], "board": self.track.to_screen()["self"]["board"]}
+        holdings = self.track.to_screen()["self"]
+        hand = holdings["hand"]
+        for slot, piece in enumerate(hand):
+            if piece is not None:
+                piece.update(screenSlot=slot, name=self.name(piece["id"]))
+                if piece["kind"] == "chess":
+                    chess = self.gd.chess(piece["id"]) or {}
+                    piece.update(tier=chess.get("tier"), isGolden=chess.get("isGolden"))
+        layout = {"stageId": receipt["stageId"], "board": holdings["board"], "hand": hand,
+                  "handSource": "track", "handUncertain": bool(
+                      "hand" in self.state.dirty_areas or self.track.guessed or self.track.unpredicted)}
         row = {"screen": "preparation", "round": rnd, "decision": "deployment",
                "placement": receipt, "battleLayout": layout}
         if receipt["stageId"] not in OCCLUSION_SAMPLE_STAGES:
@@ -72,11 +83,18 @@ class LiveEndTurnMixin:
         try:
             image = capture(self.controller)
             name = f"battle-layout-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}.png"
-            Image.fromarray(image[:, :, ::-1]).save(self.game_dir() / name, compress_level=1)
+            path = self.game_dir() / name
+            Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
         except (OSError, RuntimeError, ValueError) as error:
             row["screenshotError"] = str(error)
         else:
             row["screenshot"] = layout["screenshot"] = name
+            sample = {**layout, "game": self.state.game, "round": rnd, "placement": receipt,
+                      "view": "normal", "imageSize": [image.shape[1], image.shape[0]]}
+            try:
+                path.with_suffix(".json").write_text(json.dumps(sample, ensure_ascii=False), encoding="utf8")
+            except (OSError, TypeError, ValueError) as error:
+                row["annotationError"] = str(error)
         self.log(row)
 
     def ready_battle(self, replay_state, *, screen_tasks=None):
@@ -395,7 +413,7 @@ class LiveEndTurnMixin:
             self.state.layout_step = None
             self._shop_open = False
         if placed:
-            self.log_placement(receipt)
+            self.log_placement({**receipt, "op": "deploy"})
         e.receipts.setdefault("summons", []).append({**receipt, "ownerUid": target.get("ownerUid")})
 
     def io_end_temp(self):

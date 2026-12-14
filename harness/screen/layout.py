@@ -38,7 +38,7 @@ class Motion:
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
         if self.placed and on_placement is not None:
-            on_placement(self.receipt)
+            on_placement({**self.receipt, "op": self.op})
 
     def display_name(self, piece):
         return (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name")
@@ -57,7 +57,7 @@ class Motion:
     def io_withdraw(self):
         self.receipt = withdraw_board(self.tasker, self.reader.slots, self.board, self.name,
                                       *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid), **self.options)
-        self.track.bench(self.uid)
+        self.placed = self.track.bench(self.uid)
         self.op = "bench"
 
     def io_deploy(self):

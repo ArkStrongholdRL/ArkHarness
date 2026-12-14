@@ -110,7 +110,7 @@ class Rules:
     def banned_at_start(self, disabled: list) -> set:
         """bannedChessForBonds(gd, drawn, staticOff): visible chess whose bonds the draw (disabled + static) takes out."""
         off = set(disabled) | self.gd.mode_inactive_bonds
-        return {i for i in self.visible if self.plan._excluded(self.gd.chess(i), off)}
+        return {i for i in self.visible if self.plan.excluded(self.gd.chess(i), off)}
 
     def pool_initial(self, disabled: list) -> dict:
         banned = self.banned_at_start(disabled)

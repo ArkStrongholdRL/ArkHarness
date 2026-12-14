@@ -1,14 +1,23 @@
 """Match opening, multiplayer briefing/attach, and combat draft flows for Live."""
 
+import re
 import time
+from functools import lru_cache
 
-from ..core.bond_derive import merge_disabled_bonds
+from ..core.bond_derive import disabled_bonds_from_choice, merge_disabled_bonds
 from ..core.checkpoint import GameState
 from ..core.execution import device_action
 from ..core.errors import Retry, Stop
 from ..core.modes import MULTI_MODES
 from ..core.track import Track
 from ..adapters.opening import NEWSIM_TRAINING_COMMANDERS, opening_view
+
+
+@lru_cache(maxsize=2)
+def squad_catalog(catalog):
+    from ..screen.read import read_json
+    operators = read_json(catalog / "backups.json")["diy"]["operators"]
+    return {op["name"]: op for op in operators.values()}
 
 
 class LiveOpeningMixin:
@@ -57,7 +66,7 @@ class LiveOpeningMixin:
             name = next(iter(passive), None)
         if not name:
             raise Stop("No catalog commander is available")
-        self.state = GameState(game=game, primary_vote=vote, pending_opening={
+        self.state = GameState(game=game, mode_id=self.gd.mode_id, primary_vote=vote, pending_opening={
             "groups": groups, "group": group, "priorityBond": opening["bond"],
             "band": band, "name": name, "passive": passive, "weights": bw,
             "addonDisabled": addon_off, "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
@@ -80,6 +89,26 @@ class LiveOpeningMixin:
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
         self.facts["noBand"] = False
         self.save()
+
+    def io_squad(self):
+        # The final roster is recorded only after the squad screen.
+        pending = self.state.pending_opening or {}
+        choice = ({"groups": pending["groups"], "picked": pending["group"]}
+                  if "groups" in pending else self.state.bond_choice)
+        drawn = (self.state.incomplete_bonds if self.facts["jointOpening"]
+                 else disabled_bonds_from_choice(choice))
+        addon = pending.get("addonDisabled", self.state.addon_disabled_bonds)
+        off = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
+        picks = self.backend.capabilities.squad_picks
+        catalog = squad_catalog(self.catalog_dir) if picks else {}
+        self.facts.update(squadAvailable1=False, squadAvailable2=False)
+        override = {}
+        for i, name in enumerate(picks, 1):
+            op = catalog.get(name)
+            self.facts[f"squadAvailable{i}"] = (
+                drawn is not None and op is not None and not self.rules.plan.excluded(op, off))
+            override[f"Entry.SquadName{i}"] = {"expected": [f"^{re.escape(name)}$"]}
+        self.io_phase_entry("Entry.LiveSquad", override)
 
     def io_solo_roster(self):
         opening = self.state.pending_opening

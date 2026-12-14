@@ -78,8 +78,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 self.resume_doc = load_checkpoint(latest)
         elif a.start == "resume":
             self.resume_doc = self.read_checkpoint()
-        if a.start == "resume" and self.resume_doc is None:
-            raise Stop(f"No saved match found in {self.log_dir}")
+        if backend_name == "local" and explicit is None and self.resume_doc is None:
+            explicit = checkpoint_backend(default_policy(paths, multi=a.multi))
+            self.log_dir = LOGS / explicit.log_subdir
         if a.start == "resume":
             require_online(settings("device"))
         saved_policy = None
@@ -730,14 +731,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._match_start_owed = True
         self.facts["start"] = "current"
 
-    def io_squad(self):
-        import re
-        picks = self.backend.capabilities.squad_picks
-        self.io_phase_entry("Entry.LiveSquad", {
-            f"Entry.SquadPick{i}": {"enabled": True, "expected": [f"^{re.escape(name)}$"]}
-            for i, name in enumerate(picks, 1)
-        })
-
     def io_phase_entry(self, entry, override=None):
         from .screen.session import run
         result = run(self.tasker, entry, override)
@@ -802,7 +795,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if self.primary_poll and not self.state.pending_opening:
                 self.primary_poll.start()
         self._games, self._completed = games, 0
-        self.facts = dict(start=self.a.start, loop=self.a.loop, multi=self.a.multi,
+        self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
+                          loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm", acting=self.acting(),
                           limit=False, previous=None, collected=False, fullScan=False)
         try:
@@ -834,7 +828,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     raise Stop(f"Unexpected live terminal {terminal}")
         except (RuntimeError, ValueError) as error:
             screenshot = self.screenshot("stop")
-            self.save()
+            # A failed entrance probe has no match state to checkpoint.
+            if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+                self.save()
             self.log({"screen": self.facts["screen"], "decision": "stop", "error": str(error),
                       "screenshot": screenshot})
             print(f"STOP: {error}", flush=True)

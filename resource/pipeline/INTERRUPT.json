@@ -4,10 +4,15 @@
   },
   "Interrupt.End": {
     "next": [
-      "Interrupt.NewEntrance", "Interrupt.ReturnHome", "Interrupt.ConfirmAbandon",
+      "Interrupt.NewEntrance", "Interrupt.SwitchToSolo", "Interrupt.ReturnHome", "Interrupt.ConfirmAbandon",
       "Interrupt.OpenAbandon", "Interrupt.ConfirmLeaveToAbandon", "Interrupt.OpenLeaveToAbandon"
     ],
     "timeout": 6000
+  },
+  "Interrupt.SwitchToSolo": {
+    "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
+    "action": "Click", "target": [990, 565], "pre_delay": 0, "post_delay": 450, "max_hit": 1,
+    "next": ["Interrupt.NewEntrance", "Interrupt.OpenAbandon"], "timeout": 1500
   },
   "Interrupt.OpenLeave": {
     "recognition": "And",
@@ -117,6 +122,7 @@
     "timeout": 25000
   },
   "Interrupt.ReturnHome": {
+    "anchor": {"Entry.ActiveRoute": "Interrupt.NewEntrance"},
     "recognition": "And",
     "all_of": [
       "Lifecycle.Interrupted",
@@ -128,7 +134,7 @@
     "post_delay": 200,
     "max_hit": 1,
     "next": [
-      "Interrupt.NewEntrance"
+      "Interrupt.NewEntrance", "Entry.SwitchToSoloBriefing"
     ],
     "timeout": 18000
   },

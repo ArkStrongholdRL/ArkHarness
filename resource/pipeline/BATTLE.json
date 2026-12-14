@@ -158,7 +158,7 @@
   },
   "Result.ReturnedHome": {
     "recognition": "And", "all_of": [
-      {"recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.GameHome"]},
+      {"recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"]},
       "ArkSnapshot"
     ]
   },

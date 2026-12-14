@@ -53,6 +53,7 @@ $run = '.\.venv\Scripts\python.exe'
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，仅在 m03、m12 采集部署截图 |
+| `live.recognition_overlay` | 在 Windows 游戏窗口上叠加本次读屏的识别结果，默认关闭 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
 仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。
@@ -88,13 +89,14 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 # 开新局，个人模拟可直接从模拟器桌面启动
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
-# 按最新存档继续未完成的对局
+# 继续对局，入口明确显示没有进度时自动开新局
 & ./.venv/Scripts/python.exe -B -m harness.live --resume
 
 # 从当前界面接管
 & ./.venv/Scripts/python.exe -B -m harness.live
 ```
 
+- **继续对局**　启动器的「继续对局」和 `--resume` 共用入口。个人模拟显示「独立模拟」时自动开新局，显示「当前回合」但缺少本地存档时保留进度并停止。联合模拟沿用私人房流程，不会自动搜寻队友。
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
 - **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。续跑时保持同一份多人配置。
@@ -124,7 +126,22 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署或移位时的全场布局，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存部署截图，用于分析布局遮挡。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署、移位或撤回后的棋盘和手牌，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存截图和同名 JSON。
+
+训练整备区识别时，将截图与同名 JSON 配对，使用[整备区标定](../calib/hand.json)中商店收起时的 `normal` 坐标。JSON 的 `hand` 与日志的 `battleLayout.hand` 相同，从左到右固定 10 格，空位为 `null`。标签来自记账，未经画面核验。建议先排除 `handUncertain: true` 的样本，再抽查遮挡、动画和错账。相邻帧可能重复，训练集与验证集请按对局划分。
+
+### 识别叠层
+
+在启动器日志栏勾选「识别叠层」后启动任务，或在配置中设置 `live.recognition_overlay: true`。叠层只显示 Harness 当次读屏识别到的内容，不额外截图。鼠标点击会穿透叠层。结果超过 3 秒、窗口失焦或最小化时隐藏。
+
+- **模拟器** 支持按窗口标题自动定位 ModAVD 和 MuMu。若窗口未识别或标记偏移，保持模拟器在前台，将鼠标依次移到游戏画面左上角和右下角，各按一次 `Ctrl+Alt+F8`。避开工具栏和黑边。校准仅本次运行有效。
+- **Win32** 直接绑定启动器选中的游戏窗口，按 16:9 客户区定位，无需手动校准。
+
+### 自选编队
+
+使用 Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+
+适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 和 MCP 目前未声明，自选页直接确认。若中途接入、没有本局盟约信息，也会保留当前选择。
 
 ### 空场样张
 
@@ -138,11 +155,11 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 在「对局」页选择 MCP，打开顶部「MCP」页签。
 
-1. 点击「复制 Prompt」，把完整内容发给可信的本机 Agent。它需要能连接本机 MCP 服务或在本机发送 HTTP 请求。纯聊天客户端无法直接控制对局。
-2. 看到「Agent 已连接」后点击「开始新局」或「继续存档」。「检查连接」只检测游戏设备。
-3. Agent 通过 `next_decision` 读取局面和推荐攻略，每回合可用 `guide_context` 查询攻略，再带上当前 `decisionId` 提交一个动作。停止会解除等待，单次决策最多等待 180 秒。
+1. 点击「复制 Prompt」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
+2. Agent 调用 `next_decision` 后，启动器会显示「Agent 已连接」。此时点击「继续对局」或「开始新局」。「检查连接」只检测游戏设备。
+3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。单次决策限时 180 秒，点击「停止」会解除等待。
 
-Prompt 含本次启动器生成的临时连接地址，持有地址的本机程序可以读取局面和提交动作。不要公开分享。关闭启动器后地址失效，重新打开时请重新复制。
+重开启动器后再次复制 Prompt 即可复用注册。移动安装目录后需更新客户端中的服务路径。仅向可信的 Agent 授予工具权限。
 
 ### 已有决策服务
 

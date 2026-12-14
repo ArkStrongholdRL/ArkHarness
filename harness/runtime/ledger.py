@@ -417,6 +417,8 @@ class LiveLedgerMixin:
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
                                  saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
                                             if p.kind == "chess"},
+                                 saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
+                                                if p.kind == "chess" and p.dir},
                                  known_layout=layout, known_summons=known_summons,
                                  shop_view=shop_view, keep_shop_open=shop_view is not None)
             if view := scan.get("shopView"):

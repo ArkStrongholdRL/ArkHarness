@@ -4,10 +4,12 @@ import logging
 import os
 import time
 from ctypes import wintypes as W
+from functools import lru_cache
 from threading import Event, Thread
 
+from PIL import Image, ImageDraw, ImageFont
+
 LOG = logging.getLogger(__name__)
-KEY = "#010203"
 ARROWS = {"RIGHT": "→", "LEFT": "←", "UP": "↑", "DOWN": "↓"}
 
 
@@ -38,8 +40,57 @@ def viewport(width, height, margins):
     return left + (width - scale * 1280) / 2, top + (height - scale * 720) / 2, scale
 
 
+@lru_cache(maxsize=8)
+def font(size):
+    return ImageFont.truetype(os.path.join(os.environ["WINDIR"], "Fonts", "msyhbd.ttc"), size)
+
+
+def render(data, w, h, margins):
+    left, top, scale = viewport(w, h, margins)
+    image = Image.new("RGBA", (w, h))
+    draw = ImageDraw.Draw(image)
+    style = dict(font=font(max(10, round(13*scale))), anchor="mm", align="center", spacing=1)
+    for x, y, text, weak in labels(data):
+        at = round(left + x*scale), round(top + y*scale)
+        a, b, c, d = draw.multiline_textbbox(at, text, **style)
+        draw.rounded_rectangle((a-4, b-2, c+4, d+2), radius=4, fill="#091521")
+        draw.multiline_text(at, text, fill="#ffbd59" if weak else "#64ffe0", **style)
+    return image
+
+
+def present(user, hwnd, origin, image):
+    """Upload a top-down BGRA bitmap without reading the desktop or taking focus."""
+    gdi = C.windll.gdi32
+    gdi.CreateCompatibleDC.restype = W.HDC
+    gdi.CreateDIBSection.restype = W.HBITMAP
+    gdi.SelectObject.restype = W.HGDIOBJ
+    dc = W.HDC(gdi.CreateCompatibleDC(None))
+    w, h = image.size
+    header = (W.DWORD * 10)(40, w, -h, (32 << 16) | 1)
+    bits = C.c_void_p()
+    bitmap = W.HBITMAP(gdi.CreateDIBSection(dc, header, 0, C.byref(bits), None, 0))
+    previous = None
+    try:
+        if not bitmap or not bits:
+            raise C.WinError()
+        previous = W.HGDIOBJ(gdi.SelectObject(dc, bitmap))
+        C.memmove(bits, image.tobytes("raw", "BGRA"), w*h*4)
+        blend = (C.c_ubyte * 4)(0, 0, 255, 1)
+        if not user.UpdateLayeredWindow(hwnd, None, C.byref(origin), C.byref(W.SIZE(w, h)),
+                                        dc, C.byref(W.POINT()), 0, blend, 2):
+            raise C.WinError()
+        user.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+    finally:
+        if previous:
+            gdi.SelectObject(dc, previous)
+        gdi.DeleteObject(bitmap)
+        gdi.DeleteDC(dc)
+
+
 class RecognitionOverlay:
-    def __init__(self):
+    def __init__(self, controller):
+        from .overlay_target import EmulatorWindow, GameWindow
+        self.target = GameWindow() if controller == "win32" else EmulatorWindow(controller)
         self.latest = None
         self.stop = Event()
         self.worker = Thread(target=self._run, name="RecognitionOverlay", daemon=True)
@@ -54,89 +105,43 @@ class RecognitionOverlay:
 
     def _run(self):
         try:
-            import tkinter as tk
-            user = C.windll.user32
+            user = C.WinDLL("user32")
+            user.GetForegroundWindow.restype = W.HWND
             user.SetThreadDpiAwarenessContext(C.c_void_p(-4))
-            root = tk.Tk()
-            root.withdraw()
-            root.overrideredirect(True)
-            root.attributes("-transparentcolor", KEY, "-topmost", True)
-            canvas = tk.Canvas(root, bg=KEY, highlightthickness=0, bd=0)
-            canvas.pack(fill="both", expand=True)
-            root.update_idletasks()
-            hwnd = W.HWND(user.GetParent(W.HWND(root.winfo_id())))
-            # WS_EX_LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW
-            user.SetWindowLongW(hwnd, -20, user.GetWindowLongW(hwnd, -20) | 0x080800A0)
+            user.CreateWindowExW.restype = W.HWND
+            # WS_EX_LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW | TOPMOST
+            hwnd = W.HWND(user.CreateWindowExW(0x080800A8, "STATIC", "ArkHarness overlay", 0x80000000,
+                                               0, 0, 0, 0, None, None, None, None))
+            if not hwnd:
+                raise C.WinError()
             try:
-                self._display(user, root, hwnd, canvas)
+                self._display(user, hwnd)
             finally:
-                root.destroy()
+                user.DestroyWindow(hwnd)
         except Exception:
             LOG.exception("Recognition overlay stopped")
 
-    def _display(self, user, root, hwnd, canvas):
-        from ..screen.win32 import TARGET, window_pid
-        token = os.environ.get(TARGET)
-        target = tuple(map(int, token.split(":"))) if token else None
-        margins = (0, 0, 0, 0)
-        first = last = None
-        pressed = False
-        print("识别叠层已开启。校准时将鼠标移到游戏画面左上、右下，分别按 Ctrl+Alt+F8。", flush=True)
+    def _display(self, user, hwnd):
+        last = None
+        msg = W.MSG()
         while not self.stop.wait(0.04):
-            root.update()
-            handle = user.GetForegroundWindow()
-            window = W.HWND(handle)
-            rect, origin = W.RECT(), W.POINT()
-            if not handle or not user.GetClientRect(window, C.byref(rect)) or not user.ClientToScreen(window, C.byref(origin)):
-                root.withdraw()
-                last = None
-                continue
-            identity = (handle, window_pid(window))
-            w, h = rect.right, rect.bottom
-            title = C.create_unicode_buffer(256)
-            user.GetWindowTextW(window, title, len(title))
-            down = all(user.GetAsyncKeyState(k) & 0x8000 for k in (0x11, 0x12, 0x77))
-            if down and not pressed:
-                point = W.POINT()
-                user.GetCursorPos(C.byref(point))
-                x, y = point.x - origin.x, point.y - origin.y
-                if 0 <= x < w and 0 <= y < h:
-                    if first is None or first[0] != identity:
-                        first = identity, x, y
-                        print("已记录画面左上角，请移到右下角再按 Ctrl+Alt+F8。", flush=True)
-                    else:
-                        _, x0, y0 = first
-                        first = None
-                        if x - x0 > 160 and y - y0 > 90 and abs((x-x0)/(y-y0) - 16/9) < .08:
-                            target, margins = identity, (x0, y0, w-x, h-y)
-                            print("识别叠层校准完成。", flush=True)
-                        else:
-                            print("所选区域不是 16:9，请重新校准。", flush=True)
-            pressed = down
-            if target is None and any(k in title.value.lower() for k in ("modavd", "mumu模拟器", "mumu player")):
-                if title.value.lower() == "modavd" or title.value.lower().startswith(("mumu模拟器", "mumu player")):
-                    target = identity
+            while user.PeekMessageW(C.byref(msg), None, 0, 0, 1):
+                user.DispatchMessageW(C.byref(msg))
+            client = self.target.locate(user)
             item = self.latest
-            if identity != target or not item or time.monotonic() - item[0] > 3 or user.IsIconic(window):
+            margins = self.target.margins
+            if (not client or not item or time.monotonic() - item[0] > 3
+                    or viewport(client.width, client.height, margins)[2] <= 0):
                 if last is not None:
-                    root.withdraw()
+                    user.ShowWindow(hwnd, 0)
                     last = None
                 continue
-            key = item[0], origin.x, origin.y, w, h, margins
-            if last == key:
-                continue
-            last = key
-            left, top, scale = viewport(w, h, margins)
-            if scale <= 0:
-                root.withdraw()
-                continue
-            canvas.delete("all")
-            for x, y, text, weak in labels(item[1]):
-                tag = canvas.create_text(left+x*scale, top+y*scale, text=text, justify="center",
-                                         font=("Microsoft YaHei UI", -max(10, round(13*scale)), "bold"),
-                                         fill="#ffbd59" if weak else "#64ffe0")
-                a, b, c, d = canvas.bbox(tag)
-                bg = canvas.create_rectangle(a-4, b-2, c+4, d+2, fill="#091521", outline="")
-                canvas.tag_lower(bg, tag)
-            root.deiconify()
-            user.SetWindowPos(hwnd, -1, origin.x, origin.y, w, h, 0x0010)
+            key = item[0], client.width, client.height, margins
+            if last and last[0] == key:
+                if last[1] != client:
+                    # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                    user.SetWindowPos(hwnd, None, client.x, client.y, 0, 0, 0x15)
+            else:
+                image = render(item[1], client.width, client.height, margins)
+                present(user, hwnd, W.POINT(client.x, client.y), image)
+            last = key, client

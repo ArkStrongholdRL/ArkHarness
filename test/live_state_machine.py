@@ -40,6 +40,18 @@ def opening(tasker):
     finish = "solo_roster opening_finish"
     squad = "squad Entry.LivePreparation " + finish
     choose = "solo_commander " + squad
+    for saved, entrance, path in [
+        (True, "Entry.SavedMatch", "recover"),
+        (True, "Entry.NoSavedMatch", "begin Entry.EnterBriefing read_briefing encode_opening Briefing.Confirm " + choose),
+        (False, "Entry.NoSavedMatch", "begin Entry.EnterBriefing read_briefing encode_opening Briefing.Confirm " + choose),
+        (False, "Entry.SavedMatch", "stop"),
+    ]:
+        trace.calls.clear()
+        facts = dict(start="resume", acting=True, screen="entrance", multi=False, hasCheckpoint=saved,
+                     phaseNode=entrance, preview=0, group=0, jointOpening=False, noBand=False)
+        dispatch(trace, "Live.Resume", facts)
+        if trace.calls != ["Entry.ResumeEntrance", *path.split()]:
+            raise ValueError((facts, trace.calls))
     for screen, entry in [("entrance", "Entry.EnterBriefing"), ("unknown", "Entry.LaunchSoloBriefing")]:
         trace.check("Live.Begin", f"begin {entry} read_briefing encode_opening Briefing.Confirm " + choose,
                     screen=screen, preview=0, group=0)

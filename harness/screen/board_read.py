@@ -39,6 +39,7 @@ class BoardReadRecognition(CustomRecognition):
         self.tile = None
         self.markers = {}
         self.saved_ids = {}
+        self.saved_facings = {}
         self.field_pieces = None
         self.scan_reason = "The preparation board was not visible"
 
@@ -65,7 +66,7 @@ class BoardReadRecognition(CustomRecognition):
             if self.field != "normal" or self.deploy_cap is None or self.expected_remaining is not None:
                 return None
             model = recognizer()
-            if model is None or not model.is_validated(self.stage):
+            if model is None or not (model.is_validated(self.stage) or self.stage in params.get("assistStages", ())):
                 return None
         frame = Frame(context, argv.image)
         if frame.scene() != "preparation" or not frame.hit("ArkRestText") or frame.hit("Shop.Expanded"):
@@ -111,7 +112,7 @@ class BoardReadRecognition(CustomRecognition):
             return None
         if kind == "field":
             result = field_observation(model, self.reader, argv.image, self.stage, self.points, self.known_layout,
-                                       self.saved_ids, self.deploy_cap - hud[2], params)
+                                       self.saved_ids, self.deploy_cap - hud[2], params, self.saved_facings)
             if result is None:
                 return None
             self.hud = hud
@@ -214,6 +215,7 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      saved_ids: dict[tuple[int, int], str] | None = None,
+                     saved_facings: dict[tuple[int, int], str] | None = None,
                      inspect_tiles: set[tuple[int, int]] | None = None,
                      expected_facings: dict[tuple[int, int], str] | None = None,
                      verified_up: set[tuple[int, int]] | None = None,
@@ -238,6 +240,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     recognition = BoardReadRecognition(reader, stage, points, expected_facings, verified_up, expected_remaining,
                                        deploy_cap, known_layout, field)
     recognition.saved_ids = saved_ids or {}
+    recognition.saved_facings = saved_facings or {}
     pieces = {}
 
     def inspect(screen_tasks, tile):

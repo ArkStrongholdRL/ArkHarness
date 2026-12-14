@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -12,6 +11,7 @@ import threading
 import time
 import tkinter as tk
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import ttk
 from types import SimpleNamespace
@@ -53,6 +53,11 @@ def exercise(window):
             probes.append(child)
             return child
         command = "import sys; assert sys.stdin.readline().strip() == 'stop'; print('worker OK')"
+        if worker_urls[-1]:
+            command = (
+                "import os; from tools.agent_bridge import decision_client; "
+                "decision_client(os.environ['ARK_HARNESS_AGENT_WORKER'])({'round': 1}); "
+            ) + command
         return original([sys.executable, "-c", command], **options)
 
     devices = {"emulator-5554": ["AVD", sys.executable, None]}
@@ -95,7 +100,8 @@ def exercise(window):
             buttons["复制 Prompt"].invoke()
             prompt = copy.call_args.args[0]
             assert "每回合" in prompt and "guide_context" in prompt and "move" in prompt
-            assert "http://127.0.0.1:" in prompt and "next_decision" in prompt
+            assert "http://127.0.0.1:" not in prompt and "next_decision" in prompt
+            assert "agent_mcp.py" in prompt and "pythonw.exe" not in prompt
         assert not {"Agent", "HTTP", "stdio", "保存并使用 MCP"}.intersection(buttons)
         assert not any(isinstance(w, tk.Entry) for w in descendants(buttons["复制 Prompt"].master))
         assert any(isinstance(w, tk.Entry) and w.get() == "emulator-5554" for w in widgets)
@@ -103,7 +109,7 @@ def exercise(window):
         assert manual.winfo_manager() and not buttons["手动配置"].winfo_manager()
         for title in ("Strong", "联合模拟", "连续开局"):
             buttons[title].invoke()
-        for title in ("检查连接", "开始新局", "继续存档", "检查连接"):
+        for title in ("检查连接", "开始新局", "继续对局", "检查连接"):
             if len(flags) == 3:
                 buttons["Win32（实验）"].invoke()
                 buttons["检查连接"].invoke()
@@ -126,7 +132,7 @@ def exercise(window):
                 assert box.instate(["disabled"])
                 assert style.lookup("TCombobox", "fieldbackground", box.state()) == launcher.FIELD
                 assert style.lookup("TCombobox", "foreground", box.state()) == launcher.DISABLED
-            assert not buttons["开始新局"].winfo_manager()
+            assert not buttons["继续对局"].winfo_manager()
             assert buttons["停止"].winfo_manager() == "grid"
             buttons["停止"].invoke()
             if title == "检查连接":
@@ -138,7 +144,7 @@ def exercise(window):
                 assert time.monotonic() < deadline
                 window.update()
                 time.sleep(0.02)
-            assert buttons["开始新局"].winfo_manager() == "grid"
+            assert buttons["继续对局"].winfo_manager() == "grid"
             assert combo.instate(["readonly", "!disabled"])
             assert style.lookup("TCombobox", "foreground", combo.state()) == launcher.INK
             assert not buttons["停止"].winfo_manager()
@@ -162,11 +168,31 @@ def exercise(window):
         buttons["MCP"].invoke()
         buttons["开始新局"].invoke()
         assert not any(worker_urls)
-        url = re.search(r"http://127\.0\.0\.1:\d+/mcp/[\w-]+", prompt)[0]
+        url = json.loads(launcher.SETTINGS.with_name("agent-session.json").read_text("utf8"))
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(url, b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}', timeout=2) as response:
             assert json.load(response)["result"]["tools"]
         buttons["开始新局"].invoke()
+        assert not any(worker_urls)
+        request = b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"next_decision"}}'
+        with opener.open(url, request, timeout=2) as response:
+            assert "idle" in json.load(response)["result"]["content"][0]["text"]
+
+        def start_match():
+            body = b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"start_match","arguments":{"mode":"new"}}}'
+            with opener.open(url, body, timeout=5) as response:
+                return json.load(response)["result"]
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(start_match)
+            while not future.done():
+                window.update()
+                time.sleep(0.02)
+            assert "starting" in future.result()["content"][0]["text"]
+        assert start_match()["isError"]
+        assert flags[-1] == "--new" and launcher.load_config()["live"]["backend"] == "mcp"
+        with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
+            assert json.loads(json.load(response)["result"]["content"][0]["text"])["round"] == 1
         assert worker_urls[-1] and worker_urls[-1] != url
         saved_text = launcher.SETTINGS.read_text(encoding="utf8")
         assert url not in saved_text and worker_urls[-1] not in saved_text

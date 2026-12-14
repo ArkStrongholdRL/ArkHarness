@@ -13,7 +13,7 @@ def parse_launch(*, live=False):
         modes.add_argument("--new", dest="start", action="store_const", const="new",
                            help="start a new match from the event entrance")
         modes.add_argument("--resume", dest="start", action="store_const", const="resume",
-                           help="resume from the latest saved match")
+                           help="resume the latest saved match or start fresh at an empty entrance")
         modes.add_argument("--probe", dest="start", action="store_const", const="probe",
                            help="inspect the current screen and model without device input, then exit")
         modes.add_argument("--entrance-only", dest="start", action="store_const", const="entrance",

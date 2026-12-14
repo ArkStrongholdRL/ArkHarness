@@ -1,5 +1,6 @@
 """Offline smoke checks run from both staging and a relocated extraction."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -47,7 +48,14 @@ assert display_line('{"decision":"starting battle"}', dev=False) == "开始战�
 assert local_index().search("乌萨斯", 1)
 bridge = Bridge()
 try:
-    assert "next_decision" in bridge.prompt()
+    assert "agent_mcp.py" in bridge.prompt() and (root / "tools/agent_mcp.py").is_file()
+    probe = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-u", root / "tools/agent_mcp.py"],
+        input=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+        cwd=root.parent, stdout=subprocess.PIPE, timeout=10, check=True,
+    )
+    names = {tool["name"] for tool in json.loads(probe.stdout)["result"]["tools"]}
+    assert {"next_decision", "guide_context", "choose_action", "move"} <= names
     assert bridge.invoke("next_decision", {}) == {"status": "waiting"}
 finally:
     bridge.close()

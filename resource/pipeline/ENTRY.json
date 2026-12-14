@@ -118,13 +118,21 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["Entry.SquadPick1", "Entry.SquadPick2", "Entry.SquadConfirm"], "timeout": 0
   },
+  "Entry.SquadName1": {"recognition": "OCR", "roi": [0, 75, 1280, 510], "expected": "^$"},
+  "Entry.SquadName2": {"recognition": "OCR", "roi": [0, 75, 1280, 510], "expected": "^$"},
   "Entry.SquadPick1": {
-    "enabled": false, "recognition": "OCR", "roi": [0, 75, 1280, 510],
+    "recognition": "And", "box_index": 1, "all_of": [
+      {"recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"squadAvailable1": true}},
+      "Entry.SquadName1"
+    ],
     "action": "Click", "pre_delay": 0, "post_delay": 250,
     "next": ["Entry.SquadPick2", "Entry.SquadConfirm"], "timeout": 0
   },
   "Entry.SquadPick2": {
-    "enabled": false, "recognition": "OCR", "roi": [0, 75, 1280, 510],
+    "recognition": "And", "box_index": 1, "all_of": [
+      {"recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"squadAvailable2": true}},
+      "Entry.SquadName2"
+    ],
     "action": "Click", "pre_delay": 0, "post_delay": 250,
     "next": ["Entry.SquadConfirm"], "timeout": 0
   },
@@ -211,6 +219,28 @@
   "Entry.EventBanner": {
     "recognition": "OCR", "roi": [1024, 179, 256, 95], "expected": "^卫戍协议$",
     "replace": [["^卫成协议$", "卫戍协议"]]
+  },
+  "Entry.ResumeEntrance": {
+    "anchor": {"Entry.Landing": "Entry.ResumeLanding", "Entry.ActiveRoute": "Entry.ResumeSoloOptions"},
+    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch", "Entry.ResumeMulti", "Entry.SwitchToSoloBriefing",
+             "Entry.WakeForEntrance", "Entry.OpenRequestedEvent", "Entry.OpenTerminal"],
+    "timeout": 1500
+  },
+  "Entry.ResumeLanding": {
+    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch", "Entry.ResumeMulti", "Entry.SwitchToSoloBriefing"],
+    "timeout": 20000, "rate_limit": 350
+  },
+  "Entry.ResumeSoloOptions": {
+    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch"], "timeout": 1500
+  },
+  "Entry.ResumeMulti": {
+    "recognition": "And", "all_of": [
+      {"recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"multi": true}},
+      "Lifecycle.MultiEntrance"
+    ]
+  },
+  "Entry.NoSavedMatch": {
+    "recognition": "And", "all_of": ["Entry.SoloTab", "Entry.NewSoloText"]
   },
   "Entry.SavedMatch": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Entry.ResumeSoloText"]

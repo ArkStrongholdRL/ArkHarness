@@ -20,7 +20,7 @@ def recognizer():
         return module.FieldRecognizer(weights, geometry)
 
 
-def field_observation(model, reader, image, stage, points, layout, saved_ids, expected, params):
+def field_observation(model, reader, image, stage, points, layout, saved_ids, expected, params, saved_facings=None):
     cells = sorted(layout) if layout is not None else None
     if cells == [] or (layout and any(name in reader.tokens for name, _ in layout.values())):
         return None
@@ -32,12 +32,20 @@ def field_observation(model, reader, image, stage, points, layout, saved_ids, ex
                       for row in rows if (row["row"], row["col"]) in points])
     if len(rows) != expected:
         return None
+    assist = not model.is_validated(stage)
+    # On undertrained maps require agreement on occupied tiles, but never
+    # supply them to the model during a full scan.
+    if assist and {(r["row"], r["col"]) for r in rows} != set(saved_ids):
+        return None
     markers, pieces = {}, {}
     for row in rows:
         tile = row["row"], row["col"]
-        if (tile not in points or tile in markers or row["dir_confidence"] < params["direction"]
-                or row["dir"] not in ("RIGHT", "LEFT", "UP", "DOWN")):
+        if tile not in points or tile in markers or row["dir"] not in ("RIGHT", "LEFT", "UP", "DOWN"):
             return None
+        if row["dir_confidence"] < params["direction"]:
+            if (not assist or row["dir_confidence"] < params["corroboratedDirection"]
+                    or (saved_facings or {}).get(tile) != row["dir"]):
+                return None
         markers[tile] = (row["dir"],)
         name = clean(row["operator"] or "")
         if not name or row["confidence"] < params["identity"]:
@@ -45,6 +53,8 @@ def field_observation(model, reader, image, stage, points, layout, saved_ids, ex
         if layout is not None and name != clean(layout[tile][0]):
             continue
         ids = [key for kind, key, _ in reader.shop_names.get(name, ()) if kind == "chess"]
+        if assist and saved_ids.get(tile) not in ids:
+            continue
         exact = ids[0] if len(ids) == 1 else saved_ids.get(tile)
         if exact in ids:
             pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"], name=name, id=exact,

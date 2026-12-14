@@ -10,7 +10,8 @@ def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=Fa
     if recognition_overlay:
         try:
             from .recognition_overlay import RecognitionOverlay
-            events.subscribe(RecognitionOverlay(), "recognition", "phase", "match_result", "receipt")
+            overlay = RecognitionOverlay(settings("device").controller)
+            events.subscribe(overlay, "recognition", "phase", "match_result", "receipt")
         except Exception:
             LOG.exception("Recognition overlay unavailable")
     if settings("recording").enabled:

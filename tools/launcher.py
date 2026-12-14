@@ -450,8 +450,6 @@ def run_gui(*, prewarm=True):
     status.pack(side="left", padx=px(12))
     logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
-    button(head, "打开目录", lambda: os.startfile(logs), symbol="folder", quiet=True).pack(side="right")
-    button(head, "检查更新", lambda: check_update(True), quiet=True).pack(side="right")
     board = tk.Frame(body, bg=CARD, padx=px(14), pady=px(10))
     board.pack(fill="x", pady=(px(14), 0))
     facts = {}
@@ -537,17 +535,12 @@ def run_gui(*, prewarm=True):
         console.configure(state="disabled")
 
     controls = []
-    overlay = tk.BooleanVar(value=live.get("recognition_overlay", False))
-    overlay_toggle = tk.Checkbutton(head, variable=overlay, text="识别叠层", font=font(12), bg=BG, fg=INK,
-                                    activebackground=BG, activeforeground=JADE, selectcolor=FIELD, bd=0)
-    overlay_toggle.pack(side="right", padx=px(4))
-    controls.append(overlay_toggle)
 
     nav = tk.Frame(right, bg=CARD)
     nav.pack(fill="x")
     pages = tk.Frame(right, bg=CARD)
     pages.pack(fill="both", expand=True, pady=(px(24), 0))
-    game, devices, service = (tk.Frame(pages, bg=CARD) for _ in range(3))
+    game, devices, service, prefs = (tk.Frame(pages, bg=CARD) for _ in range(4))
     tabs = {}
 
     def show(page):
@@ -560,7 +553,12 @@ def run_gui(*, prewarm=True):
         page.pack(fill="both", expand=True)
 
     for i, (page, title, symbol) in enumerate(
-        ((game, "对局", "settings"), (devices, "设备", "link"), (service, "MCP", "MCP"))
+        (
+            (game, "对局", "play"),
+            (devices, "设备", "link"),
+            (service, "MCP", "MCP"),
+            (prefs, "设置", "settings"),
+        )
     ):
         nav.columnconfigure(i, weight=1, uniform="tab")
         tab = button(nav, title, lambda panel=page: show(panel), quiet=True)
@@ -701,25 +699,52 @@ def run_gui(*, prewarm=True):
     mode = options(game, "模拟模式", "联合模拟" if live["multi"] else "个人模拟", ("个人模拟", "联合模拟"))
     loop = options(game, "运行次数", "连续开局" if live["loop"] else "仅一局", ("仅一局", "连续开局"))
 
+    overlay = options(
+        prefs, "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
+    )
+    try:
+        version = f"  ·  当前版本 {local_version()}"
+    except (OSError, KeyError, ValueError):
+        version = ""
+    label(prefs, "更新" + version, INK, 15, "bold").pack(fill="x")
     try:
         saved_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
     except OSError:
         saved_token = ""
     github_token_var = field(
-        game,
-        "GitHub Token",
+        prefs,
+        "GitHub Token（可选，避免 API 限流）",
         saved_token,
         link=("生成 Token", lambda: webbrowser.open("https://github.com/settings/personal-access-tokens/new")),
     )
+    update_button = button(prefs, "检查更新", lambda: check_update(True), symbol="refresh")
+    update_button.pack(fill="x", pady=(px(10), px(17)))
+    controls.append(update_button)
+    label(prefs, "日志", INK, 15, "bold").pack(fill="x")
+    button(prefs, "打开日志目录", lambda: os.startfile(logs), symbol="folder").pack(fill="x", pady=(px(9), 0))
 
     bridge = None
+
+    agent_requests = queue.Queue()
+
+    def request_match(mode):
+        from concurrent.futures import Future
+
+        result = Future()
+        agent_requests.put((mode, result))
+        try:
+            result.result(timeout=5)
+        except TimeoutError:
+            if result.cancel():
+                raise ValueError("启动器未响应，开局请求已取消。") from None
+            result.result()
 
     def agent_bridge():
         nonlocal bridge
         if bridge is None:
             from tools.agent_bridge import Bridge
 
-            bridge = Bridge()
+            bridge = Bridge(SETTINGS.with_name("agent-session.json"), request_match)
         return bridge
 
     def copy_prompt():
@@ -736,7 +761,7 @@ def run_gui(*, prewarm=True):
         log("已复制 Prompt，请发给 Agent。", "accent")
 
     label(service, "让 Agent 接管对局", INK, 17, "bold").pack(fill="x", pady=(px(6), px(10)))
-    for step in ("1   复制 Prompt 发给 Agent。", "2   连接后开始新局或继续存档。"):
+    for step in ("1   复制 Prompt 发给 Agent。", "2   默认继续对局，开新局请告诉 Agent。"):
         label(service, step, INK, 14).pack(fill="x", pady=px(4))
     button(service, "复制 Prompt", copy_prompt, True).pack(fill="x", pady=px(16))
     agent_status = label(service, "等待复制连接信息", JADE)
@@ -967,7 +992,7 @@ def run_gui(*, prewarm=True):
             policy=MODELS.get(model.get(), live["policy"]),
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
-            recognition_overlay=overlay.get(),
+            recognition_overlay=overlay.get() == "开启",
             games=1,
             restart=flag == "--new" and mode.get() == "个人模拟",
             mode="auto",
@@ -1069,7 +1094,7 @@ def run_gui(*, prewarm=True):
         for widget in controls:
             widget.configure(state="readonly" if widget in (target, found) else "normal")
         stop_button.grid_remove()
-        launch.grid()
+        resume.grid()
         compact_banner(False)
         status.configure(text=text, fg=DANGER if failed else JADE, bg=DANGER_BG if failed else JADE_BG)
         app.after_idle(warm)
@@ -1092,10 +1117,27 @@ def run_gui(*, prewarm=True):
 
     def pump():
         scan_results()
+        # The MCP handler runs off-thread. Only Tk may inspect controls or launch a worker.
+        try:
+            mode_request, result = agent_requests.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            if result.set_running_or_notify_cancel():
+                try:
+                    if closing or proc or model.get() != "MCP":
+                        raise ValueError("请确认启动器空闲且已选择 MCP。")
+                    error = start("--new" if mode_request == "new" else "--resume")
+                    if error:
+                        raise ValueError(error)
+                except Exception as exc:
+                    result.set_exception(ValueError(str(exc)))
+                else:
+                    result.set_result(None)
         if bridge:
             if bridge.ended:
                 hint = "对局已结束，再次复制 Prompt 可重新连接"
-            elif bridge.last_contact and time.monotonic() - bridge.last_contact < 45:
+            elif bridge.connected:
                 hint = "Agent 已连接"
             else:
                 hint = "等待 Agent 连接"
@@ -1160,7 +1202,7 @@ def run_gui(*, prewarm=True):
                     show_manual(True)
                     raise ValueError("请指定含 extras/modavd_extras.dll 的 ModAVD 安装目录。")
             use_agent = flag != "--probe" and model.get() == "MCP"
-            if use_agent and (not bridge or bridge.ended or not bridge.last_contact):
+            if use_agent and (not bridge or not bridge.connected):
                 show(service)
                 raise ValueError("请先将 Prompt 发给 Agent，连接后再开局。")
             device, live = save(flag)
@@ -1185,10 +1227,10 @@ def run_gui(*, prewarm=True):
             if bridge and bridge.worker_path:
                 bridge.end()
             log(str(exc), "error")
-            return
+            return str(exc)
         for widget in controls:
             widget.configure(state="disabled")
-        launch.grid_remove()
+        resume.grid_remove()
         stop_button.grid()
         if flag == "--probe":
             probe_timer = app.after(PROBE_TIMEOUT_MS, cancel_probe, True)
@@ -1201,7 +1243,7 @@ def run_gui(*, prewarm=True):
         if flag == "--probe":
             log(f"正在检查连接  ·  {destination}")
         else:
-            action = "正在开始新局" if flag == "--new" else "正在继续存档"
+            action = "正在开始新局" if flag == "--new" else "正在继续对局"
             log(f"{action}  ·  {model.get()}  ·  {mode.get()}  ·  {destination}", "accent")
         threading.Thread(target=stream, args=(proc, messages), daemon=True).start()
 
@@ -1234,10 +1276,11 @@ def run_gui(*, prewarm=True):
     actions.pack(side="bottom", fill="x")
     actions.columnconfigure(0, weight=2, uniform="actions")
     actions.columnconfigure(1, weight=3, uniform="actions")
-    resume = button(actions, "继续存档", lambda: start("--resume"), symbol="resume")
-    resume.grid(row=0, column=0, sticky="ew", padx=(0, px(9)))
-    launch = button(actions, "开始新局", lambda: start("--new"), True, symbol="play")
-    launch.grid(row=0, column=1, sticky="ew")
+    # Resuming is the safe default; a new solo run abandons any match in progress.
+    launch = button(actions, "开始新局", lambda: start("--new"), symbol="play")
+    launch.grid(row=0, column=0, sticky="ew", padx=(0, px(9)))
+    resume = button(actions, "继续对局", lambda: start("--resume"), True, symbol="resume")
+    resume.grid(row=0, column=1, sticky="ew")
     controls.extend((resume, launch))
     stop_button = button(actions, "停止", stop, symbol="stop")
     stop_button.grid(row=0, column=1, sticky="ew")
