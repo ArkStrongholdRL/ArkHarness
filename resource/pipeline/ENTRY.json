@@ -93,21 +93,21 @@
     "next": ["Lifecycle.MultiEntrance", "Entry.SwitchToMulti"], "timeout": 20000, "rate_limit": 350
   },
   "Entry.SoloTab": {
-    "recognition": "OCR", "roi": [923, 527, 158, 64], "expected": "^个人模拟$"
+    "recognition": "OCR", "roi": [923, 527, 158, 78], "expected": "^个人模拟$"
   },
   "Entry.SwitchToSolo": {
     "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
-    "action": "Click", "target": [990, 565], "max_hit": 1, "post_delay": 450,
+    "action": "LongPress", "duration": 120, "max_hit": 1, "post_delay": 450,
     "next": ["Lifecycle.Entrance"], "timeout": 1500
   },
   "Entry.SwitchToSoloBriefing": {
     "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
-    "action": "Click", "target": [990, 565], "max_hit": 1, "post_delay": 450,
+    "action": "LongPress", "duration": 120, "max_hit": 1, "post_delay": 450,
     "next": ["[Anchor]Entry.ActiveRoute"], "timeout": 6000
   },
   "Entry.SwitchToMulti": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
-    "action": "Click", "target": [1140, 565], "max_hit": 1, "post_delay": 450,
+    "action": "LongPress", "duration": 120, "max_hit": 1, "post_delay": 450,
     "next": ["Lifecycle.MultiEntrance"], "timeout": 1500
   },
   "Entry.SquadAnchor": {

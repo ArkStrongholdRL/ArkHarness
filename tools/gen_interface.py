@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import sys
 import tomllib
 from pathlib import Path
 
@@ -50,18 +49,15 @@ PROBES = (
     "Screen.BondDetailName", "Screen.BondDetailLayers", "Screen.BondMembers",
     "Commander.GridPlain", "Commander.GridWithDetail", "Commander.Portrait",
     "Commander.SelectedName", "Commander.SelectedBadge",
-    "Board.FinishFacing", "Board.FacingCancelText", "Board.CarriedName", "Board.SellText",
-    "Board.LegalTile", "Board.FacingMarker",
+    "Board.FacingCancelIcon", "Board.CarriedName", "Board.SellText", "Board.FacingMarker",
     "Screen.EnemyPanel", "Screen.EnemyPreviewButton", "Screen.EnemyNames", "Lifecycle.Title",
     "Screen.MatchInfoButton", "Screen.MatchInfoCross", "Screen.EnabledBond",
-    "ArkRoundNumber", "Screen.ReadyIcon", "Screen.ReadyColor", "Screen.Mode", "Screen.Life", "Screen.Funds",
+    "ArkRoundNumber", "Screen.Mode", "Screen.Life", "Screen.Funds",
     "Screen.FullText", "Shop.ConfirmBuyText", "Shop.CollapseText", "Shop.Expanded", "Screen.ShopButtons",
     "Screen.ShopLevelExpanded", "Screen.ShopLevelCollapsed", "Screen.UpgradePrice", "Screen.RefreshPrice",
     "Screen.ShopCardName", "Screen.ShopCardTier", "Screen.ShopCardPrice", "Screen.ShopSold",
 )
 
-# These entries predate the current pipeline and remain in the generated interface for parity.
-MISSING_LEGACY_PROBES = {"Board.FinishFacing": "DEPLOY.json", "Board.LegalTile": "DEPLOY.json"}
 PROBE_DESCRIPTION = "纯识别节点（不点击），可在调试器里对当前画面单独运行。"
 FLOW_DESCRIPTION = "自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。"
 READY_DESCRIPTION = "需要 Harness 注册 ArkNavigation 识别和 ArkRememberAndClickReady 动作。会点击「准备就绪」。"
@@ -82,14 +78,10 @@ def generate() -> str:
         tasks.append({"name": name, "label": label, "entry": name, "group": ["flow"],
                       "description": f"{description}来源：resource/pipeline/{source}"})
     for name in PROBES:
-        if name not in nodes and name in MISSING_LEGACY_PROBES:
-            source = MISSING_LEGACY_PROBES[name]
-            print(f"Legacy probe has no pipeline node: {name}", file=sys.stderr)
-        else:
-            source, node = nodes[name]
-            if (node.get("action") not in (None, "DoNothing") or node.get("custom_recognition")
-                    or node.get("next") or node.get("on_error")):
-                raise ValueError(f"Debugger probe is not a standalone recognition node: {name}")
+        source, node = nodes[name]
+        if (node.get("action") not in (None, "DoNothing") or node.get("custom_recognition")
+                or node.get("next") or node.get("on_error")):
+            raise ValueError(f"Debugger probe is not a standalone recognition node: {name}")
         tasks.append({"name": name, "entry": name, "group": ["probe"],
                       "description": f"{PROBE_DESCRIPTION}来源：resource/pipeline/{source}"})
     return json.dumps({**HEADER, "task": tasks}, ensure_ascii=False, indent=2) + "\n"

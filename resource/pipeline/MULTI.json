@@ -53,7 +53,7 @@
     "next": ["Multi.OpenSearch"], "timeout": 5000
   },
   "Multi.Tab": {
-    "recognition": "OCR", "roi": [1061, 543, 165, 47], "expected": "^联合模拟$"
+    "recognition": "OCR", "roi": [1061, 543, 188, 62], "expected": "^联合模拟$"
   },
   "Lifecycle.MultiEntrance": {
     "recognition": "And", "all_of": ["Multi.Tab", "Multi.SearchButton"]
