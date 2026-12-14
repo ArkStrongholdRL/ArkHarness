@@ -18,6 +18,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 OPSET = 17
+ROWS = 512
 
 
 def engine_module(engine):
@@ -52,7 +53,7 @@ def main():
     net, checkpoint = module.load(str(args.checkpoint), "cpu")
     net.eval()
     spec = checkpoint["spec"]
-    obs, mask = sample_inputs(spec, 8, 0)
+    obs, mask = sample_inputs(spec, ROWS, 0)
     target = args.checkpoint.with_suffix(".onnx")
     with torch.no_grad():
         torch.onnx.export(
@@ -68,15 +69,12 @@ def main():
         expected = net(torch.from_numpy(obs), torch.from_numpy(mask))
     sidecar = {
         "sha256": hashlib.sha256(args.checkpoint.read_bytes()).hexdigest(),
+        "onnx": hashlib.sha256(target.read_bytes()).hexdigest(),
         "spec": spec,
         "commandActions": checkpoint.get("commandActions"),
     }
     args.checkpoint.with_suffix(".spec.json").write_text(
         json.dumps(sidecar, ensure_ascii=False, separators=(",", ":")), encoding="utf8"
-    )
-    np.savez(
-        args.checkpoint.with_suffix(".parity.npz"),
-        obs=obs, mask=mask, logits=expected[0].numpy(), value=expected[1].numpy(),
     )
     print(f"{target} {target.stat().st_size / 1e6:.1f} MB")
     if not (args.tolerance and args.tolerance > 0):
@@ -84,15 +82,17 @@ def main():
     try:
         import onnxruntime as ort
     except ImportError:
-        print("onnxruntime is not installed here; run tools/check_onnx.py in the runtime environment.")
+        print("onnxruntime is not installed here; the torch comparison was skipped.")
         return
     session = ort.InferenceSession(str(target), providers=["CPUExecutionProvider"])
     logits, value = session.run(None, {"obs": obs, "mask": mask})
-    keep = mask
-    diff = max(np.abs(logits - expected[0].numpy())[keep].max(), np.abs(value - expected[1].numpy()).max())
-    print(f"max abs difference {diff:.3g}")
+    diff = max(np.abs(logits - expected[0].numpy())[mask].max(), np.abs(value - expected[1].numpy()).max())
+    chosen, reference = logits.argmax(1), expected[0].numpy().argmax(1)
+    print(f"max abs difference {diff:.3g}; chosen actions equal on {(chosen == reference).sum()}/{ROWS} rows")
     if diff > args.tolerance:
         raise SystemExit("ONNX output differs from torch")
+    if not (chosen == reference).all() or not mask[np.arange(ROWS), chosen].all():
+        raise SystemExit("ONNX chooses a different or illegal action")
 
 
 if __name__ == "__main__":
