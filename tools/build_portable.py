@@ -36,12 +36,13 @@ def files(src, dest, *patterns):
                 copy(path, dest / path.relative_to(src))
 
 
-def runtime(out):
+def runtime(out, slim):
     base = Path(sys.base_prefix)
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
     subprocess.run(
-        ["uv", "sync", "--locked", "--no-dev", "--link-mode", "copy", "--python", sys.executable],
+        ["uv", "sync", "--locked", "--no-dev", *(["--no-group", "torch"] if slim else []),
+         "--link-mode", "copy", "--python", sys.executable],
         cwd=ROOT,
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)},
         check=True,
@@ -103,8 +104,8 @@ def build_launcher(out):
     )
 
 
-def assemble(out, engine, strong):
-    runtime(out)
+def assemble(out, engine, strong, slim):
+    runtime(out, slim)
     files(
         ROOT,
         out,
@@ -125,6 +126,8 @@ def assemble(out, engine, strong):
         "public/arkharness.ico",
         "package.json",
         "LICENSE",
+        "NOTICE",
+        "licenses/*.txt",
         "tools/obs_hud.py",
         "tools/obs_hud.html",
         "tools/launcher.py",
@@ -149,8 +152,12 @@ def assemble(out, engine, strong):
     for folder in ("resource/model/ocr", "resource/model/ocr/digits"):
         for name in ("keys.txt", "det.onnx", "rec.onnx"):
             copy(ROOT / folder / name, out / folder / name)
-    for name in WEIGHTS:
+    for name in WEIGHTS[:1] if slim else WEIGHTS:
         copy(ROOT / name, out / name)
+    if slim:
+        # The Lifted-only package has no torch; it needs the pair written by tools/export_onnx.py.
+        for suffix in (".onnx", ".spec.json"):
+            copy((ROOT / WEIGHTS[0]).with_suffix(suffix), out / Path(WEIGHTS[0]).with_suffix(suffix))
     files(
         engine,
         out / ENGINE,
@@ -173,7 +180,7 @@ def assemble(out, engine, strong):
         "schemas/*.json",
     )
     files(
-        strong,
+        strong if not slim else ROOT / "nonexistent",
         out / STRONG,
         "LICENSE",
         "NOTICE",
@@ -256,6 +263,10 @@ def main():
     )
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
     parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
+    parser.add_argument(
+        "--lifted-only", action="store_true",
+        help="Build the small package: Lifted through ONNX Runtime, no torch and no Strong",
+    )
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     args = parser.parse_args()
     if args.launcher_only:
@@ -265,10 +276,11 @@ def main():
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["project"]["version"]
-    target = DIST / f"ArkHarness-v{version}-windows-x64-portable.zip"
+    kind = "lifted" if args.lifted_only else "portable"
+    target = DIST / f"ArkHarness-v{version}-windows-x64-{kind}.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.engine, args.strong)
+        assemble(stage, args.engine, args.strong, args.lifted_only)
         check(stage)
         archive(stage, target)
         if args.seven_zip:

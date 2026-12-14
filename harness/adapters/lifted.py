@@ -16,9 +16,16 @@ ROUTES = (*CHECKPOINT_ROUTES, "yanShip", "victoriaShip", "kjeragShip", "siracusa
 
 class LiftedPolicy(Policy):
     def __init__(self, ckpt, **kwargs):
-        with ckpt.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
-                raise ValueError("lifted.pt does not match the ArkGuardRL Lifted BC checkpoint")
+        # Verify the source identity before anything is loaded: the checkpoint itself, or for ONNX the
+        # checkpoint hash recorded at export (the export record also pins the ONNX file's own hash).
+        record = self.sidecar(ckpt) if ckpt.with_suffix(".onnx").is_file() else None
+        if record is not None:
+            digest = record.get("sha256")
+        else:
+            with ckpt.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != SHA256:
+            raise ValueError("lifted.pt does not match the ArkGuardRL Lifted BC checkpoint")
         super().__init__(ckpt, **kwargs)
 
     def validate_dynamic(self):

@@ -4,8 +4,6 @@ import argparse
 import json
 from pathlib import Path
 
-import torch
-
 
 CHECKPOINT_FIELDS = {
     "version": 3,
@@ -61,6 +59,8 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("encoder_spec", type=Path, help="JSON spec exported by the encoder")
     args = parser.parse_args()
+    import torch
+
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     encoder_spec = json.loads(args.encoder_spec.read_text(encoding="utf-8-sig"))
     try:

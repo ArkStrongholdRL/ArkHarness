@@ -271,7 +271,7 @@ def check_prewarm(root):
     with patch.object(launcher, "ROOT", root):
         child = launcher.spawn_worker(["--warm"], os.environ.copy())
     try:
-        assert "PyTorch" in child.stdout.readline()
+        assert "ONNX Runtime" in child.stdout.readline()
         (root / "harness/live.py").write_text(
             "import os, sys\n"
             "def main(*, launch, stop_event):\n"
