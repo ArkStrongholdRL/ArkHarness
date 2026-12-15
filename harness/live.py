@@ -155,6 +155,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
+        self.reader.board_summons = lambda: {tuple(map(int, key.split(","))) for key, piece in self.track.board.items()
+                                             if piece.kind == "token"}
         if self.a.save_battle_layout:
             from .screen.rack_samples import RackSamples
             self.reader.rack_samples = RackSamples(self)
