@@ -45,6 +45,7 @@ data/catalog-newsim.json
 logs/
 wiztree-c-scan.csv
 debug/
+/.local/
 /models/*
 !/models/README.md
 !/models/strong/

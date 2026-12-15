@@ -72,7 +72,7 @@ class Collector(Live):
                 if not (result and result.nodes and result.nodes[0].recognition and result.nodes[0].recognition.hit):
                     failed.append(key)
             report.update(loaded=len(templates) - len(failed), loadFailed=failed)
-        path = ROOT / "debug/shop-portrait-audit.json"
+        path = ROOT / "samples/replay/shop-portrait-audit.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

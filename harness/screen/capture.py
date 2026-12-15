@@ -77,7 +77,11 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
     if controller is None and _device.controller == "win32":
         from .device.win32 import connect_window
 
-        controller = connect_window(_device.win32_input)
+        if _device.win32_ipc:
+            from .device.ipc import connect_game
+            controller = connect_game(_device.win32_input)
+        else:
+            controller = connect_window(_device.win32_input)
     if controller is None:
         controller = connect(adb_path, address, input_methods=input_methods, mumu=mumu)
     tasker = load_ocr(controller, resource_path) if resource_path is not None else None

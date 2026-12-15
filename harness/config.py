@@ -25,7 +25,7 @@ SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
                    controller=("adb", "modavd", "win32"), modavd=Path | None,
-                   win32_input=("seize", "window_pos")),
+                   win32_input=("seize", "window_pos"), win32_ipc=bool),
     "live": dict(
         mode=("observe", "confirm", "auto"),
         backend=("local", "mcp"),
@@ -93,7 +93,7 @@ def settings(section):
     if section == "doctor" and isinstance(values, dict):
         values = {"enabled": False, "agent": "local", "auto_fix": False, **values}
     if section == "device" and isinstance(values, dict):
-        values = {"controller": "adb", "modavd": None, "win32_input": "seize", **values}
+        values = {"controller": "adb", "modavd": None, "win32_input": "seize", "win32_ipc": False, **values}
         if values["win32_input"] == "anchored_touch":
             # AnchoredTouch was dropped: its touch points shift when a monitor sits left of or above the primary
             # (MaaFramework#1645). Older launcher.yaml files move to the background method that replaced it.

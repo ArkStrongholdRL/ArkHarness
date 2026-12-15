@@ -42,7 +42,7 @@ from .core.wave import resolve_leader_names
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
 TIMEOUT_MS = 180_000
-LIVE_MODES = {f"mode_single_{level}" for level in range(10, 21)}
+LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
 
 
 class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
@@ -330,9 +330,18 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def check_policy_width(self):
         self.backend.check_width()
 
+    def supports_mode(self, mode_id):
+        low, high = self.backend.capabilities.regulation
+        level = LIVE_MODES.get(mode_id)
+        return mode_id in MULTI_MODES or (level is not None and low <= level <= high)
+
     def use_mode(self, mode_id):
         if mode_id not in LIVE_MODES and mode_id not in MULTI_MODES:
-            raise Stop(f"Harness supports regulation 10–20 or joint modes; screen reports {mode_id or 'unreadable mode'}")
+            raise Stop(f"Harness supports regulation 1–20 or joint modes; screen reports {mode_id or 'unreadable mode'}")
+        # Keep existing sessions on 10–20 resumable. Lower levels are opt-in per adapter.
+        if mode_id in LIVE_MODES and LIVE_MODES[mode_id] < 10 and not self.supports_mode(mode_id):
+            low, high = self.backend.capabilities.regulation
+            raise Stop(f"Adapter supports regulation {low}–{high}; screen reports {mode_id}")
         if mode_id != self.gd.mode_id:
             self.gd = self.gd.for_mode(mode_id)
             self.configure_encoder()
@@ -341,6 +350,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.check_policy_width()
         self.state.mode_id = mode_id
         self.reader.mode_id_hint = mode_id
+        stages = self.gd.mode.get("stages") or ()
+        if len(stages) == 1:
+            self.reader.stage_hint = self.state.stage_id = stages[0]
 
     def probe(self) -> dict:
         """Check the real device and available prerequisites with zero input."""
@@ -363,9 +375,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 result["calibration"] = self.board_calibration(stage)["stageId"]
             except Stop as error:
                 result["calibrationError"] = str(error)
-            result["modeSupported"] = result["mode"] in MULTI_MODES or (
-                result["mode"] == "mode_single_20" if self.backend.capabilities.regulation == (20, 20)
-                else result["mode"] in LIVE_MODES)
+            result["modeSupported"] = self.supports_mode(result["mode"])
         return result
 
     # ---------- state assembly ----------

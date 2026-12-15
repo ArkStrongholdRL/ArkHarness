@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[4]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plugin", type=Path, default=ROOT / "debug/MaaTrace-0.2.1/plugins/MaaTrace.dll")
+    parser.add_argument("--plugin", type=Path, default=ROOT / ".local/MaaTrace-0.2.1/plugins/MaaTrace.dll")
     parser.add_argument("--images", choices=("none", "failed", "all"), default="none")
     parser.add_argument("module", help="Python module, e.g. test.execution_routes")
     parser.add_argument("args", nargs=argparse.REMAINDER)
@@ -21,7 +21,7 @@ def main():
     plugin = args.plugin.resolve()
     if not plugin.is_file():
         parser.error(f"Missing MaaTrace plugin: {plugin}")
-    base = ROOT / "debug/maa-traces"
+    base = ROOT / "logs/maa-traces"
     base.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="agent-", dir=base))
     print(f"MAA_TRACE_DIR={output}", flush=True)

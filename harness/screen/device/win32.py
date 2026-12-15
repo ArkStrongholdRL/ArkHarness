@@ -71,8 +71,6 @@ def connect_window(input_method):
     from maa.controller import Win32Controller
     from maa.define import MaaWin32InputMethodEnum, MaaWin32ScreencapMethodEnum
 
-    from ..capture import capture
-
     user.SetProcessDPIAware()
     handle, pid = selected_window()
     hwnd = wintypes.HWND(handle)
@@ -100,7 +98,10 @@ def connect_window(input_method):
         or not controller.post_connection().wait().succeeded
     ):
         raise RuntimeError("Win32 连接失败，请检查游戏窗口和权限。")
-    image = capture(controller)
+    frame = controller.post_screencap().wait()
+    if not frame.succeeded:
+        raise RuntimeError("Win32 截图失败，请检查窗口和权限。")
+    image = normalize_frame(frame.get())
     if image.max() < 5:
         raise RuntimeError("Win32 截图为黑屏，请确认游戏画面正常、未最小化。")
     print(

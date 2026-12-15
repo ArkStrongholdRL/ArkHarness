@@ -101,6 +101,7 @@ class BriefingRecognition(CustomRecognition):
         self.group = group
         self.expected_groups = expected_groups
         self.multi_read_error = None
+        self.mode_id = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
@@ -108,7 +109,10 @@ class BriefingRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         if isinstance(kind, dict):
-            grid = read_addon_grid(frame, kind["addons"])
+            # The first page already supplied the mode before the grid scrolled.
+            mode = self.reader.mode_records.get(self.mode_id or self.reader.mode_id_hint, {})
+            inactive = set(mode.get("inactiveBondIds") or ())
+            grid = read_addon_grid(frame, [key for key in kind["addons"] if key not in inactive])
             return self.AnalyzeResult((0, 0, 1, 1), grid) if grid else None
         if not frame.hit("Lifecycle.Briefing"):
             return None
@@ -135,6 +139,7 @@ class BriefingRecognition(CustomRecognition):
         if choice is None:
             return None
         groups = choice["groups"]
+        self.mode_id = observed["config"]["modeId"]
         disabled = set(state["disabledBonds"] or [])
         selected = next((idx for idx in range(2) if set(groups[1 - idx]) == disabled), None)
         expected_groups = self.expected_groups
@@ -190,10 +195,11 @@ def choose_bond_group(tasker: Tasker, reader: Reader, group: int, *,
     if type(group) is not int or group not in (0, 1):
         raise ValueError("Bond group must be 0 for left or 1 for right")
     if expected_groups is not None and (len(expected_groups) != 2 or any(
-        len(row) != 5 or any(not isinstance(key, str) or not key for key in row) or len(set(row)) != 5
+        len(row) not in (4, 5) or len(row) != len(expected_groups[0])
+        or any(not isinstance(key, str) or not key for key in row) or len(set(row)) != len(row)
         for row in expected_groups
     )):
-        raise ValueError("Expected groups must each contain five distinct bond IDs")
+        raise ValueError("Expected two equal groups of four or five distinct bond IDs")
     return run_briefing(tasker, reader, group=group, expected_groups=expected_groups)
 
 

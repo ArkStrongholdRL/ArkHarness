@@ -10,7 +10,7 @@ from ..core.execution import EQUIPMENT_MUTATIONS, device_action
 from ..core.errors import Stop, Unsupported
 
 
-OCCLUSION_SAMPLE_STAGES = {"act3autochess_m03", "act3autochess_m12"}
+OCCLUSION_SAMPLE_STAGES = {"act3autochess_m01", "act3autochess_m03", "act3autochess_m12"}
 
 
 class LiveEndTurnMixin:

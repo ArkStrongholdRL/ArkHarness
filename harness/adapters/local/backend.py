@@ -49,7 +49,7 @@ class LocalPolicyBackend(DecisionBackend):
             commander="rotation" if self.newsim else "rules", bond_group="rules", controls=("cardVote",),
             squad_picks=("赤刃明霄陈", "莫菲丝"),
             reward_slots=policy.spec["limits"]["REWARDS"] if self.dynamic_upper else None,
-            supply="model" if self.dynamic_upper else "rules", regulation=(20, 20) if self.beta else (10, 20))
+            supply="model" if self.dynamic_upper else "rules", regulation=(20, 20) if self.beta else (1, 20))
         self.enc = None
         self.plan = None
         if gd is not None:

@@ -29,7 +29,7 @@
   "Supply.Screen": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "机密商店"},
+      {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "机密商店|道具补给"},
       {"recognition": "OCR", "roi": [356, 21, 299, 43], "expected": "获得装备补给"}
     ]
   },

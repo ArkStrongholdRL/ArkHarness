@@ -42,6 +42,8 @@ $run = '.\.venv\Scripts\python.exe'
 | ModAVD Extras | 自动搜索并填入 ModAVD 安装目录、adb.exe 和设备地址。手动选择安装目录时应包含 `extras/modavd_extras.dll`。截图和输入都使用 Extras，需要 MaaFramework 6.0 |
 | Win32（实验） | 选择正在运行的游戏窗口 |
 
+开发时可用 **Win32 IPC** 让普通权限的启动器和调试脚本复用管理员端。只打开一个游戏窗口，在项目根目录的管理员 PowerShell 运行 `.\.venv\Scripts\python.exe -m tools.win32_provider`（前台），后台模式追加 `--background`。启动器选择 Win32 并勾选「IPC（开发）」，输入方式与管理员端保持一致。脚本可用 `device.controller: win32`、`device.win32_ipc: true` 和 `device.win32_input: seize`（后台为 `window_pos`）。每次只连接一个客户端，调试结束用 Ctrl+C 关闭管理员端。
+
 默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
 
 | 设置 | 用途 |

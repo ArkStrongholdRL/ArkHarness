@@ -279,7 +279,7 @@ def load_config():
         if source.name == "config_example.yaml" and "doctor" in previous:
             cfg["doctor"] = previous["doctor"]
         for section, keys in (
-            ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input")),
+            ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
                 ("policy", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
@@ -1008,9 +1008,15 @@ def run_gui(*, prewarm=True):
     reload_button = button(row, "刷新", refresh, quiet=True)
     reload_button.pack(side="right", padx=(px(6), 0))
     target.pack(side="left", fill="x", expand=True, ipady=px(5))
-    all_button = button(pc, "显示全部窗口", toggle_windows, quiet=True)
-    all_button.pack(anchor="e", pady=px(4))
-    controls.extend((reload_button, target, all_button))
+    pc_tools = tk.Frame(pc, bg=CARD)
+    pc_tools.pack(fill="x", pady=px(4))
+    ipc = tk.BooleanVar(value=device.get("win32_ipc", False))
+    ipc_button = tk.Checkbutton(pc_tools, text="IPC（开发）", variable=ipc, bg=CARD, fg=JADE,
+                                selectcolor=CARD, activebackground=CARD, activeforeground=JADE)
+    ipc_button.pack(side="left")
+    all_button = button(pc_tools, "显示全部窗口", toggle_windows, quiet=True)
+    all_button.pack(side="right")
+    controls.extend((reload_button, target, all_button, ipc_button))
     foreground, background = "前台（推荐）", "后台（实验）"
     win_input = options(pc, "输入方式", background if device.get("win32_input") in ("window_pos", "anchored_touch")
                         else foreground, (foreground, background))
@@ -1062,7 +1068,7 @@ def run_gui(*, prewarm=True):
 
     def elevated_for_win32():
         """The PC client runs elevated; Windows (UIPI) drops input and PrintWindow from a normal process."""
-        if transport.get() != desktop or is_admin():
+        if transport.get() != desktop or ipc.get() or is_admin():
             return True
         if messagebox.askyesno(
             "需要管理员权限",
@@ -1087,6 +1093,7 @@ def run_gui(*, prewarm=True):
         )
         device["controller"] = {desktop: "win32", mod: "modavd"}.get(transport.get(), "adb")
         device["win32_input"] = "window_pos" if win_input.get() == background else "seize"
+        device["win32_ipc"] = ipc.get()
         device["modavd"] = modavd.get().strip() or None
         live.update(
             policy=MODELS.get(model.get(), live["policy"]),

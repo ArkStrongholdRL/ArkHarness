@@ -14,6 +14,11 @@
 4. 找不到入口或分支时快速失败。禁止嵌套重试、原地空转的识别回环、用 `max_hit` 打断死循环和用 `post_wait_freezes` 等待动作结果。需要重试时，由调用方从当前界面重新进入。
 5. 唯一允许的回环是 MaaFramework 原生的 `[JumpBack]` 导航兜底：目标界面节点之后，在 `next` 末尾放 `[JumpBack]` 导航节点。该导航节点只识别已知的可恢复界面（面板、弹窗、加载），用动作真正改变界面；处理完回到父节点，从 `next` 开头重新匹配。未知界面不命中任何节点，由父节点的 `timeout` 进入 `on_error` 快速失败。导航节点禁止用 `DirectHit` 兜底，否则未知界面会无限空转。
 
+## 本地文件
+
+- `debug/` 只存 MaaFramework 运行日志和现场截图。留作回归的截图放入 `samples/debug-captures/`，回放数据放入 `samples/replay/`，实验样例放入 `samples/experiments/`。
+- 业务日志和 MaaTrace 记录放在 `logs/`，本机工具、临时脚本和第三方资源放在 `.local/`。这些本地文件不随仓库提交。
+
 ## 提交检查
 
 在仓库根目录使用项目 Python 3.12 环境运行以下命令。

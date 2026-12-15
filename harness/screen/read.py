@@ -394,6 +394,17 @@ class Reader:
             rows = self.modes.get(match_name(label, self.modes, approximate=not any(map(str.isdigit, label))), [])
         return rows[0][1] if len(rows) == 1 else {}
 
+    def resolve_stage(self, frame: Frame, mode: dict | None = None) -> str | None:
+        # Regulations 1–4 have one map and no distinct M01 landmark template.
+        pool = (mode or self.mode_records.get(self.mode_id_hint) or {}).get("stages") or ()
+        if len(pool) == 1:
+            return pool[0]
+        return self.stage_hint or frame.stage_id()
+
+    def active_cores(self, mode: dict | None = None) -> set[str]:
+        inactive = (mode or self.mode_records.get(self.mode_id_hint) or {}).get("inactiveBondIds") or ()
+        return {key for entries in self.core_bonds.values() for key, _ in entries}.difference(inactive)
+
     def read(self, frame: Frame) -> dict:
         config = dict.fromkeys(CONFIG_FIELDS)
         match = dict.fromkeys(MATCH_FIELDS)
@@ -409,7 +420,7 @@ class Reader:
         for key in config:
             config[key] = mode.get(key)
         if scene in ("preparation", "bondDetail", "drag"):
-            match["stageId"] = self.stage_hint or frame.stage_id()
+            match["stageId"] = self.resolve_stage(frame, mode)
 
         if scene in ("preparation", "bondDetail", "enemyPreview", "drag"):
             match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
@@ -472,7 +483,7 @@ class Reader:
             if not all(offers):
                 incomplete.add("match.sp.cards")
         elif scene is None:
-            self.read_panels(frame, match, incomplete)
+            self.read_panels(frame, match, incomplete, mode)
 
         state["unread"] = sorted((unread_fields(state) | incomplete) - known_absent)
         return state
@@ -572,7 +583,7 @@ class Reader:
             return frame.rows("Screen.FullText")
         return [row for roi in rois for row in frame.rows("Screen.FullText", roi=roi)]
 
-    def read_panels(self, frame: Frame, match: dict, incomplete: set[str]) -> None:
+    def read_panels(self, frame: Frame, match: dict, incomplete: set[str], mode: dict | None = None) -> None:
         rows = self.panel_rows(frame)
         briefing = any("确认本局信息" in clean(row.text) for row in rows)
         summary = briefing or any("附加盟约" == clean(row.text) for row in rows)
@@ -606,13 +617,14 @@ class Reader:
                     groups[int(center >= split_x)].append((0 if y < split_y else 1, center, key))
                 if frame.hit("Screen.EnabledBond", roi=[max(0, center + around[0]), y + around[1], around[2], around[3]]):
                     enabled.add(key)
-            if len(set(detected)) == len(detected) == 10:
-                if briefing and all(len(group) == 5 for group in groups):
+            cores = self.active_cores(mode)
+            if cores and len(detected) == len(cores) and set(detected) == cores:
+                if briefing and all(len(group) * 2 == len(cores) for group in groups):
                     group_ids = [[key for _, _, key in sorted(group)] for group in groups]
                     match["bondChoice"] = {"groups": group_ids, "picked": None}
                     if any(set(group) == enabled for group in group_ids):
                         match["disabledBonds"] = [key for key in detected if key not in enabled]
-                elif not briefing and len(enabled) == 5:
+                elif not briefing and len(enabled) * 2 == len(cores):
                     match["disabledBonds"] = [key for key in detected if key not in enabled]
             return
 

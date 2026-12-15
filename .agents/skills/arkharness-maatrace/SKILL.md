@@ -10,18 +10,18 @@ description: 在 ArkHarness 中用 MaaTrace 采集和分析 MaaFramework Pipelin
 ## 先对齐现场
 
 - 查用户指定目录和 `logs/live/<后端>/gameXX/` 的 `decisions.jsonl`、`state.json`、对应的 `stop-*.png`。同一目录可能有多次启动。按每条 STOP 的时间、截图、回合分别分析。必要时对照相邻 `maa/maafw.log`。
-- 查 `debug/maa-traces/`、宿主工作目录的 `maa-traces/` 和实际设置的 `MAA_TRACE_DIR`。一份 session 对应一个进程，可含多个任务或对局。用 manifest 的 UTC 起止时间、事件里的入口和控制器标识交叉匹配。业务日志的 Unix 秒可用 `[DateTimeOffset]::FromUnixTimeMilliseconds([long]($row.t * 1000)).UtcDateTime` 转换。排除与实机无关的 `arkharness-offline` 记录。
+- 查 `logs/maa-traces/`、宿主工作目录的 `maa-traces/` 和实际设置的 `MAA_TRACE_DIR`。一份 session 对应一个进程，可含多个任务或对局。用 manifest 的 UTC 起止时间、事件里的入口和控制器标识交叉匹配。业务日志的 Unix 秒可用 `[DateTimeOffset]::FromUnixTimeMilliseconds([long]($row.t * 1000)).UtcDateTime` 转换。排除与实机无关的 `arkharness-offline` 记录。
 - 只有 gameXX 时先分析已有材料。缺失的历史事件无法补采。清楚标注哪些是截图推断、哪些是离线复现。不要拿时间最近的无关 session 代替原局。
 
 ## 读取已有记录
 
-在仓库根目录运行 PowerShell。以下命令按本地 MaaTrace 0.2.1 编写。`debug/` 不进 Git，其他机器需先定位可信发行包。分析已有记录只需要其 Python CLI，无需加载 DLL。不要运行故障包内的脚本或插件。
+在仓库根目录运行 PowerShell。以下命令按本地 MaaTrace 0.2.1 编写。`.local/` 和 `logs/` 不进 Git，其他机器需先定位可信发行包。分析已有记录只需要其 Python CLI，无需加载 DLL。不要运行故障包内的脚本或插件。
 
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
 $skill = '.\.agents\skills\arkharness-maatrace'
-$cli = '.\debug\MaaTrace-0.2.1\tools\maatrace.py'
-Get-ChildItem debug/maa-traces,maa-traces -Recurse -Filter manifest.json -ErrorAction SilentlyContinue |
+$cli = '.\.local\MaaTrace-0.2.1\tools\maatrace.py'
+Get-ChildItem logs/maa-traces,maa-traces -Recurse -Filter manifest.json -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 12 FullName,LastWriteTime
 ```
 

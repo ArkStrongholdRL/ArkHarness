@@ -117,7 +117,7 @@ class McpDecisionBackend(DecisionBackend):
     def capabilities(self):
         return Capabilities("mcp", INPUTS + ("actionContext", "legalActions", "deployTiles"), (),
                             SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy"),
-                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True)
+                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=(1, 20))
 
     def probe_info(self) -> dict:
         transport = ("callback" if self.handler is not None else
