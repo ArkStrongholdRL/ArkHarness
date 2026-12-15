@@ -7,6 +7,13 @@
 - 排查故障、采集和查询轨迹时读 [arkharness-maatrace](.agents/skills/arkharness-maatrace/SKILL.md)。
 - 公共场景由 SCENE.json 定义。业务节点保留阶段专属条件和动作，Python 负责参数、复杂识别和消费结果。新增合法出口时优先修改公共场景，并补充离线回归。
 
+## Core 与插件边界
+
+- core 指 `harness/core`、`screen`、`runtime`、`adapters` 及 live 的执行流程，只负责执行。与执行无关的展示、采集、打标和诊断，写成 `harness/plugins/` 下的订阅者。
+- core 以钩子发布原始数据，如识别读数（top-k、置信度、坐标）、MaaFW 节点事件和阶段事件。钩子不带展示样式和业务结论。
+- core 不得导入插件，只有组装入口（`live.main`、`observe.run`）挂载插件。插件只拿只读钩子，不拿设备输入和决策后端。
+- 插件所需的帧随事件提供，禁止为采集、打标或诊断额外截图、点击或等待。
+
 ## MaaFramework Pipeline
 
 1. 禁止动作后核验节点。点击或拖拽后禁止重读金币、部署位、物品槽或按钮是否消失，也禁止把这些核验藏进自定义识别。导航识别只判断画面是什么，禁止混入回合号、预期卡牌等业务断言；合法画面带着快照返回，由下一阶段消费。
