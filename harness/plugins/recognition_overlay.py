@@ -106,6 +106,7 @@ class RecognitionOverlay:
     # Replaced, never mutated: the display thread reads `latest` while events arrive.
     layers = {}
     view = NORMAL
+    inspecting = False
     latest = ()
 
     def __init__(self, controller):
@@ -121,14 +122,17 @@ class RecognitionOverlay:
             data = event.data()
             # Each source keeps its latest read; compare what the player sees, ignoring detection order.
             self.view = frame_view(data, self.view)
+            self.inspecting = False  # Reads happen only with the operator panel closed.
             self.layers = {**self.layers, data["source"]: tuple(sorted(labels(data, self.view)))}
         elif event.kind == "view":
             self.view = EXPANDED if event.data()["expanded"] else NORMAL
+        elif event.kind == "inspect":
+            self.inspecting = event.data()["open"]
         elif event.kind == "match_result" or (event.kind == "phase" and event.data().get("phase") != "preparation"):
             self.layers = {}
         else:
             return
-        self.latest = visible(self.layers, self.view)
+        self.latest = () if self.inspecting else visible(self.layers, self.view)
 
     def close(self):
         self.stop.set()

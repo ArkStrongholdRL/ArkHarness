@@ -38,6 +38,15 @@ class OverlayWatchEvents(TestCase):
             item.on_raw_notification(context(), "Node.Action.Succeeded", {"name": "Shop.SwitchView", "reco_id": False})
         self.assertEqual([data["expanded"] for _, data in published], [True, False, True])
 
+    def test_operator_panel_opens_and_closes(self):
+        item, published = watch()
+        for msg, name in [("Node.Action.Starting", "BoardRead.Pick"), ("Node.Action.Succeeded", "BoardRead.Pick"),
+                          ("Node.Action.Succeeded", "BoardRead.ReadDetails"), ("Node.Action.Starting", "Withdraw.Pick"),
+                          ("Node.Action.Succeeded", "Withdraw.Click"), ("Node.Action.Starting", "Scene.CloseOperator")]:
+            item.on_raw_notification(context(), msg, {"name": name})
+        self.assertEqual(published, [("inspect", {"open": True}), ("inspect", {"open": False}),
+                                     ("inspect", {"open": True}), ("inspect", {"open": False})])
+
     def test_each_deployment_frame_is_queued_once(self):
         item, published = watch()
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)

@@ -15,6 +15,10 @@ from .native import recognition_data
 
 LOG = logging.getLogger(__name__)
 SHOP_BUTTONS = {"Scene.OpenRack": True, "Scene.FoldShop": False}
+# Clicks that open an operator's detail panel, and actions after which it is gone again.
+PANEL_OPENERS = {"BoardRead.Pick", "Hand.Pick", "HandSale.Open", "Board.OpenSellDetails", "Withdraw.Pick"}
+PANEL_CLOSERS = {"Scene.CloseOperator", "BoardRead.ReadDetails", "Hand.ReadDetails", "Hand.CloseToken",
+                 "HandSale.Dismiss", "HandSale.Click", "Board.ClickSell", "Withdraw.Click"}
 
 
 class OverlayWatch(ContextEventSink):
@@ -27,7 +31,11 @@ class OverlayWatch(ContextEventSink):
     def on_raw_notification(self, context, msg, details):
         try:
             name = details.get("name")
-            if msg == "Node.Action.Succeeded":
+            if msg == "Node.Action.Starting" and name in PANEL_OPENERS:
+                self.publish("inspect", open=True)  # Hide before the panel covers the board.
+            elif msg == "Node.Action.Succeeded" and name in PANEL_CLOSERS:
+                self.publish("inspect", open=False)
+            elif msg == "Node.Action.Succeeded":
                 expanded = SHOP_BUTTONS.get(name)
                 if name == "Shop.SwitchView":
                     switch = next(recognition_data(context.tasker.get_recognition_detail(details["reco_id"])), None)

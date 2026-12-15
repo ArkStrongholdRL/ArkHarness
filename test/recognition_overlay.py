@@ -101,3 +101,18 @@ class OverlayDisplay(TestCase):
                          "shop cards are hidden with the panel; board and hand return to the low camera")
         overlay.on_event(event("phase", phase="battle"))
         self.assertFalse(overlay.latest)
+
+    def test_operator_panel_hides_the_overlay(self):
+        overlay = RecognitionOverlay.__new__(RecognitionOverlay)
+        cell = dict(point=[100, 200], operator="A", dir="LEFT", confidence=1, dir_confidence=1)
+        read = event("recognition", source="field", cells=[cell], thresholds=dict(identity=.9, direction=.9))
+        overlay.on_event(read)
+        overlay.on_event(event("inspect", open=True))
+        self.assertFalse(overlay.latest)
+        overlay.on_event(event("view", expanded=False))
+        self.assertFalse(overlay.latest, "the panel still covers the board")
+        overlay.on_event(event("inspect", open=False))
+        self.assertTrue(overlay.latest)
+        overlay.on_event(event("inspect", open=True))
+        overlay.on_event(read)
+        self.assertTrue(overlay.latest, "a new read means the panel has closed")
