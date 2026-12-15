@@ -140,7 +140,8 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
     if _device.ocr_provider == "cpu" and not resource.use_cpu():
         raise RuntimeError("Could not select the CPU inference provider")
     if not resource.post_bundle(resource_path).wait().succeeded:
-        raise RuntimeError(f"Could not load OCR resources from {resource_path}")
+        raise RuntimeError(f"MaaFramework 资源包加载失败（{resource_path}），请查看 maafw.log 中的首条 ERR，"
+                           "或运行 python tools/check_pipeline.py 检查节点引用")
     if _device.controller == "win32" and resource_path.resolve() == OCR_RESOURCE.resolve():
         for overlay in (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,):
             if not resource.post_bundle(overlay).wait().succeeded:
