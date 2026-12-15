@@ -46,6 +46,17 @@ class GameData:
         self.difficulty = self.derived["difficulty"]
         self._band_bonds: dict[str, tuple] = {}
 
+    def with_squad(self, records: dict) -> "GameData":
+        """Fill existing policy slots without mutating the cached catalog or vocabulary."""
+        if not records:
+            return self
+        for key, row in records.items():
+            if not (self.chess(key) or {}).get("isDiy") or row.get("chessId") != key:
+                raise ValueError(f"Invalid squad slot {key}")
+        result = copy(self)
+        result.raw = {**self.raw, "chess": {**self.raw["chess"], **records}}
+        return result
+
     def for_mode(self, mode_id: str) -> "GameData":
         """Share the fixed policy catalog while selecting the live mode's rules."""
         if mode_id == self.mode_id:

@@ -116,10 +116,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.newsim and self.newsim_engine is None:
             raise Stop("Set paths.newsim_engine to the V3_1_1 engine and run python -m harness.catalog")
         self.gd = load(NEWSIM_CATALOG) if self.newsim else load()
-        self.configure_encoder()
-        self.check_policy_width()
-        self.rules = Rules(self.gd)
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
         self.rng = random.Random(self.SEED)
         self.state = GameState()
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
@@ -131,6 +127,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             expected_version = (self.gd.raw.get("config", {}).get("version") or {}).get("id")
             if expected_version and self.engine_info["version"] != expected_version:
                 raise Stop(f"Sidecar version {self.engine_info['version']} differs from catalog {expected_version}")
+            names = self.backend.capabilities.squad_picks
+            squad = self.sc.request("squadCatalog", {}, names=names) if names else {}
+            self.squad_records = squad.get("records", {})
+            self.squad_loadouts = squad.get("picks", {})
+            self.gd = self.gd.with_squad(self.squad_records)
+            self.configure_encoder()
+            self.check_policy_width()
+            self.rules = Rules(self.gd)
+            self.track = Track(self.gd, legacy_equip_snapshot=False)
             self.backend.bind_engine(self.sc)
             print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
             self._connect()
@@ -149,7 +154,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = session(ADB_PATH, ADB_ADDRESS,
                          input_methods=MaaAdbInputMethodEnum.Maatouch,
                          mumu=MUMU_PATH if self.a.use_mumu else None, catalog=self.catalog_dir,
-                         log_dir=self.log_dir / "maa", save_on_error=True)
+                         squad_records=self.squad_records, log_dir=self.log_dir / "maa", save_on_error=True)
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
@@ -461,6 +466,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         M["spRound"] = bool(M.get("spRound"))
         S.setdefault("personalChoice", None)
         shop = S["shop"]
+        if loadouts := getattr(self, "squad_loadouts", None):
+            # An adapter can request a banned or unavailable operator. Only expose observed slots.
+            rows = (S["hand"], S["board"], S["temp"], shop.get("slots"), (shop.get("rewardOffer") or {}).get("slots"))
+            seen = {self.gd.base_id_of(p["id"]) for row in rows for p in row or () if p and p.get("id")}
+            S["diy"] = {key: pick for key, pick in loadouts.items() if key in seen}
         if shop.get("upgradePrice") is None:
             shop["upgradePrice"] = known_upgrade_price(self.gd.mode, self.state, shop.get("level"), M.get("round"))
         if shop.get("refreshPrice") is None:

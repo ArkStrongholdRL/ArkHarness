@@ -63,7 +63,7 @@ class ScreenSession:
 
 def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, *,
             controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None,
-            catalog=None, slots=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
+            catalog=None, slots=None, squad_records=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
     """Build a live or offline screen session with the caller's existing device and logging options."""
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
     reader = None
@@ -73,7 +73,7 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
 
         if slots is None:
             slots = load_slots()
-        reader = Reader(catalog, slots)
+        reader = Reader(catalog, slots, squad_records=squad_records)
     if controller is None and _device.controller == "win32":
         from .device.win32 import connect_window
 

@@ -287,7 +287,7 @@ class Reader:
     band_id_hint: str | None = None
     visi_disabled_hint: bool = False
 
-    def __init__(self, catalog: Path, slots: dict):
+    def __init__(self, catalog: Path, slots: dict, *, squad_records=None):
         self.slots = slots
         # Fixed-scale templates and the resizable ONNX input have separate calibrations.
         self.portrait_rois = slots.get("shop", {}).get("portraits") or {}
@@ -325,7 +325,10 @@ class Reader:
         self.offer_kinds = {}
         self.shop_by_tier_price = defaultdict(dict)
         for kind, file in (("chess", "chess.json"), ("item", "items.json")):
-            by_name = index_names(read_json(catalog / file))
+            records = read_json(catalog / file)
+            if kind == "chess" and squad_records:
+                records = {**records, **squad_records}
+            by_name = index_names(records)
             if kind == "chess":
                 self.chess_detail_names = by_name.keys() | self.tokens.keys()
                 self.chess_detail_expected = expected_names(self.chess_detail_names)
@@ -384,6 +387,8 @@ class Reader:
         current = {p.stem for p in self.portrait_folder.glob("*.png")}
         for kind, rows in self.shop_catalog.items():
             for key, row in rows.items():
+                if row.get("isDiy"):
+                    continue
                 paths = self.shop_portrait_ids[kind, row.get("tier")]
                 if key in current:
                     template = self.portrait_folder / f"{key}.png"
@@ -768,6 +773,8 @@ class Reader:
             if not card or card["sold"] or (key := card["id"]) is None:
                 continue
             if key in known or key in portraits or (not phase and shop_confirm_box(frame, position)):
+                continue
+            if card["kind"] == "chess" and self.shop_catalog["chess"][key].get("isDiy"):
                 continue
             if card["kind"] not in self.portrait_rois or (phase and card["price"] != 0):
                 continue
