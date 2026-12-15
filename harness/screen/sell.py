@@ -14,11 +14,9 @@ from .read import clean, integer, screen_integer
 
 
 class SellRecognition(CustomRecognition):
-    def __init__(self, stage: str, source: tuple[int, int], layout: dict, name: str,
-                 expected_price: int | None = None, *, expected_round: int | None = None):
+    def __init__(self, layout: dict, name: str, expected_price: int | None = None, *,
+                 expected_round: int | None = None):
         super().__init__()
-        self.stage = stage
-        self.source = source
         self.layout = layout
         self.name = name
         self.expected_price = expected_price
@@ -30,26 +28,17 @@ class SellRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
-        kind = json.loads(argv.custom_recognition_param)
-        return self.preparation(frame, kind, argv.task_detail.nodes)
-
-    def preparation(self, frame: Frame, kind: str, nodes) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if not frame.hit("Rest.Text"):
+        if json.loads(argv.custom_recognition_param) != "quote" or not frame.hit("Rest.Text"):
             return None
-        picked = completed_data(nodes, "Board.OpenSellDetails")
-        if kind == "quote" and picked is not None:
-            return self.quote(frame, picked["before"])
-        if kind == "quote" and (frame.scene() != "preparation" or frame.hit("Shop.Expanded")):
+        # Board.OpenSellDetails opened this panel; otherwise it was already open on the board.
+        opened = any(node.name == "Board.OpenSellDetails" and node.completed for node in argv.task_detail.nodes)
+        if not opened and (frame.scene() != "preparation" or frame.hit("Shop.Expanded")):
             return None
         # Round and balance only fill the receipt; neither one gates the sale.
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         state = {"round": self.expected_round if current_round is None else current_round,
                  "funds": screen_integer(frame, "Screen.Funds")}
-        if kind == "quote":
-            return self.quote(frame, state)
-        if kind == "pick":
-            return self.AnalyzeResult((*self.source, 1, 1), {"before": state})
-        return None
+        return self.quote(frame, state)
 
     def quote(self, frame: Frame, state: dict) -> CustomRecognition.AnalyzeResult | None:
         if not frame.hit("Withdraw.Icon"):
@@ -85,11 +74,12 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
-    recognition = SellRecognition(stage, source, slots["sale"], name, expected_price,
-                                  expected_round=expected_round)
+    recognition = SellRecognition(slots["sale"], name, expected_price, expected_round=expected_round)
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
-        override = {"Board.OpenSellDetails": {"next": ["Board.ReadSaleQuote"]}} if inspect else {}
+        override = {"Board.OpenSellDetails": {"target": list(source)}}
+        if inspect:
+            override["Board.OpenSellDetails"]["next"] = ["Board.ReadSaleQuote"]
         job = run_task(tasker, entry, override)
     target = {"stageId": stage, "name": name, "row": row, "col": col}
     terminal = "Board.ReadSaleQuote" if inspect else "Board.ClickSell"

@@ -162,7 +162,7 @@ def main():
         raise ValueError((job.names, pad.clicks))
     for entry, node, key, reader, frames in [
         ("Board.Sell", "Board.OpenSellDetails", "ArkSell",
-         SellRecognition("sample", (400, 300), {}, "sample", None), (shop, board)),
+         SellRecognition({}, "sample", None), (shop, board)),
         ("HandSale.Run", "HandSale.Open", "ArkHandSale",
          HandSaleRecognition((300, 540), "sample", None), (board,)),
         ("Equip.Board", "Equip.Pick", "ArkEquip", EquipRecognition(None), (shop,)),
@@ -171,7 +171,9 @@ def main():
         pad.load(*frames)
         with task_recognition(tasker, key, reader):
             job = run(tasker, entry, {node: {"action": "DoNothing", "next": []}})
-        if not job.finished(node) or not completed_data(job.nodes, node) or len(pad.clicks) != len(frames) - 1:
+        # Board.OpenSellDetails is a plain scene anchor; the others return their custom data.
+        if (not job.finished(node) or key != "ArkSell" and not completed_data(job.nodes, node)
+                or len(pad.clicks) != len(frames) - 1):
             raise ValueError((entry, job.names, pad.clicks))
     if args.details:
         pad.load(frame(args.details), board)
@@ -182,10 +184,9 @@ def main():
         for name, price, expected in [("拉普兰德", 1, "Board.ClickSell"), ("风丸", 1, "Scene.CloseOperator"),
                                       ("拉普兰德", 2, "Scene.CloseOperator")]:
             pad.load(frame(args.sale), frame(args.details))
-            reader = SellRecognition("sample", (640, 430), load_slots()["sale"], name, price,
-                                     expected_round=6)
+            reader = SellRecognition(load_slots()["sale"], name, price, expected_round=6)
             with task_recognition(tasker, "ArkSell", reader):
-                job = run(tasker, "Board.Sell", {"Board.OpenSellDetails": {"timeout": 1000}})
+                job = run(tasker, "Board.Sell", {"Board.OpenSellDetails": {"timeout": 1000, "target": [640, 430]}})
             if job.last != expected or len(pad.clicks) != 2 or job.names.count("Board.ClickSell") != int(price == 1 and name == "拉普兰德"):
                 raise ValueError((job.names, pad.clicks))
     if args.rack_hud:

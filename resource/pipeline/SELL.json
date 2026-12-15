@@ -11,8 +11,7 @@
     "recognition": "Custom", "custom_recognition": "ArkSell", "custom_recognition_param": "quote"
   },
   "Board.OpenSellDetails": {
-    "recognition": "And", "box_index": 1, "all_of": ["Scene.BoardVisible",
-      {"recognition": "Custom", "custom_recognition": "ArkSell", "custom_recognition_param": "pick"}],
+    "recognition": "And", "all_of": ["Scene.BoardVisible"],
     "action": "Click",
     "pre_delay": 0,
     "max_hit": 1,
