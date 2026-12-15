@@ -905,10 +905,6 @@ def run_gui(*, prewarm=True):
 
     def update_opening(*_, restore=False):
         profile = profiles.get(model.get(), MCP_PROFILE)
-        solo = profile.solo_only
-        mode.buttons[1].configure(state="disabled" if solo else "normal")
-        if solo and mode.get() == "联合模拟":
-            mode.set("个人模拟")
         targets.clear()
         if mode.get() == "个人模拟":
             targets.update({k: v for k, v in profile.openings(gd).items() if gd.band(k)["name"] in portraits})
@@ -1433,8 +1429,6 @@ def run_gui(*, prewarm=True):
             return
         for widget in controls:
             widget.configure(state="readonly" if isinstance(widget, ttk.Combobox) else "normal")
-        if model.get() in profiles and profiles[model.get()].solo_only:
-            mode.buttons[1].configure(state="disabled")
         stop_button.grid_remove()
         arrange_actions()
         compact_banner(False)

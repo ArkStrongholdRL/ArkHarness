@@ -21,7 +21,7 @@ from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_fr
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, restore_track, save_checkpoint
-from .adapters.profiles import LOG_DIRS, PROFILES
+from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
@@ -100,9 +100,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.models_dir = paths.models
         if backend_name == "local":
             self.backend = explicit or checkpoint_backend(saved_policy)
-            profile = PROFILES.get(getattr(requested or saved_policy, "name", None))
-            if profile and profile.solo_only and a.multi:
-                raise Stop(f"{profile.label} 仅支持个人模拟")
         else:
             self.backend = create_decision_backend(
                 backend=backend_name,

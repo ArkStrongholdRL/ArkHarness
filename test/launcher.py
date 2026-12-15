@@ -76,7 +76,12 @@ def exercise(window):
     buttons["复奏"].invoke()
     assert commander.get() == bond.get() == "自动"
     assert bond["values"] == ("自动", "乌萨斯", "莱塔尼亚", "叙拉古", "维多利亚", "炎")
-    assert buttons["联合模拟"]["state"] == "disabled"
+    buttons["联合模拟"].invoke()
+    for label in ("复奏β", "复奏"):
+        buttons[label].invoke()
+        assert buttons["联合模拟"]["state"] == "normal"
+        assert commander["values"] == ("自动",)
+    buttons["个人模拟"].invoke()
     buttons["Strong"].invoke()
     assert "杰西卡" in commander["values"] and "铃兰" not in commander["values"]
     buttons["Lifted"].invoke()

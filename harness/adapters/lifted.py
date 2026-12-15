@@ -7,7 +7,7 @@ from ..core.errors import Stop
 from .local.backend import LocalPolicyBackend
 from .local.policy import Policy
 from .local.ppo20_contract import NEWSIM_DATA_ID
-from .profiles import BAND, FUZOU_HASHES, PROFILES, ROUTES
+from .profiles import BAND, FUZOU_HASHES, PROFILES, ROUTES, checkpoint_name
 
 SHA256 = "036c55ba599611a670e5e4cd43f8295fe362e094df7ec66ebc75fae4a3a8b800"
 CHECKPOINT_ROUTES = ("ursusShip", "lethaniaShip")
@@ -23,9 +23,10 @@ class LiftedPolicy(Policy):
         else:
             with ckpt.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != FUZOU_HASHES.get(ckpt.name, SHA256):
+        name = checkpoint_name(ckpt)
+        if digest != FUZOU_HASHES.get(name, SHA256):
             raise ValueError(f"Unexpected ArkGuardRL checkpoint hash for {ckpt.name}")
-        if ckpt.name in FUZOU_HASHES:
+        if name in FUZOU_HASHES:
             kwargs["dynamic_engine"] = ckpt.parent.parent / "engine"
         super().__init__(ckpt, **kwargs)
 
@@ -48,7 +49,7 @@ class LiftedBackend(LocalPolicyBackend):
     def __init__(self, policy, *, gd=None):
         super().__init__(policy)
         self.log_subdir = "lifted"
-        name = getattr(getattr(policy, "checkpoint", None), "name", None)
+        name = checkpoint_name(getattr(policy, "checkpoint", None))
         if name in FUZOU_HASHES:
             profile = PROFILES[name]
             self.log_subdir = profile.log_dir

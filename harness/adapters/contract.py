@@ -3,7 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
-from .profiles import PROFILES, routes_for
+from .profiles import PROFILES, checkpoint_name, routes_for
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ class DecisionBackend:
     def configure(self, gd):
         self.gd = gd
         checkpoint = getattr(getattr(self, "policy", None), "checkpoint", None)
-        profile = PROFILES.get(getattr(checkpoint, "name", None))
+        profile = PROFILES.get(checkpoint_name(checkpoint))
         if profile:
             self.capabilities = replace(self.capabilities, targets=profile.openings(gd))
 

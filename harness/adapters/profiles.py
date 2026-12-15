@@ -2,7 +2,7 @@
 
 Keep discovery independent of torch, MaaFramework and the worker's config.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import LIFTED_WEIGHT, R4_WEIGHT, STRONG_WEIGHT
@@ -26,7 +26,6 @@ class Profile:
     # None means the adapter accepts the catalog's passive commanders.
     choices: dict[str, tuple[str, ...]] | None
     primary: bool = False
-    solo_only: bool = False
 
     def openings(self, gd):
         choices = self.choices
@@ -44,14 +43,34 @@ PROFILES = {
     STRONG_WEIGHT: Profile("Strong", f"models/strong/{STRONG_WEIGHT}", "strong", None),
     R4_WEIGHT: Profile("R4", f"models/r4/{R4_WEIGHT}", "r4", dict.fromkeys(NEWSIM_TRAINING_COMMANDERS, NATIONS)),
     **{name: Profile(label, f"models/adapter/models/{name}", Path(name).stem,
-                     {BAND: FUZOU_ROUTES}, primary=True, solo_only=True)
+                     {BAND: FUZOU_ROUTES}, primary=True)
        for name, label in (("fuzou-multi.pt", "复奏"), ("fuzou-latest.pt", "复奏β"))},
 }
 LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
 
 
+def checkpoint_name(path):
+    """ONNX exports share their source checkpoint's adapter and opening contract."""
+    if path is None:
+        return None
+    path = Path(path)
+    if path.suffix == ".onnx" and path.with_suffix(".pt").name in (LIFTED_WEIGHT, *FUZOU_HASHES):
+        return path.with_suffix(".pt").name
+    return path.name
+
+
 def installed_profiles(root):
-    return {profile.label: profile for profile in PROFILES.values() if (root / profile.path).is_file()}
+    installed = {}
+    for name, profile in PROFILES.items():
+        path = Path(profile.path)
+        if not (root / path).is_file() and name in (LIFTED_WEIGHT, *FUZOU_HASHES):
+            path = path.with_suffix(".onnx")
+            if not (root / path.with_suffix(".spec.json")).is_file():
+                continue
+            profile = replace(profile, path=path.as_posix())
+        if (root / path).is_file():
+            installed[profile.label] = profile
+    return installed
 
 
 def routes_for(targets, commander):
