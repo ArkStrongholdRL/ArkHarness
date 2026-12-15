@@ -42,7 +42,7 @@ class ObserverTicks(TestCase):
         published = []
         item = Observer.__new__(Observer)
         item.stage = item.round = None
-        item.band = "band_known"  # Commander lookup runs a device task; covered by the offline replay.
+        item.band = item.tasker = None
         item.notes = ()
         item.guide_lines = lambda: []
         item.publish = lambda kind, **data: published.append((kind, data))
@@ -58,11 +58,13 @@ class ObserverTicks(TestCase):
     def test_stage_is_kept_until_a_new_match(self):
         item, published = self.observer([self.seen("preparation", 1, "m05"), self.seen("preparation", 4),
                                          self.seen("battle", 4), self.seen("preparation", 1)])
-        item.tick()
-        item.tick()
-        self.assertEqual(item.stage, "m05", "operators cover the terrain marker later in the match")
-        item.tick()
-        item.tick()
+        with patch("harness.screen.command.identify_commander", return_value="band_known") as identify:
+            item.tick()
+            item.tick()
+            self.assertEqual(item.stage, "m05", "operators cover the terrain marker later in the match")
+            item.tick()
+            item.tick()
+        self.assertEqual(identify.call_count, 2, "once per match, again after the round resets")
         self.assertIsNone(item.stage)
         self.assertEqual(published[-1][0], "notes")
         self.assertIn("phase", [kind for kind, _ in published])
