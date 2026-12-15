@@ -25,10 +25,6 @@
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "already"
   },
   "Shop.ExpandText": {"recognition": "OCR", "roi": [1100, 633, 175, 78], "expected": "展开"},
-  "Shop.Quote": {"next": ["Shop.Quoted"], "timeout": 3500},
-  "Shop.Quoted": {
-    "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "quote"
-  },
   "Shop.Buy": {
     "anchor": {"Scene.ShopFirst": "Shop.BuySlot", "Scene.ShopSecond": "Scene.ConfirmPurchase"},
     "next": ["Scene.ShopChoice"], "pre_delay": 0, "post_delay": 0

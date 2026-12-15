@@ -175,8 +175,5 @@
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "laterRound"
-  },
-  "Battle.StartedRound": {
-    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "startedRound"
   }
 }

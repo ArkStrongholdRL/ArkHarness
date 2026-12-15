@@ -38,6 +38,8 @@ class Signals(CustomRecognition):
         if name == "Observe.Snapshot":
             return self.AnalyzeResult((0, 0, 1, 1), {"snapshot": {"screen": "fixture"}})
         if name in self.controller.visible:
+            if name == "Command.View":
+                return (1155, 235, 1, 1)
             if name in ("Entry.StartButton", "Recovery.ResumeButton") and "transition" in self.controller.visible:
                 self.controller.visible = next(self.controller.following)
             return (10, 10, 4, 4)
@@ -104,6 +106,8 @@ def navigation_cases(tasker, controller):
         ("Screen.ReadRoster", [{"Screen.OperatorDetailsVisible", "Rest.Text", "Withdraw.Icon"},
                                {"Screen.RosterObservation"}],
          [navigate, "Scene.CloseOperator", "Scene.PrepAccess", "Screen.RosterObservation"], 1),
+        ("Panel.ClosePanel", [{"Command.View", "Command.Title", "Rest.Text"}], ["Command.ClosePanel"], 1),
+        ("Panel.ClosePanel", [{"Command.View", "Rest.Text"}], [stop], 0),
         ("Panel.InspectMatchInfo", [obstruction, {"Panel.OpenMatchInfo"}, {"Panel.CloseMatchInfo"}],
          [navigate, "Scene.CloseMatchInfo", "Scene.PrepAccess", "Panel.WaitMatchInfo",
           "Panel.OpenMatchInfo", "Panel.CloseMatchInfo"], 3),
@@ -124,6 +128,8 @@ def navigation_cases(tasker, controller):
         names = [step.name for step in job.get().nodes if step.name]
         assert names == [entry, *expected], (entry, names)
         assert len(controller.clicks) == clicks, (entry, controller.clicks)
+        if "Command.ClosePanel" in names:
+            assert controller.clicks == [(1155, 235)], controller.clicks
         if "Scene.CloseEquipmentFull" in names:
             assert controller.clicks == [(1231, 189)], controller.clicks
     print(f"{len(cases)} shared navigation cases passed")
@@ -197,7 +203,6 @@ def recovery_cases(tasker, controller, nodes):
         ("Interrupt.Leave", ["Interrupt.OpenLeave", "Interrupt.OpenLeave", "Interrupt.ConfirmLeave"]),
         ("Interrupt.WaitHome", ["Interrupt.ReturnHome", "Entry.SwitchToSolo", "Interrupt.NewEntrance"]),
         ("Multi.Open", ["Entry.SwitchToMulti", "Multi.OpenSearch", "Multi.StartSearch"]),
-        ("Command.Inspect", ["Command.Open", "Command.Open", "Command.ReadClose"]),
         ("Panel.WaitBondDetail", ["Panel.OpenBondDetail", "Panel.OpenBondDetail", "Panel.CloseBondDetail"]),
         ("Panel.WaitMatchInfo", ["Panel.OpenMatchInfo", "Panel.OpenMatchInfo", "Panel.CloseMatchInfo"]),
     ]
@@ -378,6 +383,7 @@ def main():
     leaves.update({"Screen.BondPanel", "Screen.BondUnderline", "Shop.ExpandText", "Shop.Expanded",
                    "Scene.ConfirmPurchase", "Scene.ConfirmUpgrade", "Shop.ClickControl", "Shop.BuySlot",
                    "Shop.AlreadySet", "Shop.ClickFreeze"})
+    leaves.update({"Command.View", "Command.Title", "Rest.ReturnedRest", "Panel.CloseBondDetail"})
     leaves.update({"Panel.OpenMatchInfo", "Panel.CloseMatchInfo", "Shop.ViewAlreadySet", "Shop.SwitchView",
                    "Scene.EquipmentCloseIcon", "EquipChoice.ReplaceTitle"})
     for name in ("Board.DeployGuard", "EquipmentRead.Visible",
@@ -389,7 +395,8 @@ def main():
     for name, node in nodes.items():
         # Replay advances on input, without client animations. Keep routing and timeout branches.
         node.update(pre_delay=0, post_delay=0)
-        if name in ("Shop.SetView", "Scene.Navigate", "Scene.BoardAccess", "Scene.RackAccess", "Scene.PrepAccess", "Scene.ShopChoice"):
+        if name in ("Panel.ClosePanel", "Shop.SetView", "Scene.Navigate", "Scene.BoardAccess",
+                    "Scene.RackAccess", "Scene.PrepAccess", "Scene.ShopChoice"):
             node.update(timeout=200, rate_limit=20)
         if name.startswith("Panel.") and "EnemyPreview" in name:
             node.update(timeout=200, rate_limit=20, duration=20)

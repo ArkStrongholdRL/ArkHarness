@@ -1,28 +1,4 @@
 {
-  "BattleRead.Inspect": {
-    "next": ["BattleRead.Spectating", "BattleRead.Pick"],
-    "timeout": 600, "pre_delay": 0, "post_delay": 0
-  },
-  "BattleRead.Spectating": {
-    "recognition": "And", "all_of": ["Multi.Spectating"],
-    "pre_delay": 0, "post_delay": 0
-  },
-  "BattleRead.Pick": {
-    "enabled": false,
-    "recognition": "Or", "any_of": ["BattleRead.Counter", "Battle.LeaderActive"],
-    "action": "Click", "pre_delay": 0, "post_delay": 400,
-    "next": ["BattleRead.Details"], "timeout": 700
-  },
-  "BattleRead.Counter": {
-    "recognition": "And", "all_of": [
-      "Round.Number",
-      {"recognition": "OCR", "roi": [615, 13, 85, 32], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"}
-    ]
-  },
-  "BattleRead.Details": {
-    "recognition": "And", "all_of": ["Board.CarriedName", "Board.OperatorLevel"],
-    "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 400
-  },
   "BoardRead.Scan": {
     "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "BoardRead.Anchor"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0

@@ -205,22 +205,11 @@ class NavigationRecognition(CustomRecognition):
             if not frame.hit("Screen.MatchInfoCross"):
                 return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
-        if kind in ("rememberRound", "laterRound", "startedRound"):
+        if kind in ("rememberRound", "laterRound"):
             current = integer(frame.text("Round.Number"), r"回合([0-9]+)")
             if kind == "laterRound":
                 advancing = current is not None and self.started_round is not None and current > self.started_round
                 return hit if advancing else None
-            if kind == "startedRound":
-                if self.started_round is not None and (
-                    current == self.started_round or current is None and frame.hit("Battle.LeaderActive")
-                ):
-                    snapshot = {"screen": "battle", "round": self.started_round, "canReady": False}
-                    if current is None:
-                        snapshot["leaderBattle"] = True
-                        if self.boss_timing is not None:
-                            self.boss_timing.start(frame)
-                    return self.AnalyzeResult(hit, {"snapshot": snapshot})
-                return None
             # rememberRound: laterRound compares against this, so the digits must be readable.
             return self.AnalyzeResult(hit, {"readyRound": current}) if current is not None else None
 

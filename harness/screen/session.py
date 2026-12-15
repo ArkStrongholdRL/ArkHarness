@@ -16,7 +16,6 @@ SEQUENCE_ACTION = "ArkRunScreenStep"
 SCREEN_RECOGNIZERS = (
     "ArkBoardRead",
     "ArkBriefing",
-    "ArkCommand",
     "ArkCommander",
     "ArkSquad",
     "ArkDeploy",

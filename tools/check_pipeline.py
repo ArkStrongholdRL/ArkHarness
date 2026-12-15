@@ -21,7 +21,7 @@ LIFECYCLE_INPUTS = {
 }
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {
-    "Command.Open", "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
+    "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
     "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing",
@@ -38,7 +38,7 @@ TIMEOUT_GROUPS = {
     (2000, 3000): {
         "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
         "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",
-        "Panel.WaitMatchInfo", "Panel.WaitBondDetail", "Command.Inspect",
+        "Panel.WaitMatchInfo", "Panel.WaitBondDetail",
         "Scene.Navigate", "Scene.ShopChoice", "Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess",
         "Screen.ReadPreparation", "Shop.ExpandedAccess", "Shop.SetView", "Shop.ResumeUpgrade", "Shop.WaitRewardOffer",
     },

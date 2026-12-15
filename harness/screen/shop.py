@@ -146,14 +146,14 @@ class BuyRecognition(CustomRecognition):
             return reject("A shop upgrade is awaiting confirmation")
         if status[0] is None:
             status = (self.expected_round, *status[1:])
-        if kind in {"target", "quote"}:
-            return self.target(frame, *status, quote=kind == "quote")
+        if kind == "target":
+            return self.target(frame, *status)
         if kind == "confirm":
             return self.confirm(frame, *status)
         return None
 
     def target(self, frame: Frame, current_round: int, level: int, funds: int, *,
-               pending: bool = False, quote: bool = False) -> CustomRecognition.AnalyzeResult | None:
+               pending: bool = False) -> CustomRecognition.AnalyzeResult | None:
         mode = self.reader.read_mode(frame)
         positions = self.reader.shop_positions(mode, level)
         position = next((row for row in positions if row["engineIndex"] == self.slot), None)
@@ -169,7 +169,7 @@ class BuyRecognition(CustomRecognition):
             x, y = position["center"]
             box = (x, y, 1, 1)
         phase = shop_reward_phase(frame)
-        if not quote and phase is not None and phase != (self.reward_kind is not None):
+        if phase is not None and phase != (self.reward_kind is not None):
             return reject("The selected action does not match the current shop phase")
         paid_mode = mode if self.reward_kind is None and phase is False else None
         card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind,
@@ -191,8 +191,6 @@ class BuyRecognition(CustomRecognition):
             "shopLevel": level, "kind": card["kind"], "id": card["id"],
             "price": card["price"], "fundsBefore": funds,
         }
-        if quote:
-            return receipt({**purchase, "affordable": funds >= card["price"] if type(funds) is int else None})
         if pending:
             purchase["pendingConfirmation"] = True
         return self.AnalyzeResult(box, {"purchase": purchase, "position": position})
@@ -212,7 +210,7 @@ class RewardRecognition(BuyRecognition):
 
 def pick_reward(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str, expected_round: int,
                 kind: str = "chess") -> dict:
-    return run_purchase(tasker, reader, slot, entry="Shop.Buy", expected_id=expected_id, expected_price=0,
+    return run_purchase(tasker, reader, slot, expected_id=expected_id, expected_price=0,
                         expected_round=expected_round, reward=True, reward_kind=kind)
 
 
@@ -224,11 +222,11 @@ def buy_slot(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str | No
         raise ValueError("An expected price must be a nonnegative integer")
     if expected_round is not None and (type(expected_round) is not int or expected_round < 1):
         raise ValueError("An expected round must be a positive integer")
-    return run_purchase(tasker, reader, slot, entry="Shop.Buy", expected_id=expected_id,
+    return run_purchase(tasker, reader, slot, expected_id=expected_id,
                         expected_price=expected_price, expected_round=expected_round)
 
 
-def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
+def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
                  expected_id: str | None = None, expected_price: int | None = None,
                  expected_round: int | None = None, reward: bool = False,
                  reward_kind: str | None = None) -> dict:
@@ -238,14 +236,8 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
     recognition = recognizer(reader, slot, expected_id, expected_price, expected_round,
                              reward_kind=reward_kind)
     with task_recognition(tasker, "ArkShopBuy", recognition):
-        job = run_task(tasker, entry)
-    nodes = job.nodes
-    if entry == "Shop.Quote":
-        result = completed_data(nodes, "Shop.Quoted")
-        if job.finished("Shop.Quoted") and result is not None:
-            return result["receipt"]
-        raise RuntimeError(f"No shop quote was read for engine slot {slot}")
-    if job.finished("Shop.Submitted") and (prior := completed_data(nodes, *BUY_CLICKS)):
+        job = run_task(tasker, "Shop.Buy")
+    if job.finished("Shop.Submitted") and (prior := completed_data(job.nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
         return {**purchase, "submitted": True}
     raise RuntimeError(f"Shop purchase did not complete for engine slot {slot}")
