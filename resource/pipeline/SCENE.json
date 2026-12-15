@@ -12,8 +12,14 @@
       "Lifecycle.Strategy", "Lifecycle.Squad", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Landing"]
   },
+  "Scene.GameHome": {
+    "recognition": "And", "all_of": [
+      {"recognition": "OCR", "roi": [882, 70, 168, 106], "expected": "^终端$"},
+      {"recognition": "OCR", "roi": [691, 305, 154, 68], "expected": "^编队$"}
+    ]
+  },
   "Scene.Home": {
-    "recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"],
+    "recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Scene.GameHome"],
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.ExitResult": {

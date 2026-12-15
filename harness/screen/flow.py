@@ -210,11 +210,6 @@ class NavigationRecognition(CustomRecognition):
             return self.point(kind) if frame.hit("Screen.MatchInfoButton") else None
         if kind == "enemyPreviewButton":
             return self.point("enemyPreview") if frame.hit("Screen.EnemyPreviewButton") else None
-        if kind == "enemyPreviewRecovery":
-            # JumpBack restarts the parent's timeout. Allow one navigation input per inspection.
-            if any(node.name == "Panel.ReopenEnemyPreview" and node.completed for node in argv.task_detail.nodes):
-                return None
-            return None if frame.hit("Scene.Obstruction") else hit
         if kind == "closeMatchInfo":
             if not frame.hit("Screen.MatchInfoCross"):
                 return None

@@ -1,10 +1,11 @@
-"""Replay home navigation with one ignored tap, or an unknown screen after the tap."""
+"""Exercise startup observation, popup routing and terminal navigation without a device."""
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from harness.screen.capture import session
+from harness.screen.flow import observe_snapshot
 from harness.screen.native import OfflineController
 from harness.screen.session import run
 
@@ -32,13 +33,34 @@ def replay(home):
     controller.set_screenshot_use_raw_size(True)
     assert controller.post_connection().wait().succeeded
     tasker = session(controller=controller, log_dir=Path("debug/terminal-replay").resolve()).tasker
+    close = frame("close.png", 1190, 48)
+    calendar = close | frame("calendar.png", 82, 82)
+    news = close | frame("news.png", 570, 90)
+    for image in (calendar, news, frame("daily.png", 580, 36), frame("protocol.png", 950, 200)):
+        controller.image, controller.taps = image, []
+        assert observe_snapshot(tasker)["screen"] == "gameHome"
+        assert not controller.taps
+        # A navigable popup is not a completed return to the home screen.
+        probe = run(tasker, "Replay.Home", {
+            "Replay.Home": {"next": ["Scene.Home", "Replay.NotHome"]}, "Replay.NotHome": {}
+        })
+        assert probe.finished("Replay.NotHome"), probe.names
+    entrance = frame("start.png", 600, 640)
+    destination = {"recognition": "TemplateMatch", "template": "entry/start.png", "roi": [590, 635, 100, 85]}
+    controller.image, controller.taps = news, []
+    controller.frames = iter([calendar, entrance])
+    job = run(tasker, "Entry.ResumeEntrance", {
+        "Entry.HomeRoute": {"timeout": 1500}, "Lifecycle.Entrance": destination, "Entry.SavedMatch": destination,
+    })
+    assert job.finished("Entry.SavedMatch") and len(controller.taps) == 2, job.names
+    assert job.names.index("Entry.Announcement") < job.names.index("Entry.Calendar")
     for recover in (True, False):
         controller.image = home
         controller.taps = []
-        controller.frames = iter([home, frame("protocol.png", 950, 200), frame("start.png", 600, 640)] if recover else [])
+        controller.frames = iter([home, frame("protocol.png", 950, 200), entrance] if recover else [])
         job = run(tasker, "Entry.NavigateSoloEntrance", {
             "Entry.HomeRoute": {"timeout": 1500},
-            "Lifecycle.Entrance": {"recognition": "TemplateMatch", "template": "entry/start.png", "roi": [590, 635, 100, 85]},
+            "Lifecycle.Entrance": destination,
         })
         print(job.names, controller.taps)
         if recover:

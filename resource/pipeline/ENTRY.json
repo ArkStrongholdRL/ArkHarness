@@ -206,14 +206,11 @@
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.EventFromHome": {
-    "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"], "box_index": 1
+    "recognition": "And", "all_of": ["Scene.GameHome", "Entry.EventBanner"], "box_index": 1
   },
   "Entry.EventEntrance": {"recognition": "And", "all_of": ["Lifecycle.Entrance", "Observe.Snapshot"]},
   "Lifecycle.GameHome": {
-    "recognition": "And", "all_of": [
-      {"recognition": "OCR", "roi": [882, 70, 168, 106], "expected": "^终端$"},
-      {"recognition": "OCR", "roi": [691, 305, 154, 68], "expected": "^编队$"}
-    ]
+    "recognition": "Or", "any_of": ["Scene.GameHome", "Entry.HomeRoute"]
   },
   "Entry.EventBanner": {
     "recognition": "OCR", "roi": [1024, 179, 256, 95], "expected": "^卫戍协议$",

@@ -1,18 +1,16 @@
 {
   "Panel.InspectEnemies": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.OpenEnemyPreview"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitEnemyPreview"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Panel.InspectEnemiesScrolled": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.OpenEnemyPreviewForScroll"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitEnemyPreviewForScroll"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "Panel.OpenEnemyPreview": {
-    "recognition": "And",
-    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
-    "action": "LongPress", "duration": 200, "pre_delay": 0,
-    "post_delay": 350,
-    "next": ["Panel.CloseEnemyPreview", "Scene.ActionBoundary", "[JumpBack]Panel.ReopenEnemyPreview"],
+  "Panel.WaitEnemyPreview": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Live.StopRequested", "Panel.CloseEnemyPreview", "Scene.ActionBoundary",
+             "Panel.PreviewBlocked", "[JumpBack]Panel.OpenEnemyPreview"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.CloseEnemyPreview": {
@@ -21,21 +19,19 @@
     "custom_recognition_param": "enemyPreview",
     "action": "Click", "pre_delay": 0, "post_delay": 250
   },
-  "Panel.OpenEnemyPreviewForScroll": {
-    "recognition": "And",
-    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
-    "action": "LongPress", "duration": 200, "pre_delay": 0,
-    "post_delay": 350,
-    "next": ["Panel.ScrollEnemyPreview", "Scene.ActionBoundary", "[JumpBack]Panel.ReopenEnemyPreview"],
+  "Panel.WaitEnemyPreviewForScroll": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Live.StopRequested", "Panel.ScrollEnemyPreview", "Scene.ActionBoundary",
+             "Panel.PreviewBlocked", "[JumpBack]Panel.OpenEnemyPreview"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
-  "Panel.ReopenEnemyPreview": {
+  "Panel.PreviewBlocked": {
+    "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel"],
+    "action": "StopTask", "pre_delay": 0, "post_delay": 0
+  },
+  "Panel.OpenEnemyPreview": {
     "recognition": "And",
-    "all_of": [
-      {"recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "enemyPreviewRecovery"},
-      "Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"
-    ],
-    "box_index": 1,
+    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
     "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Panel.ScrollEnemyPreview": {

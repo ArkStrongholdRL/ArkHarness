@@ -40,27 +40,29 @@ class Signals(CustomRecognition):
 def preview_cases(tasker, controller):
     ready = {"Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"}
     panel = {"Panel.CloseEnemyPreview", "Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled"}
-    recover = "Panel.ReopenEnemyPreview"
+    open_panel = "Panel.OpenEnemyPreview"
     stop = "Observe.UnexpectedScreen"
     for scroll in (False, True):
-        entry = "Panel.OpenEnemyPreviewForScroll" if scroll else "Panel.OpenEnemyPreview"
+        entry = "Panel.WaitEnemyPreviewForScroll" if scroll else "Panel.WaitEnemyPreview"
         target = ["Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled"] if scroll else ["Panel.CloseEnemyPreview"]
         cases = [
             ([panel | ready, panel], target),
-            ([ready, panel, panel], [recover, *target]),
-            ([ready, ready], [recover, stop]),
+            ([ready, panel, panel], [open_panel, *target]),
+            ([ready, ready, ready, panel, panel], [open_panel] * 3 + target),
+            ([ready, ready, set()], [open_panel, open_panel, stop]),
+            ([ready, ready | {"Live.StopRequested"}], [open_panel, "Live.StopRequested"]),
             ([ready | {"Supply.Screen"}], ["Scene.ActionBoundary"]),
-            ([ready | {"Screen.OperatorDetailsVisible"}], [stop]),
+            ([ready | {"Screen.OperatorDetailsVisible"}], ["Panel.PreviewBlocked"]),
             ([ready - {"Round.Expected"}], [stop]),
             ([set()], [stop]),
         ]
         for frames, expected in cases:
-            controller.visible, controller.following, controller.clicks = ready, iter(frames), []
+            controller.visible, controller.following, controller.clicks = frames[0], iter(frames[1:]), []
             job = tasker.post_task(entry).wait()
             names = [step.name for step in job.get().nodes if step.name]
             assert names == [entry, *expected], (entry, frames, names)
-            assert len(controller.clicks) == 1 + sum(name.startswith("Panel.") for name in expected), names
-    print("14 enemy preview cases passed")
+            assert len(controller.clicks) == sum(name in panel or name == open_panel for name in expected), names
+    print("18 enemy preview cases passed")
 
 
 def navigation_cases(tasker, controller):

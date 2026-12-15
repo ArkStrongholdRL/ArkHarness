@@ -36,6 +36,10 @@ def check_structure(nodes):
         edges[name] = []
         anchors = node.get("anchor", {})
         choices = node.get("next", [])
+        if "Entry.Navigate" in choices or {"Entry.Access", "Entry.Landing"} & anchors.keys():
+            if (choices != ["Entry.Navigate"] or not anchors.get("Entry.Landing")
+                    or anchors.get("Entry.Access") not in {"Scene.EventAccess", "Scene.OpeningAccess"}):
+                errors.append(f"{name}: Entry.Navigate requires Entry.Access and Entry.Landing")
         if "Scene.Navigate" in choices or "Scene.Command" in anchors or "Scene.Access" in anchors:
             if (choices[-1:] != ["Scene.Navigate"] or not anchors.get("Scene.Command")
                     or anchors.get("Scene.Access") not in {"Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess"}):
@@ -83,6 +87,17 @@ def check_structure(nodes):
 
     for name in nodes:
         visit(name)
+    # A popup that can be dismissed mid-route must also be recognized on the first frame.
+    if "Entry.HomeRoute" in nodes:
+        home = nodes["Entry.HomeRoute"]
+        routes = [f"[JumpBack]{name}" for name in home.get("any_of", [])]
+        if not routes or home.get("next") != ["[Anchor]Entry.Access", *routes]:
+            errors.append("Entry.HomeRoute: recognition and JumpBack branches must agree")
+        if "Entry.HomeRoute" not in nodes.get("Lifecycle.GameHome", {}).get("any_of", []):
+            errors.append("Lifecycle.GameHome: missing initial home navigation recognition")
+        for name in ("Recovery.Route", "Multi.Open"):
+            if nodes.get(name, {}).get("next", [])[-len(routes):] != routes:
+                errors.append(f"{name}: home navigation differs from Entry.HomeRoute")
     # Phase-specific transitions precede one common exit and navigation suffix.
     if "Battle.WaitBattle" in nodes:
         suffix = None
