@@ -16,11 +16,11 @@ from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_operator, fi
                           reviewed_identity)
 
 
-def report_bench(reader, rows, view="normal"):
+def report_bench(reader, rows, view="normal", *, style="label"):
     """Publish the occupied slots of a bench read for displays. Nothing is decided from it."""
     if report := getattr(reader, "report_recognition", None):
         centers = reader.slots["hand"]["centersByView"]
-        report("recognition", source="hand", view=view,
+        report("recognition", source="hand", view=view, style=style,
                cells=[dict(row, points={name: centers[name][row["slot"]] for name in CAMERA_VIEWS if name in centers})
                       for row in rows if row["occupied"]])
 

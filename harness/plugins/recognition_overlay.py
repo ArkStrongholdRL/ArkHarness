@@ -13,6 +13,15 @@ ARROWS = {"RIGHT": "→", "LEFT": "←", "UP": "↑", "DOWN": "↓"}
 # The shop panel lifts the camera: board tiles and hand slots move between these two views.
 EXPANDED, NORMAL = "shopExpanded", "normal"
 HAND_CONFIDENCE = 0.8
+# Observe mode draws a box around each read, relative to its point: (dx, dy, width, height) at 1280×720.
+BOXES = {"field": (0, -40, 60, 84), "hand": (0, -4, 84, 100)}
+# Observe-mode notes (guides, forecast, prompts) sit at the left edge, under the round and life counters.
+NOTES_AT = (16, 96)
+
+
+def top1(cell):
+    """The model's best guess, even below its naming threshold."""
+    return cell.get("operator") or next((name for name, _ in cell.get("top") or ()), None)
 
 
 def frame_view(data, current):
@@ -21,31 +30,40 @@ def frame_view(data, current):
 
 
 def labels(data, view=NORMAL):
-    """Yield (points per view, text, weak). A cell is redrawn at the point of the view on screen."""
+    """Yield (points per view, text, weak, box). A cell is redrawn at the point of the view on screen."""
     source = data["source"]
     for cell in data["cells"]:
         points = tuple(sorted((name, tuple(point)) for name, point in
                               (cell.get("points") or {view: cell["point"]}).items()))
-        if source == "shop":
-            if cell.get("sold"):
-                continue
+        if data.get("style") == "box" and source in BOXES:
+            limit = data["thresholds"]["identity"] if source == "field" else HAND_CONFIDENCE
+            name = top1(cell)
+            yield points, name or "?", not name or cell["confidence"] < limit, BOXES[source]
+            continue
+        for item in _text_labels(source, data, cell):
+            yield (points, *item, None)
+
+
+def _text_labels(source, data, cell):
+    """(text, weak) for the label style used while the harness plays."""
+    if source == "shop":
+        if not cell.get("sold"):
             name, price = cell.get("name"), cell.get("price")
-            text = (name or "未识别") + (f"  {price}金" if price is not None else "")
-            yield points, text, not name
-        elif source == "hand":
-            name, confidence = cell.get("operator"), cell["confidence"]
-            yield points, f"{name or '未知'}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
-        else:
-            limits = data["thresholds"]
-            arrow = ARROWS.get(cell.get("dir"), "?")
-            name, confidence = cell.get("operator"), cell["confidence"]
-            weak = not name or confidence < limits["identity"] or cell["dir_confidence"] < limits["direction"]
-            yield points, f"{name or '未知'} {arrow}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
+            yield (name or "未识别") + (f"  {price}金" if price is not None else ""), not name
+    elif source == "hand":
+        name, confidence = cell.get("operator"), cell["confidence"]
+        yield f"{name or '未知'}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
+    else:
+        limits = data["thresholds"]
+        arrow = ARROWS.get(cell.get("dir"), "?")
+        name, confidence = cell.get("operator"), cell["confidence"]
+        weak = not name or confidence < limits["identity"] or cell["dir_confidence"] < limits["direction"]
+        yield f"{name or '未知'} {arrow}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
 
 
 def visible(layers, view):
-    return tuple(sorted((*dict(points)[view], text, weak) for items in layers.values()
-                        for points, text, weak in items if view in dict(points)))
+    return tuple(sorted((*dict(points)[view], text, weak, box) for items in layers.values()
+                        for points, text, weak, box in items if view in dict(points)))
 
 
 def viewport(width, height, margins):
@@ -65,11 +83,24 @@ def render(items, w, h, margins):
     image = Image.new("RGBA", (w, h))
     draw = ImageDraw.Draw(image)
     style = dict(font=font(max(10, round(13*scale))), anchor="mm", align="center", spacing=1)
-    for x, y, text, weak in items:
+    for x, y, text, weak, box in items:
+        color = "#ffbd59" if weak else "#64ffe0"
         at = round(left + x*scale), round(top + y*scale)
+        if box == "panel":
+            note = dict(style, anchor="la", align="left", spacing=4)
+            a, b, c, d = draw.multiline_textbbox(at, text, **note)
+            draw.rounded_rectangle((a-8, b-6, c+8, d+6), radius=6, fill="#091521e6")
+            draw.multiline_text(at, text, fill="#e8f1f8", **note)
+            continue
+        if box:
+            dx, dy, bw, bh = box
+            cx, cy = left + (x + dx)*scale, top + (y + dy)*scale
+            draw.rectangle((cx - bw*scale/2, cy - bh*scale/2, cx + bw*scale/2, cy + bh*scale/2),
+                           outline=color, width=max(1, round(2*scale)))
+            at = round(cx), round(cy - bh*scale/2)  # The name sits on the box's top edge.
         a, b, c, d = draw.multiline_textbbox(at, text, **style)
         draw.rounded_rectangle((a-4, b-2, c+4, d+2), radius=4, fill="#091521")
-        draw.multiline_text(at, text, fill="#ffbd59" if weak else "#64ffe0", **style)
+        draw.multiline_text(at, text, fill=color, **style)
     return image
 
 
@@ -107,6 +138,7 @@ class RecognitionOverlay:
     layers = {}
     view = NORMAL
     inspecting = False
+    notes = ()
     latest = ()
 
     def __init__(self, controller):
@@ -128,11 +160,14 @@ class RecognitionOverlay:
             self.view = EXPANDED if event.data()["expanded"] else NORMAL
         elif event.kind == "inspect":
             self.inspecting = event.data()["open"]
+        elif event.kind == "notes":
+            self.notes = tuple(event.data()["lines"])
         elif event.kind == "match_result" or (event.kind == "phase" and event.data().get("phase") != "preparation"):
             self.layers = {}
         else:
             return
-        self.latest = () if self.inspecting else visible(self.layers, self.view)
+        notes = ((*NOTES_AT, "\n".join(self.notes), False, "panel"),) if self.notes else ()
+        self.latest = () if self.inspecting else visible(self.layers, self.view) + notes
 
     def close(self):
         self.stop.set()

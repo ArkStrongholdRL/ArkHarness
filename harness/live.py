@@ -951,7 +951,7 @@ def validate_live_settings(options):
     error = None
     if options.games < 1:
         error = "games must be positive"
-    elif getattr(options, "loop", False) and options.mode != "auto":
+    elif getattr(options, "loop", False) and options.mode == "confirm":
         error = "loop requires auto mode"
     elif options.start in {"new", "restart"} and options.mode == "observe":
         error = "new and restart require confirm or auto mode"
@@ -979,6 +979,11 @@ def main(live_type=None, *, launch=None, stop_event=None):
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)
+    if a.mode == "observe" and launch.start != "probe":
+        # A person plays; the harness only reads the screen. Nothing below (engine, policy, live loop) runs.
+        require_online(settings("device"))
+        from .observe import run
+        return run(stop_event)
     if a.start != "resume":
         require_online(settings("device"))
     if launch.start == "entrance":

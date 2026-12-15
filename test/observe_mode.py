@@ -1,0 +1,79 @@
+"""Observe mode reads only: boxes carry the top-1 guess, notes explain what cannot be shown."""
+from types import SimpleNamespace
+from unittest import TestCase, main
+from unittest.mock import patch
+
+from harness.observe import Observer
+from harness.plugins.recognition_overlay import BOXES, NOTES_AT, RecognitionOverlay
+
+
+def event(kind, **data):
+    return SimpleNamespace(kind=kind, data=lambda: data)
+
+
+def overlay():
+    return RecognitionOverlay.__new__(RecognitionOverlay)
+
+
+class BoxLabels(TestCase):
+    def test_top1_names_every_box(self):
+        item = overlay()
+        weak = dict(point=[100, 200], operator=None, top=[["A", .4], ["B", .3]], confidence=.4, dir_confidence=.9)
+        sure = dict(point=[300, 200], operator="C", top=[["C", .9]], confidence=.9, dir_confidence=.9)
+        item.on_event(event("recognition", source="field", style="box", cells=[weak, sure],
+                            thresholds=dict(identity=.8, direction=.8)))
+        self.assertEqual(item.latest, ((100, 200, "A", True, BOXES["field"]), (300, 200, "C", False, BOXES["field"])))
+
+    def test_notes_are_drawn_with_the_boxes_and_hidden_with_the_panel(self):
+        item = overlay()
+        slot = dict(points={"normal": [139, 609]}, operator="B", confidence=.9, top=[["B", .9]])
+        item.on_event(event("recognition", source="hand", style="box", view="normal", cells=[slot]))
+        item.on_event(event("notes", lines=["一", "二"]))
+        self.assertIn((*NOTES_AT, "一\n二", False, "panel"), item.latest)
+        item.on_event(event("inspect", open=True))
+        self.assertFalse(item.latest)
+        item.on_event(event("notes", lines=[]))
+        item.on_event(event("inspect", open=False))
+        self.assertEqual([entry[2] for entry in item.latest], ["B"])
+
+
+class ObserverTicks(TestCase):
+    def observer(self, reads):
+        published = []
+        item = Observer.__new__(Observer)
+        item.stage = item.round = None
+        item.notes = ()
+        item.publish = lambda kind, **data: published.append((kind, data))
+        item.read = lambda: reads.pop(0)
+        item.read_holdings = lambda image: published.append(("holdings", {}))
+        return item, published
+
+    @staticmethod
+    def seen(scene, round_number, stage=None):
+        return SimpleNamespace(scene=scene, image=None,
+                               state={"match": {"round": round_number, "stageId": stage}, "self": {}})
+
+    def test_stage_is_kept_until_a_new_match(self):
+        item, published = self.observer([self.seen("preparation", 1, "m05"), self.seen("preparation", 4),
+                                         self.seen("battle", 4), self.seen("preparation", 1)])
+        item.tick()
+        item.tick()
+        self.assertEqual(item.stage, "m05", "operators cover the terrain marker later in the match")
+        item.tick()
+        item.tick()
+        self.assertIsNone(item.stage)
+        self.assertEqual(published[-1][0], "notes")
+        self.assertIn("phase", [kind for kind, _ in published])
+
+    def test_never_posts_a_task_with_actions(self):
+        item, _ = self.observer([])
+        tasks = []
+        item.tasker, item.reader = object(), SimpleNamespace(stage_hint=None)
+        with patch("harness.screen.session.run", side_effect=lambda tasker, entry, *a: tasks.append(entry)), \
+                patch("harness.screen.session.task_recognition"):
+            Observer.read(item)
+        self.assertEqual(tasks, ["ReadScreen"])
+
+
+if __name__ == "__main__":
+    main()
