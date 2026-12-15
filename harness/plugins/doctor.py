@@ -92,9 +92,12 @@ class Doctor:
         data.update(game=game, round=rnd, commit=revision(), config=config)
         if game is not None:
             source = self.log_dir / f"game{game:02d}"
-            if shot and re.fullmatch(r"stop-\d+\.png", shot):
+            # A game-folder stop frame, or MaaFW's own on_error capture relative to the log folder.
+            frame = (source / shot if shot and re.fullmatch(r"stop-\d+\.png", shot)
+                     else self.log_dir / shot if shot and re.fullmatch(r"maa/on_error/[^/\\]+\.png", shot) else None)
+            if frame is not None:
                 try:
-                    shutil.copyfile(source / shot, folder / "screen.png")
+                    shutil.copyfile(frame, folder / "screen.png")
                     data["screenshot"] = "screen.png"
                 except OSError:
                     pass

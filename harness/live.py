@@ -285,6 +285,33 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             print(f"screenshot failed: {e}", flush=True)
             return None
 
+    def stop_frame(self):
+        """The frame MaaFW saw when the step failed. Never takes a new screenshot.
+
+        A device task failure is already saved by MaaFW (save_on_error) as maa/on_error/<time>_<node>.png.
+        A stop raised inside an ArkLive action fails on the routing tasker, whose saved frame is a 4×4
+        placeholder; then keep the device controller's last cached frame instead.
+        """
+        try:
+            from PIL import Image
+            since = getattr(self, "_step_started", None)  # before the first step, older files belong to past runs
+            folder = self.log_dir / "maa" / "on_error"
+            recent = ([path for path in folder.glob("*.png") if path.stat().st_mtime >= since]
+                      if since is not None and folder.is_dir() else [])
+            for path in sorted(recent, key=lambda path: path.stat().st_mtime, reverse=True):
+                with Image.open(path) as image:
+                    if image.size != (4, 4):
+                        return path.relative_to(self.log_dir).as_posix()
+            image = self.controller.cached_image
+            if image is None or image.size == 0 or image.shape[:2] == (4, 4):
+                return None
+            path = self.game_dir() / f"stop-{time.time_ns()}.png"
+            Image.fromarray(image[:, :, ::-1]).save(path)
+            return path.name
+        except Exception as e:  # noqa: BLE001 — a missing frame must not hide the stop reason
+            print(f"stop frame unavailable: {e}", flush=True)
+            return None
+
     # ---------- screen ----------
     def observe(self):
         from .screen.flow import observe_snapshot
@@ -868,6 +895,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     return 0
                 pending = self.state.pending_equipment_reward or {}
                 self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
+                self._step_started = time.time()
                 try:
                     terminal = dispatch(self, "Live.Step", self.facts)
                 except PrepCutoff as cutoff:
@@ -896,7 +924,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     self.save()
                 print("已停止", flush=True)
                 return 0
-            screenshot = self.screenshot("stop")
+            screenshot = self.stop_frame()
             # A failed entrance probe has no match state to checkpoint.
             if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
                 self.save()
@@ -990,7 +1018,7 @@ def main(live_type=None, *, launch=None, stop_event=None):
         raise SystemExit(130) from None
     except Exception as error:
         if live.events.wants("incident") and not (stop_event and stop_event.is_set()):
-            live.report_incident(error, live.screenshot("stop"))
+            live.report_incident(error, live.stop_frame())
         if not isinstance(error, Stop):
             raise
         print(f"STOP: {error}", file=sys.stderr)
