@@ -153,11 +153,9 @@
     "model": "digits"
   },
   "Result.Exit": {
-    "next": ["Result.ReturnedHome", "Result.ClickHome"], "timeout": 6000
-  },
-  "Result.ClickHome": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
-    "action": "Click", "max_hit": 1, "next": ["Result.ReturnedHome"], "timeout": 18000
+    "next": ["Result.ReturnedHome", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply",
+      "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "timeout": 18000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Result.ReturnedHome": {
     "recognition": "And", "all_of": [

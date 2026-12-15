@@ -1,54 +1,17 @@
 {
   "Interrupt.Leave": {
-    "next": ["Interrupt.SavedEntrance", "Interrupt.ConfirmLeave", "Interrupt.OpenLeave"], "timeout": 6000
+    "next": ["Interrupt.SavedEntrance", "Interrupt.ConfirmLeave", "[JumpBack]Interrupt.OpenLeave"],
+    "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.End": {
-    "next": [
-      "Interrupt.NewEntrance", "Interrupt.SwitchToSolo", "Interrupt.ReturnHome", "Interrupt.ConfirmAbandon",
-      "Interrupt.OpenAbandon", "Interrupt.ConfirmLeaveToAbandon", "Interrupt.OpenLeaveToAbandon"
-    ],
-    "timeout": 6000
-  },
-  "Interrupt.SwitchToSolo": {
-    "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
-    "action": "LongPress", "duration": 120, "pre_delay": 0, "post_delay": 450, "max_hit": 1,
-    "next": ["Interrupt.NewEntrance", "Interrupt.OpenAbandon"], "timeout": 1500
+    "next": ["Interrupt.NewEntrance", "Interrupt.WaitHome", "Interrupt.ConfirmAbandon",
+      "Interrupt.ContinueToAbandon", "Interrupt.ConfirmLeaveToAbandon",
+      "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave"],
+    "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.OpenLeave": {
-    "recognition": "And",
-    "all_of": [
-      "Interrupt.Preparation"
-    ],
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "target": [
-      59,
-      45
-    ],
-    "max_hit": 1,
-    "next": [
-      "Interrupt.ConfirmLeave"
-    ],
-    "timeout": 6000
-  },
-  "Interrupt.OpenLeaveToAbandon": {
-    "recognition": "And",
-    "all_of": [
-      "Interrupt.Preparation"
-    ],
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "target": [
-      59,
-      45
-    ],
-    "max_hit": 1,
-    "next": [
-      "Interrupt.ConfirmLeaveToAbandon"
-    ],
-    "timeout": 6000
+    "recognition": "And", "all_of": ["Interrupt.Preparation"],
+    "action": "Click", "pre_delay": 200, "post_delay": 350, "target": [59, 45]
   },
   "Interrupt.Preparation": {
     "recognition": "And", "all_of": ["Rest.Active", "Round.Expected"]
@@ -86,25 +49,22 @@
   },
   "Interrupt.ContinueToAbandon": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Interrupt.SavedRound"],
-    "next": ["Interrupt.OpenAbandon"], "timeout": 5500
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Interrupt.ConfirmAbandon", "[JumpBack]Interrupt.OpenAbandon"],
+    "timeout": 5500, "on_error": ["Interrupt.AbandonPromptMissing"]
   },
   "Interrupt.OpenAbandon": {
     "recognition": "And",
     "all_of": [
-      "Lifecycle.Entrance",
-      "Interrupt.SavedRound",
+      "Interrupt.ContinueToAbandon",
       "Interrupt.AbandonText"
     ],
-    "box_index": 2,
+    "box_index": 1,
     "action": "Click",
     "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Interrupt.ConfirmAbandon"
-    ],
-    "timeout": 6000
+    "post_delay": 350
   },
+  "Interrupt.AbandonPromptMissing": {"action": "StopTask"},
   "Interrupt.ConfirmAbandon": {
     "recognition": "And",
     "all_of": [
@@ -117,26 +77,20 @@
     "post_delay": 200,
     "max_hit": 1,
     "next": [
-      "Interrupt.ReturnHome"
+      "Interrupt.WaitHome"
     ],
     "timeout": 25000
   },
+  "Interrupt.WaitHome": {
+    "recognition": "And", "all_of": ["Lifecycle.Interrupted"],
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Interrupt.NewEntrance", "[JumpBack]Interrupt.ReturnHome", "[JumpBack]Entry.SwitchToSolo",
+      "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "timeout": 18000, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Interrupt.ReturnHome": {
-    "anchor": {"Entry.ActiveRoute": "Interrupt.NewEntrance"},
-    "recognition": "And",
-    "all_of": [
-      "Lifecycle.Interrupted",
-      "Interrupt.HomeText"
-    ],
-    "box_index": 1,
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Interrupt.NewEntrance", "Entry.SwitchToSoloBriefing"
-    ],
-    "timeout": 18000
+    "recognition": "And", "all_of": ["Lifecycle.Interrupted", "Interrupt.HomeText"], "box_index": 1,
+    "action": "Click", "pre_delay": 200, "post_delay": 400
   },
   "Interrupt.SavedEntrance": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Interrupt.SavedRound", "Observe.Snapshot"]

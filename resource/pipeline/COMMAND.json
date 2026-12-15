@@ -1,8 +1,11 @@
 {
-  "Command.Inspect": {"next": ["Command.ReadClose", "Command.Open"], "timeout": 3500},
+  "Command.Inspect": {
+    "next": ["Command.ReadClose", "Scene.ActionBoundary", "[JumpBack]Command.Open"],
+    "timeout": 3500, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Command.Open": {
     "recognition": "Custom", "custom_recognition": "ArkCommand", "custom_recognition_param": "open",
-    "action": "Click", "pre_delay": 200, "post_delay": 200, "max_hit": 1, "next": ["Command.ReadClose"], "timeout": 3500
+    "action": "Click", "pre_delay": 200, "post_delay": 350
   },
   "Command.ReadClose": {
     "recognition": "Custom", "custom_recognition": "ArkCommand", "custom_recognition_param": "read",

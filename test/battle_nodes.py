@@ -79,13 +79,18 @@ def navigation_cases(tasker, controller):
          [navigate, "Scene.CloseBond", "Scene.RackAccess", "EquipmentRead.Visible"], 1),
         ("BoardRead.Scan", [{"Shop.Expanded", "Screen.PrepHud"}, {"BoardRead.Anchor"}],
          [navigate, "Scene.BoardAccess", "Scene.FoldShop", "BoardRead.Anchor"], 1),
+        ("BoardRead.Scan", [{"Shop.Expanded", "Screen.PrepHud"}, bond, {"BoardRead.Anchor"}],
+         [navigate, "Scene.BoardAccess", "Scene.FoldShop", "Scene.CloseBond", "BoardRead.Anchor"], 2),
+        ("EquipmentRead.ScanSlot", [{"Shop.ExpandText", "Screen.PrepHud"}, bond, rack],
+         [navigate, "Scene.RackAccess", "Scene.OpenRack", "Scene.CloseBond", "EquipmentRead.Visible"], 2),
         ("Shop.Refresh", [{"Shop.ExpandText", "Screen.PrepHud"}, {"Shop.ClickRefresh"}],
          [navigate, "Scene.RackAccess", "Scene.OpenRack", "Shop.ClickRefresh", "Shop.Submitted"], 2),
         ("Screen.ReadRoster", [{"Screen.OperatorDetailsVisible", "Rest.Text", "Withdraw.Icon"},
                                {"Screen.RosterObservation"}],
          [navigate, "Scene.CloseOperator", "Scene.PrepAccess", "Screen.RosterObservation"], 1),
-        ("Panel.InspectMatchInfo", [obstruction, {"Panel.OpenMatchInfo"}],
-         [navigate, "Scene.CloseMatchInfo", "Scene.PrepAccess", "Panel.OpenMatchInfo"], 1),
+        ("Panel.InspectMatchInfo", [obstruction, {"Panel.OpenMatchInfo"}, {"Panel.CloseMatchInfo"}],
+         [navigate, "Scene.CloseMatchInfo", "Scene.PrepAccess", "Panel.WaitMatchInfo",
+          "Panel.OpenMatchInfo", "Panel.CloseMatchInfo"], 3),
         ("Board.InspectSale", [{"Board.ReadSaleQuote"}], ["Board.ReadSaleQuote"], 0),
         ("Battle.ReadyBattle", [{"Battle.ResumeReady"}], ["Battle.ResumeReady"], 0),
         ("Board.Deploy", [{"Supply.Screen", *obstruction}], [navigate, "Scene.ActionBoundary"], 0),
@@ -110,11 +115,14 @@ def title_cases(tasker, controller):
     overrides = {
         "Replay.Title": {"next": ["Lifecycle.Title", "Replay.Miss"]},
         "Lifecycle.Title": {"next": ["Entry.ResumeEntrance"]},
-        "Entry.StartScreen": {"next": []},
-        "Entry.WakeForEntrance": {"next": []},
+        "Scene.EventAccess": {"recognition": "Custom", "custom_recognition": "Signals",
+                              "custom_recognition_param": "arrived", "next": []},
+        "Entry.Login": {"timeout": 300},
+        "Entry.HomeRoute": {"enabled": False},
     }
     for template, target in (("start", (640, 680)), ("wake", (640, 511)), (None, None)):
         controller.visible, controller.clicks = set(), []
+        controller.following = iter([{"arrived"}])
         controller.image.fill(0)
         if template:
             with Image.open(f"resource/image/entry/{template}.png") as image:
@@ -143,7 +151,7 @@ def entrance_cases(tasker, controller):
     overrides = {"Entry.StartGame": {"action": "DoNothing", "post_delay": 0, "timeout": 300},
                  "Entry.Navigate": {"timeout": 200}, "Observe.UnexpectedScreen": {"recognition": "DirectHit"}}
     for name in (solo, multi, saved, fresh, "Entry.ResumeMulti", "Entry.ClickNewSolo", "Entry.ClickSolo",
-                 "Entry.ClickStart", "Entry.ClickBriefingReady", "Entry.SwitchToSoloBriefing", "Lifecycle.Squad",
+                 "Entry.ClickStart", "Entry.ClickBriefingReady", "Entry.SwitchToSolo", "Lifecycle.Squad",
                  "Lifecycle.Difficulty", "Lifecycle.Briefing", "Lifecycle.Strategy", "Rest.ReturnedRest",
                  "Entry.OpenRequestedEvent", "Entry.OpenTerminal", "Entry.DailySupply", "Entry.Announcement",
                  "Entry.Calendar", "Entry.ProtocolCard"):
@@ -155,6 +163,62 @@ def entrance_cases(tasker, controller):
         names = [step.name for step in job.get().nodes]
         assert names.count("Entry.Navigate") == 1 and names[-1] == expected and not controller.clicks, names
     print(f"{len(cases)} entrance cases passed")
+
+
+def recovery_cases(tasker, controller, nodes):
+    # One visible signal per frame. An unchanged frame models an ignored tap.
+    cases = [
+        ("Entry.SoloLanding", ["Entry.SwitchToSolo", "Entry.SwitchToSolo", "Lifecycle.Entrance"]),
+        ("Entry.MultiLanding", ["Entry.SwitchToMulti", "Lifecycle.MultiEntrance"]),
+        ("Entry.ResumeLanding", ["Entry.SwitchToSolo", "Entry.SavedMatch"]),
+        ("Recovery.Route", ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.Announcement",
+                            "Entry.Calendar", "Entry.OpenTerminal", "Entry.OpenRequestedEvent", "Recovery.Returned"]),
+        ("Result.Exit", ["Scene.ReturnFromResult", "Entry.Calendar", "Result.ReturnedHome"]),
+        ("Scene.AwaitHome", ["Scene.ReturnFromResult", "Entry.Announcement", "Scene.Home"]),
+        ("Interrupt.Leave", ["Interrupt.OpenLeave", "Interrupt.OpenLeave", "Interrupt.ConfirmLeave"]),
+        ("Interrupt.WaitHome", ["Interrupt.ReturnHome", "Entry.SwitchToSolo", "Interrupt.NewEntrance"]),
+        ("Multi.Open", ["Entry.SwitchToMulti", "Multi.OpenSearch", "Multi.StartSearch"]),
+        ("Command.Inspect", ["Command.Open", "Command.Open", "Command.ReadClose"]),
+        ("Panel.WaitBondDetail", ["Panel.OpenBondDetail", "Panel.OpenBondDetail", "Panel.CloseBondDetail"]),
+        ("Panel.WaitMatchInfo", ["Panel.OpenMatchInfo", "Panel.OpenMatchInfo", "Panel.CloseMatchInfo"]),
+    ]
+    for entry, path in cases:
+        overrides = {entry: {"recognition": "DirectHit", "timeout": 350, "rate_limit": 20}}
+        for ref in nodes[entry]["next"]:
+            name = ref.removeprefix("[JumpBack]")
+            overrides[name] = dict(recognition="Custom", custom_recognition="Signals",
+                                   custom_recognition_param=name, pre_delay=0, post_delay=0)
+        overrides[path[-1]].update(action="DoNothing", next=[])
+        controller.visible, controller.following = {path[0]}, iter({step} for step in path[1:])
+        controller.clicks = []
+        job = tasker.post_task(entry, overrides).wait()
+        names = [node.name for node in job.get().nodes if node.name]
+        assert job.succeeded and names == [entry, *path], (entry, names)
+        assert len(controller.clicks) == len(path) - 1, (entry, controller.clicks)
+    print(f"{len(cases)} recovery cases passed")
+
+
+def interrupt_cases(tasker, controller):
+    entrance = {"Lifecycle.Entrance", "Interrupt.SavedRound", "Interrupt.AbandonText"}
+    prompt = {"Lifecycle.AbandonConfirm", "Interrupt.ConfirmText"}
+    overrides = json.loads(Path("resource_pc/pipeline/INTERRUPT.json").read_text())
+    overrides["Interrupt.ContinueToAbandon"] = {"timeout": 250}
+    overrides["Interrupt.ConfirmAbandon"] = {"next": []}
+    for name in entrance | prompt:
+        overrides[name] = dict(recognition="Custom", custom_recognition="Signals", custom_recognition_param=name)
+    for frames, taps, last in [
+        ([prompt | entrance], 0, "Interrupt.ConfirmAbandon"),
+        ([entrance, prompt], 1, "Interrupt.ConfirmAbandon"),
+        ([entrance, entrance, prompt], 2, "Interrupt.ConfirmAbandon"),
+        ([entrance, set()], 1, "Interrupt.AbandonPromptMissing"),
+        ([entrance - {"Interrupt.SavedRound"}], 0, "Interrupt.AbandonPromptMissing"),
+    ]:
+        controller.visible, controller.following, controller.clicks = frames[0], iter(frames[1:]), []
+        job = tasker.post_task("Interrupt.ContinueToAbandon", overrides).wait()
+        names = [node.name for node in job.get().nodes]
+        assert names[-1] == last and controller.clicks[:taps] == [(907, 659)] * taps, names
+        assert len(controller.clicks) == taps + (last == "Interrupt.ConfirmAbandon"), controller.clicks
+    print("5 interrupt cases passed")
 
 
 def main():
@@ -176,7 +240,8 @@ def main():
     leaves.update({"Screen.BondPanel", "Screen.BondUnderline", "Shop.ExpandText", "Shop.Expanded",
                    "Scene.ConfirmPurchase", "Scene.ConfirmUpgrade", "Shop.ClickControl", "Shop.BuySlot",
                    "Shop.AlreadySet", "Shop.ClickFreeze"})
-    for name in ("Board.DeployGuard", "EquipmentRead.Visible", "Panel.OpenMatchInfo",
+    leaves.update({"Panel.OpenMatchInfo", "Panel.CloseMatchInfo"})
+    for name in ("Board.DeployGuard", "EquipmentRead.Visible",
                  "Board.ReadSaleQuote", "Battle.ResumeReady", "BoardRead.Anchor", "Screen.RosterObservation"):
         nodes[name] = {"post_delay": 0}
         leaves.add(name)
@@ -227,6 +292,8 @@ def main():
     navigation_cases(tasker, controller)
     title_cases(tasker, controller)
     entrance_cases(tasker, controller)
+    recovery_cases(tasker, controller, nodes)
+    interrupt_cases(tasker, controller)
     for sample in ("normal", "shopExpanded", "drag", "drag2"):
         with Image.open(f"samples/boss-right/{sample}.png") as image:
             controller.image = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()

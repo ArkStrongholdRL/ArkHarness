@@ -39,18 +39,10 @@
     "recognition": "OCR", "roi": [1024, 628, 221, 56], "expected": "^准备就绪$"
   },
   "Multi.Open": {
-    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "Multi.OpenSearch", "Multi.SelectTab", "Multi.OpenEvent"],
-    "timeout": 8000
-  },
-  "Multi.OpenEvent": {
-    "recognition": "And", "all_of": ["Entry.EventFromHome"],
-    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
-    "next": ["Multi.OpenSearch", "Multi.SelectTab"], "timeout": 8000
-  },
-  "Multi.SelectTab": {
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
-    "next": ["Multi.OpenSearch"], "timeout": 5000
+    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
+      "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
+      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+    "timeout": 8000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Multi.Tab": {
     "recognition": "OCR", "roi": [1061, 543, 188, 62], "expected": "^联合模拟$"
@@ -63,8 +55,7 @@
   },
   "Multi.OpenSearch": {
     "recognition": "And", "all_of": ["Multi.Tab", "Multi.SearchButton"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
-    "next": ["Multi.StartSearch"], "timeout": 6000
+    "action": "Click", "pre_delay": 0, "post_delay": 400
   },
   "Multi.StartSearch": {
     "recognition": "And", "all_of": ["Lifecycle.Difficulty", "Multi.SearchStart"], "box_index": 1,

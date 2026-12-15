@@ -1,0 +1,5 @@
+{
+  "Interrupt.OpenAbandon": {
+    "action": "LongPress", "target": [907, 659], "duration": 180
+  }
+}

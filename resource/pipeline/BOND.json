@@ -1,15 +1,16 @@
 {
   "Panel.InspectBond": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.OpenBondDetail"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitBondDetail"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "Panel.OpenBondDetail": {
-    "recognition": "And",
-    "all_of": ["Rest.Active", "Panel.NamedBond", "Round.Expected"],
-    "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 325,
-    "next": ["Panel.CloseBondDetail", "Scene.ActionBoundary"],
+  "Panel.WaitBondDetail": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Panel.CloseBondDetail", "Scene.ActionBoundary", "[JumpBack]Panel.OpenBondDetail"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.OpenBondDetail": {
+    "recognition": "And", "all_of": ["Rest.Active", "Panel.NamedBond", "Round.Expected"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 325
   },
   "Panel.CloseBondDetail": {
     "recognition": "Custom",

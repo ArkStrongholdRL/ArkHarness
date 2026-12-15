@@ -35,16 +35,14 @@ def replay(home):
     for recover in (True, False):
         controller.image = home
         controller.taps = []
-        controller.frames = iter([home, frame("protocol.png", 950, 200)] if recover else [])
-        job = run(tasker, "Replay.Home", {
-            "Replay.Home": {"next": ["Entry.OpenTerminal"], "timeout": 1500},
-            "Entry.OpenTerminal": {"timeout": 1500},
-            "Entry.OpenRequestedEvent": {"next": ["Replay.Done"]},
-            "Replay.Done": {"recognition": "DirectHit"},
+        controller.frames = iter([home, frame("protocol.png", 950, 200), frame("start.png", 600, 640)] if recover else [])
+        job = run(tasker, "Entry.NavigateSoloEntrance", {
+            "Entry.HomeRoute": {"timeout": 1500},
+            "Lifecycle.Entrance": {"recognition": "TemplateMatch", "template": "entry/start.png", "roi": [590, 635, 100, 85]},
         })
         print(job.names, controller.taps)
         if recover:
-            assert job.finished("Replay.Done")
+            assert job.finished("Lifecycle.Entrance")
             assert controller.taps[:2] == [(961, 164)] * 2 and len(controller.taps) == 3
         else:
             assert job.last == "Observe.UnexpectedScreen"

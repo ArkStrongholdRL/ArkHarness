@@ -5,11 +5,11 @@
     "expected": "请重新同步\\s*\\[TIME_OUT\\]"
   },
   "Recovery.Route": {
-    "next": ["Recovery.Returned", "Recovery.Resume", "[JumpBack]Recovery.Acknowledge", "[JumpBack]Recovery.Wake",
-             "[JumpBack]Recovery.OpenEvent"],
-    "on_error": ["Observe.UnexpectedScreen"],
-    "timeout": 30000,
-    "rate_limit": 500
+    "next": ["Recovery.Returned", "Recovery.Resume", "[JumpBack]Recovery.Acknowledge",
+      "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance", "[JumpBack]Entry.DailySupply",
+      "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
+      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+    "on_error": ["Observe.UnexpectedScreen"], "timeout": 30000, "rate_limit": 500
   },
   "Recovery.Acknowledge": {
     "recognition": "And",
@@ -19,18 +19,6 @@
        "lower": [0, 0, 235], "upper": [179, 25, 255], "count": 400}
     ],
     "action": "Click", "target": [640, 492]
-  },
-  "Recovery.Wake": {
-    "recognition": "And",
-    "all_of": [
-      "Lifecycle.Wake",
-      {"recognition": "OCR", "roi": [548, 461, 184, 91], "expected": "^开始唤醒$"}
-    ],
-    "action": "Click", "target": [640, 511]
-  },
-  "Recovery.OpenEvent": {
-    "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"],
-    "action": "Click", "target": [1150, 237]
   },
   "Recovery.Resume": {
     "recognition": "And",

@@ -1,14 +1,16 @@
 {
   "Panel.InspectMatchInfo": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.OpenMatchInfo"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitMatchInfo"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "Panel.OpenMatchInfo": {
-    "recognition": "And",
-    "all_of": ["Panel.MatchInfoButton", "Rest.Active", "Round.Expected"],
-    "action": "Click", "pre_delay": 0, "post_delay": 325,
-    "next": ["Panel.CloseMatchInfo", "Scene.ActionBoundary"],
+  "Panel.WaitMatchInfo": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Panel.CloseMatchInfo", "Scene.ActionBoundary", "[JumpBack]Panel.OpenMatchInfo"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.OpenMatchInfo": {
+    "recognition": "And", "all_of": ["Panel.MatchInfoButton", "Rest.Active", "Round.Expected"],
+    "action": "Click", "pre_delay": 0, "post_delay": 325
   },
   "Panel.CloseMatchInfo": {
     "recognition": "And",

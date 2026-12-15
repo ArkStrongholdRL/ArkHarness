@@ -20,28 +20,34 @@
   },
   "Entry.Navigate": {
     "pre_delay": 0, "post_delay": 0,
-    "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
-      "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal", "[Anchor]Entry.Access"],
+    "next": ["[Anchor]Entry.Access", "Entry.Login", "Entry.HomeRoute"],
     "timeout": 1500, "rate_limit": 250, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "Entry.Login": {
+    "recognition": "And", "all_of": ["Lifecycle.Title"],
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Entry.Access", "Entry.HomeRoute", "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance"],
+    "timeout": 45000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Entry.HomeRoute": {
+    "recognition": "Or", "any_of": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
+      "Entry.OpenRequestedEvent", "Entry.OpenTerminal"],
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Entry.Access", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar",
+      "[JumpBack]Entry.Announcement", "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+    "timeout": 20000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Entry.StartScreen": {
-    "recognition": "TemplateMatch", "template": "entry/start.png", "threshold": 0.80,
-    "roi": [590, 635, 100, 85],
-    "action": "Click", "target": [640, 680], "post_delay": 400,
-    "next": ["Entry.WakeForEntrance"], "timeout": 45000, "rate_limit": 350
+    "recognition": "TemplateMatch", "template": "entry/start.png", "threshold": 0.8, "roi": [590, 635, 100, 85],
+    "action": "Click", "target": [640, 680], "post_delay": 400
   },
   "Entry.WakeForEntrance": {
     "recognition": "And", "all_of": ["Lifecycle.Wake"],
-    "action": "Click", "target": [640, 511], "post_delay": 450,
-    "next": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal"],
-    "timeout": 45000, "rate_limit": 350
+    "action": "Click", "target": [640, 511], "post_delay": 450
   },
   "Entry.DailySupply": {
-    "recognition": "TemplateMatch", "template": "entry/daily.png", "threshold": 0.84,
-    "roi": [570, 25, 140, 160],
-    "action": "Click", "target": [640, 638], "post_delay": 400,
-    "next": ["Entry.Calendar", "Entry.Announcement", "Entry.OpenRequestedEvent",
-             "[JumpBack]Entry.ReturnToTerminal"], "timeout": 4000, "on_error": ["Observe.UnexpectedScreen"]
+    "recognition": "TemplateMatch", "template": "entry/daily.png", "threshold": 0.84, "roi": [570, 25, 140, 160],
+    "action": "Click", "target": [640, 638], "post_delay": 400
   },
   "Entry.PopupClose": {
     "recognition": "TemplateMatch", "template": "entry/close.png", "threshold": 0.84,
@@ -52,27 +58,17 @@
       {"recognition": "TemplateMatch", "template": "entry/calendar.png", "roi": [70, 70, 90, 75], "threshold": 0.84},
       "Entry.PopupClose"
     ], "box_index": 1,
-    "action": "Click", "post_delay": 400,
-    "next": ["Entry.Announcement", "Entry.OpenRequestedEvent", "[JumpBack]Entry.ReturnToTerminal"], "timeout": 4000, "on_error": ["Observe.UnexpectedScreen"]
+    "action": "Click", "post_delay": 400
   },
   "Entry.Announcement": {
     "recognition": "And", "all_of": [
       {"recognition": "TemplateMatch", "template": "entry/news.png", "roi": [555, 80, 230, 90], "threshold": 0.84},
       "Entry.PopupClose"
     ], "box_index": 1,
-    "action": "Click", "post_delay": 400,
-    "next": ["Entry.OpenRequestedEvent", "[JumpBack]Entry.ReturnToTerminal"], "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
+    "action": "Click", "post_delay": 400
   },
   "Entry.OpenTerminal": {
-    "recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84,
-    "roi": [870, 86, 190, 145],
-    "action": "Click", "target": [961, 164], "pre_delay": 300, "post_delay": 400,
-    "next": ["Entry.OpenRequestedEvent", "Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
-             "[JumpBack]Entry.ReturnToTerminal"], "timeout": 6000,
-    "on_error": ["Observe.UnexpectedScreen"]
-  },
-  "Entry.ReturnToTerminal": {
-    "recognition": "And", "all_of": ["Entry.OpenTerminal"],
+    "recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84, "roi": [870, 86, 190, 145],
     "action": "Click", "target": [961, 164], "pre_delay": 300, "post_delay": 400
   },
   "Entry.ProtocolCard": {
@@ -81,32 +77,26 @@
   },
   "Entry.OpenRequestedEvent": {
     "recognition": "Or", "any_of": ["Entry.ProtocolCard", "Entry.EventFromHome"],
-    "action": "Click", "pre_delay": 250, "post_delay": 1000,
-    "next": ["[Anchor]Entry.Landing"], "timeout": 20000, "rate_limit": 350
+    "action": "Click", "pre_delay": 250, "post_delay": 1000
   },
   "Entry.SoloLanding": {
-    "next": ["Lifecycle.Entrance", "Entry.SwitchToSolo"], "timeout": 20000, "rate_limit": 350
+    "next": ["Lifecycle.Entrance", "[JumpBack]Entry.SwitchToSolo"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.MultiLanding": {
-    "next": ["Lifecycle.MultiEntrance", "Entry.SwitchToMulti"], "timeout": 20000, "rate_limit": 350
+    "next": ["Lifecycle.MultiEntrance", "[JumpBack]Entry.SwitchToMulti"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.SoloTab": {
     "recognition": "OCR", "roi": [923, 527, 158, 78], "expected": "^个人模拟$"
   },
   "Entry.SwitchToSolo": {
     "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
-    "action": "LongPress", "duration": 120, "max_hit": 1, "post_delay": 450,
-    "next": ["Lifecycle.Entrance"], "timeout": 1500
-  },
-  "Entry.SwitchToSoloBriefing": {
-    "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "Entry.SoloTab"], "box_index": 1,
-    "action": "LongPress", "duration": 120, "max_hit": 1, "post_delay": 450,
-    "next": ["[Anchor]Entry.ActiveRoute"], "timeout": 6000
+    "action": "LongPress", "duration": 120, "post_delay": 450
   },
   "Entry.SwitchToMulti": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
-    "action": "LongPress", "duration": 120, "max_hit": 1, "post_delay": 450,
-    "next": ["Lifecycle.MultiEntrance"], "timeout": 1500
+    "action": "LongPress", "duration": 120, "post_delay": 450
   },
   "Entry.SquadAnchor": {
     "recognition": "And", "all_of": [
@@ -194,26 +184,26 @@
   },
   "Entry.Route": {
     "next": ["Rest.ReturnedRest", "Entry.ClickSolo", "Entry.ClickStart",
-      "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady"],
-    "rate_limit": 350,
-    "timeout": 45000
+      "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady", "[JumpBack]Entry.SwitchToSolo"],
+    "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.RouteBriefing": {
     "next": ["Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint",
-      "Rest.ReturnedRest", "Entry.SwitchToSoloBriefing",
-      "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
-    "rate_limit": 350,
-    "timeout": 45000
+      "Rest.ReturnedRest", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart", "[JumpBack]Entry.SwitchToSolo"],
+    "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.RouteSquad": {
     "next": ["Rest.ReturnedRest", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
-      "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint"],
-    "rate_limit": 350,
-    "timeout": 45000
+      "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "[JumpBack]Entry.SwitchToSolo"],
+    "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.OpenEvent": {
-    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.EventEntrance"},
+    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.EventLanding"},
     "next": ["Entry.Navigate"]
+  },
+  "Entry.EventLanding": {
+    "next": ["Entry.EventEntrance", "[JumpBack]Entry.SwitchToSolo"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.EventFromHome": {
     "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"], "box_index": 1
@@ -230,16 +220,12 @@
     "replace": [["^卫成协议$", "卫戍协议"]]
   },
   "Entry.ResumeEntrance": {
-    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.ResumeLanding",
-               "Entry.ActiveRoute": "Entry.ResumeSoloOptions"},
+    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.ResumeLanding"},
     "next": ["Entry.Navigate"]
   },
   "Entry.ResumeLanding": {
-    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch", "Entry.ResumeMulti", "Entry.SwitchToSoloBriefing"],
-    "timeout": 20000, "rate_limit": 350
-  },
-  "Entry.ResumeSoloOptions": {
-    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch"], "timeout": 1500
+    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch", "Entry.ResumeMulti", "[JumpBack]Entry.SwitchToSolo"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.ResumeMulti": {
     "recognition": "And", "all_of": [

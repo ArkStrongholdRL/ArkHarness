@@ -1,7 +1,6 @@
 {
   "Scene.LaunchReady": {
-    "recognition": "Or", "any_of": ["Lifecycle.Title", "Entry.DailySupply", "Entry.Calendar",
-      "Entry.Announcement", "Entry.ProtocolCard", "Entry.OpenTerminal", "Scene.OpeningAccess"],
+    "recognition": "Or", "any_of": ["Lifecycle.Title", "Entry.HomeRoute", "Scene.OpeningAccess"],
     "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Destination"]
   },
   "Scene.EventAccess": {
@@ -17,16 +16,8 @@
     "recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"],
     "pre_delay": 0, "post_delay": 0
   },
-  "Scene.CloseCalendar": {
-    "recognition": "And", "all_of": ["Entry.Calendar"],
-    "action": "Click", "pre_delay": 0, "post_delay": 400
-  },
-  "Scene.CloseAnnouncement": {
-    "recognition": "And", "all_of": ["Entry.Announcement"],
-    "action": "Click", "pre_delay": 0, "post_delay": 400
-  },
   "Scene.ExitResult": {
-    "next": ["Scene.Home", "Scene.ReturnFromResult", "[JumpBack]Scene.CloseCalendar", "[JumpBack]Scene.CloseAnnouncement"],
+    "next": ["Scene.Home", "Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ReturnFromResult": {
@@ -34,7 +25,7 @@
     "action": "Click", "pre_delay": 0, "post_delay": 400
   },
   "Scene.AwaitHome": {
-    "next": ["Scene.Home", "[JumpBack]Scene.CloseCalendar", "[JumpBack]Scene.CloseAnnouncement"],
+    "next": ["Scene.Home", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
     "timeout": 18000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.Preparation": {
@@ -101,7 +92,8 @@
   "Scene.PrepAccess": {
     "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
-    "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary"],
+    "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.CloseBond": {
@@ -113,14 +105,16 @@
     "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.FoldShop"],
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.FoldShop"],
     "timeout": 900, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.RackAccess": {
     "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.OpenRack"],
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.OpenRack"],
     "timeout": 900, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.BoardVisible": {
