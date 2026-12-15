@@ -64,7 +64,8 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
 | `live.recognition_overlay` | 在 Windows 游戏窗口上叠加本次读屏的识别结果，默认关闭 |
-| `live.observe_record` | 观战时把识别结果和画面变化时的截图存到 `logs/observe`，用于离线分析，默认开启 |
+| `live.observe_record` | 观战采集，默认关闭。开启后将回放存到 `logs/observe`，低置信度样本和人工标注存到 `samples/unsure` |
+| 观战手动识别 | 游戏窗口在前台时按 `Ctrl+Alt+F9` 暂停自动观战并识别当前棋盘。切换队友后再次按下重拍，按 `Ctrl+Alt+F10` 返回。开启采集后，原图、棋盘预测和手动标注单独保存到 `logs/observe/<会话>/others/gameXX/` |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
 仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。

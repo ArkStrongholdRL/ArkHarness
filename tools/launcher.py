@@ -937,7 +937,7 @@ def run_gui(*, prewarm=True):
         halves[0], "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
     )
     record = options(
-        halves[1], "观战采集", "开启" if live.get("observe_record", True) else "关闭", ("关闭", "开启")
+        halves[1], "观战采集", "开启" if live.get("observe_record", False) else "关闭", ("关闭", "开启")
     )
     try:
         version = f"当前 {local_version()}"

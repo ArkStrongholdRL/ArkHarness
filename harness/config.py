@@ -98,7 +98,7 @@ def settings(section):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):
         values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
-                  "save_battle_layout": False, "recognition_overlay": False, "observe_record": True, "multi": False, "loop": False,
+                  "save_battle_layout": False, "recognition_overlay": False, "observe_record": False, "multi": False, "loop": False,
                   "restart": False, "commander": None, "bond": None, "field_check": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,

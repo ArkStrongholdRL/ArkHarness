@@ -14,6 +14,18 @@ class ObservationLog:
 
     def on_event(self, event):
         data = event.data()
+        if event.kind == "manual_board":
+            directory = self.root / "others" / f"game{event.game:02d}"
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / str(data["stamp"])
+            frame = data.pop("frame")
+            if frame:
+                path.with_suffix(".png").write_bytes(base64.b64decode(frame))
+            data["frame"] = path.with_suffix(".png").name
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.replace(path.with_suffix(".json"))
+            return
         directory = self.root / f"game{event.game:02d}"
         frame = data.pop("frame", None)
         if frame is not None:

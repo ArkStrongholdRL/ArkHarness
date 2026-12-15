@@ -5,15 +5,15 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase, main
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from harness.core.events import Event
-from harness.observe import Observer
+from harness.observe import FacingReview, Observer
 from harness.plugins import observe_log
 from harness.plugins.observe_log import ObservationLog
-from harness.plugins.recognition_overlay import BOXES, NOTES_AT, RecognitionOverlay
+from harness.plugins.recognition_overlay import BOXES, NOTES_AT, FacingMenu, RecognitionOverlay, wheel_hit
 
 
 def event(kind, **data):
@@ -56,19 +56,22 @@ class ObserverTicks(TestCase):
         item.events = SimpleNamespace(wants=lambda kind: False)
         item.game, item.frame_key, item.bench_rows, item.field_rows = 0, None, [], []
         item.band = item.tasker = None
+        item.reader = SimpleNamespace(stages={"act3autochess_m06": {}})
         item.notes = ()
+        item.review = FacingReview()
+        item.status = item.roster = ()
         item.gd = SimpleNamespace(mode_id="mode_x", boss_round=10, hidden_round=20)
         item.own, item.enemies, item.forecast = {}, None, None
         item.board_pieces, item.hand_pieces, item.hand_slots = [], [], []
-        item.guide_lines = lambda: []
+        item.guides = lambda: []
         item.publish = lambda kind, **data: published.append((kind, data))
         item.read = lambda: reads.pop(0)
-        item.read_holdings = lambda image: published.append(("holdings", {}))
+        item.read_holdings = lambda image, view: published.append(("holdings", {"view": view}))
         return item, published
 
     @staticmethod
     def seen(scene, round_number, stage=None, **state):
-        return SimpleNamespace(scene=scene, image=None, state={"config": {"modeId": "mode_x"}, "self": {},
+        return SimpleNamespace(scene=scene, view="normal", image=None, state={"config": {"modeId": "mode_x"}, "self": {},
                                                                "match": {"round": round_number, "stageId": stage}, **state})
 
     def test_stage_is_kept_until_a_new_match(self):
@@ -86,6 +89,85 @@ class ObserverTicks(TestCase):
         self.assertEqual(published[-1][0], "notes")
         self.assertIn("phase", [kind for kind, _ in published])
 
+    def test_reads_and_boxes_share_the_shop_camera(self):
+        item, _ = self.observer([])
+        item.stage, item.round = "act3autochess_m06", 1
+        item.reader = SimpleNamespace(report_recognition=Mock(), slots={"hand": {"centersByView": {}}},
+                                      stages={item.stage: {"deployTiles": {"normal": {"melee": [[9, 8]]}}}})
+        model = Mock()
+        model.recognize_bench.return_value = []
+        model.recognize.return_value = [dict(row=9, col=8, p_empty=0.9)]
+        image = np.zeros((720, 1280, 3), np.uint8)
+        with patch("harness.screen.board.field.recognizer", return_value=model):
+            for view in ("shopExpanded", "normal"):
+                Observer.read_holdings(item, image, view)
+                self.assertEqual(model.recognize_bench.call_args.kwargs["view"], view)
+                self.assertEqual(model.recognize.call_args.kwargs["view"], view)
+                hand, field = item.reader.report_recognition.call_args_list[-2:]
+                self.assertEqual([hand.kwargs["view"], field.kwargs["view"]], [view, view])
+                cell, = field.kwargs["cells"]
+                self.assertEqual(cell["point"], cell["points"][view])
+
+    def test_status_changes_only_with_visible_values(self):
+        item, published = self.observer([])
+        item.bench_rows = [dict(slot=2, occupied=True, top=[["折桠", .5]])]
+        item.roster = ["(9,7) 摆渡人?"]
+        item.own = {"lp": 5, "funds": 0}
+        with patch("sys.stderr") as log:
+            item.update_status("preparation", "shopExpanded")
+            item.bench_rows[0]["top"][0][1] = .6
+            item.update_status("preparation", "shopExpanded")
+            self.assertEqual(len(published), 1)
+            for value in ("3 折桠", "(9,7) 摆渡人?", "金币 0", "商店展开"):
+                self.assertIn(value, log.write.call_args_list[0].args[0])
+            item.update_status("battle")
+            self.assertNotIn("摆渡人", str(item.status))
+
+    def test_wheel_answers_are_scoped_to_a_continuous_occupant(self):
+        review = FacingReview()
+        row = dict(row=9, col=7, operator="摆渡人", dir="UP", dir_confidence=.4)
+        review.update((1,), [row])
+        prompt = review.pending
+        review.clicks.put((prompt, wheel_hit(122, 90)))
+        self.assertEqual(review.update((1,), [row]), {(9, 7): "RIGHT"})
+        self.assertEqual(row["dir"], "UP")
+        self.assertIsInstance(review.pending, FacingMenu)
+        self.assertFalse(review.update((2,), [row]))
+        review.clicks.put((review.pending, "LEFT"))
+        self.assertFalse(review.update((2,), [dict(row, operator="折桠")]))
+        self.assertEqual(review.pending.name, "折桠")
+        review.update((2,), [])
+        review.update((2,), [row])
+        review.clicks.put((review.pending, None))
+        self.assertFalse(review.update((2,), [row]))
+        self.assertIsInstance(review.pending, FacingMenu)
+        self.assertEqual(wheel_hit(78, 90), "skip")
+        self.assertIsNone(wheel_hit(0, 0))
+
+    def test_manual_map_and_direction_when_confident(self):
+        item, _ = self.observer([self.seen("preparation", 6), self.seen("preparation", 6),
+                                 self.seen("preparation", 1, "act3autochess_m06")])
+        item.band = "band_known"
+        item.tick()
+        review = item.review
+        def click(x, y):
+            review.clicks.put((review.pending, wheel_hit(x, y, review.pending)))
+        click(25, 40)
+        item.tick()
+        self.assertEqual(item.stage, "act3autochess_m06")
+        row = dict(row=9, col=7, operator="摆渡人", dir="UP", dir_confidence=.99)
+        review.update((6,), [row])
+        click(78, 16)
+        review.update((6,), [row])
+        click(39, 48)
+        review.update((6,), [row])
+        self.assertEqual(review.pending.name, "摆渡人")
+        click(34, 90)
+        self.assertEqual(review.update((6,), [row]), {(9, 7): "LEFT"})
+        with patch("harness.screen.command.identify_commander", return_value="band_known"):
+            item.tick()
+        self.assertIsNone(item.stage)
+
     def test_forecast_asks_for_the_enemy_preview_once_per_round(self):
         item, published = self.observer([self.seen("preparation", 3, "m05"),
                                          self.seen("enemyPreview", 3, enemyKinds=["b", "a"]),
@@ -94,12 +176,12 @@ class ObserverTicks(TestCase):
         item.hand_pieces = [{"kind": "chess", "id": "x", "items": []}]
         item.evaluate = lambda: ["预测扣血 2"]
         item.tick()
-        self.assertEqual(published[-1], ("notes", {"lines": ["打开敌情预览，即可预测本回合扣血"]}))
+        self.assertEqual(published[-1][1]["lines"], ["打开敌情预览，即可预测本回合扣血"])
         item.tick()
         self.assertEqual(item.enemies, (3, ("a", "b")))
-        self.assertEqual(published[-1], ("notes", {"lines": ["预测扣血 2"]}))
+        self.assertEqual(published[-1][1]["lines"], ["预测扣血 2"])
         item.tick()
-        self.assertEqual(published[-1], ("notes", {"lines": ["打开敌情预览，即可预测本回合扣血"]}),
+        self.assertEqual(published[-1][1]["lines"], ["打开敌情预览，即可预测本回合扣血"],
                          "last round's enemies do not forecast this round")
 
     def test_forecast_skips_leader_rounds_and_reuses_an_unchanged_roster(self):
@@ -121,7 +203,7 @@ class ObserverTicks(TestCase):
         item, published = self.observer([])
         item.events = SimpleNamespace(wants=lambda kind: kind == "observed")
         image = np.zeros((720, 1280, 3), np.uint8)
-        seen = SimpleNamespace(scene="preparation", image=image, state={"match": {"round": 2}})
+        seen = SimpleNamespace(scene="preparation", view="normal", image=image, state={"match": {"round": 2}})
         item.bench_rows = [{"slot": 0, "occupied": True, "confidence": .91, "top": [["A", .91]]}]
         item.record(seen)
         item.bench_rows = [{"slot": 0, "occupied": True, "confidence": .93, "top": [["A", .93]]}]
@@ -140,6 +222,41 @@ class ObserverTicks(TestCase):
                 patch("harness.screen.session.task_recognition"):
             Observer.read(item)
         self.assertEqual(tasks, ["ReadScreen"])
+
+    def test_manual_board_is_frozen_and_does_not_replace_own_roster(self):
+        item, published = self.observer([])
+        seen = self.seen("battle", 6)
+        seen.image = np.zeros((720, 1280, 3), np.uint8)
+        seen.detected_stage = "act3autochess_m06"
+        item.stage, item.round = "act3autochess_m05", 5
+        item.board_pieces = [{"id": "own"}]
+        item.read = Mock(return_value=seen)
+        item.reader = SimpleNamespace(report_recognition=Mock(), shop_names={},
+                                      stages={seen.detected_stage: {"deployTiles": {"normal": {"melee": [[9, 8]]}}}})
+        item.events = SimpleNamespace(wants=lambda kind: kind == "manual_board")
+        model = Mock()
+        model.recognize.return_value = [dict(row=9, col=8, p_empty=.01, confidence=.4, top=[["A", .4], ["B", .3]],
+                                             dir="UP", dir_confidence=.9)]
+        with patch("harness.screen.board.field.recognizer", return_value=model):
+            item.review.requests.put("scan")
+            item.tick()
+            item.tick()
+            review = item.review.manual
+            review.clicks.put((review.pending, "B"))
+            item.tick()
+            model.recognize.assert_called_once()
+            model.recognize_bench.assert_not_called()
+            item.read.assert_called_once_with(manual=True)
+        records = [data for kind, data in published if kind == "manual_board"]
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]["stamp"], records[1]["stamp"])
+        self.assertEqual(records[1]["truth"][0]["operator"], "B")
+        self.assertIsNone(records[1]["frame"])
+        self.assertFalse(item.review.names)
+        item.review.requests.put("resume")
+        self.assertFalse(item.manual_tick())
+        self.assertIsNone(item.review.manual)
+        self.assertEqual((item.stage, item.round, item.board_pieces), ("act3autochess_m05", 5, [{"id": "own"}]))
 
     def test_top1_read_maps_to_the_matching_variant(self):
         item, _ = self.observer([])
@@ -198,7 +315,8 @@ class ObserveRecording(TestCase):
                     patch("harness.observe.Events") as events:
                 events.return_value.subscribe.side_effect = lambda plugin, *kinds, **_: subscribed.append(kinds)
                 observe.run()
-            self.assertEqual(("observed",) in subscribed, enabled)
+            self.assertEqual(("observed", "manual_board") in subscribed, enabled)
+            self.assertEqual(("unsure",) in subscribed, enabled)
 
 
 if __name__ == "__main__":
