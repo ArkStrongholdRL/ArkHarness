@@ -165,7 +165,7 @@
     "action": "Click", "target": [1231, 189], "pre_delay": 0, "post_delay": 350
   },
   "Scene.CloseOperator": {
-    "recognition": "And", "all_of": ["Rest.Text", {"recognition": "Or", "any_of": ["Withdraw.Icon", "HandSale.Button"]}],
+    "recognition": "And", "all_of": ["Rest.Text", "Screen.OperatorDetailsVisible"],
     "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 350
   },
   "Scene.AwaitPreparation": {

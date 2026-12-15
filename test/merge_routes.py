@@ -15,6 +15,7 @@ from harness.screen.equipment_read import empty_rack_slots
 from harness.screen.hand import bench_matches, read_hand, resolve_hand_details
 from harness.screen.holdings import reconcile_holdings
 from harness.screen.live_bridge import dispatch
+from harness.screen.read import chess_identity
 from .execution_routes import offline
 
 
@@ -205,6 +206,27 @@ class Roster(TestCase):
             self.assertEqual(bench()[0]["id"], ELITE)
             row.update(p_empty=0.99)
             self.assertEqual(bench()[0]["status"], "empty")
+
+    def test_operator_level_requires_confident_exact_match(self):
+        reader = self.live.reader
+        reader.chess_detail_names = {"凯瑟琳", "诗怀雅", "慕斯"}
+        reader.chess_detail_expected = ".*"
+        frame = Mock()
+        for name, stem, text, score, suffix in (
+            ("凯瑟琳", "3_21", "1", .99985, "a"),
+            ("凯瑟琳", "3_21", "60", .99, "b"),
+            ("凯瑟琳", "3_21", "1", .52, None),
+            ("凯瑟琳", "3_21", "14", .525191, None),
+            ("诗怀雅", "3_27", "17", .872105, None),
+            ("凯瑟琳", "3_21", "16", .99, None),
+            ("凯瑟琳", "3_21", "6", .99, None),
+            ("慕斯", "1_05", "50", .99, "b"),
+            ("慕斯", "1_05", "16", .99, None),
+        ):
+            prefix = f"chess_char_{stem}_"
+            reader.shop_names[name] = [("chess", prefix + s, self.gd.chess(prefix + s)) for s in "ab"]
+            frame.rows.side_effect = [[SimpleNamespace(text=name, score=.999)], [SimpleNamespace(text=text, score=score)]]
+            self.assertEqual(chess_identity(reader, frame)["id"], prefix + suffix if suffix else None)
 
     def test_detail_name_disambiguates_bench_variant(self):
         row = dict(cell(6, "UP", score=.4758), operator=None, top=[("Meteorite", .4758)], slot=9)

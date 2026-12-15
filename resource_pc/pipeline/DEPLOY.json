@@ -4,5 +4,5 @@
   "Board.MoveToTile": {"post_delay": 240},
   "Board.ChooseFacing": {"pre_delay": 180, "end_hold": [180]},
   "Board.CarriedName": {"roi": [8, 194, 222, 31]},
-  "Board.OperatorLevel": {"roi": [100, 229, 46, 30]}
+  "Board.OperatorLevel": {"roi": [100, 229, 46, 30], "color_filter": "OCR.LightText"}
 }

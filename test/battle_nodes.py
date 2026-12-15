@@ -87,6 +87,11 @@ def navigation_cases(tasker, controller):
         ("Observe.Before", [set()], ["Observe.Snapshot"], 0),
         ("Shop.SetView", [full, {"Shop.ViewAlreadySet"}],
          ["Scene.CloseEquipmentFull", "Shop.ViewAlreadySet"], 1),
+        ("Shop.SetView", [{"Rest.Text", "Screen.OperatorDetailsVisible"}, {"Shop.SwitchView"}],
+         ["Scene.CloseOperator", "Shop.SwitchView"], 2),
+        ("Shop.SetView", [{"Screen.OperatorDetailsVisible"}], [stop], 0),
+        ("Shop.SetView", [{"Rest.Text", "Screen.OperatorDetailsVisible", "Supply.Screen"}],
+         ["Scene.ActionBoundary"], 0),
         ("Shop.EnterExpanded", [full | {"Shop.ExpandText", "Screen.PrepHud"}, {"Shop.Expanded", "Screen.PrepHud"}],
          [navigate, "Scene.CloseEquipmentFull", "Scene.PrepAccess", "Shop.ExpandedAccess", "Scene.RackVisible"], 1),
         ("Shop.SetView", [full - {"Scene.EquipmentCloseIcon"}], [stop], 0),
@@ -136,6 +141,8 @@ def navigation_cases(tasker, controller):
             assert controller.clicks == [(1155, 235)], controller.clicks
         if "Scene.CloseEquipmentFull" in names:
             assert controller.clicks == [(1231, 189)], controller.clicks
+        if "Scene.CloseOperator" in names:
+            assert controller.clicks[0] == (1030, 70), controller.clicks
     print(f"{len(cases)} shared navigation cases passed")
 
 

@@ -11,10 +11,31 @@ import numpy as np
 
 from harness.runtime.end_turn import LiveEndTurnMixin
 from harness.screen.board.field import field_differences, field_observation
+from harness.screen.board_read import BoardReadRecognition
 from tools.launcher_log import describe
 
 
 class FieldConfidence(TestCase):
+    def test_details_with_occluded_withdraw_icon(self):
+        reader = SimpleNamespace()
+        recognition = BoardReadRecognition(reader, "stage", {})
+        recognition.hud = (11, 11, 0)
+        argv = SimpleNamespace(image=np.zeros((720, 1280, 3), dtype=np.uint8), custom_recognition_param='"read"')
+        visible = {"Rest.Text", "Screen.OperatorDetailsVisible"}
+        frame = Mock()
+        frame.scene.return_value = "preparation"
+        frame.hit.side_effect = visible.__contains__
+        identity = dict(name="Miss.Christine", id="chess_char_2_09_b", candidateIds=["chess_char_2_09_b"])
+        with patch("harness.screen.board_read.Frame", return_value=frame), \
+                patch("harness.screen.board_read.screen_integer", side_effect=[11, 11, 0] * 3), \
+                patch("harness.screen.board_read.chess_identity", return_value=identity):
+            self.assertIsNotNone(recognition.analyze(None, argv))
+            visible.remove("Screen.OperatorDetailsVisible")
+            self.assertIsNone(recognition.analyze(None, argv))
+            visible.add("Screen.OperatorDetailsVisible")
+            identity.update(id=None, candidateIds=[])
+            self.assertIsNone(recognition.analyze(None, argv))
+
     def setUp(self):
         self.board = [dict(row=9, col=9, kind="chess", id="杰克", dir="LEFT")]
         self.row = dict(row=9, col=9, occupied=True, p_empty=0.01, operator="杰克",

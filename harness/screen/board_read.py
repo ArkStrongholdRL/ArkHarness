@@ -55,8 +55,7 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = "The configured leader field is outside a leader preparation round"
                 return None
             self.leader_round = current_round
-        board_details = frame.hit("Withdraw.Icon")
-        details = board_details or frame.hit("Screen.OperatorDetails") or frame.hit("HandSale.Button")
+        details = frame.hit("Screen.OperatorDetailsVisible")
         hit = (0, 0, 1, 1)
         hud = (
             current_round,
@@ -69,8 +68,10 @@ class BoardReadRecognition(CustomRecognition):
             return None
         if kind == "read":
             identity = chess_identity(self.reader, frame)
-            if not board_details and identity.get("kind") != "token":
-                if not details or not self.allow_missing or identity.get("candidateIds"):
+            if not details and identity.get("kind") != "token":
+                return None
+            if not identity.get("candidateIds"):
+                if not self.allow_missing:
                     return None
                 devices = self.reader.stages[self.stage].get("devices", [])
                 names = sorted({device["name"] for device in devices if device.get("name")})
