@@ -127,6 +127,8 @@ class Observer:
         prep = seen.scene == "preparation"
         data = {"t": time.time(), "scene": seen.scene, "stage": self.stage, "band": self.band, "state": seen.state,
                 "benchRows": self.bench_rows if prep else None, "fieldRows": self.field_rows if prep else None,
+                # Catalog ids of the top-1 reads, so offline tools need no model vocabulary or catalog.
+                "pieces": {"hand": self.hand_slots, "board": self.board_pieces} if prep else None,
                 "shown": list(self.notes)}
         # Confidences jitter with idle animations; a frame is kept only when the discrete reads change.
         key = repr((seen.scene, self.stage, self.band, seen.state, self.notes,
