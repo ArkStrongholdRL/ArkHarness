@@ -26,6 +26,8 @@ jobs:
   nodes:
     runs-on: windows-latest
     timeout-minutes: 10
+    env:
+      ARK_HARNESS_CONFIG: config_example.yaml
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +40,4 @@ jobs:
       - name: Battle routing and template regression
         run: python -m test.battle_nodes
       - name: Solo briefing and M01 calibration
-        env:
-          ARK_HARNESS_CONFIG: config_example.yaml
         run: python -m unittest test.low_difficulty
