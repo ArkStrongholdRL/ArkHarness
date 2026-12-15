@@ -19,7 +19,7 @@ from ..withdraw import WithdrawNotSent, withdraw_board
 class Motion:
     """Translate the selected pipeline operation to a calibrated device command."""
 
-    def __init__(self, tasker, reader, board, track, uid, to, direction, rnd, board_open,
+    def __init__(self, tasker, reader, board, track, uid, to, direction, rnd,
                  *, name=None, hand_swap=True):
         self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
         self.uid, self.to, self.direction = uid, to, direction
@@ -27,7 +27,7 @@ class Motion:
         if not self.loc:
             raise Unsupported(f"No visible move source for UID {uid}")
         self.name = name or self.display_name(self.loc["piece"])
-        self.options = dict(expected_round=rnd, board_open=board_open,
+        self.options = dict(expected_round=rnd,
                             summon=self.loc["piece"].kind == "token")
         self.hand_swap = hand_swap
         self.placed = False
@@ -83,8 +83,8 @@ class Motion:
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 
-def execute_model_move(tasker, reader, board, track, action, rnd, *, board_open=False, on_placement=None):
-    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd, board_open)
+def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None):
+    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd)
     motion.send(on_placement)
     return motion.receipt
 
@@ -149,7 +149,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         to = (dict(area="hand", idx=step.hand_slot) if step.target is None else
               dict(area="board", row=step.target[0], col=step.target[1]))
         motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
-                        bool(receipts), name=name, hand_swap=False)
+                        name=name, hand_swap=False)
         try:
             motion.send(on_placement)
         except WithdrawNotSent:

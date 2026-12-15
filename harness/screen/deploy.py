@@ -8,8 +8,8 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 import numpy as np
 
-from .native import Frame, completed_data
-from .read import clean, integer, read_json
+from .native import Frame
+from .read import clean, read_json
 from .device.hud import PC
 from .session import run as run_task, task_recognition
 
@@ -104,20 +104,9 @@ def deployment_tiles(stage: dict, field: str, *, include_changed: bool = True) -
 
 
 class DeployRecognition(CustomRecognition):
-    def __init__(self, stage: str, source: tuple[int, int], name: str, target: tuple[int, int],
-                 facing: str, *, from_board: bool = False,
-                 expected_round: int | None = None, summon: bool = False):
+    def __init__(self):
         super().__init__()
-        self.stage = stage
-        self.source = source
-        self.name = name
-        self.target = target
-        self.facing = facing
-        self.from_board = from_board
-        self.expected_round = expected_round
-        self.summon = summon
         self.picker_center = None
-        self.reason = "The calibrated preparation view was not recognized"
         self.facing_reason = "The direction picker did not open after releasing the drag"
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -145,7 +134,7 @@ class DeployRecognition(CustomRecognition):
             return None
         if kind == "noFacing":
             return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("Rest.Text") else None
-        return self.preparation(frame, kind)
+        return None
 
     def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
         # Use the cancel control to bound the search. The outline varies in scale across rows.
@@ -157,15 +146,6 @@ class DeployRecognition(CustomRecognition):
         cx, cy = x + width // 2 + dx, y + height // 2 + dy
         return (cx, cy) if 0 <= cx < 1280 and 0 <= cy < 720 else None
 
-    def preparation(self, frame: Frame, kind: str) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if kind != "pick":
-            return None
-        # The round only fills the receipt; the scene anchor already gates the drag.
-        current_round = self.expected_round
-        if current_round is None:
-            current_round = integer(frame.text("Round.Number"), r"回合([0-9]+)")
-        x, y = self.source
-        return self.AnalyzeResult((x, y, 1, 1), {"round": current_round})
 
 
 def field_facing(field: str, facing: str) -> str:
@@ -186,8 +166,7 @@ def completed_facing_swipes(nodes) -> int:
 
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
-                   expected_round: int | None = None, summon: bool = False,
-                   board_open: bool = False) -> dict:
+                   expected_round: int | None = None, summon: bool = False) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
@@ -199,8 +178,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     physical = field_facing(field, facing)
     direction = facing_override(physical)
     source_x, source_y = source
-    recognition = DeployRecognition(stage, source, name, (x, y), facing,
-                                    from_board=from_board, expected_round=expected_round, summon=summon)
+    recognition = DeployRecognition()
     direction["next"] = []
     with task_recognition(tasker, "ArkDeploy", recognition):
         override = {
@@ -216,31 +194,29 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             override["Board.ReleaseTarget"] = {
                 "post_delay": 350, "next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
             }
-        entry = "Board.DeployKnown" if board_open else "Board.Deploy"
-        job = run_task(tasker, entry, override)
+        job = run_task(tasker, "Board.Deploy", override)
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
     faced = job.finished("Board.ChooseFacing") and swipes
     no_facing = summon and job.finished("Board.PlacementWithoutSwipe")
-    guard = {"round": expected_round} if board_open else completed_data(job.nodes, "Board.DeployGuard")
-    if (faced or no_facing) and guard is not None:
+    if faced or no_facing:
         if faced:
             tasker.screen_recognizers.pending_facing = (recognition, direction)
-        return {"name": name, "stageId": stage, "row": row, "col": col, **guard,
+        return {"name": name, "stageId": stage, "row": row, "col": col, "round": expected_round,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:
         raise RuntimeError(recognition.facing_reason)
     if "Board.PickHand" in names:
-        raise RuntimeError(f"No tile release was sent; drag recovery requested: {recognition.reason}")
-    raise RuntimeError(f"No deployment gesture was sent: {recognition.reason}")
+        raise RuntimeError("No tile release was sent; drag recovery requested")
+    raise RuntimeError("No deployment gesture was sent: the preparation board was not recognized")
 
 
 def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: int,
            name: str, row: int, col: int, facing: str, *, expected_round: int | None = None,
-           summon: bool = False, board_open: bool = False) -> dict:
+           summon: bool = False) -> dict:
     if type(hand_slot) is not int or not 0 <= hand_slot < slots["hand"]["capacity"]:
         raise ValueError("A valid zero-based screen hand slot is required")
     source = tuple(slots["hand"]["centersByView"]["normal"][hand_slot])
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
-        summon=summon, board_open=board_open)}
+        summon=summon)}

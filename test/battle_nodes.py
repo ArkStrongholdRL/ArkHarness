@@ -77,7 +77,7 @@ def navigation_cases(tasker, controller):
     full = {"Rest.Text", "EquipChoice.ReplaceTitle", "Scene.EquipmentCloseIcon"}
     obstruction = {"Screen.MatchInfoPanel", "Screen.MatchInfoCross"}
     bond = {"Screen.BondPanel", "Screen.BondUnderline"}
-    board = {"Board.DeployGuard"}
+    board = {"Board.Begin"}
     rack = {"EquipmentRead.Visible"}
     navigate = "Scene.Navigate"
     choice = "Scene.ShopChoice"
@@ -90,9 +90,9 @@ def navigation_cases(tasker, controller):
         ("Shop.SetView", [full - {"Scene.EquipmentCloseIcon"}], [stop], 0),
         ("Shop.SetView", [full - {"EquipChoice.ReplaceTitle"}], [stop], 0),
         ("Shop.SetView", [full | {"Supply.Screen"}], ["Scene.ActionBoundary"], 0),
-        ("Board.Deploy", [board], [navigate, "Scene.BoardAccess", "Board.DeployGuard"], 0),
+        ("Board.Deploy", [board], [navigate, "Scene.BoardAccess", "Board.Begin"], 0),
         ("Board.Deploy", [obstruction, board],
-         [navigate, "Scene.CloseMatchInfo", "Scene.BoardAccess", "Board.DeployGuard"], 1),
+         [navigate, "Scene.CloseMatchInfo", "Scene.BoardAccess", "Board.Begin"], 1),
         ("EquipmentRead.ScanSlot", [bond, rack],
          [navigate, "Scene.CloseBond", "Scene.RackAccess", "EquipmentRead.Visible"], 1),
         ("BoardRead.Scan", [{"Shop.Expanded", "Screen.PrepHud"}, {"BoardRead.Anchor"}],
@@ -386,7 +386,7 @@ def main():
     leaves.update({"Command.View", "Command.Title", "Rest.ReturnedRest", "Panel.CloseBondDetail"})
     leaves.update({"Panel.OpenMatchInfo", "Panel.CloseMatchInfo", "Shop.ViewAlreadySet", "Shop.SwitchView",
                    "Scene.EquipmentCloseIcon", "EquipChoice.ReplaceTitle"})
-    for name in ("Board.DeployGuard", "EquipmentRead.Visible",
+    for name in ("Board.Begin", "EquipmentRead.Visible",
                  "Board.ReadSaleQuote", "Battle.ResumeReady", "BoardRead.Anchor", "Screen.RosterObservation"):
         nodes[name] = {"post_delay": 0}
         leaves.add(name)

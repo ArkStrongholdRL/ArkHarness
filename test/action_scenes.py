@@ -155,10 +155,10 @@ def main():
             if job.last != "Observe.UnexpectedScreen" or pad.clicks:
                 raise ValueError((entry, job.names, pad.clicks))
     # End before the gesture. Keep the real source selection and panel actions.
-    ready = {"Board.BeginKnown": {"next": []}}
+    ready = {"Board.Begin": {"next": []}}
     pad.load(enemy, shop, board)
-    job = run(tasker, "Board.DeployKnown", ready)
-    if not job.finished("Board.BeginKnown") or len(pad.clicks) != 2 or "Scene.FoldShop" not in job.names:
+    job = run(tasker, "Board.Deploy", ready)
+    if not job.finished("Board.Begin") or len(pad.clicks) != 2 or "Scene.FoldShop" not in job.names:
         raise ValueError((job.names, pad.clicks))
     for entry, node, key, reader, frames in [
         ("Board.Sell", "Board.OpenSellDetails", "ArkSell",
@@ -175,8 +175,8 @@ def main():
             raise ValueError((entry, job.names, pad.clicks))
     if args.details:
         pad.load(frame(args.details), board)
-        job = run(tasker, "Board.DeployKnown", ready)
-        if not job.finished("Board.BeginKnown") or pad.clicks != [(1030, 70)]:
+        job = run(tasker, "Board.Deploy", ready)
+        if not job.finished("Board.Begin") or pad.clicks != [(1030, 70)]:
             raise ValueError((job.names, pad.clicks))
     if args.sale and args.details:
         for name, price, expected in [("拉普兰德", 1, "Board.ClickSell"), ("风丸", 1, "Scene.CloseOperator"),
@@ -197,7 +197,7 @@ def main():
             raise ValueError((job.names, pad.clicks))
     if args.battle:
         state = GameState(round=9, layout_step={"uid": 7})
-        for entry in ("Board.DeployKnown", "Withdraw.Board", "HandSale.Run", "Board.Sell", "Equip.Board",
+        for entry in ("Board.Deploy", "Withdraw.Board", "HandSale.Run", "Board.Sell", "Equip.Board",
                       "Shop.RequestRefresh", "Shop.RequestUpgrade.0"):
             pad.load(frame(args.battle))
             try:
@@ -211,7 +211,7 @@ def main():
             raise ValueError("scene boundary did not yield")
     for blocked in [np.zeros_like(board)] + [frame(p) for p in (args.picker, args.drag) if p]:
         pad.load(blocked)
-        job = run(tasker, "Board.DeployKnown", ready)
+        job = run(tasker, "Board.Deploy", ready)
         if job.last != "Observe.UnexpectedScreen" or pad.clicks:
             raise ValueError((job.names, pad.clicks))
     print("Action entrance replay passed")

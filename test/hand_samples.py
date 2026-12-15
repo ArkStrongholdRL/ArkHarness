@@ -48,7 +48,7 @@ class HandSamples(unittest.TestCase):
         live.controller = None
         receipt = dict(stageId="act3autochess_m03", handSlot=9)
         motion = Motion(None, SimpleNamespace(slots={}), {}, live.track, operator.uid,
-                        dict(area="hand", idx=9), None, 10, True)
+                        dict(area="hand", idx=9), None, 10)
         with tempfile.TemporaryDirectory() as folder, patch("harness.screen.capture.capture") as capture:
             live.log_dir = Path(folder)
             capture.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
