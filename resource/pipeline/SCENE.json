@@ -27,12 +27,13 @@
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ReturnFromResult": {
+    "max_hit": 3,
     "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 400
   },
   "Scene.AwaitHome": {
     "next": ["Scene.Home", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
-    "timeout": 18000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 30000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.Preparation": {
     "recognition": "Or", "any_of": ["Draft.ReadyEntry", "Screen.PrepHud"],
@@ -61,7 +62,7 @@
   },
   "Scene.Obstruction": {
     "recognition": "Or",
-    "any_of": ["Screen.OperatorDetailsVisible", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
+    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
                "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
   },
   "Scene.DirectionPicker": {
@@ -77,15 +78,17 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Access", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
-             "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+             "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ShopChoice": {
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.ShopFirst", "[Anchor]Scene.ShopSecond", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.CloseEquipmentFull",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.OpenRack"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ConfirmPurchase": {
     "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "confirm",
@@ -99,8 +102,9 @@
     "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.CloseBond": {
     "recognition": "And", "all_of": ["Screen.BondPanel", "Screen.BondUnderline"], "box_index": 1,
@@ -111,17 +115,19 @@
     "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.FoldShop"],
-    "timeout": 900, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.RackAccess": {
     "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.OpenRack"],
-    "timeout": 900, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.BoardVisible": {
     "recognition": "And", "all_of": ["Shop.ExpandText", "Screen.PrepHud"],
@@ -147,6 +153,17 @@
     "recognition": "And", "all_of": ["Screen.EnemyPanel", "Screen.EnemyPreviewButton"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 350
   },
+  "Scene.EquipmentCloseIcon": {
+    "recognition": "ColorMatch", "roi": [1226, 184, 10, 10],
+    "lower": [175, 175, 175], "upper": [255, 255, 255], "count": 60
+  },
+  "Scene.EquipmentFull": {
+    "recognition": "And", "all_of": ["Scene.EquipmentCloseIcon", "EquipChoice.ReplaceTitle"]
+  },
+  "Scene.CloseEquipmentFull": {
+    "recognition": "And", "all_of": ["Scene.EquipmentFull", "Rest.Text"],
+    "action": "Click", "target": [1231, 189], "pre_delay": 0, "post_delay": 350
+  },
   "Scene.CloseOperator": {
     "recognition": "And", "all_of": ["Rest.Text", {"recognition": "Or", "any_of": ["Withdraw.Icon", "HandSale.Button"]}],
     "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 350
@@ -158,22 +175,22 @@
   },
   "Scene.PendingBounty": {
     "enabled": false,
-    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.ExpectedConfirmation", "Bounty.ExpectedOffer"],
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.ExpectedConfirmation"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingMultiBounty": {
     "enabled": false,
-    "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm", "Bounty.ExpectedOffer"],
+    "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingTactic": {
     "enabled": false,
-    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation", "Bounty.ExpectedOffer"],
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingSupply": {
     "enabled": false,
-    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation", "Bounty.ExpectedOffer"],
+    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"],
     "box_index": 1, "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   }
 }

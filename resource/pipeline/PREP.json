@@ -45,11 +45,6 @@
     "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
     "threshold": 0.82
   },
-  "Round.Expected": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "expectedRound"
-  },
   "Screen.Mode": {
     "recognition": "OCR",
     "roi": [95, 13, 163, 47],

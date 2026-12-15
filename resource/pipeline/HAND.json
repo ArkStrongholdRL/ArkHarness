@@ -4,7 +4,7 @@
     "next": ["Hand.BareSlots", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.BareSlots": {
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "bare",
@@ -19,7 +19,7 @@
     "next": ["Hand.BareSlot", "Hand.Pick", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.CloseToken": {
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "token",
@@ -33,7 +33,7 @@
     "pre_delay": 0,
     "post_delay": 600,
     "next": ["Hand.ReadDetails", "Hand.Empty", "Scene.ActionBoundary"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.ReadDetails": {
     "recognition": "Custom",

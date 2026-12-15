@@ -6,10 +6,10 @@
   "Panel.WaitMatchInfo": {
     "pre_delay": 0, "post_delay": 0,
     "next": ["Panel.CloseMatchInfo", "Scene.ActionBoundary", "[JumpBack]Panel.OpenMatchInfo"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.OpenMatchInfo": {
-    "recognition": "And", "all_of": ["Panel.MatchInfoButton", "Rest.Active", "Round.Expected"],
+    "recognition": "And", "all_of": ["Panel.MatchInfoButton", "Rest.Active"],
     "action": "Click", "pre_delay": 0, "post_delay": 325
   },
   "Panel.CloseMatchInfo": {

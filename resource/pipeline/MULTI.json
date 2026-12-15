@@ -54,6 +54,7 @@
     "recognition": "OCR", "roi": [981, 607, 274, 91], "expected": "^搜寻队友$"
   },
   "Multi.OpenSearch": {
+    "max_hit": 3,
     "recognition": "And", "all_of": ["Multi.Tab", "Multi.SearchButton"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 400
   },

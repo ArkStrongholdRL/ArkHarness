@@ -59,7 +59,8 @@ def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool =
 
 
 ERRORS = {
-    "Entry.StartTimedOut": "已点击「开始模拟」，6 秒内未识别到简报、指挥官选择、编队或休整界面",
+    "Entry.StartTimedOut": "开始模拟超时，未识别到简报、指挥官选择、编队或休整界面",
+    "Recovery.TimedOut": "断线重连超时，未识别到对局画面",
     "Entry.SavedMatch": "A saved match is displayed at the entrance; no opening input was sent",
     "Observe.UnexpectedScreen": "Expected the preparation screen or a supported panel",
     "Panel.PanelNotFound": "Panel did not open after one click",
@@ -175,21 +176,13 @@ class NavigationRecognition(CustomRecognition):
                 self.boss_timing.sample(frame)
             return None
         if kind == "savedRound":
-            current = integer(frame.text("Entry.ResumeSoloText"), r"当前回合([0-9]+)")
-            return hit if current is not None and self.expected_round in (None, current) else None
-        if kind == "recoverySavedRound":
-            saved = integer(frame.text("Entry.ResumeSoloText"), r"当前回合([0-9]+)")
-            return hit if saved in (self.expected_round, self.expected_round + 1) else None
+            # A readable saved round marks a resumable record; the caller reads which round it is.
+            return hit if integer(frame.text("Entry.ResumeSoloText"), r"当前回合([0-9]+)") is not None else None
         if kind == "recoveryReturned":
+            # Only one saved match exists. Any in-match screen is a return; the caller reads its round.
             snapshot = screen_snapshot(frame)
-            current = snapshot["round"]
-            screen = snapshot["screen"]
-            same_match = (
-                screen in {"preparation", "battle", "settlement"}
-                and (current in (self.expected_round, self.expected_round + 1) or snapshot.get("leaderBattle"))
-            )
-            next_draft = screen in DRAFT_SCREENS and current in (None, self.expected_round + 1)
-            return self.AnalyzeResult(hit, {"snapshot": snapshot}) if same_match or next_draft else None
+            in_match = snapshot["screen"] in {"preparation", "battle", "settlement", "readyWaiting", *DRAFT_SCREENS}
+            return self.AnalyzeResult(hit, {"snapshot": snapshot}) if in_match else None
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
             labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
@@ -214,7 +207,7 @@ class NavigationRecognition(CustomRecognition):
             if not frame.hit("Screen.MatchInfoCross"):
                 return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
-        if kind in ("expectedRound", "rememberRound", "laterRound", "startedRound"):
+        if kind in ("rememberRound", "laterRound", "startedRound"):
             current = integer(frame.text("Round.Number"), r"回合([0-9]+)")
             if kind == "laterRound":
                 advancing = current is not None and self.started_round is not None and current > self.started_round
@@ -230,11 +223,8 @@ class NavigationRecognition(CustomRecognition):
                             self.boss_timing.start(frame)
                     return self.AnalyzeResult(hit, {"snapshot": snapshot})
                 return None
-            if current is None or self.expected_round is not None and current != self.expected_round:
-                return None
-            if kind == "rememberRound":
-                return self.AnalyzeResult(hit, {"readyRound": current})
-            return hit
+            # rememberRound: laterRound compares against this, so the digits must be readable.
+            return self.AnalyzeResult(hit, {"readyRound": current}) if current is not None else None
 
         if kind == "enemyPreviewScrolled":
             first_page_read = any(
@@ -452,8 +442,6 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
 
     require_action(action, before)
     if action in {"recover-match", "return-home"}:
-        if action == "recover-match" and (type(expected_round) is not int or expected_round < 1):
-            raise ValueError("Reconnection requires the last known round")
         recognition = NavigationRecognition(buttons, action, None, None, expected_round)
         run_navigation(tasker, recognition, timeout_ms)
         return {"before": before, "after": recognition.snapshot, "steps": recognition.steps}

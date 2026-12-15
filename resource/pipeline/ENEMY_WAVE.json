@@ -11,7 +11,7 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["Live.StopRequested", "Panel.CloseEnemyPreview", "Scene.ActionBoundary",
              "Panel.PreviewBlocked", "[JumpBack]Panel.OpenEnemyPreview"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.CloseEnemyPreview": {
     "recognition": "Custom",
@@ -23,7 +23,7 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["Live.StopRequested", "Panel.ScrollEnemyPreview", "Scene.ActionBoundary",
              "Panel.PreviewBlocked", "[JumpBack]Panel.OpenEnemyPreview"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.PreviewBlocked": {
     "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel"],
@@ -31,7 +31,7 @@
   },
   "Panel.OpenEnemyPreview": {
     "recognition": "And",
-    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
+    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active"],
     "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Panel.ScrollEnemyPreview": {
@@ -43,7 +43,7 @@
     "end": [1110, 210],
     "duration": 320, "post_delay": 300,
     "next": ["Panel.CloseEnemyPreviewScrolled", "Scene.ActionBoundary"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.CloseEnemyPreviewScrolled": {
     "recognition": "Custom",

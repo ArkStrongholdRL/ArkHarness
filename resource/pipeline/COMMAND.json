@@ -1,7 +1,7 @@
 {
   "Command.Inspect": {
     "next": ["Command.ReadClose", "Scene.ActionBoundary", "[JumpBack]Command.Open"],
-    "timeout": 3500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Command.Open": {
     "recognition": "Custom", "custom_recognition": "ArkCommand", "custom_recognition_param": "open",

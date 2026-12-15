@@ -155,7 +155,7 @@
   "Result.Exit": {
     "next": ["Result.ReturnedHome", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply",
       "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
-    "timeout": 18000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 30000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Result.ReturnedHome": {
     "recognition": "And", "all_of": [

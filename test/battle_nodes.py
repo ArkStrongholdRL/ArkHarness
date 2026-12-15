@@ -1,5 +1,7 @@
 """Run production battle routing with deterministic recognition inputs, without OCR or a device."""
+import argparse
 import json
+from time import perf_counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,7 +12,9 @@ from maa.tasker import Tasker
 from PIL import Image
 
 from harness.screen.native import OfflineController, recognition_data
-from harness.screen.flow import NavigationRecognition
+from harness.screen.flow import ERRORS, NavigationRecognition
+from harness.screen.session import RunResult
+from tools.check_pipeline import check_structure
 
 
 class Replay(OfflineController):
@@ -34,11 +38,13 @@ class Signals(CustomRecognition):
         if name == "Observe.Snapshot":
             return self.AnalyzeResult((0, 0, 1, 1), {"snapshot": {"screen": "fixture"}})
         if name in self.controller.visible:
+            if name in ("Entry.StartButton", "Recovery.ResumeButton") and "transition" in self.controller.visible:
+                self.controller.visible = next(self.controller.following)
             return (10, 10, 4, 4)
 
 
 def preview_cases(tasker, controller):
-    ready = {"Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"}
+    ready = {"Panel.EnemyPreviewButton", "Rest.Active"}
     panel = {"Panel.CloseEnemyPreview", "Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled"}
     open_panel = "Panel.OpenEnemyPreview"
     stop = "Observe.UnexpectedScreen"
@@ -53,7 +59,7 @@ def preview_cases(tasker, controller):
             ([ready, ready | {"Live.StopRequested"}], [open_panel, "Live.StopRequested"]),
             ([ready | {"Supply.Screen"}], ["Scene.ActionBoundary"]),
             ([ready | {"Screen.OperatorDetailsVisible"}], ["Panel.PreviewBlocked"]),
-            ([ready - {"Round.Expected"}], [stop]),
+            ([ready - {"Rest.Active"}], [stop]),
             ([set()], [stop]),
         ]
         for frames, expected in cases:
@@ -66,6 +72,7 @@ def preview_cases(tasker, controller):
 
 
 def navigation_cases(tasker, controller):
+    full = {"Rest.Text", "EquipChoice.ReplaceTitle", "Scene.EquipmentCloseIcon"}
     obstruction = {"Screen.MatchInfoPanel", "Screen.MatchInfoCross"}
     bond = {"Screen.BondPanel", "Screen.BondUnderline"}
     board = {"Board.DeployGuard"}
@@ -74,6 +81,13 @@ def navigation_cases(tasker, controller):
     choice = "Scene.ShopChoice"
     stop = "Observe.UnexpectedScreen"
     cases = [
+        ("Shop.SetView", [full, {"Shop.ViewAlreadySet"}],
+         ["Scene.CloseEquipmentFull", "Shop.ViewAlreadySet"], 1),
+        ("Shop.EnterExpanded", [full | {"Shop.ExpandText", "Screen.PrepHud"}, {"Shop.Expanded", "Screen.PrepHud"}],
+         [navigate, "Scene.CloseEquipmentFull", "Scene.PrepAccess", "Shop.ExpandedAccess", "Scene.RackVisible"], 1),
+        ("Shop.SetView", [full - {"Scene.EquipmentCloseIcon"}], [stop], 0),
+        ("Shop.SetView", [full - {"EquipChoice.ReplaceTitle"}], [stop], 0),
+        ("Shop.SetView", [full | {"Supply.Screen"}], ["Scene.ActionBoundary"], 0),
         ("Board.Deploy", [board], [navigate, "Scene.BoardAccess", "Board.DeployGuard"], 0),
         ("Board.Deploy", [obstruction, board],
          [navigate, "Scene.CloseMatchInfo", "Scene.BoardAccess", "Board.DeployGuard"], 1),
@@ -110,6 +124,8 @@ def navigation_cases(tasker, controller):
         names = [step.name for step in job.get().nodes if step.name]
         assert names == [entry, *expected], (entry, names)
         assert len(controller.clicks) == clicks, (entry, controller.clicks)
+        if "Scene.CloseEquipmentFull" in names:
+            assert controller.clicks == [(1231, 189)], controller.clicks
     print(f"{len(cases)} shared navigation cases passed")
 
 
@@ -132,6 +148,7 @@ def title_cases(tasker, controller):
                 controller.image[y:y+image.height, x:x+image.width] = np.asarray(image.convert("RGB"))[:, :, ::-1]
         job = tasker.post_task("Replay.Title", overrides).wait()
         assert job.succeeded and controller.clicks == ([target] if target else []), (template, controller.clicks)
+    print("3 title template cases passed")
 
 
 def entrance_cases(tasker, controller):
@@ -200,6 +217,55 @@ def recovery_cases(tasker, controller, nodes):
     print(f"{len(cases)} recovery cases passed")
 
 
+def stalled_click_cases(tasker, controller):
+    """A lifecycle tap that leaves the screen unchanged is repeated at most twice, then the task fails."""
+    resume = {"Lifecycle.Entrance", "Recovery.ResumeButton"}
+    start = {"Lifecycle.Difficulty", "Entry.StartButton"}
+    overrides = {name: dict(recognition="Custom", custom_recognition="Signals", custom_recognition_param=name)
+                 for name in resume | start | {"Recovery.Returned", "Entry.BriefingCheckpoint",
+                                               "Entry.CommanderRequired", "Entry.SquadCheckpoint", "Rest.ReturnedRest"}}
+    overrides["Recovery.Returned"].update(next=[])
+    overrides["Entry.BriefingCheckpoint"].update(action="DoNothing", next=[], pre_delay=0, post_delay=0)
+    overrides.update({
+        "Recovery.Resume": {"timeout": 300, "rate_limit": 20, "post_delay": 0},
+        "Recovery.ResumeStalled": {"post_delay": 0, "rate_limit": 20},
+        "Recovery.ResumeAgain": {"post_delay": 0},
+        "Entry.StartToBriefing": {"timeout": 300, "rate_limit": 20},
+        "Entry.StartStalled": {"post_delay": 0, "rate_limit": 20},
+        "Entry.ClickStartAgain": {"post_delay": 0},
+        "Entry.StartTimedOut": {"pre_delay": 0, "post_delay": 0},
+    })
+    stalled, again = "Recovery.ResumeStalled", "Recovery.ResumeAgain"
+    cases = [
+        ("Recovery.Resume", [resume, {"Recovery.Returned"}], ["Recovery.Returned"], 1),
+        ("Recovery.Resume", [resume, resume, {"Recovery.Returned"}], [stalled, again, "Recovery.Returned"], 2),
+        ("Recovery.Resume", [resume] * 6, [stalled, again, stalled, again, "Recovery.TimedOut"], 3),
+        ("Recovery.Resume", [resume, resume | {"transition"}, {"Recovery.Returned"}],
+         [stalled, "Recovery.ResumeLeft", "Recovery.Returned"], 1),
+        ("Recovery.Resume", [resume, {"Recovery.ResumeButton"}], ["Recovery.TimedOut"], 1),
+        ("Entry.StartToBriefing", [start | {"transition"}, {"Entry.BriefingCheckpoint"}],
+         ["Entry.StartStalled", "Entry.StartLeft", "Entry.BriefingCheckpoint"], 0),
+        ("Entry.StartToBriefing", [start | {"Entry.BriefingCheckpoint"}], ["Entry.BriefingCheckpoint"], 0),
+        ("Entry.StartToBriefing", [{"Lifecycle.Difficulty"}], ["Entry.StartTimedOut"], 0),
+        ("Entry.StartToBriefing", [start, {"Entry.BriefingCheckpoint"}],
+         ["Entry.StartStalled", "Entry.ClickStartAgain", "Entry.BriefingCheckpoint"], 1),
+        ("Entry.StartToBriefing", [start] * 6,
+         ["Entry.StartStalled", "Entry.ClickStartAgain"] * 2 + ["Entry.StartTimedOut"], 2),
+        ("Entry.StartToBriefing", [set()], ["Entry.StartTimedOut"], 0),
+    ]
+    for entry, frames, expected, clicks in cases:
+        controller.visible, controller.following, controller.clicks = frames[0], iter(frames[1:]), []
+        job = tasker.post_task(entry, overrides).wait()
+        result = RunResult(job.succeeded, tuple(node for node in job.get().nodes if node.name))
+        assert result.names == [entry, *expected], (entry, result.names)
+        assert len(controller.clicks) == clicks, (entry, controller.clicks)
+        if expected[-1].endswith("TimedOut"):
+            assert result.failure(ERRORS) == ERRORS[expected[-1]]
+        else:
+            assert result.finished(expected[-1]) and not result.failure(ERRORS)
+    print(f"{len(cases)} stalled click cases passed")
+
+
 def interrupt_cases(tasker, controller):
     entrance = {"Lifecycle.Entrance", "Interrupt.SavedRound", "Interrupt.AbandonText"}
     prompt = {"Lifecycle.AbandonConfirm", "Interrupt.ConfirmText"}
@@ -223,18 +289,88 @@ def interrupt_cases(tasker, controller):
     print("5 interrupt cases passed")
 
 
-def main():
+def navigation_policy_cases(nodes):
+    """Exercise the static checks on copies, before replacing real recognizers with signals."""
+    local = {"time": 200, "target": [600, 610, 60, 30]}
+    cases = [
+        ("Entry.StartScreen", {"post_wait_freezes": local}, True),
+        ("Entry.StartScreen", {"post_wait_freezes": {"time": 200, "target": [0, 0, 0, 0]}}, False),
+        ("Entry.StartScreen", {"post_wait_freezes": {"time": 200, "target": [0, 0, 1280, 720]}}, False),
+        ("Shop.BuySlot", {"post_wait_freezes": local}, False),
+        ("Scene.ConfirmUpgrade", {"max_hit": 2}, False),
+        ("Scene.Navigate", {"next": ["[Anchor]Scene.Access", "[JumpBack]Shop.BuySlot"]}, False),
+        ("Interrupt.ContinueToAbandon", {"next": ["Interrupt.OpenAbandon", "[JumpBack]Interrupt.ConfirmAbandon"]}, False),
+        ("Entry.StartStalled", {"max_hit": 3}, False),
+        ("Entry.ClickStartAgain", {"all_of": ["Entry.StartButton"]}, False),
+        ("Recovery.ResumeAgain", {"target": [1, 2]}, False),
+        ("Recovery.Resume", {"on_error": []}, False),
+        ("Shop.BuySlot", {"next": ["Entry.ClickStartAgain"]}, False),
+        ("Scene.BoardAccess", {"timeout": 5000}, False),
+        ("Entry.Navigate", {"timeout": 300}, False),
+        ("Recovery.Resume", {"timeout": 5000}, False),
+    ]
+    for name, change, valid in cases:
+        errors = check_structure({**nodes, name: {**nodes[name], **change}})
+        assert bool(errors) != valid, (name, change, errors)
+    print(f"{len(cases)} navigation policy cases passed")
+
+
+def battle_cases(tasker, controller):
     cases = json.loads(Path(__file__).with_name("battle_cases.json").read_text())
+    for visible, expected in cases:
+        controller.visible = set(visible)
+        controller.clicks = []
+        controller.image.fill(0)
+        if "Multi.Spectating" in visible:
+            controller.image[598:634, 482:797] = (200, 200, 0)
+        job = tasker.post_task("Battle.WaitBattle").wait()
+        steps = job.get().nodes
+        names = [step.name for step in steps if step.name]
+        assert names == ["Battle.WaitBattle", *expected], (visible, names)
+        assert len(controller.clicks) == expected.count("Scene.CloseMatchInfo"), controller.clicks
+        if expected[-1].startswith("Scene."):
+            assert job.succeeded and list(recognition_data(steps[-1].recognition)) == [
+                {"snapshot": {"screen": "fixture"}}
+            ], names
+    print(f"{len(cases)} battle node cases passed")
+
+
+def template_cases(tasker, controller):
+    for sample in ("normal", "shopExpanded", "drag", "drag2"):
+        with Image.open(f"samples/boss-right/{sample}.png") as image:
+            controller.image = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
+        job = tasker.post_task("Replay.Probe").wait()
+        step = job.get().nodes[-1]
+        assert job.succeeded and step.name == "Screen.BossRight", sample
+        expected_xy = [737, 306] if sample == "shopExpanded" else [796, 390]
+        assert list(step.recognition.best_result.box[:2]) == expected_xy, sample
+    controller.image.fill(0)
+    job = tasker.post_task("Replay.Probe").wait()
+    assert job.succeeded and job.get().nodes[-1].name == "Replay.Miss"
+    print("5 board template cases passed")
+
+
+def main():
+    groups = {
+        "battle": battle_cases, "preview": preview_cases, "navigation": navigation_cases,
+        "title": title_cases, "entrance": entrance_cases,
+        "recovery": lambda tasker, controller: recovery_cases(tasker, controller, nodes),
+        "stalled": stalled_click_cases, "interrupt": interrupt_cases, "templates": template_cases,
+    }
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--group", nargs="+", choices=groups, help="Run selected groups only (default: all)")
+    selected = parser.parse_args().group or groups
     nodes = {}
     for path in Path("resource/pipeline").glob("*.json"):
         nodes.update(json.loads(path.read_text(encoding="utf-8-sig")))
+    navigation_policy_cases(nodes)
     leaves = {
         "Live.StopRequested", "Battle.JointDefense", "Battle.InProgress", "Battle.LeaderActive",
         "Battle.MultiReadyWaiting", "Rest.Active", "Battle.LaterRound", "Observe.Snapshot",
         "Bounty.Screen", "Supply.Screen", "Tactic.Screen", "Result.EndPanel", "Result.HomeButton",
         "Recovery.Notice", "Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Screen.EnemyPanel",
         "Screen.EnemyPreviewButton", "Rest.Text", "Withdraw.Icon", "HandSale.Button",
-        "Panel.EnemyPreviewButton", "Round.Expected", "Scene.LeftPreparation",
+        "Panel.EnemyPreviewButton", "Scene.LeftPreparation",
         "Screen.OperatorDetailsVisible", "Screen.EnemyPanelIcon", "Board.FacingCancelIcon",
         "Board.SellText", "Shop.ConfirmLevelText", "Screen.PrepHud", "Shop.ClickRefresh",
         "Panel.CloseEnemyPreview", "Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled",
@@ -242,7 +378,8 @@ def main():
     leaves.update({"Screen.BondPanel", "Screen.BondUnderline", "Shop.ExpandText", "Shop.Expanded",
                    "Scene.ConfirmPurchase", "Scene.ConfirmUpgrade", "Shop.ClickControl", "Shop.BuySlot",
                    "Shop.AlreadySet", "Shop.ClickFreeze"})
-    leaves.update({"Panel.OpenMatchInfo", "Panel.CloseMatchInfo"})
+    leaves.update({"Panel.OpenMatchInfo", "Panel.CloseMatchInfo", "Shop.ViewAlreadySet", "Shop.SwitchView",
+                   "Scene.EquipmentCloseIcon", "EquipChoice.ReplaceTitle"})
     for name in ("Board.DeployGuard", "EquipmentRead.Visible",
                  "Board.ReadSaleQuote", "Battle.ResumeReady", "BoardRead.Anchor", "Screen.RosterObservation"):
         nodes[name] = {"post_delay": 0}
@@ -250,12 +387,14 @@ def main():
     for name in leaves:
         nodes[name].update(recognition="Custom", custom_recognition="Signals", custom_recognition_param=name)
     for name, node in nodes.items():
-        if name in ("Scene.Navigate", "Scene.BoardAccess", "Scene.RackAccess", "Scene.PrepAccess", "Scene.ShopChoice"):
+        # Replay advances on input, without client animations. Keep routing and timeout branches.
+        node.update(pre_delay=0, post_delay=0)
+        if name in ("Shop.SetView", "Scene.Navigate", "Scene.BoardAccess", "Scene.RackAccess", "Scene.PrepAccess", "Scene.ShopChoice"):
             node.update(timeout=200, rate_limit=20)
         if name.startswith("Panel.") and "EnemyPreview" in name:
-            node.update(timeout=200, rate_limit=20, pre_delay=0, post_delay=0, duration=20)
+            node.update(timeout=200, rate_limit=20, duration=20)
         if node.get("on_error") == ["Battle.WaitExpired"]:
-            node.update(timeout=200, rate_limit=20, pre_delay=0, post_delay=0)
+            node.update(timeout=200, rate_limit=20)
 
     controller = Replay(np.zeros((720, 1280, 3), dtype=np.uint8))
     controller.set_screenshot_use_raw_size(True)
@@ -274,40 +413,11 @@ def main():
         assert resource.post_pipeline(path).wait().succeeded
     tasker = Tasker()
     assert tasker.bind(resource, controller)
-    for visible, expected in cases:
-        controller.visible = set(visible)
-        controller.clicks = []
-        controller.image.fill(0)
-        if "Multi.Spectating" in visible:
-            controller.image[598:634, 482:797] = (200, 200, 0)
-        job = tasker.post_task("Battle.WaitBattle").wait()
-        steps = job.get().nodes
-        names = [step.name for step in steps if step.name]
-        assert names == ["Battle.WaitBattle", *expected], (visible, names)
-        assert len(controller.clicks) == expected.count("Scene.CloseMatchInfo"), controller.clicks
-        if expected[-1].startswith("Scene."):
-            assert job.succeeded and list(recognition_data(steps[-1].recognition)) == [
-                {"snapshot": {"screen": "fixture"}}
-            ], names
-    print(f"{len(cases)} battle node cases passed")
-    preview_cases(tasker, controller)
-    navigation_cases(tasker, controller)
-    title_cases(tasker, controller)
-    entrance_cases(tasker, controller)
-    recovery_cases(tasker, controller, nodes)
-    interrupt_cases(tasker, controller)
-    for sample in ("normal", "shopExpanded", "drag", "drag2"):
-        with Image.open(f"samples/boss-right/{sample}.png") as image:
-            controller.image = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
-        job = tasker.post_task("Replay.Probe").wait()
-        step = job.get().nodes[-1]
-        assert job.succeeded and step.name == "Screen.BossRight", sample
-        expected_xy = [737, 306] if sample == "shopExpanded" else [796, 390]
-        assert list(step.recognition.best_result.box[:2]) == expected_xy, sample
-    controller.image.fill(0)
-    job = tasker.post_task("Replay.Probe").wait()
-    assert job.succeeded and job.get().nodes[-1].name == "Replay.Miss"
-    print("8 template cases passed")
+    for name, run_cases in groups.items():
+        if name in selected:
+            start = perf_counter()
+            run_cases(tasker, controller)
+            print(f"{name}  {perf_counter() - start:.2f}s", flush=True)
 
 
 if __name__ == "__main__":

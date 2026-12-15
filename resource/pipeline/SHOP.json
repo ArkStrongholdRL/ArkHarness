@@ -1,16 +1,20 @@
 {
   "Shop.EnterExpanded": {
-    "next": ["Scene.RackVisible", "Scene.OpenRack", "Scene.LeftPreparation",
-             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Shop.ExpandedAccess"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Shop.ExpandedAccess": {
+    "next": ["Scene.RackVisible", "Scene.OpenRack", "Scene.LeftPreparation"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.SetView": {
     "next": ["Shop.ViewAlreadySet", "Shop.SwitchView", "Scene.ActionBoundary",
-             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.DismissibleDetails": {
-    "recognition": "Or", "any_of": ["Screen.OperatorDetailsVisible", "Shop.ConfirmLevelText"]
+    "recognition": "Or", "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Shop.ConfirmLevelText"]
   },
   "Shop.SwitchView": {
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "switch",
@@ -108,7 +112,7 @@
   "Shop.ResumeUpgrade": {
     "next": ["Scene.ConfirmUpgrade", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
-    "timeout": 600, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.Level": {
     "anchor": {"Scene.ShopFirst": "Scene.ConfirmUpgrade", "Scene.ShopSecond": "Shop.ClickControl"},

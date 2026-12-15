@@ -11,6 +11,45 @@ PIPELINE = Path(__file__).resolve().parents[1] / "resource/pipeline"
 OVERLAYS = [PIPELINE.parents[1] / name / "pipeline" for name in ("resource_pc", "resource_pc_keys")]
 ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
 
+# Only these lifecycle inputs may repeat. A guarded retry shares the
+# three-input budget with the original click.
+LIFECYCLE_INPUTS = {
+    "Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
+    "Entry.Announcement", "Entry.OpenTerminal", "Entry.OpenRequestedEvent",
+    "Entry.SwitchToSolo", "Entry.SwitchToMulti", "Recovery.Acknowledge",
+    "Scene.ReturnFromResult", "Interrupt.ReturnHome", "Multi.OpenSearch",
+}
+# Opening a prompt is reversible. Confirming a transaction never belongs here.
+PANEL_INPUTS = {
+    "Command.Open", "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
+    "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
+    "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
+    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing",
+}
+RETRY_GUARDS = {
+    "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",
+                           ["Lifecycle.Difficulty", "Entry.StartButton"],
+                           {"Entry.StartToBriefing", "Entry.StartToSquad", "Entry.StartToLayout"}),
+    "Recovery.ResumeStalled": ("Recovery.Resume", "Recovery.ResumeAgain", "Recovery.ResumeLeft",
+                              ["Lifecycle.Entrance", "Recovery.ResumeButton"], {"Recovery.Resume"}),
+}
+TIMEOUT_GROUPS = {
+    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled"},
+    (2000, 3000): {
+        "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
+        "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",
+        "Panel.WaitMatchInfo", "Panel.WaitBondDetail", "Command.Inspect",
+        "Scene.Navigate", "Scene.ShopChoice", "Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess",
+        "Screen.ReadPreparation", "Shop.ExpandedAccess", "Shop.SetView", "Shop.ResumeUpgrade", "Shop.WaitRewardOffer",
+    },
+    (5000, 10000): {
+        "Entry.Navigate", "Entry.HomeRoute", "Entry.SoloLanding", "Entry.MultiLanding", "Entry.EventLanding", "Entry.ResumeLanding",
+        "Entry.StartToBriefing", "Entry.StartToSquad", "Entry.StartToLayout", "Scene.AwaitPreparation",
+    },
+    (30000, 60000): {"Entry.StartGame", "Entry.Login", "Entry.WaitLayout", "Recovery.Route", "Recovery.Resume",
+                     "Scene.AwaitHome", "Result.Exit", "Interrupt.WaitHome"},
+}
+
 
 def references(node):
     yield from node.get("anchor", {}).values()
@@ -29,9 +68,42 @@ def node_type(value):
     return value.get("type") if isinstance(value, dict) else value
 
 
+def valid_freeze(name, wait):
+    if name not in LIFECYCLE_INPUTS or not isinstance(wait, dict):
+        return False
+    rect = wait.get("target")
+    if (type(wait.get("time")) is not int or wait["time"] <= 0 or not isinstance(rect, list)
+            or len(rect) != 4 or not all(type(v) is int for v in rect)):
+        return False
+    x, y, w, h = rect
+    return 0 <= x < x + w <= 1280 and 0 <= y < y + h <= 720 and w * h < 1280 * 720
+
+
+def valid_retry(nodes, parent, guard):
+    first, again, left, anchors, parents = RETRY_GUARDS[guard]
+    initial, gate, click, cancel = (nodes.get(key, {}) for key in (first, guard, again, left))
+    return (parent in parents and gate.get("next") == [again, left]
+            and type(gate.get("post_delay")) is int and gate["post_delay"] > 0 and gate.get("max_hit") in (1, 2)
+            and initial.get("max_hit") == 1 and not click.get("pre_delay")
+            and all(n.get("recognition") == "And" and n.get("all_of") == anchors
+                    for n in (initial, gate, click, cancel))
+            and not any(n.get("inverse") for n in (initial, gate, click)) and cancel.get("inverse") is True
+            and not gate.get("action") and not cancel.get("action")
+            and click.get("action") in ("Click", "LongPress") and click["action"] == initial.get("action")
+            and click.get("duration") == initial.get("duration")
+            and click.get("target") is not None and click["target"] == initial.get("target")
+            and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
+
+
 def check_structure(nodes):
     edges = {}
     errors = []
+    retry_owners = {retry[1]: guard for guard, retry in RETRY_GUARDS.items()}
+    for (low, high), names in TIMEOUT_GROUPS.items():
+        for name in sorted(names & nodes.keys()):
+            timeout = nodes[name].get("timeout")
+            if type(timeout) is not int or not low <= timeout <= high:
+                errors.append(f"{name}: expected timeout in {low}..{high} ms")
     for name, node in nodes.items():
         edges[name] = []
         anchors = node.get("anchor", {})
@@ -49,12 +121,23 @@ def check_structure(nodes):
                 errors.append(f"{name}: Scene.ShopChoice requires both shop branches")
         for ref in references(node):
             target = ATTRIBUTES.sub("", ref)
+            if target in retry_owners and name != retry_owners[target]:
+                errors.append(f"{name}: {target} may only be reached through {retry_owners[target]}")
+            if target in RETRY_GUARDS and ref != "[JumpBack]" + target:
+                errors.append(f"{name}: lifecycle retry requires JumpBack")
             if target == "Scene.ConfirmPurchase" and name != "Shop.Buy":
                 errors.append(f"{name}: purchase confirmation requires Shop.Buy")
             if target == "Scene.ConfirmUpgrade" and name not in {"Shop.Level", "Shop.ResumeUpgrade"}:
                 errors.append(f"{name}: upgrade confirmation requires an upgrade request")
-        if node.get("post_wait_freezes"):
-            errors.append(f"{name}: post_wait_freezes is forbidden")
+        if node.get("post_wait_freezes") and (not valid_freeze(name, node["post_wait_freezes"])
+                                              or node_type(node.get("action")) not in ("Click", "LongPress")):
+            errors.append(f"{name}: post_wait_freezes requires an approved navigation action and local ROI")
+        limit = node.get("max_hit", 1)
+        if name in LIFECYCLE_INPUTS and "max_hit" not in node:
+            errors.append(f"{name}: lifecycle input requires explicit max_hit")
+        ceiling = 3 if name in LIFECYCLE_INPUTS else 2 if name in RETRY_GUARDS else 1
+        if type(limit) is not int or not 1 <= limit <= ceiling:
+            errors.append(f"{name}: max_hit must be in 1..{ceiling}")
         for key in ("next", "on_error"):
             navigating = False
             for index, item in enumerate(node.get(key) or []):
@@ -67,7 +150,12 @@ def check_structure(nodes):
                     if key != "next" or not index or not node.get("timeout") or not node.get("on_error"):
                         errors.append(f"{name}: JumpBack requires a prior target, timeout and on_error")
                     nav = nodes.get(target, {})
-                    if (node_type(nav.get("recognition")) in (None, "DirectHit") or nav.get("inverse")
+                    if target in RETRY_GUARDS:
+                        if not valid_retry(nodes, name, target):
+                            errors.append(f"{name}: unsafe lifecycle retry via {target}")
+                    elif target not in LIFECYCLE_INPUTS and target not in PANEL_INPUTS:
+                        errors.append(f"{name}: {target} is not an approved JumpBack action")
+                    elif (node_type(nav.get("recognition")) in (None, "DirectHit") or nav.get("inverse")
                             or node_type(nav.get("action")) in (None, "DoNothing", "StopTask")):
                         errors.append(f"{name}: {target} needs positive recognition and a navigation action")
                 elif navigating:

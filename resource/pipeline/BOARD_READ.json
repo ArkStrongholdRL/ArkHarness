@@ -40,7 +40,7 @@
     "next": ["BoardRead.Pick", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.FoldShop"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "BoardRead.Pick": {
     "recognition": "Custom",
@@ -49,7 +49,7 @@
     "action": "Click",
     "pre_delay": 0, "post_delay": 350,
     "next": ["BoardRead.ReadDetails", "BoardRead.Empty", "Scene.ActionBoundary"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "BoardRead.ReadDetails": {
     "recognition": "Custom",

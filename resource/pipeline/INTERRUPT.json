@@ -14,7 +14,7 @@
     "action": "Click", "pre_delay": 200, "post_delay": 350, "target": [59, 45]
   },
   "Interrupt.Preparation": {
-    "recognition": "And", "all_of": ["Rest.Active", "Round.Expected"]
+    "recognition": "And", "all_of": ["Rest.Active"]
   },
   "Interrupt.ConfirmLeave": {
     "recognition": "And",
@@ -28,7 +28,7 @@
     "next": [
       "Interrupt.SavedEntrance"
     ],
-    "timeout": 18000
+    "timeout": 10000
   },
   "Interrupt.ConfirmLeaveToAbandon": {
     "recognition": "And",
@@ -42,7 +42,7 @@
     "next": [
       "Interrupt.ContinueToAbandon"
     ],
-    "timeout": 18000
+    "timeout": 10000
   },
   "Interrupt.LeaveConfirmation": {
     "recognition": "And", "all_of": ["Lifecycle.LeaveConfirm", "Interrupt.ConfirmText"], "box_index": 1
@@ -86,9 +86,10 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["Interrupt.NewEntrance", "[JumpBack]Interrupt.ReturnHome", "[JumpBack]Entry.SwitchToSolo",
       "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
-    "timeout": 18000, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 30000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.ReturnHome": {
+    "max_hit": 3,
     "recognition": "And", "all_of": ["Lifecycle.Interrupted", "Interrupt.HomeText"], "box_index": 1,
     "action": "Click", "pre_delay": 200, "post_delay": 400
   },

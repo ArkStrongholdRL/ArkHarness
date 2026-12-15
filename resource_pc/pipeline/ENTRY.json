@@ -1,6 +1,7 @@
 {
   "Entry.StartGame": {"action": "DoNothing", "post_delay": 0},
   "Entry.ClickStart": {"action": "LongPress", "target": [1151, 657], "duration": 180},
+  "Entry.ClickStartAgain": {"action": "LongPress", "target": [1151, 657], "duration": 180},
   "Entry.SquadName1": {"roi": [326, 240, 870, 305]},
   "Entry.SquadName2": {"roi": [326, 240, 870, 305]},
   "Entry.SquadAnchor": {

@@ -12,6 +12,7 @@
     "on_error": ["Observe.UnexpectedScreen"], "timeout": 30000, "rate_limit": 500
   },
   "Recovery.Acknowledge": {
+    "max_hit": 3,
     "recognition": "And",
     "all_of": [
       "Recovery.Notice",
@@ -21,17 +22,29 @@
     "action": "Click", "target": [640, 492]
   },
   "Recovery.Resume": {
-    "recognition": "And",
-    "all_of": [
-      "Recovery.SavedRound",
-      {"recognition": "OCR", "roi": [1090, 649, 177, 47], "expected": "^断线重连$"}
-    ],
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
     "action": "Click", "target": [1120, 650], "max_hit": 1,
-    "next": ["Recovery.Returned"], "timeout": 60000,
-    "rate_limit": 500
+    "next": ["Recovery.Returned", "[JumpBack]Recovery.ResumeStalled"], "timeout": 60000,
+    "rate_limit": 500, "on_error": ["Recovery.TimedOut"]
   },
-  "Recovery.SavedRound": {
-    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "recoverySavedRound"
+  "Recovery.TimedOut": {
+    "recognition": "DirectHit", "pre_delay": 0, "post_delay": 0
+  },
+  "Recovery.ResumeButton": {
+    "recognition": "OCR", "roi": [1090, 649, 177, 47], "expected": "^断线重连$"
+  },
+  "Recovery.ResumeStalled": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
+    "pre_delay": 0, "post_delay": 4000, "max_hit": 2,
+    "next": ["Recovery.ResumeAgain", "Recovery.ResumeLeft"], "timeout": 0
+  },
+  "Recovery.ResumeAgain": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
+    "action": "Click", "target": [1120, 650], "pre_delay": 0, "post_delay": 500
+  },
+  "Recovery.ResumeLeft": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0
   },
   "Recovery.Returned": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "recoveryReturned"

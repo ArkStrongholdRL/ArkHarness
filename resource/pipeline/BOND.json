@@ -6,10 +6,10 @@
   "Panel.WaitBondDetail": {
     "pre_delay": 0, "post_delay": 0,
     "next": ["Panel.CloseBondDetail", "Scene.ActionBoundary", "[JumpBack]Panel.OpenBondDetail"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.OpenBondDetail": {
-    "recognition": "And", "all_of": ["Rest.Active", "Panel.NamedBond", "Round.Expected"], "box_index": 1,
+    "recognition": "And", "all_of": ["Rest.Active", "Panel.NamedBond"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325
   },
   "Panel.CloseBondDetail": {
