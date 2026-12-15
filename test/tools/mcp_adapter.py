@@ -10,7 +10,7 @@ from harness.decision import create_decision_backend
 
 
 def check_planning(state, move):
-    server = Path(__file__).resolve().parents[1] / "tools/guide_rag/guide_mcp.py"
+    server = Path(__file__).resolve().parents[2] / "tools/guide_rag/guide_mcp.py"
     query = {"bonds": ["乌萨斯"], "owned": ["卡达"], "round": 3}
     requests = [
         ("tools/list", {}),

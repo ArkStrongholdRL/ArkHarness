@@ -32,14 +32,16 @@
 
 ## 提交检查
 
-日常迭代只跑受影响的测试。棋盘识别可用 `python -m unittest test.field_confidence test.board_relocation test.merge_routes`，导航可用 `python -m test.battle_nodes --group navigation`。用 `--help` 查看分组，可一次指定多组。提交前再跑完整检查。
+测试按分组放置。`test/` 只放主业务测试，插件测试放 `test/plugins/`，启动器、更新器和 Agent 工具的测试放 `test/tools/`。后两组只由 PR 的 CI 运行，本地提交前不跑。只为主业务的路由、识别和决策补测试，展示样式、文案和一次性调整不加测试。
 
-在仓库根目录使用项目 Python 3.12 环境运行以下命令。
+日常迭代只跑受影响的测试。棋盘识别可用 `python -m unittest test.field_confidence test.board_relocation test.merge_routes`，导航可用 `python -m test.battle_nodes --group navigation`。用 `--help` 查看分组，可一次指定多组。
+
+提交前在仓库根目录使用项目 Python 3.12 环境运行完整检查。
 
 ```powershell
 python tools/check_pipeline.py
 python tools/gen_interface.py --check
-python -m test.battle_nodes
+python -m test core
 ```
 
 节点回归使用固定识别输入和仓库截图，不连接设备。修改导航时覆盖正常入口、分支优先级、可恢复遮挡和未知界面。提交前检查差异，保留已有工作区变更，避免提交本机配置、原始日志和私人截图。报告实际执行的检查及未覆盖范围。

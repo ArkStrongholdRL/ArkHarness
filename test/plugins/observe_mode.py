@@ -10,10 +10,10 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from harness.core.events import Event
-from harness.observe import FacingReview, Observer
+from harness.observe import Observer, Review
 from harness.plugins import observe_log
 from harness.plugins.observe_log import ObservationLog
-from harness.plugins.recognition_overlay import BOXES, NOTES_AT, FacingMenu, RecognitionOverlay, wheel_hit
+from harness.plugins.recognition_overlay import BOXES, NOTES_AT, RecognitionOverlay, wheel_hit
 
 
 def event(kind, **data):
@@ -58,7 +58,7 @@ class ObserverTicks(TestCase):
         item.band = item.tasker = None
         item.reader = SimpleNamespace(stages={"act3autochess_m06": {}})
         item.notes = ()
-        item.review = FacingReview()
+        item.review = Review()
         item.status = item.roster = ()
         item.gd = SimpleNamespace(mode_id="mode_x", boss_round=10, hidden_round=20)
         item.own, item.enemies, item.forecast = {}, None, None
@@ -123,47 +123,29 @@ class ObserverTicks(TestCase):
             item.update_status("battle")
             self.assertNotIn("摆渡人", str(item.status))
 
-    def test_wheel_answers_are_scoped_to_a_continuous_occupant(self):
-        review = FacingReview()
-        row = dict(row=9, col=7, operator="摆渡人", dir="UP", dir_confidence=.4)
-        review.update((1,), [row])
-        prompt = review.pending
-        review.clicks.put((prompt, wheel_hit(122, 90)))
-        self.assertEqual(review.update((1,), [row]), {(9, 7): "RIGHT"})
-        self.assertEqual(row["dir"], "UP")
-        self.assertIsInstance(review.pending, FacingMenu)
-        self.assertFalse(review.update((2,), [row]))
-        review.clicks.put((review.pending, "LEFT"))
-        self.assertFalse(review.update((2,), [dict(row, operator="折桠")]))
-        self.assertEqual(review.pending.name, "折桠")
-        review.update((2,), [])
-        review.update((2,), [row])
-        review.clicks.put((review.pending, None))
-        self.assertFalse(review.update((2,), [row]))
-        self.assertIsInstance(review.pending, FacingMenu)
-        self.assertEqual(wheel_hit(78, 90), "skip")
-        self.assertIsNone(wheel_hit(0, 0))
+    def test_chip_labels_keep_the_last_pick_until_the_cell_empties(self):
+        review = Review()
+        row = dict(row=9, col=7, operator="摆渡人", confidence=.5, p_empty=0, dir="UP", dir_confidence=.4)
+        for name in ("A", "B", "摆渡人"):
+            review.edits.put(("field", (9, 7), "operator", name))
+        review.edits.put(("field", (9, 7), "dir", "LEFT"))
+        review.update((0, "m06", "normal"), [row])
+        self.assertEqual(review.labels, {(9, 7): {"operator": "摆渡人", "dir": "LEFT"}})
+        self.assertTrue(review.corrected(row, (9, 7))["ask"])
+        review.update((0, "m06", "normal"), [dict(row, p_empty=.5, operator="B")])  # Wobbling read: kept.
+        self.assertIn((9, 7), review.labels)
+        review.update((0, "m06", "normal"), [dict(row, p_empty=.99)])
+        self.assertEqual(review.labels, {})
 
-    def test_manual_map_and_direction_when_confident(self):
+    def test_player_picks_the_map_when_it_is_not_read(self):
         item, _ = self.observer([self.seen("preparation", 6), self.seen("preparation", 6),
                                  self.seen("preparation", 1, "act3autochess_m06")])
         item.band = "band_known"
         item.tick()
         review = item.review
-        def click(x, y):
-            review.clicks.put((review.pending, wheel_hit(x, y, review.pending)))
-        click(25, 40)
+        review.clicks.put((review.pending, wheel_hit(25, 40, review.pending)))
         item.tick()
         self.assertEqual(item.stage, "act3autochess_m06")
-        row = dict(row=9, col=7, operator="摆渡人", dir="UP", dir_confidence=.99)
-        review.update((6,), [row])
-        click(78, 16)
-        review.update((6,), [row])
-        click(39, 48)
-        review.update((6,), [row])
-        self.assertEqual(review.pending.name, "摆渡人")
-        click(34, 90)
-        self.assertEqual(review.update((6,), [row]), {(9, 7): "LEFT"})
         with patch("harness.screen.command.identify_commander", return_value="band_known"):
             item.tick()
         self.assertIsNone(item.stage)
@@ -242,7 +224,7 @@ class ObserverTicks(TestCase):
             item.tick()
             item.tick()
             review = item.review.manual
-            review.clicks.put((review.pending, "B"))
+            review.edits.put(("field", (9, 8), "operator", "B"))
             item.tick()
             model.recognize.assert_called_once()
             model.recognize_bench.assert_not_called()
@@ -316,7 +298,7 @@ class ObserveRecording(TestCase):
                 events.return_value.subscribe.side_effect = lambda plugin, *kinds, **_: subscribed.append(kinds)
                 observe.run()
             self.assertEqual(("observed", "manual_board") in subscribed, enabled)
-            self.assertEqual(("unsure",) in subscribed, enabled)
+            self.assertEqual(("samples",) in subscribed, enabled)
 
 
 if __name__ == "__main__":

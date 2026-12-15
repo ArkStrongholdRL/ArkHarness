@@ -26,7 +26,7 @@ from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .config import settings
 from .core.errors import Stop
 from .core.events import Events
-from .plugins.recognition_overlay import ARROWS, FacingMenu, IdentityPrompt, StagePrompt, field_label, top1
+from .plugins.recognition_overlay import ARROWS, StagePrompt, field_label, top1
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "observe"
@@ -61,115 +61,96 @@ class ObserveRecognition(CustomRecognition):
         return self.AnalyzeResult((0, 0, 1, 1), {"state": None})
 
 
-@dataclass(frozen=True)
-class FacingPrompt:
-    scope: tuple
-    row: int
-    col: int
-    name: str
-    gold: bool
+class Review:
+    """The player's corrections, by position. The observation thread owns them; the overlay only queues edits.
 
+    A label lasts while its cell is not confidently empty in this game. Uncertain occupancy and a flipping
+    top-1 keep it; a piece that moves away reads empty and does not lend its label to the next one.
+    """
 
-class FacingReview:
-    """Observation thread owns answers. The overlay only submits clicks for a particular prompt."""
-    def __init__(self):
-        self.pending = None
+    def __init__(self, *, ask_all=False):
+        self.pending = None  # The stage prompt; cells are corrected through their chips instead.
         self.requests = SimpleQueue()
         self.manual = None
-        self.clicks = SimpleQueue()
-        self.answers = {}
-        self.identities = {}
-        self.names = {}
-        self.empty = set()
-
-    def choices(self):
-        while True:
-            try:
-                prompt, choice = self.clicks.get_nowait()
-            except Empty:
-                break
-            if prompt is self.pending:
-                yield prompt, choice
+        self.clicks = SimpleQueue()  # (prompt, choice) for the stage prompt
+        self.edits = SimpleQueue()   # (source, position, kind, value) from a chip menu
+        self.ask_all = ask_all       # A frozen manual board offers every chip for correction.
+        self.labels = {}
+        self.scope = None
 
     def select_stage(self, game, stages):
-        self.answers.clear()
-        if isinstance(self.pending, IdentityPrompt):
-            return None
         prompt = StagePrompt(game, stages)
         if self.pending != prompt:
             self.pending = prompt
-        for _, choice in self.choices():
-            if choice in stages:
+        while True:
+            try:
+                clicked, choice = self.clicks.get_nowait()
+            except Empty:
+                return None
+            if clicked is self.pending and choice in stages:
                 self.pending = None
                 return choice
 
     def update(self, scope, rows, bench=()):
-        # Keep the displayed choices fixed while confidence scores fluctuate.
-        occupants = {(r["slot"],): r for r in bench if r["occupied"]}
-        occupants.update({(r["row"], r["col"]): r for r in rows})
-        current = {(scope[:2] if len(pos) == 1 else scope, pos, top1(r), bool(r.get("gold"))): r
-                   for pos, r in occupants.items()}
-        self.identities = {k: v for k, v in self.identities.items() if k in current}
-        if isinstance(self.pending, IdentityPrompt):
-            for prompt, choice in self.choices():
-                if prompt.key in current and (choice in (None, "empty") or choice in dict(prompt.candidates)):
-                    self.identities[prompt.key] = choice
-            if self.pending.key not in current or self.pending.key in self.identities:
-                self.pending = None
-        self.empty = {k[1] for k, name in self.identities.items() if name == "empty"}
-        self.names = {k[1]: name for k, name in self.identities.items() if name and name != "empty"}
-        keys = {}
-        for r in rows:
-            pos = r["row"], r["col"]
-            if not self.on_board(r):
+        """Apply queued edits, then drop the labels of cells that now read empty."""
+        if scope != self.scope:
+            self.scope, self.labels = scope, {}
+        while True:
+            try:
+                source, position, kind, value = self.edits.get_nowait()
+            except Empty:
+                break
+            position = tuple(position)
+            if kind == "empty":
+                self.labels[position] = {"occupied": False}
                 continue
-            if name := self.names.get(pos) or top1(r):
-                keys[FacingPrompt(scope, *pos, name, bool(r.get("gold")))] = r
-        self.answers = {k: v for k, v in self.answers.items() if k in keys}
-        opened = isinstance(self.pending, FacingMenu) and self.pending.opened
-        choices = self.choices() if isinstance(self.pending, (FacingMenu, FacingPrompt)) else ()
-        for prompt, choice in choices:
-            self.pending = None
-            if isinstance(prompt, FacingMenu):
-                opened = choice == "open"
-                if choice in keys:
-                    self.pending = choice
-            elif prompt in keys:
-                if choice or prompt not in self.answers:
-                    self.answers[prompt] = choice
-        candidates = [k for k, r in keys.items() if k not in self.answers and
-                      (not r.get("dir") or r.get("dir_confidence", 0) < FIELD_PARAMS["direction"])]
-        if not isinstance(self.pending, IdentityPrompt) and self.pending not in keys:
-            menu = FacingMenu(tuple(keys), opened) if keys else None
-            target = menu if opened else next(iter(candidates), menu)
-            if isinstance(self.pending, StagePrompt):
-                target = self.pending
-            if not opened:
-                for key, row in current.items():
-                    weak = (row.get("confidence", 0) < FIELD_PARAMS["identity"] or
-                            1 - row.get("p_empty", 0) < FIELD_PARAMS["occupancy"])
-                    if key not in self.identities and weak and row.get("top"):
-                        target = IdentityPrompt(key, key[1], tuple((n, s) for n, s in row["top"]))
-                        break
-            if self.pending != target:
-                self.pending = target
-        return {(k.row, k.col): v for k, v in self.answers.items() if v}
+            if kind == "dir":
+                from .screen.deploy import field_facing
+                value = field_facing(scope[-1], value)  # The menu shows screen arrows; labels keep board facings.
+            label = {k: v for k, v in self.labels.get(position, {}).items() if k != "occupied"}
+            self.labels[position] = {**label, kind: value}
+        gone = {(r["slot"],) for r in bench if not r["occupied"]}
+        gone |= {(r["row"], r["col"]) for r in rows if r.get("p_empty", 0) >= FIELD_PARAMS["occupancy"]}
+        self.labels = {pos: label for pos, label in self.labels.items()
+                       if pos not in gone or label.get("occupied") is False}
+
+    @property
+    def empty(self):
+        return {pos for pos, label in self.labels.items() if label.get("occupied") is False}
+
+    @property
+    def names(self):
+        return {pos: label["operator"] for pos, label in self.labels.items() if label.get("operator")}
+
+    def facing(self, position):
+        return self.labels.get(position, {}).get("dir")
+
+    def weak(self, row):
+        return (row.get("confidence", 0) < FIELD_PARAMS["identity"]
+                or 1 - row.get("p_empty", 0) < FIELD_PARAMS["occupancy"]
+                or ("row" in row and row.get("dir_confidence", 1) < FIELD_PARAMS["direction"]))
 
     def on_board(self, row):
         pos = row["row"], row["col"]
         return pos not in self.empty and (pos in self.names or 1 - row.get("p_empty", 0) >= FIELD_PARAMS["occupancy"])
 
     def corrected(self, row, position):
-        if position in self.empty:
+        """The row as the player sees it: labels applied, and flagged when its chip takes corrections."""
+        label = self.labels.get(position, {})
+        if label.get("occupied") is False:
             return dict(row, occupied=False)
-        if isinstance(self.pending, IdentityPrompt) and self.pending.position == position:
-            return dict(row, reviewing=True)
-        name = self.names.get(position)
-        return dict(row, operator=name, playerName=name) if name else row
+        ask = self.ask_all or bool(label) or self.weak(row)
+        row = dict(row, ask=True) if ask else row
+        if label.get("operator"):
+            row = dict(row, occupied=True, operator=label["operator"], playerName=label["operator"])
+        if label.get("dir"):
+            row = dict(row, dir=label["dir"], dir_confidence=1.0)
+        return row
 
 
 class Observer:
     samples = None
+    asking = 0  # Chips on screen that take corrections.
 
     def __init__(self, events, *, stop_event=None, review=None, samples=None):
         paths = settings("paths")
@@ -184,9 +165,8 @@ class Observer:
         self.bench_rows, self.field_rows = [], []
         self.notes = ()
         self.status = ()
-        self.review = review or FacingReview()
+        self.review = review or Review()
         self.samples = samples
-        self.player_directions = []
         self.roster = ()
         self.board_pieces, self.hand_pieces, self.hand_slots = [], [], []
         self.own = {}  # The latest preparation HUD read: lp, funds, deploy cap.
@@ -235,7 +215,7 @@ class Observer:
             if seen.image is None:
                 print("未取得协防画面，请重新按 Ctrl+Alt+F9。", file=sys.stderr, flush=True)
                 return True
-            self.review.manual = FacingReview()
+            self.review.manual = Review(ask_all=True)
             self.snapshot = ManualBoard(seen, self.review.manual, self.stage, self.round, FIELD_PARAMS)
             self.publish("phase", phase="manual")
             self.publish("notes", lines=[])
@@ -250,6 +230,8 @@ class Observer:
         seen = self.read()
         if seen.scene != "preparation" or seen.state is None:
             self.review.pending = None
+            if self.samples and seen.state is not None:
+                self.samples.flush(self.publish)  # Preparation is over: this round's labels are final.
             self.publish("phase", phase=seen.scene if seen.state is not None else "unknown")
         if seen.state is None:
             self.update_status("unknown")
@@ -308,11 +290,8 @@ class Observer:
                    if self.own.get(k) is not None]
             lines.append("  ·  ".join([shop, *hud]))
             header += hud
-            if isinstance(self.review.pending, FacingPrompt):
-                p = self.review.pending
-                prompts.append(f"左下角选朝向  ·  {p.name} ({p.row},{p.col})")
-            elif isinstance(self.review.pending, IdentityPrompt):
-                prompts.append(f"左下角选干员  ·  {self.review.pending.location}")
+            if self.asking:
+                prompts.append(f"{self.asking} 处识别不确定  ·  点击橙色名牌修正")
             lines.extend(prompts)
             hand = [f"{r['slot']+1} {self.review.names.get((r['slot'],), top1(r)) or '?'}"
                     for r in self.bench_rows if r["occupied"] and (r["slot"],) not in self.review.empty]
@@ -327,6 +306,9 @@ class Observer:
 
     def record(self, seen):
         """Publish this tick's raw reads. The frame is attached only when the reads differ from the last one."""
+        if self.samples and seen.scene == "preparation":
+            self.samples.capture(self.publish, self.game, self.round, self.stage, seen.view, seen.image,
+                                 self.bench_rows, self.field_rows, self.review.labels)
         if not self.events.wants("observed"):
             return
         prep = seen.scene == "preparation"
@@ -335,11 +317,8 @@ class Observer:
                 # Catalog ids of the top-1 reads, so offline tools need no model vocabulary or catalog.
                 "pieces": {"hand": self.hand_slots, "board": self.board_pieces} if prep else None,
                 "shown": [*self.status, *self.notes]}
-        if prep and self.samples:
-            data["playerDirections"] = self.player_directions
-            data["playerIdentities"] = [dict(position=pos, operator=name) for pos, name in self.review.names.items()]
-            data["playerEmpty"] = sorted(self.review.empty)
-            self.samples.capture(self.publish, self.game, self.round, data, seen.image)
+        if prep:
+            data["playerLabels"] = [dict(position=list(pos), **label) for pos, label in sorted(self.review.labels.items())]
         # Confidences jitter with idle animations; a frame is kept only when the discrete reads change.
         key = repr((seen.scene, seen.view, self.stage, self.band, seen.state, self.notes,
                     self.hand_slots if prep else None, self.board_pieces if prep else None))
@@ -375,21 +354,22 @@ class Observer:
         self.bench_rows = bench
         board = self.board()
         self.board_pieces, self.field_rows = [], []
-        self.player_directions = []
         field, points = "normal", {}
         if board and view in board["views"]:
             field = board.get("deployField", "normal")
             points = board_points(board, deployment_tiles(self.reader.stages[self.stage], field), view=view)
             self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field, view=view)
-        candidates = [r for r in self.field_rows if r.get("occupied", True)]
         from .screen.deploy import field_facing
-        answers = self.review.update((self.game, self.round, self.stage, field), candidates, bench)
+        self.review.update((self.game, self.stage, field), self.field_rows, bench)
+        # A cell the player named stays a piece even when the model calls it unoccupied on this tick.
+        candidates = [r for r in self.field_rows if r.get("occupied", True) or (r["row"], r["col"]) in self.review.names]
         occupied = [r for r in candidates if self.review.on_board(r)]
-        hand = [self.review.corrected(r, (r["slot"],)) for r in bench]
+        hand = [self.review.corrected(r, (r["slot"],)) if r["occupied"] else r for r in bench]
         report_bench(self.reader, hand, view=view)
         self.hand_slots = [self.piece(row) if row["occupied"] else None for row in hand]
         self.hand_pieces = [piece for piece in self.hand_slots if piece]
-        displayed = [self.review.corrected(r, (r["row"], r["col"])) for r in self.field_rows]
+        displayed = [self.review.corrected(r, (r["row"], r["col"])) if r in candidates else r for r in self.field_rows]
+        self.asking = sum(1 for r in [*hand, *displayed] if r.get("ask") and r.get("occupied", True))
         report_field(self.reader, displayed, self.stage, points, FIELD_PARAMS, board=board, view=view)
         if not points:
             self.roster = ()
@@ -398,12 +378,11 @@ class Observer:
         for row in sorted(occupied, key=lambda r: (r["row"], r["col"])):
             y, x = row["row"], row["col"]
             row = self.review.corrected(row, (y, x))
-            manual = answers.get((y, x))
-            direction = field_facing(field, manual) if manual else row.get("dir")
+            manual = self.review.facing((y, x))
+            direction = row.get("dir")
             arrow = ARROWS.get(field_facing(field, direction), "?")
             if manual:
                 arrow += "*"
-                self.player_directions.append(dict(row=y, col=x, dir=direction))
             elif row.get("dir_confidence", 0) < FIELD_PARAMS["direction"]:
                 arrow = "?"
             label = field_label(row)
@@ -521,6 +500,8 @@ class Observer:
             time.sleep(max(0.0, TICK_SECONDS - (time.monotonic() - started)))
 
     def close(self):
+        if self.samples:
+            self.samples.flush(self.publish)
         if self.sc is not None:
             self.sc.close()
 
@@ -549,16 +530,17 @@ def guide_lines(guides):
 def run(stop_event=None):
     events = Events()
     from .plugins.recognition_overlay import RecognitionOverlay
-    review = FacingReview()
+    review = Review()
     overlay = RecognitionOverlay(settings("device").controller, style="box", review=review)
     events.subscribe(overlay, "recognition", "view", "inspect", "notes", "status", "phase", "match_result")
     samples = None
     if settings("live").observe_record:
         from .plugins.observe_log import ObservationLog
-        from .plugins.observe_samples import UnsureSamples
-        samples = UnsureSamples(ROOT / "samples" / "unsure", FIELD_PARAMS)
-        events.subscribe(samples, "unsure", capacity=16, shutdown_timeout=10)
-        events.subscribe(ObservationLog(LOGS), "observed", "manual_board", capacity=256, shutdown_timeout=10)
+        from .plugins.observe_samples import RoundSamples
+        log = ObservationLog(LOGS)
+        samples = RoundSamples(log.root, FIELD_PARAMS)
+        events.subscribe(samples, "samples", capacity=16, shutdown_timeout=10)
+        events.subscribe(log, "observed", "manual_board", capacity=256, shutdown_timeout=10)
         print(f"观战记录保存到 {LOGS}，可在设置中关闭。", file=sys.stderr, flush=True)
     observer = None
     try:

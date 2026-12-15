@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from ctypes import wintypes as W
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from threading import Event, Thread
 
@@ -52,7 +52,7 @@ def labels(data, view=NORMAL, style="label"):
                 continue
             if source == "field" and not cell.get("playerName") and (
                     1 - cell.get("p_empty", 0) < data["thresholds"].get("occupancy", 0)):
-                if cell.get("reviewing"):
+                if cell.get("ask"):
                     yield points, "?", True, BOXES[source]
                 continue
             limit = data["thresholds"]["identity"] if source == "field" else HAND_CONFIDENCE
@@ -61,13 +61,36 @@ def labels(data, view=NORMAL, style="label"):
             box = BOXES[source]
             if source == "field" and cell.get("dir") in ARROWS:
                 box = f"{box}:{cell['dir']}"
+            gold = GOLD_MARK if cell.get("gold") else ""
             if cell.get("playerName"):
-                yield points, cell["playerName"] + "*", False, box
+                yield points, cell["playerName"] + "*" + gold, False, box
             else:
-                yield points, name or "?", not name or cell["confidence"] < limit, box
+                yield points, (name or "?") + gold, not name or cell["confidence"] < limit, box
             continue
         for item in _text_labels(source, data, cell):
             yield (points, *item, None)
+
+
+def targets(data):
+    """Yield (points per view, source, position, top names) for each cell the player may correct."""
+    source = data["source"]
+    if source not in BOXES:
+        return
+    for cell in data["cells"]:
+        if cell.get("ask"):
+            points = tuple(sorted((name, tuple(point)) for name, point in
+                                  (cell.get("points") or {NORMAL: cell["point"]}).items()))
+            position = (cell["row"], cell["col"]) if source == "field" else (cell["slot"],)
+            yield points, source, position, tuple(name for name, _ in (cell.get("top") or ())[:3])
+
+
+def hit_rect(source, x, y):
+    """The clickable area of a chip, in 1280x720 game coordinates."""
+    if source == "field":
+        return x - 46, y - 10, x + 46, y + 36
+    dx, dy, w, h = BOXES["hand"]
+    bottom = y + dy + h/2
+    return x - w/2, bottom - 26, x + w/2, bottom + 4
 
 
 def _text_labels(source, data, cell):
@@ -75,7 +98,7 @@ def _text_labels(source, data, cell):
     if source == "shop":
         if not cell.get("sold"):
             name, price = cell.get("name"), cell.get("price")
-            yield (name or "未识别") + (f"  {price}金" if price is not None else ""), not name
+            yield (name or "未识别") + (f"  {price}金币" if price is not None else ""), not name
     elif source == "hand":
         name, confidence = cell.get("operator"), cell["confidence"]
         yield f"{name or '未知'}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
@@ -110,7 +133,10 @@ FAINT = (120, 132, 144, 255)
 SURE = (185, 166, 255, 255)
 UNSURE = (255, 182, 72, 255)
 BUTTON = (28, 37, 48, 255)
+GOLD = (255, 205, 80, 255)
+GOLD_MARK = "\u2605"  # Ends a chip name for a golden piece; the chip draws it as a 金 badge.
 PANEL_WIDTH = 268
+PROMPT_AT = (12, 374)  # The clickable prompt window, in 1280x720 game coordinates.
 
 
 @lru_cache(maxsize=16)
@@ -135,19 +161,28 @@ def _triangle(draw, cx, cy, r, facing, fill):
 def _chip(draw, cx, top, text, sure, s, facing=None):
     """A name tag: a colour bar for certainty, the name (two lines: name and a muted detail), then the facing."""
     name, _, detail = text.partition("\n")
+    gold = name.endswith(GOLD_MARK)
+    name = name.removesuffix(GOLD_MARK)
     face, small = font(max(9, round(13*s))), font(max(8, round(11*s)), bold=False)
     if not sure:
         name += " ?"
     pad, bar, line = round(9*s), max(2, round(4*s)), round(21*s)
-    width = max(draw.textlength(name, font=face), draw.textlength(detail, font=small) if detail else 0)
+    badge = round(17*s) if gold else 0
+    width = max(draw.textlength(name, font=face) + badge, draw.textlength(detail, font=small) if detail else 0)
     width += pad + round(7*s) + (round(14*s) if facing else 0)
     height = line + (round(15*s) if detail else 0)
     left = round(cx - width/2)
     draw.rounded_rectangle((left, top, left + width, top + height), radius=round(5*s), fill=INK)
     draw.rounded_rectangle((left, top, left + bar, top + height), radius=max(1, bar//2), fill=SURE if sure else UNSURE)
     draw.text((left + pad, top + line/2), name, font=face, fill=TEXT if sure else UNSURE, anchor="lm")
+    after = left + pad + draw.textlength(name, font=face)
+    if gold:
+        mark = (after + round(4*s), top + line/2 - round(7*s), after + round(18*s), top + line/2 + round(7*s))
+        draw.rounded_rectangle(mark, radius=round(3*s), fill=GOLD)
+        draw.text(((mark[0] + mark[2])/2, top + line/2), "金", font=font(max(8, round(10*s))), fill=INK, anchor="mm")
+        after += badge
     if facing:
-        _triangle(draw, left + pad + draw.textlength(name, font=face) + round(9*s), top + line/2, 4.5*s, facing, MUTED)
+        _triangle(draw, after + round(9*s), top + line/2, 4.5*s, facing, MUTED)
     if detail:
         draw.text((left + pad, top + line + round(5*s)), detail, font=small, fill=MUTED, anchor="lm")
 
@@ -266,6 +301,28 @@ def _plain(draw, x, y, s, text):
     draw.multiline_text((x, y), text, fill=TEXT, **style)
 
 
+def _inside(rect, x, y):
+    left, top, right, bottom = rect
+    return left <= x <= right and top <= y <= bottom
+
+
+def hit_image(spots, w, h, geometry, menu=None):
+    """Nearly transparent rectangles over the correctable chips: alpha 1 still takes the click.
+
+    The chip whose menu is open gets an amber ring, so the menu points at its cell.
+    """
+    left, top, scale = geometry
+    image = Image.new("RGBA", (w, h))
+    draw = ImageDraw.Draw(image)
+    for x, y, source, position, _ in spots:
+        l, t, r, b = hit_rect(source, x, y)
+        box = (left + l*scale, top + t*scale, left + r*scale, top + b*scale)
+        draw.rectangle(box, fill=(0, 0, 0, 1))
+        if menu and (menu.source, menu.position) == (source, position):
+            draw.rounded_rectangle(box, radius=round(6*scale), outline=UNSURE, width=max(2, round(2*scale)))
+    return image
+
+
 def present(user, hwnd, origin, image):
     """Upload a top-down BGRA bitmap without reading the desktop or taking focus."""
     gdi = C.windll.gdi32
@@ -295,9 +352,6 @@ def present(user, hwnd, origin, image):
         gdi.DeleteDC(dc)
 
 
-BUTTONS = {"UP": (78, 46), "LEFT": (34, 90), "RIGHT": (122, 90), "DOWN": (78, 134), "skip": (78, 90)}
-
-
 @dataclass(frozen=True)
 class StagePrompt:
     game: int
@@ -310,75 +364,70 @@ class StagePrompt:
 
 
 @dataclass(frozen=True)
-class FacingMenu:
-    occupants: tuple
-    opened: bool = False
-
-    def buttons(self):
-        yield "close" if self.opened else "open", (2, 2, 154, 30)
-        if self.opened:
-            for i, occupant in enumerate(self.occupants):
-                x, y = 2 + 78*(i % 2), 34 + 31*(i // 2)
-                yield occupant, (x, y, x+74, y+29)
-
-
-@dataclass(frozen=True)
-class IdentityPrompt:
-    key: tuple
+class CellMenu:
+    """The correction menu of one chip: its top names, empty, and for board cells the four facings."""
+    source: str
     position: tuple
-    candidates: tuple
+    names: tuple
+    at: tuple  # The chip's read point, in 1280x720 game coordinates.
+    chosen: str = None
 
     @property
-    def location(self):
-        if len(self.position) == 1:
-            return f"手牌 {self.position[0]+1} 号位"
+    def title(self):
+        if self.source == "hand":
+            return f"手牌 {self.position[0] + 1} 号位"
         return f"战场 ({self.position[0]},{self.position[1]})"
 
     def buttons(self):
-        for i, (name, _) in enumerate(self.candidates):
-            yield name, (4, 28 + 31*i, 176, 56 + 31*i)
-        y = 28 + 31*len(self.candidates)
-        yield "skip", (4, y, 88, y+28)
-        yield "empty", (92, y, 176, y+28)
+        y = 26
+        for name in self.names:
+            yield ("operator", name), (4, y, 136, y + 26)
+            y += 29
+        if self.source == "field":
+            for i, facing in enumerate(("LEFT", "UP", "DOWN", "RIGHT")):
+                yield ("dir", facing), (4 + 33*i, y, 34 + 33*i, y + 28)
+            y += 31
+        yield ("empty", None), (4, y, 68, y + 26)
+        yield ("close", None), (72, y, 136, y + 26)
+
+    @property
+    def height(self):
+        return 26 + 29*len(self.names) + (31 if self.source == "field" else 0) + 30
 
 
-def wheel_hit(x, y, prompt=None):
-    if isinstance(prompt, (StagePrompt, FacingMenu, IdentityPrompt)):
-        return next((stage for stage, (l, t, r, b) in prompt.buttons() if l <= x <= r and t <= y <= b), None)
-    return next((key for key, (cx, cy) in BUTTONS.items() if (x-cx)**2 + (y-cy)**2 <= 20**2), None)
+MENU_WIDTH = 140
+
+
+def menu_origin(menu):
+    """Beside the chip, kept inside the game frame (1280x720 coordinates)."""
+    x, y = menu.at
+    left = x + 52 if x + 52 + MENU_WIDTH <= 1272 else x - 52 - MENU_WIDTH
+    return left, min(max(8, y - 30), 712 - menu.height)
+
+
+def wheel_hit(x, y, prompt):
+    return next((key for key, (l, t, r, b) in prompt.buttons() if l <= x <= r and t <= y <= b), None)
 
 
 def wheel_image(prompt, scale):
-    if isinstance(prompt, IdentityPrompt):
-        height = 60 + 31*len(prompt.candidates)
-        image = Image.new("RGBA", (180, height), INK)
+    def scaled(image):
+        w, h = image.size
+        return image.resize((max(1, round(w*scale)), max(1, round(h*scale))), Image.Resampling.LANCZOS)
+    if isinstance(prompt, CellMenu):
+        image = Image.new("RGBA", (MENU_WIDTH, prompt.height), INK)
         draw = ImageDraw.Draw(image)
-        draw.text((90, 14), f"{prompt.location} · 选干员", anchor="mm", font=font(13), fill=UNSURE)
-        scores = dict(prompt.candidates)
-        for name, rect in prompt.buttons():
-            draw.rounded_rectangle(rect, 5, fill=BUTTON)
-            y = rect[1]+14
-            if name in ("skip", "empty"):
-                draw.text((rect[0]+42, y), "跳过" if name == "skip" else "此处为空",
-                          anchor="mm", font=font(12), fill=TEXT)
+        draw.text((MENU_WIDTH/2, 13), f"{prompt.title} · 修正", anchor="mm", font=font(12), fill=UNSURE)
+        for (kind, value), rect in prompt.buttons():
+            chosen = kind == "operator" and value == prompt.chosen
+            draw.rounded_rectangle(rect, 5, fill=(64, 56, 104, 255) if chosen else BUTTON)
+            cx, cy = (rect[0] + rect[2])/2, (rect[1] + rect[3])/2
+            if kind == "operator":
+                draw.text((rect[0] + 8, cy), _fit(draw, value, font(13), 124), anchor="lm", font=font(13), fill=SURE)
+            elif kind == "dir":
+                draw.text((cx, cy), ARROWS[value], anchor="mm", font=font(17), fill=SURE)
             else:
-                draw.text((12, y), name, anchor="lm", font=font(13), fill=SURE)
-                draw.text((168, y), f"{scores[name]:.1%}", anchor="rm", font=font(12), fill=TEXT)
-        return image.resize((max(1, round(180*scale)), max(1, round(height*scale))), Image.Resampling.LANCZOS)
-    if isinstance(prompt, FacingMenu):
-        buttons = list(prompt.buttons())
-        height = buttons[-1][1][3]+2
-        image = Image.new("RGBA", (156, height), INK)
-        draw = ImageDraw.Draw(image)
-        for key, rect in buttons:
-            draw.rounded_rectangle(rect, 5, fill=BUTTON)
-            if isinstance(key, str):
-                draw.text((78, 16), "选择干员 · 收起" if prompt.opened else "选择朝向  ›",
-                          anchor="mm", font=font(13), fill=SURE)
-            else:
-                draw.multiline_text((rect[0]+37, rect[1]+14), f"{key.name}\n({key.row},{key.col})",
-                                    anchor="mm", align="center", spacing=0, font=font(11), fill=TEXT)
-        return image.resize((max(1, round(156*scale)), max(1, round(height*scale))), Image.Resampling.LANCZOS)
+                draw.text((cx, cy), "此处为空" if kind == "empty" else "关闭", anchor="mm", font=font(12), fill=TEXT)
+        return scaled(image)
     if isinstance(prompt, StagePrompt):
         height = 26 + 32*((len(prompt.stages)+2)//3)
         image = Image.new("RGBA", (156, height), INK)
@@ -388,17 +437,7 @@ def wheel_image(prompt, scale):
             draw.rounded_rectangle(rect, 5, fill=BUTTON)
             draw.text((rect[0]+23, rect[1]+14), stage.split("_")[-1].upper(), anchor="mm",
                       font=font(13), fill=SURE)
-        return image.resize((max(1, round(156*scale)), max(1, round(height*scale))), Image.Resampling.LANCZOS)
-    image = Image.new("RGBA", (156, 158))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((11, 23, 145, 157), fill=INK, outline=(185, 166, 255, 90))
-    draw.rounded_rectangle((0, 0, 155, 24), 6, fill=INK)
-    draw.text((78, 12), f"{prompt.name} ({prompt.row},{prompt.col}) 朝向", anchor="mm", font=font(13), fill=UNSURE)
-    for key, (x, y) in BUTTONS.items():
-        draw.ellipse((x-20, y-20, x+20, y+20), fill=BUTTON)
-        draw.text((x, y), ARROWS.get(key, "跳过"), anchor="mm", font=font(13 if key == "skip" else 23),
-                  fill=TEXT if key == "skip" else SURE)
-    return image.resize((max(1, round(156*scale)), max(1, round(158*scale))), Image.Resampling.LANCZOS)
+        return scaled(image)
 
 
 class RecognitionOverlay:
@@ -411,6 +450,8 @@ class RecognitionOverlay:
     panel = None   # The structured notes: alerts, forecast and guides.
     header = None  # The structured status: scene, round, stage, life, funds and prompts.
     latest = ()
+    spots = {}      # Correctable cells per source, as read.
+    clickable = ()  # (x, y, source, position, names) of the correctable cells on screen now.
     style = "label"
 
     def __init__(self, controller, *, style="label", review=None):
@@ -430,6 +471,7 @@ class RecognitionOverlay:
             self.view = frame_view(data, self.view)
             self.inspecting = False  # Reads happen only with the operator panel closed.
             self.layers = {**self.layers, data["source"]: tuple(sorted(labels(data, self.view, self.style)))}
+            self.spots = {**self.spots, data["source"]: tuple(sorted(targets(data)))}
         elif event.kind == "view":
             self.view = EXPANDED if event.data()["expanded"] else NORMAL
         elif event.kind == "inspect":
@@ -442,10 +484,13 @@ class RecognitionOverlay:
             self.status = tuple(data["lines"])
             self.header = {key: data[key] for key in ("header", "prompts", "hint") if key in data} or None
         elif event.kind == "match_result" or (event.kind == "phase" and event.data().get("phase") != "preparation"):
-            self.layers = {}
+            self.layers = self.spots = {}
         else:
             return
         self.latest = () if self.inspecting else visible(self.layers, self.view) + self.card()
+        self.clickable = () if self.inspecting else tuple(sorted(
+            (*dict(points)[self.view], source, position, names) for spots in self.spots.values()
+            for points, source, position, names in spots if self.view in dict(points)))
 
     def card(self):
         """The left panel: structured when the observer sends structure, plain lines otherwise."""
@@ -472,50 +517,81 @@ class RecognitionOverlay:
                                                0, 0, 0, 0, None, None, None, None))
             if not hwnd:
                 raise C.WinError()
-            wheel = None
+            wheel = hits = None
             try:
                 if self.review:
-                    # A separate non-activating SS_NOTIFY popup. Only the wheel accepts mouse input.
-                    wheel = W.HWND(user.CreateWindowExW(0x08080088, "STATIC", "ArkHarness direction", 0x80000100,
+                    # Non-activating SS_NOTIFY popups. Only these accept mouse input: the hit layer where its
+                    # pixels are not fully transparent (the correctable chips), and the prompt or menu.
+                    hits = W.HWND(user.CreateWindowExW(0x08080088, "STATIC", "ArkHarness chips", 0x80000100,
+                                                      0, 0, 0, 0, None, None, None, None))
+                    wheel = W.HWND(user.CreateWindowExW(0x08080088, "STATIC", "ArkHarness prompt", 0x80000100,
                                                        0, 0, 0, 0, None, None, None, None))
-                    if not wheel:
+                    if not wheel or not hits:
                         raise C.WinError()
-                self._display(user, hwnd, wheel)
+                self._display(user, hwnd, wheel, hits)
             finally:
-                if wheel:
-                    user.DestroyWindow(wheel)
+                for popup in (wheel, hits):
+                    if popup:
+                        user.DestroyWindow(popup)
                 user.DestroyWindow(hwnd)
         except Exception:
             LOG.exception("Recognition overlay stopped")
 
-    def _display(self, user, hwnd, wheel=None):
-        last_key = position = None
-        shown = pressed = answered = None
+    def _display(self, user, hwnd, wheel=None, hits=None):
+        last_key = position = hit_key = None
+        shown = pressed = answered = menu = None
         shortcut = None
         visible = False
         msg = W.MSG()
         while not self.stop.wait(0.04):
-            while user.PeekMessageW(C.byref(msg), None, 0, 0, 1):
-                if wheel and msg.hWnd == wheel.value and msg.message in (0x201, 0x202):
-                    if shown:
-                        prompt, _, _, scale = shown
-                        hit = wheel_hit(C.c_short(msg.lParam).value / scale,
-                                        C.c_short(msg.lParam >> 16).value / scale, prompt)
-                        if msg.message == 0x201:
-                            pressed = (prompt, hit)
-                            user.SetCapture(wheel)
-                        else:
-                            user.ReleaseCapture()
-                            active = self.review.manual or self.review
-                            if hit and pressed and pressed[0] is prompt and pressed[1] == hit and prompt is active.pending:
-                                active.clicks.put((prompt, None if hit == "skip" else hit))
-                                answered = prompt
-                            pressed = None
-                    continue
-                user.DispatchMessageW(C.byref(msg))
             client = self.target.locate(user)
-            items = self.latest
-            margins = self.target.margins
+            items, spots, margins = self.latest, self.clickable, self.target.margins
+            geometry = viewport(client.width, client.height, margins) if client else None
+            if geometry and geometry[2] <= 0:
+                geometry = None
+            while user.PeekMessageW(C.byref(msg), None, 0, 0, 1):
+                popup = msg.hWnd and msg.hWnd in (wheel.value if wheel else None, hits.value if hits else None)
+                if not popup or msg.message not in (0x201, 0x202):
+                    user.DispatchMessageW(C.byref(msg))
+                    continue
+                x, y = C.c_short(msg.lParam).value, C.c_short(msg.lParam >> 16).value
+                if msg.hWnd == hits.value:
+                    hit = None
+                    if geometry:
+                        left, top, scale = geometry
+                        gx, gy = (x - left) / scale, (y - top) / scale
+                        hit = next((spot for spot in spots if _inside(hit_rect(spot[2], *spot[:2]), gx, gy)), None)
+                    target = hits, hit
+                else:
+                    target = wheel, (shown[0], wheel_hit(x / shown[3], y / shown[3], shown[0])) if shown else None
+                if msg.message == 0x201:
+                    pressed = target
+                    user.SetCapture(msg.hWnd)
+                    continue
+                user.ReleaseCapture()
+                if pressed != target or target[1] is None:
+                    pressed = None
+                    continue
+                pressed = None
+                active = self.review.manual or self.review
+                if target[0] is hits:
+                    sx, sy, source, where, names = target[1]
+                    same = menu and (menu.source, menu.position) == (source, where)
+                    menu = None if same else CellMenu(source, where, names, (sx, sy))
+                    continue
+                prompt, choice = target[1]
+                if choice is None:
+                    continue
+                if isinstance(prompt, CellMenu):
+                    kind, value = choice
+                    if kind != "close":
+                        active.edits.put((prompt.source, prompt.position, kind, value))
+                    # A board cell keeps its menu after a name so its facing can be set next.
+                    keep = kind == "operator" and prompt.source == "field"
+                    menu = replace(prompt, chosen=value) if keep else None
+                elif prompt is active.pending:
+                    active.clicks.put((prompt, choice))
+                    answered = prompt
             if wheel:
                 # Same foreground-only polling as emulator calibration. Never send keys to the game.
                 key = None
@@ -527,20 +603,35 @@ class RecognitionOverlay:
                 if key and key != shortcut:
                     self.review.requests.put(key)
                 shortcut = key
-                prompt = (self.review.manual or self.review).pending
-                geometry = viewport(client.width, client.height, margins) if client else None
-                if not geometry or geometry[2] <= 0 or not items or not prompt or prompt is answered:
+                if menu and not any((s[2], s[3]) == (menu.source, menu.position) for s in spots):
+                    menu = None  # The cell is gone or no longer correctable.
+                stage = (self.review.manual or self.review).pending
+                prompt = stage if stage is not None and stage is not answered else menu
+                if not geometry or not items or prompt is None:
                     if shown:
-                        if pressed:
+                        if pressed and pressed[0] is wheel:
                             user.ReleaseCapture()
-                        shown = pressed = None
+                            pressed = None
+                        shown = None
                         user.ShowWindow(wheel, 0)
                 else:
                     left, top, scale = geometry
-                    x, y = client.x + round(left + 12*scale), client.y + round(top + 374*scale)
-                    if not shown or shown[0] is not prompt or shown[1:] != (x, y, scale):
+                    ox, oy = PROMPT_AT if prompt is stage else menu_origin(prompt)
+                    x, y = client.x + round(left + ox*scale), client.y + round(top + oy*scale)
+                    if not shown or shown[0] != prompt or shown[1:] != (x, y, scale):
                         present(user, wheel, W.POINT(x, y), wheel_image(prompt, scale))
+                        # SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE, above the hit layer.
+                        user.SetWindowPos(wheel, W.HWND(-1), 0, 0, 0, 0, 0x13)
                         shown = prompt, x, y, scale
+                key = (spots, menu and menu.position, client.x, client.y, client.width, client.height, margins) \
+                    if geometry and items and spots else None
+                if key != hit_key:
+                    if key:
+                        present(user, hits, W.POINT(client.x, client.y),
+                                hit_image(spots, client.width, client.height, geometry, menu))
+                    else:
+                        user.ShowWindow(hits, 0)
+                    hit_key = key
             if not client or not items or viewport(client.width, client.height, margins)[2] <= 0:
                 if visible:
                     user.ShowWindow(hwnd, 0)

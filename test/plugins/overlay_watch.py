@@ -94,7 +94,7 @@ class OverlayWatchEvents(TestCase):
 
 class PluginBoundary(TestCase):
     def test_core_never_imports_plugins(self):
-        root = Path(__file__).resolve().parent.parent / "harness"
+        root = Path(__file__).resolve().parents[2] / "harness"
         offenders = []
         for package in ("core", "screen", "runtime", "adapters"):
             for path in (root / package).rglob("*.py"):

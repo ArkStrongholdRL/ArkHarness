@@ -21,7 +21,7 @@ class ManualBoard:
         from ..screen.board.field import field_rows, recognizer, report_field
         from ..screen.board_read import board_points
         from ..screen.deploy import deployment_tiles, field_facing
-        if self.last is not None and self.review.clicks.empty():
+        if self.last is not None and self.review.clicks.empty() and self.review.edits.empty():
             return
         if not self.stage:
             self.stage = self.review.select_stage(observer.game, observer.stage_choices())
@@ -43,7 +43,7 @@ class ManualBoard:
             self.rows = field_rows(model, self.image, self.stage, self.points, self.limits,
                                    field=self.field, view=self.view)
         rows = [r for r in self.rows if r.get("occupied", True) and (r["row"], r["col"]) in self.points]
-        answers = self.review.update((self.stamp, self.round, self.stage, self.field), rows)
+        self.review.update((self.stamp, self.round, self.stage, self.field), rows)
         cells, pieces, labels, truth = [], [], [], []
         for raw in rows:
             pos = raw["row"], raw["col"]
@@ -54,15 +54,15 @@ class ManualBoard:
                 manual["occupied"] = False
             if pos in self.review.names:
                 manual["operator"] = self.review.names[pos]
-            if pos in answers:
-                manual["dir"] = field_facing(self.field, answers[pos])
+            if self.review.facing(pos):
+                manual["dir"] = self.review.facing(pos)
             if manual:
                 truth.append(dict(row=pos[0], col=pos[1], source="player", **manual))
             if not self.review.on_board(raw):
                 continue
             direction = manual.get("dir", raw.get("dir"))
             arrow = ARROWS.get(field_facing(self.field, direction), "?")
-            if pos not in answers and raw.get("dir_confidence", 0) < self.limits["direction"]:
+            if not self.review.facing(pos) and raw.get("dir_confidence", 0) < self.limits["direction"]:
                 arrow = "?"
             labels.append(f"({pos[0]},{pos[1]}) {field_label(cell)}{arrow}")
             if piece := observer.piece(cell):
