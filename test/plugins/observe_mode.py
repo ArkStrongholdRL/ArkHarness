@@ -123,19 +123,26 @@ class ObserverTicks(TestCase):
             item.update_status("battle")
             self.assertNotIn("摆渡人", str(item.status))
 
-    def test_chip_labels_keep_the_last_pick_until_the_cell_empties(self):
-        review = Review()
-        row = dict(row=9, col=7, operator="摆渡人", confidence=.5, p_empty=0, dir="UP", dir_confidence=.4)
-        for name in ("A", "B", "摆渡人"):
+    def test_a_label_belongs_to_its_occupant(self):
+        review, scope, tile = Review(), (0, "m06", "normal"), [(9, 7)]
+        a = dict(row=9, col=7, occupied=True, p_empty=.01, operator="A", confidence=.5, top=[["A", .5]],
+                 dir_confidence=.4)
+        review.update(scope, [a], tiles=tile)
+        for name in ("X", "A"):  # Clicking through the names keeps the last one.
             review.edits.put(("field", (9, 7), "operator", name))
-        review.edits.put(("field", (9, 7), "dir", "LEFT"))
-        review.update((0, "m06", "normal"), [row])
-        self.assertEqual(review.labels, {(9, 7): {"operator": "摆渡人", "dir": "LEFT"}})
-        self.assertTrue(review.corrected(row, (9, 7))["ask"])
-        review.update((0, "m06", "normal"), [dict(row, p_empty=.5, operator="B")])  # Wobbling read: kept.
-        self.assertIn((9, 7), review.labels)
-        review.update((0, "m06", "normal"), [dict(row, p_empty=.99)])
-        self.assertEqual(review.labels, {})
+        review.update(scope, [a], tiles=tile)
+        self.assertEqual(review.names, {(9, 7): "A"})
+        review.update(scope, [dict(a, p_empty=.5)], tiles=tile)  # A wobbling read keeps it.
+        self.assertEqual(review.names, {(9, 7): "A"})
+        review.update(scope, [], tiles=tile)  # Dropped as empty twice: A has left.
+        review.update(scope, [], tiles=tile)
+        review.update(scope, [dict(a, operator="B", top=[["B", .5]])], tiles=tile)
+        self.assertEqual(review.names, {})
+        review.edits.put(("field", (9, 7), "empty", None))
+        review.update(scope, [dict(a, p_empty=.4)], tiles=tile)
+        self.assertEqual(review.empty, {(9, 7)})
+        review.update(scope, [dict(a, p_empty=.01)], tiles=tile)  # A piece is clearly there now.
+        self.assertEqual(review.empty, set())
 
     def test_player_picks_the_map_when_it_is_not_read(self):
         item, _ = self.observer([self.seen("preparation", 6), self.seen("preparation", 6),

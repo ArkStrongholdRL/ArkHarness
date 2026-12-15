@@ -61,11 +61,54 @@ class ObserveRecognition(CustomRecognition):
         return self.AnalyzeResult((0, 0, 1, 1), {"state": None})
 
 
-class Review:
-    """The player's corrections, by position. The observation thread owns them; the overlay only queues edits.
+class Occupants:
+    """An episode number per position that changes whenever the occupant may have changed.
 
-    A label lasts while its cell is not confidently empty in this game. Uncertain occupancy and a flipping
-    top-1 keep it; a piece that moves away reads empty and does not lend its label to the next one.
+    A position ends its episode after EMPTY_TICKS confidently empty reads. A new episode starts when it is
+    occupied again, or when the model becomes sure of a name other than the one it was sure of before
+    (or other than the player's label, when the model was never sure). Labels and samples are tied to an
+    episode, so a piece that leaves never lends its label to the next one.
+    """
+    EMPTY_TICKS = 2
+
+    def __init__(self):
+        self.cells, self.count = {}, 0
+
+    @staticmethod
+    def empty(row):
+        return row is None or row.get("p_empty", 0 if row.get("occupied", True) else 1) >= FIELD_PARAMS["occupancy"]
+
+    def update(self, reads, named=None):
+        """reads maps each position read this tick to its row, or to None when the model dropped it as empty."""
+        named = named or {}
+        for position, row in reads.items():
+            cell = self.cells.setdefault(position, {"episode": None, "anchor": None, "empty": 0})
+            if self.empty(row):
+                cell["empty"] += 1
+                if cell["empty"] >= self.EMPTY_TICKS:
+                    cell.update(episode=None, anchor=None)
+                continue
+            cell["empty"] = 0
+            name = top1(row)
+            sure = row.get("confidence", 0) >= FIELD_PARAMS["identity"]
+            expected = cell["anchor"] or named.get(position)
+            if cell["episode"] is None or (sure and expected and name != expected):
+                self.count += 1
+                cell.update(episode=self.count, anchor=name if sure else None)
+            elif sure:
+                cell["anchor"] = name
+
+    def episode(self, position):
+        return self.cells.get(position, {}).get("episode")
+
+
+class Review:
+    """The player's corrections. The observation thread owns them; the overlay only queues edits.
+
+    A label belongs to the occupant it was made on (its episode) and lapses when that occupant leaves.
+    A label that the cell is empty also lapses once the cell reads confidently occupied.
+    Edits processed on a tick are kept in `annotations` for the sample plugin, which binds them to the
+    frame the player was looking at.
     """
 
     def __init__(self, *, ask_all=False):
@@ -75,7 +118,9 @@ class Review:
         self.clicks = SimpleQueue()  # (prompt, choice) for the stage prompt
         self.edits = SimpleQueue()   # (source, position, kind, value) from a chip menu
         self.ask_all = ask_all       # A frozen manual board offers every chip for correction.
-        self.labels = {}
+        self.occupants = Occupants()
+        self.labels = {}             # position -> (episode, {"operator", "dir", "gold", "tier", "occupied"})
+        self.annotations = []
         self.scope = None
 
     def select_stage(self, game, stages):
@@ -91,39 +136,59 @@ class Review:
                 self.pending = None
                 return choice
 
-    def update(self, scope, rows, bench=()):
-        """Apply queued edits, then drop the labels of cells that now read empty."""
+    def update(self, scope, rows, bench=(), tiles=None):
+        """Track the occupants, drop lapsed labels, then apply the queued edits.
+
+        tiles are the board positions read this tick; one missing from rows was dropped by the model as empty.
+        """
         if scope != self.scope:
-            self.scope, self.labels = scope, {}
+            self.scope, self.labels, self.occupants = scope, {}, Occupants()
+        reads = {tile: None for tile in tiles or ()}
+        reads.update({(r["row"], r["col"]): r for r in rows})
+        reads.update({(r["slot"],): r for r in bench})
+        self.occupants.update(reads, self.names)
+        self.labels = {pos: (episode, label) for pos, (episode, label) in self.labels.items()
+                       if self.occupants.episode(pos) == episode
+                       and not (label.get("occupied") is False and pos in reads and reads[pos] is not None
+                                and 1 - reads[pos].get("p_empty", 0) >= FIELD_PARAMS["occupancy"])}
+        self.annotations = []
         while True:
             try:
                 source, position, kind, value = self.edits.get_nowait()
             except Empty:
                 break
             position = tuple(position)
-            if kind == "empty":
-                self.labels[position] = {"occupied": False}
+            self.annotations.append((source, position, kind, value))
+            episode = self.occupants.episode(position)
+            if episode is None or kind == "open":
                 continue
-            if kind == "dir":
-                from .screen.deploy import field_facing
-                value = field_facing(scope[-1], value)  # The menu shows screen arrows; labels keep board facings.
-            label = {k: v for k, v in self.labels.get(position, {}).items() if k != "occupied"}
-            self.labels[position] = {**label, kind: value}
-        gone = {(r["slot"],) for r in bench if not r["occupied"]}
-        gone |= {(r["row"], r["col"]) for r in rows if r.get("p_empty", 0) >= FIELD_PARAMS["occupancy"]}
-        self.labels = {pos: label for pos, label in self.labels.items()
-                       if pos not in gone or label.get("occupied") is False}
+            label = dict(self.labels.get(position, (episode, {}))[1])
+            if kind == "undo":
+                self.labels.pop(position, None)
+                continue
+            if kind == "empty":
+                label = {"occupied": False}
+            else:
+                label.pop("occupied", None)
+                if kind == "dir":
+                    from .screen.deploy import field_facing
+                    value = field_facing(scope[-1], value)  # The menu shows screen arrows; labels keep board facings.
+                label[kind] = value
+            self.labels[position] = (episode, label)
+
+    def label(self, position):
+        return self.labels.get(position, (None, {}))[1]
 
     @property
     def empty(self):
-        return {pos for pos, label in self.labels.items() if label.get("occupied") is False}
+        return {pos for pos in self.labels if self.label(pos).get("occupied") is False}
 
     @property
     def names(self):
-        return {pos: label["operator"] for pos, label in self.labels.items() if label.get("operator")}
+        return {pos: self.label(pos)["operator"] for pos in self.labels if self.label(pos).get("operator")}
 
     def facing(self, position):
-        return self.labels.get(position, {}).get("dir")
+        return self.label(position).get("dir")
 
     def weak(self, row):
         return (row.get("confidence", 0) < FIELD_PARAMS["identity"]
@@ -136,7 +201,7 @@ class Review:
 
     def corrected(self, row, position):
         """The row as the player sees it: labels applied, and flagged when its chip takes corrections."""
-        label = self.labels.get(position, {})
+        label = self.label(position)
         if label.get("occupied") is False:
             return dict(row, occupied=False)
         ask = self.ask_all or bool(label) or self.weak(row)
@@ -145,6 +210,9 @@ class Review:
             row = dict(row, occupied=True, operator=label["operator"], playerName=label["operator"])
         if label.get("dir"):
             row = dict(row, dir=label["dir"], dir_confidence=1.0)
+        for key in ("gold", "tier"):
+            if key in label:
+                row = dict(row, **{key: label[key]})
         return row
 
 
@@ -204,6 +272,8 @@ class Observer:
         request = None
         while not self.review.requests.empty():
             request = self.review.requests.get_nowait()
+        if request in ("resume", "scan") and self.review.manual and self.samples:
+            self.samples.flush(self.publish)  # The frozen board's labels are final.
         if request == "resume" and self.review.manual:
             self.review.manual = self.snapshot = None
             self.publish("phase", phase="resume")
@@ -307,18 +377,24 @@ class Observer:
     def record(self, seen):
         """Publish this tick's raw reads. The frame is attached only when the reads differ from the last one."""
         if self.samples and seen.scene == "preparation":
-            self.samples.capture(self.publish, self.game, self.round, self.stage, seen.view, seen.image,
-                                 self.bench_rows, self.field_rows, self.review.labels)
+            reads = {("field", (r["row"], r["col"])): r for r in self.field_rows}
+            reads.update({("hand", (r["slot"],)): r for r in self.bench_rows})
+            episodes = {key: self.review.occupants.episode(key[1]) for key in reads}
+            self.samples.capture(self.publish, dict(game=self.game, round=self.round, stage=self.stage, kind="observe"),
+                                 seen.view, seen.image, reads, episodes, self.review.annotations)
         if not self.events.wants("observed"):
             return
         prep = seen.scene == "preparation"
         data = {"t": time.time(), "scene": seen.scene, "view": seen.view, "stage": self.stage, "band": self.band, "state": seen.state,
-                "benchRows": self.bench_rows if prep else None, "fieldRows": self.field_rows if prep else None,
+                "benchRows": self.bench_rows if prep else None,
+                # Confidently empty tiles are left out: they repeat every tick and say nothing new.
+                "fieldRows": [r for r in self.field_rows if not Occupants.empty(r)] if prep else None,
                 # Catalog ids of the top-1 reads, so offline tools need no model vocabulary or catalog.
                 "pieces": {"hand": self.hand_slots, "board": self.board_pieces} if prep else None,
                 "shown": [*self.status, *self.notes]}
         if prep:
-            data["playerLabels"] = [dict(position=list(pos), **label) for pos, label in sorted(self.review.labels.items())]
+            data["playerLabels"] = [dict(position=list(pos), episode=episode, **label)
+                                    for pos, (episode, label) in sorted(self.review.labels.items())]
         # Confidences jitter with idle animations; a frame is kept only when the discrete reads change.
         key = repr((seen.scene, seen.view, self.stage, self.band, seen.state, self.notes,
                     self.hand_slots if prep else None, self.board_pieces if prep else None))
@@ -358,9 +434,10 @@ class Observer:
         if board and view in board["views"]:
             field = board.get("deployField", "normal")
             points = board_points(board, deployment_tiles(self.reader.stages[self.stage], field), view=view)
-            self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field, view=view)
+            self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field, view=view,
+                                         include_empty=True)
         from .screen.deploy import field_facing
-        self.review.update((self.game, self.stage, field), self.field_rows, bench)
+        self.review.update((self.game, self.stage, field), self.field_rows, bench, tiles=points)
         # A cell the player named stays a piece even when the model calls it unoccupied on this tick.
         candidates = [r for r in self.field_rows if r.get("occupied", True) or (r["row"], r["col"]) in self.review.names]
         occupied = [r for r in candidates if self.review.on_board(r)]

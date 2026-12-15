@@ -83,7 +83,7 @@ def targets(data):
             points = tuple(sorted((name, tuple(point)) for name, point in
                                   (cell.get("points") or {NORMAL: cell["point"]}).items()))
             position = (cell["row"], cell["col"]) if source == "field" else (cell["slot"],)
-            yield points, source, position, tuple(name for name, _ in (cell.get("top") or ())[:3])
+            yield points, source, position, tuple((name, score) for name, score in (cell.get("top") or ())[:3])
 
 
 def hit_rect(source, x, y):
@@ -394,12 +394,12 @@ class StagePrompt:
 
 @dataclass(frozen=True)
 class CellMenu:
-    """The correction menu of one chip: its top names, empty, and for board cells the four facings."""
+    """The correction menu of one chip: top names with scores, facing (board cells), gold, tier, empty, undo."""
     source: str
     position: tuple
-    names: tuple
+    names: tuple  # ((name, score), ...)
     at: tuple  # The chip's read point, in 1280x720 game coordinates.
-    chosen: str = None
+    chosen: tuple = ()  # (kind, value) picked while this menu is open
 
     @property
     def title(self):
@@ -409,19 +409,26 @@ class CellMenu:
 
     def buttons(self):
         y = 26
-        for name in self.names:
+        for name, _ in self.names:
             yield ("operator", name), (4, y, 136, y + 26)
             y += 29
         if self.source == "field":
             for i, facing in enumerate(("LEFT", "UP", "DOWN", "RIGHT")):
-                yield ("dir", facing), (4 + 33*i, y, 34 + 33*i, y + 28)
-            y += 31
-        yield ("empty", None), (4, y, 68, y + 26)
-        yield ("close", None), (72, y, 136, y + 26)
+                yield ("dir", facing), (4 + 33*i, y, 34 + 33*i, y + 26)
+            y += 29
+        yield ("gold", False), (4, y, 68, y + 24)
+        yield ("gold", True), (72, y, 136, y + 24)
+        y += 27
+        for i in range(6):
+            yield ("tier", i + 1), (4 + 22*i, y, 23 + 22*i, y + 24)
+        y += 27
+        yield ("empty", None), (4, y, 52, y + 26)
+        yield ("undo", None), (55, y, 93, y + 26)
+        yield ("close", None), (96, y, 136, y + 26)
 
     @property
     def height(self):
-        return 26 + 29*len(self.names) + (31 if self.source == "field" else 0) + 30
+        return 26 + 29*len(self.names) + (29 if self.source == "field" else 0) + 27 + 27 + 30
 
 
 MENU_WIDTH = 140
@@ -446,16 +453,23 @@ def wheel_image(prompt, scale):
         image = Image.new("RGBA", (MENU_WIDTH, prompt.height), INK)
         draw = ImageDraw.Draw(image)
         draw.text((MENU_WIDTH/2, 13), f"{prompt.title} · 修正", anchor="mm", font=font(12), fill=UNSURE)
+        scores = dict(prompt.names)
         for (kind, value), rect in prompt.buttons():
-            chosen = kind == "operator" and value == prompt.chosen
+            chosen = (kind, value) in prompt.chosen
             draw.rounded_rectangle(rect, 5, fill=(64, 56, 104, 255) if chosen else BUTTON)
             cx, cy = (rect[0] + rect[2])/2, (rect[1] + rect[3])/2
             if kind == "operator":
-                draw.text((rect[0] + 8, cy), _fit(draw, value, font(13), 124), anchor="lm", font=font(13), fill=SURE)
+                draw.text((rect[2] - 6, cy), f"{scores[value]:.0%}", anchor="rm", font=font(10, False), fill=MUTED)
+                draw.text((rect[0] + 8, cy), _fit(draw, value, font(13), 88), anchor="lm", font=font(13), fill=SURE)
             elif kind == "dir":
-                draw.text((cx, cy), ARROWS[value], anchor="mm", font=font(17), fill=SURE)
+                draw.text((cx, cy), ARROWS[value], anchor="mm", font=font(16), fill=SURE)
+            elif kind == "gold":
+                draw.text((cx, cy), "金" if value else "普通", anchor="mm", font=font(12), fill=GOLD if value else TEXT)
+            elif kind == "tier":
+                draw.text((cx, cy), "ⅠⅡⅢⅣⅤⅥ"[value - 1], anchor="mm", font=font(12), fill=TEXT)
             else:
-                draw.text((cx, cy), "此处为空" if kind == "empty" else "关闭", anchor="mm", font=font(12), fill=TEXT)
+                draw.text((cx, cy), {"empty": "空位", "undo": "撤销", "close": "关闭"}[kind], anchor="mm",
+                          font=font(12), fill=TEXT)
         return scaled(image)
     if isinstance(prompt, StagePrompt):
         height = 26 + 32*((len(prompt.stages)+2)//3)
@@ -595,7 +609,9 @@ class RecognitionOverlay:
                     if geometry:
                         left, top, scale = geometry
                         gx, gy = (x - left) / scale, (y - top) / scale
-                        hit = next((spot for spot in spots if _inside(hit_rect(spot[2], *spot[:2]), gx, gy)), None)
+                        # Neighbouring chips can overlap when the shop is open: take the nearest read point.
+                        under = [spot for spot in spots if _inside(hit_rect(spot[2], *spot[:2]), gx, gy)]
+                        hit = min(under, key=lambda spot: (spot[0] - gx)**2 + (spot[1] - gy)**2, default=None)
                     target = hits, hit
                 else:
                     target = wheel, (shown[0], wheel_hit(x / shown[3], y / shown[3], shown[0])) if shown else None
@@ -619,6 +635,8 @@ class RecognitionOverlay:
                     sx, sy, source, where, names = target[1]
                     same = menu and (menu.source, menu.position) == (source, where)
                     menu = None if same else CellMenu(source, where, names, (sx, sy))
+                    if menu:
+                        active.edits.put((source, where, "open", None))  # Pins the frame on screen now.
                     continue
                 prompt, choice = target[1]
                 if choice is None:
@@ -627,9 +645,12 @@ class RecognitionOverlay:
                     kind, value = choice
                     if kind != "close":
                         active.edits.put((prompt.source, prompt.position, kind, value))
-                    # A board cell keeps its menu after a name so its facing can be set next.
-                    keep = kind == "operator" and prompt.source == "field"
-                    menu = replace(prompt, chosen=value) if keep else None
+                    if kind in ("close", "empty"):
+                        menu = None
+                    elif kind == "undo":
+                        menu = replace(prompt, chosen=())
+                    else:  # Stays open: name, facing, gold and tier can all be set from one menu.
+                        menu = replace(prompt, chosen=tuple(c for c in prompt.chosen if c[0] != kind) + (choice,))
                 elif prompt is active.pending:
                     active.clicks.put((prompt, choice))
                     answered = prompt

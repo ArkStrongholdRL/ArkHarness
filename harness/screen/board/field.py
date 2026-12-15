@@ -114,17 +114,18 @@ def reviewed_identity(reader, row, reviewed, key):
     return None
 
 
-def field_rows(model, image, stage, points, params, *, view="normal", field="normal"):
+def field_rows(model, image, stage, points, params, *, view="normal", field="normal", include_empty=False):
+    """Rows of the occupied tiles; include_empty also returns the empty ones with their p_empty."""
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
     if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
-        return model.recognize(rgb, stage, cells=None, view=view)
+        return model.recognize(rgb, stage, include_empty=include_empty, cells=None, view=view)
     # Leader boards and maps without model geometry use the calibrated
     # feet of every legal tile. Never mutate the shared model's geometry.
     from ..deploy import field_facing
     calibrated = copy(model)
     calibrated.gc = points
-    rows = calibrated.recognize(rgb, None, cells=list(points))
+    rows = calibrated.recognize(rgb, None, include_empty=include_empty, cells=list(points))
     for row in rows:
         row["dir"] = field_facing(field, row["dir"])
     return rows
