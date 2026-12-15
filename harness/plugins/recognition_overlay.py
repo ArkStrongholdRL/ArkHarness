@@ -2,7 +2,6 @@
 import ctypes as C
 import logging
 import os
-import time
 from ctypes import wintypes as W
 from functools import lru_cache
 from threading import Event, Thread
@@ -43,12 +42,12 @@ def font(size):
     return ImageFont.truetype(os.path.join(os.environ["WINDIR"], "Fonts", "msyhbd.ttc"), size)
 
 
-def render(data, w, h, margins):
+def render(items, w, h, margins):
     left, top, scale = viewport(w, h, margins)
     image = Image.new("RGBA", (w, h))
     draw = ImageDraw.Draw(image)
     style = dict(font=font(max(10, round(13*scale))), anchor="mm", align="center", spacing=1)
-    for x, y, text, weak in labels(data):
+    for x, y, text, weak in items:
         at = round(left + x*scale), round(top + y*scale)
         a, b, c, d = draw.multiline_textbbox(at, text, **style)
         draw.rounded_rectangle((a-4, b-2, c+4, d+2), radius=4, fill="#091521")
@@ -89,17 +88,17 @@ class RecognitionOverlay:
     def __init__(self, controller):
         from .overlay_target import EmulatorWindow, GameWindow
         self.target = GameWindow() if controller == "win32" else EmulatorWindow(controller)
-        self.latest = None
+        self.latest = ()
         self.stop = Event()
         self.worker = Thread(target=self._run, name="RecognitionOverlay", daemon=True)
         self.worker.start()
 
     def on_event(self, event):
         if event.kind == "recognition":
-            self.latest = (time.monotonic(), event.data())
-        elif event.kind != "phase" or event.data().get("phase") != "preparation":
-            # A preparation observation keeps the board read that preceded it.
-            self.latest = None
+            # Compare what the player sees, ignoring detection order and sub-percent jitter.
+            self.latest = tuple(sorted(labels(event.data())))
+        elif event.kind == "match_result" or (event.kind == "phase" and event.data().get("phase") != "preparation"):
+            self.latest = ()
 
     def close(self):
         self.stop.set()
@@ -124,26 +123,30 @@ class RecognitionOverlay:
             LOG.exception("Recognition overlay stopped")
 
     def _display(self, user, hwnd):
-        last = None
+        last_key = position = None
+        visible = False
         msg = W.MSG()
         while not self.stop.wait(0.04):
             while user.PeekMessageW(C.byref(msg), None, 0, 0, 1):
                 user.DispatchMessageW(C.byref(msg))
             client = self.target.locate(user)
-            item = self.latest
+            items = self.latest
             margins = self.target.margins
-            if (not client or not item or time.monotonic() - item[0] > 3
-                    or viewport(client.width, client.height, margins)[2] <= 0):
-                if last is not None:
+            if not client or not items or viewport(client.width, client.height, margins)[2] <= 0:
+                if visible:
                     user.ShowWindow(hwnd, 0)
-                    last = None
+                    visible = False
                 continue
-            key = item[0], client.width, client.height, margins
-            if last and last[0] == key:
-                if last[1] != client:
+            key = items, client.width, client.height, margins
+            if key != last_key:
+                image = render(*key)
+                present(user, hwnd, W.POINT(client.x, client.y), image)
+                last_key = key
+            else:
+                if position != (client.x, client.y):
                     # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
                     user.SetWindowPos(hwnd, None, client.x, client.y, 0, 0, 0x15)
-            else:
-                image = render(item[1], client.width, client.height, margins)
-                present(user, hwnd, W.POINT(client.x, client.y), image)
-            last = key, client
+                if not visible:
+                    user.ShowWindow(hwnd, 4)  # Reuse the layered bitmap without activating it.
+            position = client.x, client.y
+            visible = True
