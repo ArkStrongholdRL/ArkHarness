@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from ..core.checkpoint import snapshot_holdings
+from ..core.checkpoint import restore_track, snapshot_holdings
 from ..core.actions import ACT, HAND, TEMP
 from ..core.errors import Retry, Stop
 from ..planning.layout import as_tile, tile_key
@@ -309,7 +309,25 @@ class LiveLedgerMixin:
         tile = resolve_drag_source(self.tasker, board, tuple(map(as_tile, sources)), self.gd.tier_of(elite),
                                    facings=tuple(sources.values()))
         self._shop_open = False
-        self.track.move(predicted[0].uid, tile, sources[tile_key(tile)])
+        before = merge.get("before")
+        prior_count = sum(p["kind"] == "chess" for p in before["board"].values()) if before else None
+        deployed = self.observed["self"]["deployCount"]
+        self.facts.update(bothSources=tile is None, pendingMerges=len(self.state.pending_board_merges),
+                          priorCountMatches=prior_count is not None and deployed == prior_count,
+                          extraDeployed=deployed - self.track.deployed_chess_count() if deployed is not None else None)
+        if tile is not None:
+            self.track.move(predicted[0].uid, tile, sources[tile_key(tile)])
+
+    def io_merge_restore(self):
+        pending = self.state.pending_board_merges
+        merge, = pending
+        restore_track(self.track, {"track": merge["before"]})
+        pending.clear()
+        self._last_purchase = None
+        self.facts.update(merges=False, expanded=self._shop_open)
+        self.save()
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "restore unmerged pair",
+                  "result": {"candidates": list(merge["sources"]), "deployCount": self.observed["self"]["deployCount"]}})
 
     def io_merge_record(self, source):
         pending = self.state.pending_board_merges

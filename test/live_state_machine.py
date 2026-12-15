@@ -120,7 +120,7 @@ def scene_routes(tasker):
         ("Prep.Merge", False, ["merge", "merge_source", "merge_record", "Shop.EnterExpanded"]),
     ]:
         port = Trace(tasker)
-        facts = dict(previous="Prep.BoardNext", command="buy", merges=True, sourceCount=2, expanded=False)
+        facts = dict(previous="Prep.BoardNext", command="buy", merges=True, sourceCount=2, bothSources=False, expanded=False)
 
         def record(source):
             port.calls.append("merge_record")
