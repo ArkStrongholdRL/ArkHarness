@@ -13,6 +13,8 @@ from harness.catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, loa
 from harness.config import settings
 from harness.decision import checkpoint_backend
 from harness.screen.capture import session
+from harness.screen.board.field import recognizer
+from harness.screen.equipment_read import equipment_recognizer
 from harness.screen.native import OfflineController
 from harness.sidecar import Sidecar
 from tools.adb_discovery import scan
@@ -113,4 +115,7 @@ screen = session(
     controller=controller, catalog=paths.newsim_engine / NEWSIM_DATA_DIR, log_dir=root / "logs/verify"
 )
 assert screen.reader.shop_portrait_ids
+assert recognizer() is not None and equipment_recognizer() is not None
+assert any((root / "resource/image/commander").glob("*.png"))
+print("OK field + equipment + commander portraits", flush=True)
 print("OK MaaFramework + OCR + portraits", len(screen.reader.shop_portrait_ids), flush=True)

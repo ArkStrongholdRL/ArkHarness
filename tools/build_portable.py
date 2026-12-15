@@ -32,6 +32,8 @@ def copy(src, dest):
 def files(src, dest, *patterns):
     for pattern in patterns:
         for path in src.glob(pattern):
+            if src == ROOT and {"tmp", "commander-masked", "commander-card"}.intersection(path.relative_to(src).parts):
+                continue
             if path.is_file() and "__pycache__" not in path.parts:
                 copy(path, dest / path.relative_to(src))
 
@@ -139,6 +141,7 @@ def assemble(out, engine, strong, slim):
         "tools/launcher_log.py",
         "tools/bootstrap.py",
         "tools/updater.py",
+        "tools/hotkey.py",
         "tools/agent_bridge.py",
         "tools/agent_mcp.py",
         "tools/adb_discovery.py",
@@ -159,6 +162,10 @@ def assemble(out, engine, strong, slim):
     for folder in ("resource/model/ocr", "resource/model/ocr/digits"):
         for name in ("keys.txt", "det.onnx", "rec.onnx"):
             copy(ROOT / folder / name, out / folder / name)
+    field = Path("integrations/field-recognition")
+    for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
+                 "equip_infer.py", "item_meta.json", "item_model.onnx"):
+        copy(ROOT / field / name, out / field / name)
     for name in WEIGHTS[:1] if slim else WEIGHTS:
         copy(ROOT / name, out / name)
     if slim:
