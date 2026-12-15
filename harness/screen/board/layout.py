@@ -56,8 +56,7 @@ class Motion:
 
     def io_withdraw(self):
         self.receipt = withdraw_board(self.tasker, self.reader.slots, self.board, self.name,
-                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid),
-                                      board_open=self.options["board_open"])
+                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid))
         self.placed = self.track.bench(self.uid)
         self.op = "bench"
 

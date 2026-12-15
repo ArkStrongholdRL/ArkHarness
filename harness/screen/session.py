@@ -127,7 +127,7 @@ def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = Non
     """Wait for the framework task and snapshot its result within the active callback binding."""
     session = getattr(tasker, "screen_recognizers", None)
     if session and session.pending_facing and entry in {
-        "Board.Deploy", "Board.DeployKnown", "Withdraw.Board", "Withdraw.BoardKnown",
+        "Board.Deploy", "Board.DeployKnown", "Withdraw.Board",
         "Equip.Hand", "Equip.Board", "Equip.Destroy", "Battle.ReadyBattle", "Battle.StartBattle",
     }:
         # Nested tasks share the resource. Keep the previous gesture separate from

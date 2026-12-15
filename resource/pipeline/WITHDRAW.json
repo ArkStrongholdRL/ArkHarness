@@ -3,28 +3,10 @@
     "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Withdraw.Pick"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "Withdraw.BoardKnown": {
-    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Withdraw.PickKnown"},
-    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
-  },
-  "Withdraw.PickKnown": {
+  "Withdraw.Pick": {
     "recognition": "And", "all_of": ["Scene.BoardVisible"],
     "action": "Click", "pre_delay": 0, "post_delay": 300, "next": ["Withdraw.Click"], "timeout": 1000,
     "on_error": ["Scene.CloseOperator"]
-  },
-  "Withdraw.Pick": {
-    "recognition": "And", "box_index": 1, "all_of": ["Scene.BoardVisible",
-      {"recognition": "Custom", "custom_recognition": "ArkWithdraw", "custom_recognition_param": "pick"}],
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 300,
-    "next": [
-      "Withdraw.Click"
-    ],
-    "timeout": 3500,
-    "on_error": [
-      "Scene.CloseOperator"
-    ]
   },
   "Withdraw.Click": {
     "recognition": "Custom",

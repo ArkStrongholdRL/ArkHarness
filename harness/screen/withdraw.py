@@ -17,9 +17,8 @@ class WithdrawNotSent(RuntimeError):
 
 
 class WithdrawRecognition(CustomRecognition):
-    def __init__(self, source: tuple[int, int], name: str):
+    def __init__(self, name: str):
         super().__init__()
-        self.source = source
         self.name = name
         self.reason = "The preparation board was not verified"
 
@@ -28,11 +27,7 @@ class WithdrawRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "withdraw":
-            return self.button(frame)
-        if kind == "pick":
-            return (*self.source, 1, 1)
-        return None
+        return self.button(frame) if kind == "withdraw" else None
 
     def button(self, frame: Frame) -> tuple | None:
         observed = clean(frame.text("Board.CarriedName"))
@@ -47,19 +42,16 @@ class WithdrawRecognition(CustomRecognition):
 
 
 def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, col: int,
-                   hand_slot: int, *, board_open: bool = False) -> dict:
+                   hand_slot: int) -> dict:
     name = clean(name)
     hand_centers = slots["hand"]["centersByView"]["normal"]
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(hand_centers):
         raise ValueError("An exact displayed name and a valid expected hand slot are required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
-    recognition = WithdrawRecognition(source, name)
+    recognition = WithdrawRecognition(name)
     with task_recognition(tasker, "ArkWithdraw", recognition):
-        if board_open:
-            job = run_task(tasker, "Withdraw.BoardKnown", {"Withdraw.PickKnown": {"target": list(source)}})
-        else:
-            job = run_task(tasker, "Withdraw.Board")
+        job = run_task(tasker, "Withdraw.Board", {"Withdraw.Pick": {"target": list(source)}})
     if not job.finished("Withdraw.Click"):
         if not any(node.name == "Withdraw.Click" and node.action is not None for node in job.nodes):
             raise WithdrawNotSent(f"Withdraw was not sent: {recognition.reason}")

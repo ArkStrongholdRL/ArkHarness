@@ -197,7 +197,7 @@ def main():
             raise ValueError((job.names, pad.clicks))
     if args.battle:
         state = GameState(round=9, layout_step={"uid": 7})
-        for entry in ("Board.DeployKnown", "Withdraw.BoardKnown", "HandSale.Run", "Board.Sell", "Equip.Board",
+        for entry in ("Board.DeployKnown", "Withdraw.Board", "HandSale.Run", "Board.Sell", "Equip.Board",
                       "Shop.RequestRefresh", "Shop.RequestUpgrade.0"):
             pad.load(frame(args.battle))
             try:
