@@ -3,7 +3,7 @@ import ctypes as C
 from ctypes import wintypes as W
 from dataclasses import dataclass
 
-from ..screen.device.win32 import selected_window, window_pid
+from ..screen.device.win32 import near_widescreen, selected_window, window_pid
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ class GameWindow:
 
     def locate(self, user):
         client = foreground(user)
-        if client and client.identity == self.identity and client.width * 9 == client.height * 16:
+        if client and client.identity == self.identity and near_widescreen(client.width, client.height):
             return client
         return None
 

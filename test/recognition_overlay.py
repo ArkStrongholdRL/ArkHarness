@@ -11,6 +11,20 @@ def event(kind, **data):
 
 
 class OverlayDisplay(TestCase):
+    def test_win32_accepts_capture_dimensions_only_for_selected_game(self):
+        from harness.plugins.overlay_target import Client, GameWindow
+
+        with patch("harness.plugins.overlay_target.selected_window", return_value=(1, 2)), \
+                patch("harness.plugins.overlay_target.foreground") as foreground:
+            target = GameWindow()
+            for height in (1079, 1080, 1081):
+                client = Client((1, 2), 0, 0, 1920, height)
+                foreground.return_value = client
+                self.assertEqual(target.locate(None), client)
+            for identity, height in [((1, 3), 1081), ((1, 2), 1200)]:
+                foreground.return_value = Client(identity, 0, 0, 1920, height)
+                self.assertIsNone(target.locate(None))
+
     def test_visible_changes(self):
         overlay = RecognitionOverlay.__new__(RecognitionOverlay)
         overlay.latest = ()
