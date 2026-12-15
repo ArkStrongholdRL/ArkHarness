@@ -114,26 +114,35 @@ def reviewed_identity(reader, row, reviewed, key):
     return None
 
 
-def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
-                      *, view="normal", field="normal", summons=frozenset(), reviewed=None, board=None):
+def field_rows(model, image, stage, points, params, *, view="normal", field="normal"):
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
     if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
-        rows = model.recognize(rgb, stage, cells=None, view=view)
-    else:
-        # Leader boards and maps without model geometry use the calibrated
-        # feet of every legal tile. Never mutate the shared model's geometry.
-        from ..deploy import field_facing
-        calibrated = copy(model)
-        calibrated.gc = points
-        rows = calibrated.recognize(rgb, None, cells=list(points))
-        for row in rows:
-            row["dir"] = field_facing(field, row["dir"])
+        return model.recognize(rgb, stage, cells=None, view=view)
+    # Leader boards and maps without model geometry use the calibrated
+    # feet of every legal tile. Never mutate the shared model's geometry.
+    from ..deploy import field_facing
+    calibrated = copy(model)
+    calibrated.gc = points
+    rows = calibrated.recognize(rgb, None, cells=list(points))
+    for row in rows:
+        row["dir"] = field_facing(field, row["dir"])
+    return rows
+
+
+def report_field(reader, rows, stage, points, params, *, view="normal", board=None, expected=None):
+    """Publish the raw field read for displays. Nothing is decided from it."""
     if report := getattr(reader, "report_recognition", None):
         tiles = [(row, (row["row"], row["col"])) for row in rows if (row["row"], row["col"]) in points]
         report("recognition", source="field", stage=stage, expected=expected, thresholds=params, view=view,
                cells=[dict(row, point=points[tile], points=camera_points(board, tile) if board else {view: points[tile]})
                       for row, tile in tiles])
+
+
+def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
+                      *, view="normal", field="normal", summons=frozenset(), reviewed=None, board=None):
+    rows = field_rows(model, image, stage, points, params, view=view, field=field)
+    report_field(reader, rows, stage, points, params, view=view, board=board, expected=expected)
     occupancy = params.get("occupancy", FIELD_CONFIDENCE)
     # The HUD deployment count excludes summons, which the model sees as occupied tiles.
     # Tracked summon tiles are left to the caller, which inspects them separately.

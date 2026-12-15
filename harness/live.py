@@ -159,6 +159,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.slots = self.reader.slots
         self.stages = read_json(self.catalog_dir / "stages.json")
 
+    def overlay_board(self):
+        """The calibration of the board on screen, or None before a stage has been read. Display only."""
+        stage = ((getattr(self, "observed", None) or {}).get("match") or {}).get("stageId")
+        try:
+            return self.board_calibration(stage)
+        except Stop:
+            return None
+
     def board_calibration(self, stage_id):
         from .screen.deploy import read_board
         if not isinstance(stage_id, str) or stage_id not in self.stages:
@@ -1009,7 +1017,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
         live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
                                                        recognition_overlay=a.recognition_overlay)
         if live.events.wants("recognition"):
+            from .screen.overlay_watch import OverlayWatch
             live.reader.report_recognition = live.publish
+            live.tasker.add_context_sink(OverlayWatch(live.reader, live.publish, live.overlay_board))
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:

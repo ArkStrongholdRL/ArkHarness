@@ -161,6 +161,12 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
     return observed
 
 
+def board_points(board: dict, tiles: set[tuple[int, int]]) -> dict:
+    """Feet of the deployable tiles in the collapsed-shop camera, where the board is read."""
+    calibrated = {tuple(point[:2]) for point in board["views"]["normal"]["groundCenters"]}
+    return {tile: tile_point(board, *tile, view_name="normal") for tile in sorted(tiles & calibrated)}
+
+
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      include_hand: bool = False, reviewed: dict[str, str] | None = None,
                      saved_ids: dict[tuple[int, int], str] | None = None,
