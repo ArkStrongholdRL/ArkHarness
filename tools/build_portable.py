@@ -19,9 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 ENV = BUILD / "portable-env"
 DIST = ROOT / "dist"
+WIN32_DLL = Path("Lib/site-packages/maa/bin/MaaWin32ControlUnit.dll")
+STOCK_SHA = "17ea2e0b854a3845e7072b1fa1dcb8346edc29f2cbc55c703b8e29dc73ca0b27"
+PATCHED_SHA = "fe7e7ba0d7fa11ed0ede4d19f8d1e1b6fa10b7b83584f43ea153193f5ef7132f"
 ENGINE = Path("engines/newsim-lifted")
-STRONG = Path("engines/hyouv-strong-v070")
-WEIGHTS = ("models/lifted/lifted.pt", "models/strong/distill_run02_abyss_best.pt")
+POLICIES = ("fuzou-multi", "fuzou-latest")
+DEFAULT_POLICY = f"models/adapter/models/{POLICIES[0]}.onnx"
 
 
 def copy(src, dest):
@@ -38,12 +41,12 @@ def files(src, dest, *patterns):
                 copy(path, dest / path.relative_to(src))
 
 
-def runtime(out, slim):
+def runtime(out):
     base = Path(sys.base_prefix)
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
     subprocess.run(
-        ["uv", "sync", "--locked", "--no-dev", *(["--no-group", "torch"] if slim else []),
+        ["uv", "sync", "--locked", "--no-dev", "--no-group", "torch",
          "--link-mode", "copy", "--python", sys.executable],
         cwd=ROOT,
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)},
@@ -64,6 +67,11 @@ def runtime(out, slim):
             "tests", "*.lib", "*.pdb", "protoc.exe",
         ),
     )
+    # uv sync installs the stock wheel. Only overlay the verified Win32 build.
+    patched = Path(sys.prefix) / WIN32_DLL
+    if sha256(dest / WIN32_DLL) != STOCK_SHA or sha256(patched) != PATCHED_SHA:
+        raise SystemExit(f"Unexpected MaaFW build. Check the stock wheel and patched {patched}")
+    copy(patched, dest / WIN32_DLL)
     (dest / "python312._pth").write_text(
         ".\nDLLs\nLib\nLib/site-packages\n..\nimport site\n", encoding="ascii"
     )
@@ -106,8 +114,8 @@ def build_launcher(out):
     )
 
 
-def assemble(out, engine, strong, slim):
-    runtime(out, slim)
+def assemble(out, engine):
+    runtime(out)
     files(
         ROOT,
         out,
@@ -166,12 +174,10 @@ def assemble(out, engine, strong, slim):
     for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
                  "equip_infer.py", "item_meta.json", "item_model.onnx"):
         copy(ROOT / field / name, out / field / name)
-    for name in WEIGHTS[:1] if slim else WEIGHTS:
-        copy(ROOT / name, out / name)
-    if slim:
-        # The Lifted-only package has no torch; it needs the pair written by tools/export_onnx.py.
+    for policy in POLICIES:
         for suffix in (".onnx", ".spec.json"):
-            copy((ROOT / WEIGHTS[0]).with_suffix(suffix), out / Path(WEIGHTS[0]).with_suffix(suffix))
+            name = policy + suffix
+            copy(ROOT / "models/adapter/onnx" / name, out / "models/adapter/models" / name)
     files(
         engine,
         out / ENGINE,
@@ -193,31 +199,15 @@ def assemble(out, engine, strong, slim):
         "tools/versions/*.mjs",
         "schemas/*.json",
     )
-    files(
-        strong if not slim else ROOT / "nonexistent",
-        out / STRONG,
-        "LICENSE",
-        "NOTICE",
-        "stronghold_rl/**/*.py",
-        "stronghold_sim/**/*.py",
-        "config/regulation.json",
-        "simulator/js/*.mjs",
-        "simulator/engine/LICENSE",
-        "simulator/engine/*NOTICE*",
-        "simulator/engine/package.json",
-        "simulator/engine/server/**/*.js",
-        "simulator/engine/shared/**/*.js",
-        "simulator/engine/data/versions/act3autochess-v3_1/*.json",
-    )
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
         "engine": ENGINE.as_posix(),
         "newsim_engine": ENGINE.as_posix(),
         "models": "models",
-        "catalog": (STRONG / "simulator/engine/data/versions/act3autochess-v3_1").as_posix(),
-        "fallback_policy": WEIGHTS[0],
+        "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
+        "fallback_policy": DEFAULT_POLICY,
     }
-    cfg["live"].update(policy=WEIGHTS[0], restart=False, loop=False, multi=False, games=1)
+    cfg["live"].update(policy=DEFAULT_POLICY, restart=False, loop=False, multi=False, games=1)
     cfg["recording"] = {"enabled": False}
     cfg["hud"] = {"enabled": False, "danmaku_room": None}
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf8")
@@ -241,6 +231,8 @@ def write_manifest(out, version):
             continue
         if patchable(name):
             app[name] = sha256(path)
+        elif name == (Path("runtime") / WIN32_DLL).as_posix():
+            base.append((name, sha256(path)))
         elif name == "uv.lock":
             # Only third-party packages define the runtime; our own version bumps every release.
             lock = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -269,6 +261,8 @@ def patch(out, manifest):
 
 
 def check(out):
+    if sha256(out / "runtime" / WIN32_DLL) != PATCHED_SHA:
+        raise SystemExit("Missing patched MaaWin32ControlUnit.dll")
     env = dict(os.environ)
     env.pop("ARK_HARNESS_CONFIG", None)
     env["PATH"] = os.pathsep.join(
@@ -323,14 +317,10 @@ def main():
         "--launcher-only", action="store_true", help="Build ArkHarness.exe in the checkout using .venv"
     )
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
-    parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
-    parser.add_argument(
-        "--lifted-only", action="store_true",
-        help="Build the small package: Lifted through ONNX Runtime, no torch and no Strong",
-    )
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
+    parser.add_argument("--update-from", type=Path, help="Create update assets only for a compatible previous version.json")
     args = parser.parse_args()
     if args.launcher_only:
         build_launcher(ROOT)
@@ -339,17 +329,17 @@ def main():
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["project"]["version"]
-    kind = "lifted" if args.lifted_only else "portable"
-    target = DIST / f"ArkHarness-v{version}-windows-x64-{kind}.zip"
+    target = DIST / f"ArkHarness-v{version}-windows-x64-portable.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.engine, args.strong, args.lifted_only)
+        assemble(stage, args.engine)
         manifest = write_manifest(stage, version)
         check(stage)
-        # The updater publishes a single patch per tag, for the full runtime.
-        if not args.lifted_only:
-            patch(stage, manifest)
+        if args.update_from and json.loads(args.update_from.read_bytes())["base"] != manifest["base"]:
+            raise SystemExit("Runtime changed. Build without --update-from and distribute the full ZIP.")
         archive(stage, target, release=args.release)
+        if args.update_from:
+            patch(stage, manifest)
         if args.seven_zip:
             archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release)
 

@@ -12,6 +12,9 @@ import yaml
 from harness.catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from harness.config import settings
 from harness.decision import checkpoint_backend
+from harness.adapters.profiles import installed_profiles
+from harness.core.modes import MULTI_MODES
+from harness.live import Live
 from harness.screen.capture import session
 from harness.screen.board.field import recognizer
 from harness.screen.equipment_read import equipment_recognizer
@@ -83,10 +86,21 @@ finally:
     agent_engine.close()
 print("OK Agent + guide index + default engine", flush=True)
 gd = load(NEWSIM_CATALOG)
-checkpoints = sorted(paths.models.glob("*/*.pt"))
-assert {p.parent.name for p in checkpoints} == ({"lifted", "strong"} if find_spec("torch") else {"lifted"})
-for ckpt in checkpoints:
-    backend = checkpoint_backend(ckpt)
+assert find_spec("torch") is None and not list(paths.models.rglob("*.pt"))
+profiles = installed_profiles(root)
+assert set(profiles) == {"复奏", "复奏β"}, profiles
+assert paths.fallback_policy.resolve() == root / profiles["复奏"].path
+for profile in profiles.values():
+    backend = checkpoint_backend(root / profile.path)
+    assert backend.log_subdir == profile.log_dir
+    live = Live.__new__(Live)
+    live.backend = backend
+    assert all(live.supports_mode(mode) for mode in MULTI_MODES)
+    policy = backend.policy
+    assert policy.session is not None
+    mask = np.zeros((1, policy.actions), dtype=bool)
+    mask[0, 0] = True
+    assert policy.act(np.zeros((1, policy.dim)), mask).tolist() == [0]
     backend.configure(gd)
     backend.check_width()
     sc = Sidecar(str(paths.newsim_engine), version=NEWSIM_VERSION, **backend.engine_options)
@@ -97,17 +111,6 @@ for ckpt in checkpoints:
     finally:
         sc.close()
         backend.close()
-assert len(list(paths.models.glob("*/*.pt"))) == len(checkpoints)
-if find_spec("torch"):
-    subprocess.run(
-        [
-            "node",
-            "--input-type=module",
-            "-e",
-            "import {actionsFor} from './engines/hyouv-strong-v070/simulator/js/candidates.mjs'",
-        ],
-        check=True,
-    )
 controller = OfflineController(np.zeros((720, 1280, 3), dtype=np.uint8))
 controller.set_screenshot_use_raw_size(True)
 controller.post_connection().wait()
