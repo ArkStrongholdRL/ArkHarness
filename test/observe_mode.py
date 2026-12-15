@@ -1,9 +1,18 @@
 """Observe mode reads only: boxes carry the top-1 guess, notes explain what cannot be shown."""
+import ast
+import json
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import patch
 
+import numpy as np
+
+from harness.core.events import Event
 from harness.observe import Observer
+from harness.plugins import observe_log
+from harness.plugins.observe_log import ObservationLog
 from harness.plugins.recognition_overlay import BOXES, NOTES_AT, RecognitionOverlay
 
 
@@ -42,6 +51,8 @@ class ObserverTicks(TestCase):
         published = []
         item = Observer.__new__(Observer)
         item.stage = item.round = None
+        item.events = SimpleNamespace(wants=lambda kind: False)
+        item.game, item.frame_key, item.bench_rows, item.field_rows = 0, None, [], []
         item.band = item.tasker = None
         item.notes = ()
         item.gd = SimpleNamespace(mode_id="mode_x", boss_round=10, hidden_round=20)
@@ -68,6 +79,7 @@ class ObserverTicks(TestCase):
             item.tick()
             item.tick()
         self.assertEqual(identify.call_count, 2, "once per match, again after the round resets")
+        self.assertEqual(item.game, 1, "the new match is logged separately")
         self.assertIsNone(item.stage)
         self.assertEqual(published[-1][0], "notes")
         self.assertIn("phase", [kind for kind, _ in published])
@@ -103,6 +115,21 @@ class ObserverTicks(TestCase):
         item.forecast_lines()
         self.assertEqual(len(calls), 2, "a changed roster is evaluated again")
 
+    def test_a_frame_is_kept_only_when_the_reads_change(self):
+        item, published = self.observer([])
+        item.events = SimpleNamespace(wants=lambda kind: kind == "observed")
+        image = np.zeros((720, 1280, 3), np.uint8)
+        seen = SimpleNamespace(scene="preparation", image=image, state={"match": {"round": 2}})
+        item.bench_rows = [{"slot": 0, "occupied": True, "confidence": .91, "top": [["A", .91]]}]
+        item.record(seen)
+        item.bench_rows = [{"slot": 0, "occupied": True, "confidence": .93, "top": [["A", .93]]}]
+        item.record(seen)
+        item.hand_slots = [{"kind": "chess", "id": "x", "items": []}]
+        item.record(seen)
+        observed = [data for kind, data in published if kind == "observed"]
+        self.assertEqual(["frame" in data for data in observed], [True, False, True], "jitter alone keeps no frame")
+        self.assertEqual(observed[1]["benchRows"][0]["confidence"], .93, "every tick keeps its raw read")
+
     def test_never_posts_a_task_with_actions(self):
         item, _ = self.observer([])
         tasks = []
@@ -120,6 +147,24 @@ class ObserverTicks(TestCase):
         self.assertEqual(item.piece(dict(operator=None, top=[["A", .4]], tier=3, gold=True))["id"], "gold")
         self.assertEqual(item.piece(dict(operator="A", tier=5, gold=False))["id"], "plain", "no exact tier: first variant")
         self.assertIsNone(item.piece(dict(operator=None, top=[])))
+
+
+class ObservationFiles(TestCase):
+    def test_ticks_and_frames_are_written_per_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = ObservationLog(Path(tmp))
+            payload = {"scene": "preparation", "shown": ["提示"], "frame": "AAEC"}
+            log.on_event(Event("observed", 1, 3, None, json.dumps(payload).encode()))
+            directory = log.root / "game01"
+            row = json.loads((directory / "observations.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual((row["round"], row["shown"]), (3, ["提示"]))
+            self.assertEqual((directory / row["frame"]).read_bytes(), b"\x00\x01\x02")
+
+    def test_the_log_does_not_depend_on_the_harness(self):
+        tree = ast.parse(Path(observe_log.__file__).read_text(encoding="utf-8"))
+        modules = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        modules |= {node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        self.assertLessEqual(modules, {"base64", "json", "time"})
 
 
 if __name__ == "__main__":

@@ -6,8 +6,14 @@ nothing is confirmed through detail panels, because opening one would need a cli
 
 The side panel lists the matching guides and the loss forecast. The forecast needs this round's enemy
 kinds, which only the enemy preview panel shows, so the player is asked to open it once per round.
+
+Every tick is also published as an "observed" event with the raw reads (top-k, confidences) and the
+notes shown to the player. A frame rides along only when what was read changed. Subscribers such as
+plugins/observe_log.py store them; actions are inferred offline, so nothing here depends on them.
 """
 
+import base64
+import io
 import sys
 import time
 from pathlib import Path
@@ -51,6 +57,8 @@ class Observer:
         self.catalog_dir = paths.newsim_engine / NEWSIM_DATA_DIR
         self.engine = paths.newsim_engine
         self.stage = self.round = self.band = None
+        self.game, self.frame_key = 0, None
+        self.bench_rows, self.field_rows = [], []
         self.notes = ()
         self.board_pieces, self.hand_pieces, self.hand_slots = [], [], []
         self.own = {}  # The latest preparation HUD read: lp, funds, deploy cap.
@@ -60,7 +68,7 @@ class Observer:
         self.reader.report_recognition = self.publish
 
     def publish(self, kind, **data):
-        self.events.emit(kind, 0, self.round, None, **data)
+        self.events.emit(kind, self.game, self.round, None, **data)
 
     def _connect(self):
         from .screen.capture import ADB_ADDRESS, ADB_PATH, session
@@ -88,6 +96,7 @@ class Observer:
         if match.get("round") is not None:
             if self.round is not None and match["round"] < self.round:
                 self.stage = self.band = None  # A new match; its map and commander are read again.
+                self.game += 1
             self.round = match["round"]
         if match.get("stageId"):
             self.stage = match["stageId"]
@@ -109,6 +118,26 @@ class Observer:
                 self.show()
         elif seen.scene in ("battle", "result", "lobby"):
             self.publish("phase", phase=seen.scene)
+        self.record(seen)
+
+    def record(self, seen):
+        """Publish this tick's raw reads. The frame is attached only when the reads differ from the last one."""
+        if not self.events.wants("observed"):
+            return
+        prep = seen.scene == "preparation"
+        data = {"t": time.time(), "scene": seen.scene, "stage": self.stage, "band": self.band, "state": seen.state,
+                "benchRows": self.bench_rows if prep else None, "fieldRows": self.field_rows if prep else None,
+                "shown": list(self.notes)}
+        # Confidences jitter with idle animations; a frame is kept only when the discrete reads change.
+        key = repr((seen.scene, self.stage, self.band, seen.state, self.notes,
+                    self.hand_slots if prep else None, self.board_pieces if prep else None))
+        if key != self.frame_key and seen.image is not None:
+            from PIL import Image
+            buffer = io.BytesIO()
+            Image.fromarray(seen.image[:, :, ::-1]).save(buffer, "JPEG", quality=90)
+            data["frame"] = base64.b64encode(buffer.getvalue()).decode()
+        self.frame_key = key
+        self.publish("observed", **data)
 
     def show(self):
         lines = [] if self.stage else ["地图未识别：棋子挡住了地形标记", "从开局第 1 回合开始观战即可识别"]
@@ -128,16 +157,17 @@ class Observer:
         if model is None:
             raise Stop("Observe mode needs the field model in integrations/field-recognition")
         bench = model.recognize_bench(image[:, :, ::-1], include_empty=True)
+        self.bench_rows = bench
         report_bench(self.reader, bench, style="box")
         self.hand_slots = [self.piece(row) if row["occupied"] else None for row in bench]
         self.hand_pieces = [piece for piece in self.hand_slots if piece]
         board = self.board()
-        self.board_pieces = []
+        self.board_pieces, self.field_rows = [], []
         if board is None:
             return
         field = board.get("deployField", "normal")
         points = board_points(board, deployment_tiles(self.reader.stages[self.stage], field))
-        rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field)
+        rows = self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field)
         report_field(self.reader, rows, self.stage, points, FIELD_PARAMS, board=board, style="box")
         occupied = [row for row in rows if 1 - row.get("p_empty", 0) >= FIELD_PARAMS["occupancy"]]
         self.board_pieces = [dict(piece, row=row["row"], col=row["col"], dir=row.get("dir"))
@@ -255,6 +285,8 @@ def run(stop_event=None):
     from .plugins.recognition_overlay import RecognitionOverlay
     overlay = RecognitionOverlay(settings("device").controller)
     events.subscribe(overlay, "recognition", "view", "inspect", "notes", "phase", "match_result")
+    from .plugins.observe_log import ObservationLog
+    events.subscribe(ObservationLog(LOGS), "observed", capacity=256, shutdown_timeout=10)
     observer = None
     try:
         observer = Observer(events, stop_event=stop_event)
