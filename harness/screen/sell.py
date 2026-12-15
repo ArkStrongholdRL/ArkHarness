@@ -1,8 +1,6 @@
 """Sell a named operator from a calibrated board tile through MaaFramework."""
 
-import argparse
 import json
-from pathlib import Path
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
@@ -120,28 +118,3 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
         raise RuntimeError(f"Sale input did not complete: {recognition.reason}")
     raise SaleNotSent(f"No sale click was sent at ({row}, {col}) for {name}: {recognition.reason}",
                       stale_area="board" if recognition.identity_mismatch else None)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--board", type=Path, default=ROOT / "calib/board.json")
-    parser.add_argument("--name", required=True, help="Exact displayed operator name")
-    parser.add_argument("--row", required=True, type=int, help="Engine tile row")
-    parser.add_argument("--col", required=True, type=int, help="Engine tile column")
-    parser.add_argument("--inspect", action="store_true", help="Open operator details if needed and read the quote without selling")
-    parser.add_argument("--expected-price", type=int, help="Require this amount in the displayed quote before selling")
-    add_session_args(parser)
-    args = parser.parse_args()
-    if args.expected_price is not None and args.expected_price < 0:
-        parser.error("--expected-price must be nonnegative")
-    try:
-        tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        result = sell_board(tasker, load_slots(), read_board(args.board),
-                            args.name, args.row, args.col, inspect=args.inspect, expected_price=args.expected_price)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

@@ -1,11 +1,7 @@
 """Scan all visible holdings at the preparation anchor and reconcile bookkeeping."""
 
-import argparse
-import json
-from pathlib import Path
 from time import perf_counter
 
-from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
 from ..core.track import AREAS, HAND, TEMP, Track
@@ -226,22 +222,3 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     if scan["board"] is not None:
         track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
     return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--board", type=Path, required=True)
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    try:
-        screen_session = session(args.adb, args.address, args.ocr_resource,
-                                 input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        result = scan_holdings(tasker, reader, read_board(args.board))
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

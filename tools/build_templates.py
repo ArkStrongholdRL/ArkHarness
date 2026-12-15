@@ -6,7 +6,7 @@ from shutil import copyfile
 
 from PIL import Image
 
-from .capture import OCR_RESOURCE, SAMPLES
+from harness.screen.capture import OCR_RESOURCE, SAMPLES
 
 
 OCR_SOURCE = Path("E:/Program/MaaEnd/assets/resource/model/ocr")

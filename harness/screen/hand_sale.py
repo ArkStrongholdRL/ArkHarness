@@ -1,19 +1,15 @@
 """Read or execute a named hand-slot sale through MaaFramework."""
 
-import argparse
 import json
-from pathlib import Path
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
-from .capture import add_session_args, session
 from .native import CHECK_NUMBER_BELOW, Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import clean, integer, screen_integer
-from .device.hud import load_slots
 
 
 class HandSaleRecognition(CustomRecognition):
@@ -142,24 +138,3 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",
                       stale_area="hand" if recognition.identity_mismatch else None)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--hand-slot", type=int, required=True)
-    parser.add_argument("--name", required=True)
-    parser.add_argument("--inspect", action="store_true")
-    parser.add_argument("--expected-price", type=int)
-    add_session_args(parser)
-    args = parser.parse_args()
-    try:
-        tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        result = sell_hand(tasker, load_slots(), args.hand_slot, args.name,
-                           inspect=args.inspect, expected_price=args.expected_price)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

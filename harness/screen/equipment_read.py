@@ -1,19 +1,15 @@
 """Inspect items in equipment slots through MaaFramework without using them."""
 
-import argparse
 import json
 from functools import partial
-from pathlib import Path
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
-from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
-from .capture import add_session_args, session
 from .live_bridge import dispatch
 from .native import Frame, completed_data
-from .read import CATALOG, Reader, catalog_identity, screen_integer
+from .read import Reader, catalog_identity, screen_integer
 from .session import run as run_task, run_sequence, task_recognition
 from .shop import set_shop_open
 from .recognition.slot_scan import empty_slot_row, empty_slots
@@ -143,22 +139,3 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     if samples := getattr(reader, "rack_samples", None):
         samples.save(request.sample, observations)
     return {"round": current_round, "funds": funds, "slots": observations}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--item-slot", type=int, action="append", dest="indices")
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    try:
-        screen_session = session(args.adb, args.address, args.ocr_resource,
-                                 input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        print(json.dumps(read_equipment_slots(tasker, reader, args.indices),
-                         ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

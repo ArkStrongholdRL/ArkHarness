@@ -1,6 +1,5 @@
 """Operate the expanded shop through guarded MaaFramework pipelines."""
 
-import argparse
 import json
 import logging
 
@@ -9,14 +8,10 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.execution import ShopLevelNotSent
-from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import (
-    CATALOG, Reader, ScreenRecognition, expanded_shop_level, screen_integer,
-    shop_frozen,
-    shop_confirm_box, shop_reward_choices, shop_reward_phase, shop_upgrade_index, upgrade_index,
-)
+from .read import (Reader, ScreenRecognition, expanded_shop_level, screen_integer, shop_frozen, shop_confirm_box,
+                   shop_reward_choices, shop_reward_phase, shop_upgrade_index, upgrade_index)
 
 
 CONTROLS = {"refresh": "Shop.RefreshText", "level": "Shop.LevelText", "freeze": "Shop.FreezeText"}
@@ -221,11 +216,6 @@ def pick_reward(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str, 
                         expected_round=expected_round, reward=True, reward_kind=kind)
 
 
-def quote_slot(tasker: Tasker, reader: Reader, slot: int) -> dict:
-    """Read the current offer without clicking the card."""
-    return run_purchase(tasker, reader, slot, entry="Shop.Quote")
-
-
 def buy_slot(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str | None = None,
              expected_price: int | None = None, expected_round: int | None = None) -> dict:
     if expected_id is not None and (not isinstance(expected_id, str) or not expected_id.strip()):
@@ -368,42 +358,3 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
         raise RuntimeError(f"Shop {action} click did not complete")
     error = ShopLevelNotSent if action == "level" else RuntimeError
     raise error(f"No {action} click was sent: The shop state, button or price was not verified")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("open", "close", "quote", "buy", *CONTROLS))
-    parser.add_argument("--slot", type=int, help="Zero-based engine shop index for quote or buy")
-    parser.add_argument("--expected-id")
-    parser.add_argument("--expected-price", type=int)
-    parser.add_argument("--expected-round", type=int)
-    parser.add_argument("--state", choices=("on", "off"), help="Desired state for freeze")
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    if (args.action in {"buy", "quote"}) != (args.slot is not None):
-        parser.error("--slot is required for buy or quote")
-    if args.action != "buy" and any(value is not None for value in
-                                     (args.expected_id, args.expected_price, args.expected_round)):
-        parser.error("Expected ID, price and round are only available with buy")
-    if (args.action == "freeze") != (args.state is not None):
-        parser.error("--state on|off is required for freeze")
-    try:
-        screen_session = session(args.adb, args.address, args.ocr_resource, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        if args.action == "buy":
-            result = buy_slot(tasker, reader, args.slot, expected_id=args.expected_id,
-                              expected_price=args.expected_price, expected_round=args.expected_round)
-        elif args.action == "quote":
-            result = quote_slot(tasker, reader, args.slot)
-        elif args.action in {"open", "close"}:
-            result = set_shop_open(tasker, args.action == "open")
-        else:
-            frozen = None if args.state is None else args.state == "on"
-            result = change_shop(tasker, reader, args.action, frozen=frozen)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

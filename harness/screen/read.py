@@ -1,6 +1,5 @@
 """Read one 1280×720 ArkHarness ScreenState without sending game input."""
 
-import argparse
 import json
 import logging
 import re
@@ -9,18 +8,16 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
-from PIL import Image
 
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
 from ..catalog import NEWSIM_VERSION
 from ..config import settings
 from ..core.shop_derive import known_upgrade_price
-from .capture import add_session_args, save_board_sample, session
-from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, OfflineController, completed_data
+from .capture import save_board_sample
+from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, completed_data
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
 from .session import run as run_task, task_recognition

@@ -1,9 +1,8 @@
 """Inspect or operate the opening commander page through MaaFramework."""
 
-import argparse
 import json
 import re
-from base64 import b64decode, b64encode
+from base64 import b64encode
 from collections.abc import Collection
 from hashlib import sha256
 from io import BytesIO
@@ -16,12 +15,11 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 from PIL import Image, ImageDraw
 
-from .capture import OCR_RESOURCE, add_session_args, session
+from .capture import OCR_RESOURCE
 from .native import MIN_NAME_SCORE, Frame, completed_data
 from .recognition.names import match_name
 from .session import run as run_task, task_recognition
-from .read import CATALOG, ROOT, clean, index_names, read_json
-from .device.hud import load_slots
+from .read import CATALOG, clean, index_names, read_json
 
 
 ENTRIES = {
@@ -218,20 +216,6 @@ def run_pipeline(tasker: Tasker, action: str, recognition: CommanderRecognition,
     return result
 
 
-def save_portrait(path: Path, portrait: str | None) -> bool:
-    if portrait is None:
-        return False
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=path.parent) as directory:
-            temp_path = Path(directory) / path.name
-            temp_path.write_bytes(b64decode(portrait))
-            temp_path.replace(path)
-    except OSError:
-        return False
-    return True
-
-
 def portrait_template(name: str) -> str:
     return f"commander/{sha256(name.encode()).hexdigest()}.png"
 
@@ -292,35 +276,3 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
         scanned.append({"page": page, "center": choice["center"], "name": choice["commander"]})
     return {"commander": choice["commander"], "submitted": True, "scanned": scanned,
             "matchedBy": "template" if scanned else "currentPreview", "requested": name}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("observe", "preview", "confirm", "select"))
-    parser.add_argument("--slot", nargs=2, type=int, metavar=("ROW", "COLUMN"))
-    parser.add_argument("--name", help="Exact displayed commander name for select or confirm")
-    add_session_args(parser)
-    args = parser.parse_args()
-    slot = tuple(args.slot) if args.slot else None
-    if slot and any(value not in range(1, 5) for value in slot):
-        parser.error("--slot uses visible rows and columns 1 through 4")
-    if args.action == "preview" and slot is None:
-        parser.error("preview requires --slot ROW COLUMN")
-    name = clean(args.name) if args.name else None
-    if args.action in {"select", "confirm"} and not name:
-        parser.error(f"{args.action} requires --name")
-    try:
-        slots = load_slots()
-        tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        layouts = slots["commander"]
-        if args.action == "select":
-            result = select(tasker, layouts, name, resource_path=args.ocr_resource)
-        else:
-            result = run(tasker, args.action, layouts, slot, name)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

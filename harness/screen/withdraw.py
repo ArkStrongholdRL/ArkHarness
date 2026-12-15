@@ -1,19 +1,15 @@
 """Return a named board operator to an expected hand slot through MaaFramework."""
 
-import argparse
 import json
-from pathlib import Path
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from .capture import add_session_args, session
-from .deploy import read_board, tile_point
+from .deploy import tile_point
 from .native import Frame
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean
-from .device.hud import load_slots
+from .read import clean
 
 
 class WithdrawNotSent(RuntimeError):
@@ -77,25 +73,3 @@ def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int
             raise WithdrawNotSent(f"Withdraw was not sent: {recognition.reason}")
         raise RuntimeError(f"Withdraw input did not complete: {recognition.reason}")
     return {"stageId": stage, "name": name, "row": row, "col": col, "handSlot": hand_slot, "submitted": True}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--name", required=True)
-    parser.add_argument("--row", required=True, type=int)
-    parser.add_argument("--col", required=True, type=int)
-    parser.add_argument("--hand-slot", required=True, type=int, help="Expected zero-based hand slot after withdrawing")
-    parser.add_argument("--board", type=Path, default=ROOT / "calib/board.json")
-    add_session_args(parser)
-    args = parser.parse_args()
-    try:
-        tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        result = withdraw_board(tasker, load_slots(), read_board(args.board),
-                                args.name, args.row, args.col, args.hand_slot)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

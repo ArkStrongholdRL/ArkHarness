@@ -1,10 +1,8 @@
 """Run the anchored MaaFramework navigation pipeline."""
 
-import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
@@ -12,13 +10,13 @@ from maa.tasker import Tasker
 from ..core.wave import match_preview
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .navigation.boss_timing import BossTiming
-from .navigation.briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster, read_multi_bonds
-from .capture import OCR_RESOURCE, add_session_args, session
+from .navigation.briefing import (choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster,
+                                  read_multi_bonds)
+from .capture import OCR_RESOURCE
 from .commander import select as select_commander
 from .native import MIN_NAME_SCORE, Frame, recognition_data
 from .recognition.names import match_name
-from .read import CATALOG, Reader, clean, integer, read_screen
-from .device.hud import load_slots
+from .read import Reader, clean, integer, read_screen
 from .session import run as run_task, task_recognition
 from .state import (
     BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, RESULT_SCREENS,
@@ -569,65 +567,3 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
                 raise RuntimeError("Bond detail did not match the requested bond; returned to preparation")
         return {"inspection": inspection, **({"after": after} if after is not None else {"submitted": True})}
     return after
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=(*ENTRIES, *BRIEFING_ACTIONS, "restart-match"))
-    parser.add_argument("--bond", help="Displayed bond name for inspect-bond")
-    parser.add_argument("--commander", help="Displayed commander name for a new run with enter-layout")
-    parser.add_argument("--slot", type=int, help="Zero-based draft slot from left to right")
-    parser.add_argument("--expected-id", help="Verified offer ID for card selection")
-    parser.add_argument("--expected-round", type=int, help="Last known round for recover-match")
-    parser.add_argument("--bond-group", type=int, choices=(0, 1), help="Briefing group from left to right")
-    parser.add_argument("--stop-at", choices=ENTRY_CHECKPOINTS, help="Stop before confirming an opening page")
-    parser.add_argument("--battle-round", type=int, help="Original round for wait-battle")
-    parser.add_argument("--confirm-interrupt", action="store_true",
-                        help="Allow the current saved simulation to settle and be removed")
-    parser.add_argument("--timeout", type=float, default=95, help="Seconds to verify a later preparation round")
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    if not np.isfinite(args.timeout) or args.timeout <= 0:
-        parser.error("--timeout must be positive and finite")
-    bond = clean(args.bond) if args.bond else None
-    commander = clean(args.commander) if args.commander else None
-    if args.action == "inspect-bond" and not bond:
-        parser.error("inspect-bond requires --bond")
-    if args.commander is not None and (args.action not in {"enter-layout", "restart-match"} or not commander):
-        parser.error("--commander requires enter-layout or restart-match and a displayed name")
-    card_action = args.action in DRAFT_ACTIONS
-    if card_action and args.slot not in range(len(BOUNTY_SLOTS)):
-        parser.error("Card selection requires --slot 0, 1 or 2")
-    if not card_action and args.slot is not None:
-        parser.error("--slot requires a card selection action")
-    if args.action in {"select-equipment", "select-tactic"} and not args.expected_id:
-        parser.error("--expected-id is required for select-equipment and select-tactic")
-    if args.expected_id and not card_action:
-        parser.error("--expected-id requires a card selection action")
-    if (args.action == "recover-match") != (args.expected_round is not None):
-        parser.error("--expected-round is required for recover-match")
-    if args.action == "select-bond-group" and args.bond_group is None:
-        parser.error("--bond-group is required for select-bond-group")
-    if args.bond_group is not None and args.action not in {"select-bond-group", "enter-layout", "restart-match"}:
-        parser.error("--bond-group requires select-bond-group, enter-layout or restart-match")
-    if args.stop_at is not None and args.action not in {"enter-layout", "restart-match"}:
-        parser.error("--stop-at requires enter-layout or restart-match")
-    if args.confirm_interrupt != (args.action in {"interrupt-match", "restart-match"}):
-        parser.error("--confirm-interrupt is required for interrupt-match or restart-match")
-    if (args.action == "wait-battle") != (args.battle_round is not None):
-        parser.error("--battle-round is required for wait-battle")
-    try:
-        tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        slots = load_slots()
-        result = execute(tasker, slots, args.action, args.catalog, bond, max(1, round(args.timeout * 1000)),
-                         commander=commander, resource_path=args.ocr_resource, slot=args.slot,
-                         bond_group=args.bond_group, stop_at=args.stop_at, battle_round=args.battle_round,
-                         confirm_interrupt=args.confirm_interrupt, expected_id=args.expected_id,
-                         expected_round=args.expected_round)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

@@ -11,7 +11,6 @@ Pipeline actions raise node events, not controller events, so the watcher listen
 import threading
 
 from maa.context import ContextEventSink
-from maa.event_sink import NotificationType
 
 SWIPES = {"Swipe", "MultiSwipe"}
 # A touch_up that never arrives (a failed action) must not block the stop forever.

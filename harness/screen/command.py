@@ -1,6 +1,5 @@
 """Read the displayed commander skill through its MaaFramework details pipeline."""
 
-import argparse
 import json
 import re
 from pathlib import Path
@@ -9,10 +8,9 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import CATALOG, clean, index_names, read_json, screen_integer
+from .read import clean, index_names, read_json, screen_integer
 
 
 def identify_commander(tasker):
@@ -106,18 +104,3 @@ def inspect_command(tasker: Tasker, catalog: Path) -> dict:
     if not job.finished("Command.ReadClose") or result is None:
         raise RuntimeError("The command details could not be read")
     return result["command"]
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    try:
-        tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        print(json.dumps(inspect_command(tasker, args.catalog), ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()
