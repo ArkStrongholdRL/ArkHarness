@@ -108,7 +108,7 @@ class LowDifficulty(TestCase):
         self.frame.text.assert_called_once_with("Screen.Mode")
 
     def test_calibrated_tiles(self):
-        tiles = json.loads(Path("bridge/normal-calibrations.json").read_text())[M01]
+        tiles = json.loads(Path("bridge/normal-calibrations.json").read_text(encoding="utf-8"))[M01]
         self.assertEqual(len(tiles), 28)
         for suffix in ("", ".bossLeft", ".bossRight"):
             board = read_board(Path(f"calib/board.m01{suffix}.json"))

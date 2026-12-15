@@ -167,7 +167,7 @@ def title_cases(tasker, controller):
         assert job.succeeded and controller.clicks == ([target] if target else []), (template, controller.clicks)
     # Reuse the START frame above until a simulated transition. Keep the PC
     # press and hit budget, shortening only the animation delay for replay.
-    pc = json.loads(Path("resource_pc/pipeline/ENTRY.json").read_text())["Entry.StartScreen"]
+    pc = json.loads(Path("resource_pc/pipeline/ENTRY.json").read_text(encoding="utf-8"))["Entry.StartScreen"]
     overrides["Entry.StartScreen"] = {**pc, "post_delay": 0}
     for accepted in (1, 2, 3, None):
         controller.visible, controller.clicks = set(), []
@@ -327,7 +327,7 @@ def stalled_click_cases(tasker, controller):
 def interrupt_cases(tasker, controller):
     entrance = {"Lifecycle.Entrance", "Interrupt.SavedRound", "Interrupt.AbandonText"}
     prompt = {"Lifecycle.AbandonConfirm", "Interrupt.ConfirmText"}
-    overrides = json.loads(Path("resource_pc/pipeline/INTERRUPT.json").read_text())
+    overrides = json.loads(Path("resource_pc/pipeline/INTERRUPT.json").read_text(encoding="utf-8"))
     overrides["Interrupt.ContinueToAbandon"] = {"timeout": 250}
     overrides["Interrupt.ConfirmAbandon"] = {"next": []}
     for name in entrance | prompt:
@@ -382,7 +382,7 @@ def navigation_policy_cases(nodes):
 
 
 def battle_cases(tasker, controller):
-    cases = json.loads(Path(__file__).with_name("battle_cases.json").read_text())
+    cases = json.loads(Path(__file__).with_name("battle_cases.json").read_text(encoding="utf-8"))
     for visible, expected, *snapshots in cases:
         controller.visible = set(visible)
         controller.clicks = []
