@@ -58,11 +58,8 @@
     "next": ["Battle.ReadyBattle"], "pre_delay": 0, "post_delay": 0
   },
   "Battle.ReadyBattle": {
-    "anchor": {"Scene.Command": "Battle.ReadyOnce"},
-    "next": ["Battle.ResumeReady", "Scene.PrepAccess", "Scene.ActionBoundary",
-             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
-             "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Battle.ReadyOnce"},
+    "next": ["Battle.ResumeReady", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Battle.ReadyOnce": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText", "Battle.RememberRound"],

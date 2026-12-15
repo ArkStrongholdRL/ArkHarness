@@ -1,15 +1,11 @@
 {
   "Board.InspectSale": {
-    "anchor": {"Scene.Command": "Board.OpenSellDetails"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Board.ReadSaleQuote", "Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.OpenSellDetails"},
+    "next": ["Board.ReadSaleQuote", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Board.Sell": {
-    "anchor": {"Scene.Command": "Board.OpenSellDetails"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.OpenSellDetails"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Board.ReadSaleQuote": {
     "recognition": "Custom", "custom_recognition": "ArkSell", "custom_recognition_param": "quote"

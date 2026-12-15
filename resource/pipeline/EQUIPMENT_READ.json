@@ -37,10 +37,8 @@
     "recognition": "OCR", "expected": "^确认销毁$"
   },
   "EquipmentRead.ScanBare": {
-    "anchor": {"Scene.Command": "EquipmentRead.BareSlots"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.BareSlots"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlots": {
     "recognition": "And", "all_of": ["Scene.RackVisible",
@@ -48,10 +46,8 @@
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.ScanSlot": {
-    "anchor": {"Scene.Command": "EquipmentRead.Visible"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.Visible"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.Visible": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],

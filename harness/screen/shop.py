@@ -20,8 +20,8 @@ from .read import (
 
 
 CONTROLS = {"refresh": "Shop.RefreshText", "level": "Shop.LevelText", "freeze": "Shop.FreezeText"}
-BUY_CLICKS = ("Shop.BuySlot", "Shop.ConfirmBuy")
-CONTROL_CLICKS = ("Shop.ClickControl", "Shop.ConfirmLevel", "Shop.ClickRefresh", "Shop.ClickFreeze")
+BUY_CLICKS = ("Shop.BuySlot", "Scene.ConfirmPurchase")
+CONTROL_CLICKS = ("Shop.ClickControl", "Scene.ConfirmUpgrade", "Shop.ClickRefresh", "Shop.ClickFreeze")
 LOG = logging.getLogger(__name__)
 
 

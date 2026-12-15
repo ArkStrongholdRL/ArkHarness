@@ -15,11 +15,8 @@
     "pre_delay": 0, "post_delay": 0
   },
   "Screen.ReadRoster": {
-    "pre_delay": 0, "post_delay": 0,
-    "next": ["Screen.RosterObservation", "Scene.ActionBoundary",
-             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
-             "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Screen.RosterObservation"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Screen.RosterObservation": {
     "recognition": "And", "all_of": ["Screen.PrepHud", "Screen.Read"],

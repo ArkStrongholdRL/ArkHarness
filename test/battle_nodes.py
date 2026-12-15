@@ -50,7 +50,7 @@ def preview_cases(tasker, controller):
             ([ready, panel, panel], [recover, *target]),
             ([ready, ready], [recover, stop]),
             ([ready | {"Supply.Screen"}], ["Scene.ActionBoundary"]),
-            ([ready | {"Scene.Obstruction"}], [stop]),
+            ([ready | {"Screen.OperatorDetailsVisible"}], [stop]),
             ([ready - {"Round.Expected"}], [stop]),
             ([set()], [stop]),
         ]
@@ -61,6 +61,49 @@ def preview_cases(tasker, controller):
             assert names == [entry, *expected], (entry, frames, names)
             assert len(controller.clicks) == 1 + sum(name.startswith("Panel.") for name in expected), names
     print("14 enemy preview cases passed")
+
+
+def navigation_cases(tasker, controller):
+    obstruction = {"Screen.MatchInfoPanel", "Screen.MatchInfoCross"}
+    bond = {"Screen.BondPanel", "Screen.BondUnderline"}
+    board = {"Board.DeployGuard"}
+    rack = {"EquipmentRead.Visible"}
+    navigate = "Scene.Navigate"
+    choice = "Scene.ShopChoice"
+    stop = "Observe.UnexpectedScreen"
+    cases = [
+        ("Board.Deploy", [board], [navigate, "Scene.BoardAccess", "Board.DeployGuard"], 0),
+        ("Board.Deploy", [obstruction, board],
+         [navigate, "Scene.CloseMatchInfo", "Scene.BoardAccess", "Board.DeployGuard"], 1),
+        ("EquipmentRead.ScanSlot", [bond, rack],
+         [navigate, "Scene.CloseBond", "Scene.RackAccess", "EquipmentRead.Visible"], 1),
+        ("BoardRead.Scan", [{"Shop.Expanded", "Screen.PrepHud"}, {"BoardRead.Anchor"}],
+         [navigate, "Scene.BoardAccess", "Scene.FoldShop", "BoardRead.Anchor"], 1),
+        ("Shop.Refresh", [{"Shop.ExpandText", "Screen.PrepHud"}, {"Shop.ClickRefresh"}],
+         [navigate, "Scene.RackAccess", "Scene.OpenRack", "Shop.ClickRefresh", "Shop.Submitted"], 2),
+        ("Screen.ReadRoster", [{"Screen.OperatorDetailsVisible", "Rest.Text", "Withdraw.Icon"},
+                               {"Screen.RosterObservation"}],
+         [navigate, "Scene.CloseOperator", "Scene.PrepAccess", "Screen.RosterObservation"], 1),
+        ("Panel.InspectMatchInfo", [obstruction, {"Panel.OpenMatchInfo"}],
+         [navigate, "Scene.CloseMatchInfo", "Scene.PrepAccess", "Panel.OpenMatchInfo"], 1),
+        ("Board.InspectSale", [{"Board.ReadSaleQuote"}], ["Board.ReadSaleQuote"], 0),
+        ("Battle.ReadyBattle", [{"Battle.ResumeReady"}], ["Battle.ResumeReady"], 0),
+        ("Board.Deploy", [{"Supply.Screen", *obstruction}], [navigate, "Scene.ActionBoundary"], 0),
+        ("Board.Deploy", [set()], [navigate, "Scene.BoardAccess", stop], 0),
+        ("Shop.Buy", [obstruction, {"Scene.ConfirmPurchase"}],
+         [choice, "Scene.CloseMatchInfo", "Scene.ConfirmPurchase", "Shop.Submitted"], 2),
+        ("Shop.Level", [{"Scene.ConfirmUpgrade", "Shop.ClickControl"}],
+         [choice, "Scene.ConfirmUpgrade", "Shop.Submitted"], 1),
+        ("Shop.Freeze", [{"Scene.ConfirmPurchase", "Scene.ConfirmUpgrade"}], [choice, stop], 0),
+        ("Shop.Buy", [{"Scene.ConfirmUpgrade"}], [choice, stop], 0),
+    ]
+    for entry, frames, expected, clicks in cases:
+        controller.visible, controller.following, controller.clicks = frames[0], iter(frames[1:]), []
+        job = tasker.post_task(entry).wait()
+        names = [step.name for step in job.get().nodes if step.name]
+        assert names == [entry, *expected], (entry, names)
+        assert len(controller.clicks) == clicks, (entry, controller.clicks)
+    print(f"{len(cases)} shared navigation cases passed")
 
 
 def main():
@@ -74,12 +117,23 @@ def main():
         "Bounty.Screen", "Supply.Screen", "Tactic.Screen", "Result.EndPanel", "Result.HomeButton",
         "Recovery.Notice", "Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Screen.EnemyPanel",
         "Screen.EnemyPreviewButton", "Rest.Text", "Withdraw.Icon", "HandSale.Button",
-        "Panel.EnemyPreviewButton", "Round.Expected", "Scene.Obstruction", "Scene.LeftPreparation",
+        "Panel.EnemyPreviewButton", "Round.Expected", "Scene.LeftPreparation",
+        "Screen.OperatorDetailsVisible", "Screen.EnemyPanelIcon", "Board.FacingCancelIcon",
+        "Board.SellText", "Shop.ConfirmLevelText", "Screen.PrepHud", "Shop.ClickRefresh",
         "Panel.CloseEnemyPreview", "Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled",
     }
+    leaves.update({"Screen.BondPanel", "Screen.BondUnderline", "Shop.ExpandText", "Shop.Expanded",
+                   "Scene.ConfirmPurchase", "Scene.ConfirmUpgrade", "Shop.ClickControl", "Shop.BuySlot",
+                   "Shop.AlreadySet", "Shop.ClickFreeze"})
+    for name in ("Board.DeployGuard", "EquipmentRead.Visible", "Panel.OpenMatchInfo",
+                 "Board.ReadSaleQuote", "Battle.ResumeReady", "BoardRead.Anchor", "Screen.RosterObservation"):
+        nodes[name] = {"post_delay": 0}
+        leaves.add(name)
     for name in leaves:
         nodes[name].update(recognition="Custom", custom_recognition="Signals", custom_recognition_param=name)
     for name, node in nodes.items():
+        if name in ("Scene.Navigate", "Scene.BoardAccess", "Scene.RackAccess", "Scene.PrepAccess", "Scene.ShopChoice"):
+            node.update(timeout=200, rate_limit=20)
         if name.startswith("Panel.") and "EnemyPreview" in name:
             node.update(timeout=200, rate_limit=20, pre_delay=0, post_delay=0, duration=20)
         if node.get("on_error") == ["Battle.WaitExpired"]:
@@ -119,6 +173,7 @@ def main():
             ], names
     print(f"{len(cases)} battle node cases passed")
     preview_cases(tasker, controller)
+    navigation_cases(tasker, controller)
     for sample in ("normal", "shopExpanded", "drag", "drag2"):
         with Image.open(f"samples/boss-right/{sample}.png") as image:
             controller.image = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()

@@ -24,11 +24,8 @@
     "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 400
   },
   "BoardRead.Scan": {
-    "pre_delay": 0, "post_delay": 0,
-    "next": ["BoardRead.Anchor", "Scene.ActionBoundary",
-             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
-             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.FoldShop"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "BoardRead.Anchor"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "BoardRead.Anchor": {
     "recognition": "Or", "any_of": ["BoardRead.Field", "BoardRead.Markers"],

@@ -12,7 +12,9 @@ description: 在 ArkHarness 编写、审查 MaaFramework Pipeline 节点、公�
 1. 列明起始画面、可接受的终点、能安全关闭的遮挡和未知画面的失败出口。先查 SCENE.json 和同模块现有识别。把分支、优先级、超时和终点放入 Pipeline。Python 提供参数、复杂读屏结果和策略，消费任务返回的快照。
 2. 同帧分流用 Or，条件同时成立用 And。复用已有识别时引用节点名。组合识别只取识别结果，子节点的 action 和 next 不会自动执行。点击前确认 box_index 指向可操作区域。OCR 用实际样本确定 roi 和 expected，模板从无损画面裁剪，检查设备坐标系及 PC 差异。
 3. 命中后按根目录规则执行。已知坐标直接串接，动画用 post_delay。禁止动作后核验、等待冻结和识别重试环。需要支持新弹窗时先找正向锚点，核对关闭动作和目标区域，再将 [JumpBack] 放在所有正常候选之后。给父节点明确 timeout 和 on_error。
-4. 准备阶段按操作选 Scene.PrepAccess、Scene.BoardAccess 或 Scene.RackAccess，通过 Scene.Command 锚点传入业务节点。战斗阶段统一引用 Scene.BattleExit，保留阶段前进顺序。观战走 Scene.SpectatorExit，仅接受观战合法出口。新增终点需在同帧带回 Observe.Snapshot，检查对应回合和优先级。不要在 Python 重列各子节点。
+4. 准备阶段入口通过 `Scene.Access` 绑定 `Scene.PrepAccess`、`Scene.BoardAccess` 或 `Scene.RackAccess`，通过 `Scene.Command` 绑定业务节点。把 `Scene.Navigate` 放在阶段专属分支之后，公共遮挡在 SCENE.json 中统一处理。
+5. 商店有两个合法分支时用 `Scene.ShopChoice`，按优先级绑定 `Scene.ShopFirst` 和 `Scene.ShopSecond`。只有购买请求可以进入 `Scene.ConfirmPurchase`，只有升级请求或恢复升级可以进入 `Scene.ConfirmUpgrade`。禁止把消费操作当作通用遮挡处理。
+6. 战斗阶段统一引用 Scene.BattleExit，保留阶段前进顺序。观战走 Scene.SpectatorExit，仅接受观战合法出口。新增终点需在同帧带回 Observe.Snapshot，检查对应回合和优先级。不要在 Python 重列各子节点。
 
 ## 验证
 

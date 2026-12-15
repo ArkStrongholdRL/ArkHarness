@@ -13,6 +13,7 @@ ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
 
 
 def references(node):
+    yield from node.get("anchor", {}).values()
     for key in ("next", "on_error"):
         for item in node.get(key) or []:
             yield item if isinstance(item, str) else item.get("name")
@@ -33,6 +34,21 @@ def check_structure(nodes):
     errors = []
     for name, node in nodes.items():
         edges[name] = []
+        anchors = node.get("anchor", {})
+        choices = node.get("next", [])
+        if "Scene.Navigate" in choices or "Scene.Command" in anchors or "Scene.Access" in anchors:
+            if (choices[-1:] != ["Scene.Navigate"] or not anchors.get("Scene.Command")
+                    or anchors.get("Scene.Access") not in {"Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess"}):
+                errors.append(f"{name}: Scene.Navigate requires Scene.Access and Scene.Command")
+        if "Scene.ShopChoice" in choices or {"Scene.ShopFirst", "Scene.ShopSecond"} & anchors.keys():
+            if choices != ["Scene.ShopChoice"] or not all(anchors.get(key) for key in ("Scene.ShopFirst", "Scene.ShopSecond")):
+                errors.append(f"{name}: Scene.ShopChoice requires both shop branches")
+        for ref in references(node):
+            target = ATTRIBUTES.sub("", ref)
+            if target == "Scene.ConfirmPurchase" and name != "Shop.Buy":
+                errors.append(f"{name}: purchase confirmation requires Shop.Buy")
+            if target == "Scene.ConfirmUpgrade" and name not in {"Shop.Level", "Shop.ResumeUpgrade"}:
+                errors.append(f"{name}: upgrade confirmation requires an upgrade request")
         if node.get("post_wait_freezes"):
             errors.append(f"{name}: post_wait_freezes is forbidden")
         for key in ("next", "on_error"):

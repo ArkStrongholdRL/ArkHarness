@@ -51,7 +51,7 @@
   "Scene.Obstruction": {
     "recognition": "Or",
     "any_of": ["Screen.OperatorDetailsVisible", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
-               "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
+               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
   },
   "Scene.DirectionPicker": {
     "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]
@@ -62,8 +62,30 @@
     "action": "Swipe", "begin": true, "end": true, "duration": 300, "end_hold": [180],
     "pre_delay": 180, "post_delay": 350
   },
+  "Scene.Navigate": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Scene.Access", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.ShopChoice": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Scene.ShopFirst", "[Anchor]Scene.ShopSecond", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.OpenRack"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.ConfirmPurchase": {
+    "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "confirm",
+    "action": "Click", "pre_delay": 0, "post_delay": 420, "next": ["Shop.Submitted"]
+  },
+  "Scene.ConfirmUpgrade": {
+    "recognition": "Custom", "custom_recognition": "ArkShopControl", "custom_recognition_param": "confirm_level",
+    "action": "Click", "pre_delay": 0, "post_delay": 500, "next": ["Shop.Submitted"]
+  },
   "Scene.PrepAccess": {
-    "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel", "Screen.BondPanel"], "inverse": true,
+    "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]

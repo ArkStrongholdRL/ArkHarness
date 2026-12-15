@@ -1,21 +1,15 @@
 {
   "Board.Deploy": {
-    "anchor": {"Scene.Command": "Board.DeployGuard"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.DeployGuard"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Board.DeployKnown": {
-    "anchor": {"Scene.Command": "Board.BeginKnown"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.BeginKnown"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Board.ResolveDragSource": {
-    "anchor": {"Scene.Command": "Board.DragSourceBoard"}, "pre_delay": 0, "post_delay": 0,
-    "next": ["Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.DragSourceBoard"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Board.BeginKnown": {
     "recognition": "And", "all_of": ["Scene.BoardVisible"],

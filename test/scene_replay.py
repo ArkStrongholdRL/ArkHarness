@@ -79,7 +79,7 @@ def main():
             continue
         controller.image, controller.clicks = frame(path), []
         result = run(screen.tasker, "Shop.EnterExpanded")
-        expected = [node] if path == args.battle else [node, "Scene.ShopOpen"]
+        expected = [node] if path == args.battle else [node, "Scene.RackVisible"]
         if result.names[1:] != expected or len(controller.clicks) != len(expected) - 1:
             raise ValueError((result.names, controller.clicks))
         if path != args.battle:

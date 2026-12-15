@@ -1,9 +1,8 @@
 {
   "Shop.BuySlot": {"action": "LongPress", "duration": 100},
   "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0]},
-  "Shop.ConfirmBuy": {"action": "LongPress", "duration": 100},
+  "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100},
   "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^[展屏]开$"},
-  "Shop.ExpandFromPrep": {"target": [1200, 675]},
   "Scene.OpenRack": {"target": [1200, 675]},
   "Scene.FoldShop": {"target": [1200, 675]},
   "Shop.RefreshText": {"roi": [1135, 463, 130, 44]},

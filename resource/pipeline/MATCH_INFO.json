@@ -1,9 +1,7 @@
 {
   "Panel.InspectMatchInfo": {
-    "anchor": {"Scene.Command": "Panel.OpenMatchInfo"},
-    "next": ["Scene.PrepAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
-    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.OpenMatchInfo"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Panel.OpenMatchInfo": {
     "recognition": "And",

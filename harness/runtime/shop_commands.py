@@ -18,7 +18,7 @@ class ShopCommands:
     def io_shop_entry(self, entry):
         self.state.check_prep_time(entry)
         self.io_phase_entry(entry)
-        self._shop_open = self.facts["phaseNode"] in ("Scene.ShopOpen", "Shop.ExpandFromPrep")
+        self._shop_open = self.facts["phaseNode"] in ("Scene.RackVisible", "Scene.OpenRack")
 
     def io_upgrade(self):
         from ..screen.shop import change_shop
