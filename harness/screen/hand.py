@@ -16,6 +16,15 @@ from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_operator, fi
                           reviewed_identity)
 
 
+def report_bench(reader, rows, view="normal"):
+    """Publish the occupied slots of a bench read for displays. Nothing is decided from it."""
+    if report := getattr(reader, "report_recognition", None):
+        centers = reader.slots["hand"]["centersByView"]
+        report("recognition", source="hand", view=view,
+               cells=[dict(row, points={name: centers[name][row["slot"]] for name in CAMERA_VIEWS if name in centers})
+                      for row in rows if row["occupied"]])
+
+
 def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
     """Read all visible slots, including new cards and newly empty slots."""
     model = recognizer()
@@ -23,11 +32,7 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None)
         return []
     matches = []
     rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
-    if report := getattr(reader, "report_recognition", None):
-        centers = reader.slots["hand"]["centersByView"]
-        report("recognition", source="hand", view=view,
-               cells=[dict(row, points={name: centers[name][row["slot"]] for name in CAMERA_VIEWS if name in centers})
-                      for row in rows if row["occupied"]])
+    report_bench(reader, rows, view)
     for row in rows:
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:

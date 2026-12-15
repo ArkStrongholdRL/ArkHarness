@@ -1,8 +1,9 @@
 """Feed the recognition overlay from MaaFW node events. Display only: nothing here steers a task.
 
 The shop panel tilts the camera, so its button clicks are published as they finish instead of waiting
-for the next screen read. Each deployment starts from a board frame (Board.Begin); the field model
-reads that frame on a worker thread so the drag is never delayed.
+for the next screen read. Each deployment starts from a board frame (Board.Begin): the field and the
+hand are read from it. The frame that shows the direction picker comes after the drop, so the hand is
+read again there. The models run on a worker thread so the drag is never delayed.
 """
 
 import logging
@@ -15,6 +16,8 @@ from .native import recognition_data
 
 LOG = logging.getLogger(__name__)
 SHOP_BUTTONS = {"Scene.OpenRack": True, "Scene.FoldShop": False}
+# Recognitions on the frame after a drop; the picker covers part of the board, never the hand.
+DROPPED = {"Board.ChooseFacing", "Board.PlacementWithoutSwipe"}
 # Clicks that open an operator's detail panel, and actions after which it is gone again.
 PANEL_OPENERS = {"BoardRead.Pick", "Hand.Pick", "HandSale.Open", "Board.OpenSellDetails", "Withdraw.Pick"}
 PANEL_CLOSERS = {"Scene.CloseOperator", "BoardRead.ReadDetails", "Hand.ReadDetails", "Hand.CloseToken",
@@ -25,7 +28,7 @@ class OverlayWatch(ContextEventSink):
     def __init__(self, reader, publish, board_of):
         super().__init__()
         self.reader, self.publish, self.board_of = reader, publish, board_of
-        self.frames = Queue(maxsize=1)
+        self.frames = Queue(maxsize=3)
         Thread(target=self._preview, name="deploy-preview", daemon=True).start()
 
     def on_raw_notification(self, context, msg, details):
@@ -42,14 +45,16 @@ class OverlayWatch(ContextEventSink):
                     expanded = None if switch is None else not switch["before"]["expanded"]
                 if expanded is not None:
                     self.publish("view", expanded=expanded)
-            elif msg == "Node.Recognition.Succeeded" and name == "Board.Begin":
-                # The newest screenshot is the one Board.Begin just matched; the drag captures nothing new.
-                params = context.get_node_data("BoardRead.Anchor")["recognition"]["param"]["custom_recognition_param"]
-                self.publish("view", expanded=False)
+            elif msg == "Node.Recognition.Succeeded" and (name == "Board.Begin" or name in DROPPED):
+                # The newest screenshot is the one this recognition just matched.
+                params = None
+                if name == "Board.Begin":
+                    params = context.get_node_data("BoardRead.Anchor")["recognition"]["param"]["custom_recognition_param"]
+                    self.publish("view", expanded=False)
                 try:
                     self.frames.put_nowait((context.tasker.controller.cached_image, params))
                 except Full:
-                    pass  # The previous deployment is still being read; skip this frame.
+                    pass  # Earlier frames are still being read; skip this one.
         except Exception:
             LOG.debug("Overlay event ignored", exc_info=True)
 
@@ -61,15 +66,21 @@ class OverlayWatch(ContextEventSink):
                 LOG.debug("Deployment preview skipped", exc_info=True)
 
     def read(self, image, params):
+        """Read the hand, and the field too when board thresholds are given."""
         from .board.field import field_rows, recognizer, report_field
         from .board_read import board_points
         from .deploy import deployment_tiles
-        model, board = recognizer(), self.board_of()
-        if model is None or board is None:
+        from .hand import report_bench
+        model = recognizer()
+        if model is None:
             return
         if image.shape != (720, 1280, 3):
             from .device.win32 import normalize_frame  # Win32 captures can be a few rows off.
             image = normalize_frame(image)
+        report_bench(self.reader, model.recognize_bench(image[:, :, ::-1], include_empty=True))
+        board = self.board_of() if params is not None else None
+        if board is None:
+            return
         stage, field = board["stageId"], board.get("deployField", "normal")
         points = board_points(board, deployment_tiles(self.reader.stages[stage], field))
         rows = field_rows(model, image, stage, points, params, field=field)
