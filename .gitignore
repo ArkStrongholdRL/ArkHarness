@@ -7,6 +7,7 @@
 !/samples/empty-board/act3autochess_m[0-9][0-9].png
 !resource/image/addon/*.png
 !resource/image/entry/*.png
+!/resource_pc/image/**/*.png
 !/public/hero.png
 !/public/hero-compact.png
 !/public/arkharness.png
@@ -55,6 +56,8 @@ debug/
 /upper-20000034.pt
 config/maa_pi_config.json
 *.md
+!/AGENTS.md
+!/.agents/skills/*/SKILL.md
 !README.md
 !LICENSE.md
 !LICENCE.md

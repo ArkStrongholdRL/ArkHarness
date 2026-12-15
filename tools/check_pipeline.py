@@ -1,4 +1,6 @@
-"""Static checks for resource/pipeline: valid JSON, unique node names, no dangling references."""
+"""Check Pipeline references, flow cycles and navigation across device profiles.
+
+resource_pc and resource_pc_keys only override base nodes, so each of its names must already exist in resource/pipeline."""
 
 import json
 import re
@@ -6,6 +8,7 @@ import sys
 from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1] / "resource/pipeline"
+OVERLAYS = [PIPELINE.parents[1] / name / "pipeline" for name in ("resource_pc", "resource_pc_keys")]
 ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
 
 
@@ -19,6 +22,65 @@ def references(node):
                 yield item
             elif isinstance(item, dict):
                 yield from references(item)
+
+
+def node_type(value):
+    return value.get("type") if isinstance(value, dict) else value
+
+
+def check_structure(nodes):
+    edges = {}
+    errors = []
+    for name, node in nodes.items():
+        edges[name] = []
+        if node.get("post_wait_freezes"):
+            errors.append(f"{name}: post_wait_freezes is forbidden")
+        for key in ("next", "on_error"):
+            navigating = False
+            for index, item in enumerate(node.get(key) or []):
+                ref = item if isinstance(item, str) else item["name"]
+                target = ATTRIBUTES.sub("", ref)
+                if "[Anchor]" not in ref:
+                    edges[name].append(target)
+                if "[JumpBack]" in ref or isinstance(item, dict) and item.get("jump_back"):
+                    navigating = True
+                    if key != "next" or not index or not node.get("timeout") or not node.get("on_error"):
+                        errors.append(f"{name}: JumpBack requires a prior target, timeout and on_error")
+                    nav = nodes.get(target, {})
+                    if (node_type(nav.get("recognition")) in (None, "DirectHit") or nav.get("inverse")
+                            or node_type(nav.get("action")) in (None, "DoNothing", "StopTask")):
+                        errors.append(f"{name}: {target} needs positive recognition and a navigation action")
+                elif navigating:
+                    errors.append(f"{name}: {ref} must precede JumpBack navigation")
+
+    visited, active = set(), []
+
+    def visit(name):
+        if name in active:
+            errors.append("cycle: " + " -> ".join(active[active.index(name):] + [name]))
+        elif name not in visited:
+            visited.add(name)
+            active.append(name)
+            for target in edges.get(name, []):
+                visit(target)
+            active.pop()
+
+    for name in nodes:
+        visit(name)
+    # Phase-specific transitions precede one common exit and navigation suffix.
+    if "Battle.WaitBattle" in nodes:
+        suffix = None
+        for name in ("Battle.WaitBattle", "Battle.WaitingForTeam", "Battle.Wave", "Battle.JointDefense"):
+            choices = nodes.get(name, {}).get("next", [])
+            if choices.count("Scene.BattleExit") != 1:
+                errors.append(f"{name}: expected one Scene.BattleExit")
+                continue
+            tail = choices[choices.index("Scene.BattleExit"):]
+            if suffix is None:
+                suffix = tail
+            elif suffix != tail:
+                errors.append(f"{name}: battle navigation differs from Battle.WaitBattle")
+    return errors
 
 
 def main() -> int:
@@ -39,9 +101,28 @@ def main() -> int:
                 continue
             if ATTRIBUTES.sub("", ref) not in nodes:
                 errors.append(f"{owner[name]}: {name} references missing node {ref}")
+    errors.extend(check_structure(nodes))
+    overrides = 0
+    effective = nodes.copy()
+    for folder in OVERLAYS:
+        for path in sorted(folder.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except ValueError as error:
+                errors.append(f"{path.parents[1].name}/{path.name}: invalid JSON: {error}")
+                continue
+            for name, node in data.items():
+                overrides += 1
+                effective[name] = {**effective.get(name, {}), **node}
+                if name not in nodes:
+                    errors.append(f"{path.parents[1].name}/{path.name}: {name} overrides no base node")
+                for ref in references(node):
+                    if ref and not ref.startswith("[Anchor]") and ATTRIBUTES.sub("", ref) not in nodes:
+                        errors.append(f"{path.parents[1].name}/{path.name}: {name} references missing node {ref}")
+        errors.extend(f"{folder.parent.name}: {error}" for error in check_structure(effective))
     for error in errors:
         print(error, file=sys.stderr)
-    print(f"{len(nodes)} nodes, {len(errors)} problems")
+    print(f"{len(nodes)} nodes, {overrides} PC overrides, {len(errors)} problems")
     return 1 if errors else 0
 
 

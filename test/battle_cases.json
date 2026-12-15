@@ -1,0 +1,15 @@
+[
+  [["Rest.Active", "Battle.LaterRound"], ["Scene.BattleExit"]],
+  [["Battle.MultiReadyWaiting", "Battle.InProgress", "Supply.Screen"], ["Battle.WaitingForTeam", "Battle.Wave", "Scene.BattleExit"]],
+  [["Battle.LeaderActive", "Result.EndPanel", "Result.HomeButton"], ["Battle.Wave", "Scene.BattleExit"]],
+  [["Battle.JointDefense", "Recovery.Notice"], ["Battle.JointDefense", "Scene.BattleExit"]],
+  [["Bounty.Screen"], ["Scene.BattleExit"]],
+  [["Tactic.Screen"], ["Scene.BattleExit"]],
+  [["Multi.Spectating", "Recovery.Notice"], ["Multi.Spectating", "Scene.SpectatorExit"]],
+  [["Multi.Spectating", "Supply.Screen"], ["Multi.Spectating", "Battle.WaitExpired"]],
+  [["Battle.InProgress", "Live.StopRequested", "Recovery.Notice"], ["Battle.Wave", "Live.StopRequested"]],
+  [["Screen.MatchInfoPanel", "Screen.MatchInfoCross"], ["Scene.CloseMatchInfo", "Scene.BattleExit"]],
+  [["Rest.Active"], ["Battle.WaitExpired"]],
+  [["Result.EndPanel"], ["Battle.WaitExpired"]],
+  [[], ["Battle.WaitExpired"]]
+]
