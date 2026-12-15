@@ -111,10 +111,11 @@ class NextScreen(CustomRecognition):
         return None
 
 
-def wait_for_entry(tasker, screen, rnd):
+def wait_for_entry(tasker, entry, screen, rnd):
     from .session import task_recognition
     with task_recognition(tasker, "ArkNavigation", NextScreen(screen, rnd)):
-        # A transition banner clears within seconds; any other wait may span a whole teammate turn or battle.
-        result = run(tasker, "Live.WaitTransition" if screen == "transition" else "Live.Wait")
-    if not result.finished("Live.Changed", "Live.StopRequested"):
+        result = run(tasker, entry)
+    if result.last == "Live.WaitExpired":
         raise RuntimeError(f"Timed out waiting for the next screen after {screen}")
+    if not result.succeeded:
+        raise RuntimeError(f"{entry} stopped at {result.last or entry}")

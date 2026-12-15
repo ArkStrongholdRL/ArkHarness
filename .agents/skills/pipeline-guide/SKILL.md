@@ -16,6 +16,7 @@ description: 在 ArkHarness 编写、审查 MaaFramework Pipeline 节点、公�
 5. 商店有两个合法分支时用 `Scene.ShopChoice`，按优先级绑定 `Scene.ShopFirst` 和 `Scene.ShopSecond`。只有购买请求可以进入 `Scene.ConfirmPurchase`，只有升级请求或恢复升级可以进入 `Scene.ConfirmUpgrade`。禁止把消费操作当作通用遮挡处理。
 6. 战斗阶段统一引用 Scene.BattleExit，保留阶段前进顺序。观战走 Scene.SpectatorExit，仅接受观战合法出口。新增终点通过 Observe.Snapshot 或带 screens 参数的 ArkNavigation 在同帧返回快照。回合条件只放在 Battle、Entry 的阶段专属出口，公共导航、关闭面板和重连不限制回合。
 7. 任务回执需要操作前画面时用 Observe.Before，未知画面也能进入任务。入口、恢复分支和合法出口由 Pipeline 决定。Python 消费末节点快照和动作回执，禁止重复枚举可用场景或再次判定场景是否合法。
+8. Live.Step 使用离线控制器分流，设备点击和读屏由 ArkLive 回调启动设备任务。通过 watch 参数指定等待入口。需要跨步继续时，在 Live.Step 的候选节点中用 previous 匹配上一步出口。修改此链路后运行 `python -m test.live_state_machine` 和 `python -m test.end_routes`。
 
 ## 验证
 

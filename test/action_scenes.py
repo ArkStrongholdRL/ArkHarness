@@ -208,7 +208,7 @@ def main():
                 if not pad.clicks and not state.pending_action and not state.layout_step and not state.dirty_areas:
                     continue
             raise ValueError((entry, pad.clicks))
-        if dispatch(screen, "Live.PrepCutoff", {"sceneChanged": True}) != "Live.Yield":
+        if dispatch(screen, "Live.Step", {"previous": "PrepCutoff", "sceneChanged": True}) != "Live.Yield":
             raise ValueError("scene boundary did not yield")
     for blocked in [np.zeros_like(board)] + [frame(p) for p in (args.picker, args.drag) if p]:
         pad.load(blocked)

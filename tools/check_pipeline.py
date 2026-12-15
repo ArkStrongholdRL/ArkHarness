@@ -173,6 +173,22 @@ def check_structure(nodes):
                 visit(target)
             active.pop()
 
+    # Live.Step runs on a data-only controller. Device input belongs to a separate task.
+    if "Live.Step" in nodes:
+        visit("Live.Step")
+        continuations = set()
+        for name in edges["Live.Step"]:
+            params = nodes.get(name, {}).get("custom_recognition_param")
+            if isinstance(params, dict) and "previous" in params:
+                previous = params["previous"]
+                continuations.update(previous if isinstance(previous, list) else [previous])
+        for name in sorted(visited):
+            action = node_type(nodes.get(name, {}).get("action"))
+            if action not in (None, "DoNothing", "Custom", "StopTask"):
+                errors.append(f"{name}: Live.Step cannot send {action} through the data controller")
+            if (not edges.get(name) and action in (None, "DoNothing")
+                    and name not in {"Live.Done", "Live.Yield"} and name not in continuations):
+                errors.append(f"{name}: missing Live.Step continuation")
     for name in nodes:
         visit(name)
     # A popup that can be dismissed mid-route must also be recognized on the first frame.

@@ -865,12 +865,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(limit=self._games is not None and self._completed >= self._games, start="current")
         self.publish("match_result", result=outcome)
 
-    def io_watch(self):
-        self.wait_change(self.facts["screen"], self.state.round)
-
-    def wait_change(self, screen, rnd=None):
+    def io_watch(self, entry):
         from .screen.live_bridge import wait_for_entry
-        wait_for_entry(self.tasker, screen, rnd)
+        wait_for_entry(self.tasker, entry, self.facts["screen"], self.state.round)
 
     def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
@@ -889,7 +886,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                           confirm=self.mode == "confirm", acting=self.acting(),
                           limit=False, previous=None, collected=False, fullScan=False)
         try:
-            while True:
+            while self.facts["previous"] != "Live.Done":
                 if stop_event is not None and stop_event.is_set():
                     print("已在任务边界停止", flush=True)
                     return 0
@@ -897,9 +894,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
                 self._step_started = time.time()
                 try:
-                    terminal = dispatch(self, "Live.Step", self.facts)
+                    self.facts["previous"] = dispatch(self, "Live.Step", self.facts)
                 except PrepCutoff as cutoff:
-                    self.facts["sceneChanged"] = isinstance(cutoff, SceneBoundary)
+                    if self.facts["previous"] == "PrepCutoff":
+                        raise Stop(f"Preparation recovery was interrupted: {cutoff}") from cutoff
+                    self.facts.update(previous="PrepCutoff", sceneChanged=isinstance(cutoff, SceneBoundary))
                     self.state.round = self.state.clock_round or self.state.round
                     self.state.prep_round = self.state.end_round = None
                     self.save()
@@ -909,14 +908,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                         row["battleLayout"] = {"stageId": self.state.stage_id,
                                                "board": self.track.to_screen()["self"]["board"]}
                     self.log(row)
-                    terminal = dispatch(self, "Live.PrepCutoff", self.facts)
-                if terminal == "Live.Done":
-                    return 0
-                self.facts["previous"] = terminal
-                if not terminal.startswith("End.Next") and terminal not in {
-                    "Live.Yield", "Draft.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"
-                }:
-                    raise Stop(f"Unexpected live terminal {terminal}")
+            return 0
         except (RuntimeError, ValueError) as error:
             if stop_event is not None and stop_event.is_set():
                 # The step failed because the user stopped it, not because of the game.

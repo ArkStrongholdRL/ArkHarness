@@ -1,4 +1,7 @@
 {
+  "Draft.Reopen": {
+    "action": "Click", "target": [1240, 360], "pre_delay": 0, "post_delay": 400
+  },
   "Draft.Phase": {
     "next": ["Scene.Preparation", "Scene.LeftPreparation",
              "Scene.PendingBounty", "Scene.PendingTactic", "Scene.PendingSupply",

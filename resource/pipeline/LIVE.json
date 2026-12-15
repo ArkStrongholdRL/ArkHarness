@@ -1,9 +1,14 @@
 {
   "Live.Wait": {
-    "next":["Live.StopRequested","Live.Changed"],"timeout":600000,"rate_limit":2500
+    "next":["Live.StopRequested","Live.Changed"],"timeout":600000,"rate_limit":2500,
+    "on_error":["Live.WaitExpired"]
   },
   "Live.WaitTransition": {
-    "next":["Live.StopRequested","Live.Changed"],"timeout":30000,"rate_limit":1000
+    "next":["Live.StopRequested","Live.Changed"],"timeout":30000,"rate_limit":1000,
+    "on_error":["Live.WaitExpired"]
+  },
+  "Live.WaitExpired": {
+    "action":"StopTask","pre_delay":0,"post_delay":0
   },
   "Live.StopRequested": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"stopRequested":true},
@@ -13,7 +18,7 @@
     "recognition":"Custom","custom_recognition":"ArkNavigation","custom_recognition_param":"next"
   },
   "Live.Step": {
-    "pre_delay":0,"post_delay":0,"next":["End.ResumeItem","End.ResumeShop","End.ResumePlan","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueFrozen","Live.Snapshot"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.PrepCutoff","End.ResumeItem","End.ResumeShop","End.ResumePlan","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueFrozen","Live.Snapshot"],"timeout":300
   },
   "Live.Restart": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"restart","acting":true},
@@ -72,13 +77,13 @@
   },
   "Live.Transient": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"transition"},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.WaitTransition"],
     "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Live.Decision": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"decisionCollapsed","acting":true},
-    "action":"Click","target":[1240,360],
-    "pre_delay":0,"post_delay":400,"next":["Live.Yield"],"timeout":300
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Draft.Reopen"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Live.Unknown": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"unknown"},
@@ -166,10 +171,11 @@
   },
   "Live.Watch": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"acting":false},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.Wait"],
     "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Live.PrepCutoff": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"PrepCutoff"},
     "pre_delay":0,"post_delay":0,"next":["Live.SceneChanged","Live.BattleWait"],"timeout":300
   },
   "Live.SceneChanged": {

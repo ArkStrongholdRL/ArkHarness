@@ -1,6 +1,7 @@
 """Offline MaaFW routing checks. Run with python -m test.live_state_machine."""
 
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -13,7 +14,8 @@ from harness.live import Live
 from harness.screen.capture import session
 from harness.screen.live_bridge import dispatch
 from harness.screen.session import run
-from harness.screen.native import OfflineController
+from harness.core.execution import PrepCutoff, SceneBoundary
+from .bounty_roi import Replay
 from harness.core.track import Track
 
 
@@ -130,33 +132,76 @@ def scene_routes(tasker):
             raise ValueError((terminal, port.calls))
 
 
-def decision_route(tasker):
-    """A folded decision panel is reopened by its own button before the unknown-screen stop."""
-    import json
-    nodes = json.loads((Path(__file__).resolve().parents[1] / "resource/pipeline/LIVE.json").read_text(encoding="utf-8"))
-    after = nodes["Live.Snapshot"]["next"]
-    if nodes["Live.Decision"]["action"] != "Click" or after.index("Live.Decision") > after.index("Live.Unknown"):
-        raise ValueError("Live.Decision must click and precede Live.Unknown")
+def decision_route(tasker, controller):
+    """The folded panel click must reach the device, not the data router."""
+    live = Live.__new__(Live)
+    live.tasker = tasker
+    live.facts = dict(start="current", acting=True, multi=False, opening=False, jointOpening=False,
+                      noMode=False, loop=False, previous=None, rewardKind=None, hasCheckpoint=False,
+                      reconnecting=False, screen="decisionCollapsed")
+    live.io_snapshot = lambda: None
+    controller.clicks = []
+    assert dispatch(live, "Live.Step", live.facts) == "Live.Yield"
+    assert controller.clicks == [(1240, 360)], controller.clicks
+
+
+def cutoff_routes(tasker):
+    for cutoff in (SceneBoundary("changed"), PrepCutoff("expired")):
+        live = Live.__new__(Live)
+        live.tasker, live.mode, live.resume_doc = tasker, "observe", None
+        live.a = SimpleNamespace(start="current", multi=False, loop=False, save_battle_layout=False)
+        live.state = GameState(round=7, clock_round=8, prep_round=7, end_round=7)
+        calls = []
+
+        def snapshot():
+            if not calls:
+                raise cutoff
+            assert live.facts["previous"] == "Live.Yield"
+            live.facts.update(screen="matchEnded", opening=False, jointOpening=False, noMode=False,
+                              reconnecting=False, counted=True)
+
+        live.io_snapshot = snapshot
+        live.io_battle = lambda: calls.append("battle")
+        live.save = lambda: calls.append("save")
+        live.log = lambda row: calls.append(row["decision"])
+        assert live.run(1) == 0
+        assert calls == ["save", "prep cutoff"] + ([] if isinstance(cutoff, SceneBoundary) else ["battle"])
+        assert live.state.round == 8 and live.state.prep_round is live.state.end_round is None
 
 
 def transition_route(tasker):
-    """The match-start objective banner waits for the next screen instead of stopping."""
-    for acting in (True, False):
-        calls = []
-        port = SimpleNamespace(tasker=tasker, io_watch=lambda: calls.append("watch"),
-                               io_stop=lambda reason: calls.append("stop"))
-        terminal = dispatch(port, "Live.Transient", dict(acting=acting, screen="transition"))
-        if terminal != "Live.Yield" or calls != ["watch"]:
-            raise ValueError((acting, terminal, calls))
-    calls = []
-    port = SimpleNamespace(tasker=tasker, io_watch=lambda: calls.append("watch"),
-                           io_stop=lambda reason: calls.append("stop"))
-    try:
-        dispatch(port, "Live.Transient", dict(acting=True, screen="unknown"))
-    except RuntimeError:
-        pass
-    if calls:
-        raise ValueError(calls)
+    """Route waits through the data controller and recognize changes on the device."""
+    live = Live.__new__(Live)
+    live.tasker, live.state, live.stop_event = tasker, GameState(round=9), Event()
+    for route, acting, screen, observed, rnd, stopped, expired in [
+        ("Live.Transient", True, "transition", "battle", 9, False, False),
+        ("Live.Transient", False, "transition", "battle", 9, False, False),
+        ("Live.Watch", False, "battle", "battle", 10, False, False),
+        ("Live.Watch", False, "battle", "battle", 9, False, True),
+        ("Live.Watch", False, "battle", "unknown", None, False, True),
+        ("Prep.UnresolvedMulti", True, "preparation", "battle", 9, True, False),
+    ]:
+        live.facts = dict(screen=screen, acting=acting, multi=True)
+        if stopped:
+            live.stop_event.set()
+        entries = []
+
+        def shortened(device, entry):
+            if device is not tasker:
+                return run(device, entry)
+            entries.append(entry)
+            return run(device, entry, {entry: {"timeout": 100, "rate_limit": 20}})
+
+        with patch("harness.screen.live_bridge.run", shortened), \
+                patch("harness.screen.state.screen_snapshot", return_value=dict(screen=observed, round=rnd)) as read:
+            try:
+                terminal = dispatch(live, route, live.facts)
+            except RuntimeError as error:
+                assert expired and "Timed out waiting" in str(error), error
+            else:
+                assert not expired and terminal == "Live.Yield", terminal
+            assert entries == ["Live.WaitTransition" if screen == "transition" else "Live.Wait"], entries
+            assert read.called != stopped
 
 
 def equipment(tasker):
@@ -199,7 +244,7 @@ def preview_routes(tasker):
         live.io_preview_panel = lambda scroll: calls.append(scroll)
         live.io_preview_encode = lambda: calls.append("encode")
         live.io_plan = lambda: calls.append("plan")
-        live.io_watch = live.io_decide = live.io_observe_only = lambda: None
+        live.io_watch = live.io_decide = live.io_observe_only = lambda *args: None
         terminal = dispatch(live, "Prep.Preview", live.facts)
         if terminal != "Live.Yield" or calls != [expected, "encode", "plan"]:
             raise ValueError((rnd, calls, terminal))
@@ -264,7 +309,7 @@ def draft_rounds():
 
 if __name__ == "__main__":
     draft_rounds()
-    controller = OfflineController(np.zeros((720, 1280, 3), dtype=np.uint8))
+    controller = Replay(np.zeros((720, 1280, 3), dtype=np.uint8))
     controller.set_screenshot_use_raw_size(True)
     controller.post_connection().wait()
     screen = session(controller=controller, log_dir=Path("debug/live-state-machine").resolve())
@@ -275,6 +320,7 @@ if __name__ == "__main__":
     draft_routes(screen.tasker)
     scene_routes(screen.tasker)
     transition_route(screen.tasker)
-    decision_route(screen.tasker)
+    decision_route(screen.tasker, controller)
+    cutoff_routes(screen.tasker)
     equipment(screen.tasker)
-    print("Passed 4 opening choices, 4 resume screens, 4 draft routes and 7 equipment cases")
+    print("Live routing passed, including 6 waits, 2 preparation cutoffs and a device-side decision click")

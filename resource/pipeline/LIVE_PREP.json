@@ -151,7 +151,7 @@
   },
   "Prep.UnresolvedMulti": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.Wait"],
     "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Prep.UnresolvedSolo": {
