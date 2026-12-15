@@ -29,13 +29,16 @@ def frame_view(data, current):
     return EXPANDED if data["source"] == "shop" else data.get("view", current)
 
 
-def labels(data, view=NORMAL):
-    """Yield (points per view, text, weak, box). A cell is redrawn at the point of the view on screen."""
+def labels(data, view=NORMAL, style="label"):
+    """Yield (points per view, text, weak, box). A cell is redrawn at the point of the view on screen.
+
+    "label" spells out names and confidences while the harness plays; "box" frames each top-1 name for observers.
+    """
     source = data["source"]
     for cell in data["cells"]:
         points = tuple(sorted((name, tuple(point)) for name, point in
                               (cell.get("points") or {view: cell["point"]}).items()))
-        if data.get("style") == "box" and source in BOXES:
+        if style == "box" and source in BOXES:
             limit = data["thresholds"]["identity"] if source == "field" else HAND_CONFIDENCE
             name = top1(cell)
             yield points, name or "?", not name or cell["confidence"] < limit, BOXES[source]
@@ -140,10 +143,12 @@ class RecognitionOverlay:
     inspecting = False
     notes = ()
     latest = ()
+    style = "label"
 
-    def __init__(self, controller):
+    def __init__(self, controller, *, style="label"):
         from .overlay_target import EmulatorWindow, GameWindow
         self.target = GameWindow() if controller == "win32" else EmulatorWindow(controller)
+        self.style = style
         self.latest = ()
         self.stop = Event()
         self.worker = Thread(target=self._run, name="RecognitionOverlay", daemon=True)
@@ -155,7 +160,7 @@ class RecognitionOverlay:
             # Each source keeps its latest read; compare what the player sees, ignoring detection order.
             self.view = frame_view(data, self.view)
             self.inspecting = False  # Reads happen only with the operator panel closed.
-            self.layers = {**self.layers, data["source"]: tuple(sorted(labels(data, self.view)))}
+            self.layers = {**self.layers, data["source"]: tuple(sorted(labels(data, self.view, self.style)))}
         elif event.kind == "view":
             self.view = EXPANDED if event.data()["expanded"] else NORMAL
         elif event.kind == "inspect":

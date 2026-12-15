@@ -130,11 +130,11 @@ def field_rows(model, image, stage, points, params, *, view="normal", field="nor
     return rows
 
 
-def report_field(reader, rows, stage, points, params, *, view="normal", board=None, expected=None, style="label"):
-    """Publish the raw field read for displays. Nothing is decided from it."""
+def report_field(reader, rows, stage, points, params, *, view="normal", board=None, expected=None):
+    """Hook: publish the raw field read to subscribers. Nothing is decided from it."""
     if report := getattr(reader, "report_recognition", None):
         tiles = [(row, (row["row"], row["col"])) for row in rows if (row["row"], row["col"]) in points]
-        report("recognition", source="field", stage=stage, expected=expected, thresholds=params, view=view, style=style,
+        report("recognition", source="field", stage=stage, expected=expected, thresholds=params, view=view,
                cells=[dict(row, point=points[tile], points=camera_points(board, tile) if board else {view: points[tile]})
                       for row, tile in tiles])
 

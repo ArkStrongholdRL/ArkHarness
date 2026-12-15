@@ -4,6 +4,7 @@ import json
 import random
 import sys
 import time
+from types import SimpleNamespace
 from uuid import uuid4
 from pathlib import Path
 
@@ -1025,12 +1026,12 @@ def main(live_type=None, *, launch=None, stop_event=None):
             return
         from .plugins import attach
         routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
+        hooks = SimpleNamespace(publish=live.publish, add_node_sink=live.tasker.add_context_sink,
+                                reader=live.reader, board_on_screen=live.overlay_board)
         live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
-                                                       recognition_overlay=a.recognition_overlay)
+                                                       recognition_overlay=a.recognition_overlay, hooks=hooks)
         if live.events.wants("recognition"):
-            from .screen.overlay_watch import OverlayWatch
-            live.reader.report_recognition = live.publish
-            live.tasker.add_context_sink(OverlayWatch(live.reader, live.publish, live.overlay_board))
+            live.reader.report_recognition = live.publish  # Raw reads go out only while someone listens.
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:

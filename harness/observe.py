@@ -158,7 +158,7 @@ class Observer:
             raise Stop("Observe mode needs the field model in integrations/field-recognition")
         bench = model.recognize_bench(image[:, :, ::-1], include_empty=True)
         self.bench_rows = bench
-        report_bench(self.reader, bench, style="box")
+        report_bench(self.reader, bench)
         self.hand_slots = [self.piece(row) if row["occupied"] else None for row in bench]
         self.hand_pieces = [piece for piece in self.hand_slots if piece]
         board = self.board()
@@ -168,7 +168,7 @@ class Observer:
         field = board.get("deployField", "normal")
         points = board_points(board, deployment_tiles(self.reader.stages[self.stage], field))
         rows = self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field)
-        report_field(self.reader, rows, self.stage, points, FIELD_PARAMS, board=board, style="box")
+        report_field(self.reader, rows, self.stage, points, FIELD_PARAMS, board=board)
         occupied = [row for row in rows if 1 - row.get("p_empty", 0) >= FIELD_PARAMS["occupancy"]]
         self.board_pieces = [dict(piece, row=row["row"], col=row["col"], dir=row.get("dir"))
                              for row in occupied if (piece := self.piece(row))]
@@ -283,7 +283,7 @@ FIELD_PARAMS = {"identity": 0.8, "direction": 0.8, "occupancy": 0.8,
 def run(stop_event=None):
     events = Events()
     from .plugins.recognition_overlay import RecognitionOverlay
-    overlay = RecognitionOverlay(settings("device").controller)
+    overlay = RecognitionOverlay(settings("device").controller, style="box")
     events.subscribe(overlay, "recognition", "view", "inspect", "notes", "phase", "match_result")
     from .plugins.observe_log import ObservationLog
     events.subscribe(ObservationLog(LOGS), "observed", capacity=256, shutdown_timeout=10)

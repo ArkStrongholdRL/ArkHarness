@@ -27,16 +27,18 @@ def overlay():
 class BoxLabels(TestCase):
     def test_top1_names_every_box(self):
         item = overlay()
+        item.style = "box"
         weak = dict(point=[100, 200], operator=None, top=[["A", .4], ["B", .3]], confidence=.4, dir_confidence=.9)
         sure = dict(point=[300, 200], operator="C", top=[["C", .9]], confidence=.9, dir_confidence=.9)
-        item.on_event(event("recognition", source="field", style="box", cells=[weak, sure],
+        item.on_event(event("recognition", source="field", cells=[weak, sure],
                             thresholds=dict(identity=.8, direction=.8)))
         self.assertEqual(item.latest, ((100, 200, "A", True, BOXES["field"]), (300, 200, "C", False, BOXES["field"])))
 
     def test_notes_are_drawn_with_the_boxes_and_hidden_with_the_panel(self):
         item = overlay()
+        item.style = "box"
         slot = dict(points={"normal": [139, 609]}, operator="B", confidence=.9, top=[["B", .9]])
-        item.on_event(event("recognition", source="hand", style="box", view="normal", cells=[slot]))
+        item.on_event(event("recognition", source="hand", view="normal", cells=[slot]))
         item.on_event(event("notes", lines=["一", "二"]))
         self.assertIn((*NOTES_AT, "一\n二", False, "panel"), item.latest)
         item.on_event(event("inspect", open=True))
