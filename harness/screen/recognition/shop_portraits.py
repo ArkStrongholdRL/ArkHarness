@@ -13,18 +13,8 @@ from PIL import Image
 from ..native import MIN_NAME_SCORE
 
 
-def classifier_roi(rois):
-    """Both artwork windows must match the geometry used by the ONNX model."""
-    item, chess = rois.get("item"), rois.get("chess")
-    if item and item[2:] == [76, 92] and chess == [item[0] + 48, item[1], 60, 70]:
-        return [item[0], item[1], 108, 92]
-
-
-def card_identity(frame, rois, cards, name_roi, expected, *, faces, reward=False):
+def card_identity(frame, rois, cards, name_roi, expected, *, face_roi, faces):
     """Bind calibrated candidates. Pipeline Or controls the recognition order."""
-    if not rois:
-        return None, frame.text("Screen.ShopCardName", roi=name_roi, min_score=MIN_NAME_SCORE,
-                                expected=expected, fallback_unfiltered=True), None
     nodes = {}
     for kind, (left, top, width, height) in rois.items():
         search = [left - 5, top - 5, width + 10, height + 10]
@@ -33,17 +23,15 @@ def card_identity(frame, rois, cards, name_roi, expected, *, faces, reward=False
                                             "roi": search, "threshold": 0.94}
     if nodes:
         nodes["Shop.CardPortrait"] = {"enabled": True, "recognition": "Or", "any_of": list(nodes)}
-    if face_roi := classifier_roi(rois):
-        node = "Shop.RewardFace" if reward else "Shop.Face"
-        labels = frame.data(node)["recognition"]["param"]["labels"]
-        allowed = [i for i, label in enumerate(labels) if i and len(faces.get(label, ())) == 1]
-        if allowed:
-            nodes[node] = {"enabled": True, "roi": face_roi, "expected": allowed}
+    labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
+    allowed = [i for i, label in enumerate(labels) if i and len(faces.get(label, ())) == 1]
+    if allowed:
+        nodes["Shop.Face"] = {"enabled": True, "roi": face_roi, "expected": allowed}
     nodes["Screen.ShopCardName"] = {"roi": name_roi, "expected": expected}
     result = frame.context.run_recognition("Shop.CardIdentity", frame.image, nodes)
     if result and isinstance(result.best_result, OrRecognitionResult):
         for child in result.best_result.sub_results:
-            if child.name in ("Shop.Face", "Shop.RewardFace") and child.hit:
+            if child.name == "Shop.Face" and child.hit:
                 prediction = child.best_result
                 return faces[prediction.label][0], "", prediction.score
             if child.name == "Shop.CardPortrait" and child.hit:

@@ -16,6 +16,8 @@
   },
   "shop": {
     "capacity": 10,
+    "classifierROI": [-38, 540, 108, 104],
+    "rewardOffsetY": 8,
     "portraits": {
       "chess": [10, 548, 60, 70],
       "item": [-38, 548, 76, 92]

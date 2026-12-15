@@ -1,6 +1,8 @@
 """Exercise the shipped ONNX classifier and replay locally available shop warnings."""
 
 from pathlib import Path
+from unittest.mock import patch
+
 from maa.custom_recognition import CustomRecognition
 
 import numpy as np
@@ -10,7 +12,6 @@ from harness.catalog import NEWSIM_DATA_DIR
 from harness.config import settings
 from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
-from harness.screen.recognition.shop_portraits import classifier_roi
 from harness.screen.capture import session
 from harness.screen.native import Frame, OfflineController
 from harness.screen.session import run, task_recognition
@@ -28,18 +29,40 @@ CASES = [
 ]
 
 
+def pc_faces(context):
+    # Scale only the artwork from the repository fixture. Leave the name strip blank.
+    with patch("harness.screen.device.hud.PC", True):
+        reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
+    mode = reader.mode_records["mode_single_20"]
+    pos = next(p for p in reader.shop_positions(mode, 1) if p["engineIndex"] == 1)
+    assert not reader.portrait_rois and reader.shop_face_roi(pos) == [859, 555, 97, 94]
+    assert reader.shop_face_roi(pos, reward=True) == [859, 562, 97, 94]
+    with Image.open("samples/boss-right/shopExpanded.png") as source:
+        for x, name in ((204, "蜂鸣器"), (528, "复奏")):
+            art = source.crop((x - 38, 548, x + 70, 640)).convert("RGB").resize((97, 83))
+            image = np.zeros((720, 1280, 3), np.uint8)
+            image[562:645, 859:956] = np.asarray(art)[:, :, ::-1]
+            for reward in (False, True):
+                frame = Frame(context, image)
+                frame.shop_evidence = {}
+                card = reader.read_shop_slot(frame, pos, reward_phase=reward, paid_mode=None if reward else mode)
+                assert frame.shop_evidence["1"]["source"] == "model", frame.shop_evidence
+                assert reader.shop_catalog[card["kind"]][card["id"]]["name"] == name, card
+
+
 def replay(context):
+    pc_faces(context)
     image = np.zeros((720, 1280, 3), np.uint8)
 
-    def classify_portrait(image, roi, reward=False):
-        node = "Shop.RewardFace" if reward else "Shop.Face"
-        result = Frame(context, image).node(node, enabled=True, roi=roi)
+    def classify_portrait(image, roi):
+        result = Frame(context, image).node("Shop.Face", enabled=True, roi=roi)
         if result and result.hit:
             return result.best_result.label, result.best_result.score
 
-    if classify_portrait(image, [490, 548, 108, 92]):
+    if classify_portrait(image, [490, 540, 108, 104]):
         raise ValueError("Background accepted as a character")
-    reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
+    with patch("harness.screen.device.hud.PC", False):
+        reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
     mode = reader.mode_records["mode_single_20"]
     # Check for false positives on known portraits with synthetic bloom.
     for (kind, _), templates in reader.shop_portrait_ids.items():
@@ -47,11 +70,11 @@ def replay(context):
             with Image.open(Path("resource/image") / path) as im:
                 art = np.asarray(im.convert("RGB"), dtype=np.float32)
             gold = np.clip(art + [140, 78, 18], 0, 255).astype(np.uint8)
-            crop = np.full((108, 108, 3), 34, np.uint8)
+            crop = np.full((104, 108, 3), 34, np.uint8)
             x = 48 if kind == "chess" else 0
             for pixels in (art, gold):
-                crop[3:3 + len(art), x:x + art.shape[1]] = pixels[:, :, ::-1]
-                prediction = classify_portrait(crop, [0, 3, 108, 92])
+                crop[8:8 + len(art), x:x + art.shape[1]] = pixels[:, :, ::-1]
+                prediction = classify_portrait(crop, [0, 0, 108, 104])
                 if (not prediction and pixels is art) or (prediction and key not in reader.face_keys[prediction[0]]):
                     raise ValueError((key, prediction))
     cases = cards = negatives = 0
@@ -63,8 +86,7 @@ def replay(context):
             image[410:] = np.asarray(im.convert("RGB"))[:, :, ::-1]
         cases += 1
         for pos, name in zip(reader.shop_positions(mode, level), labels.split(), strict=True):
-            rois = {k: reader.portrait_roi(pos, k) for k in reader.portrait_rois}
-            prediction = classify_portrait(image, classifier_roi(rois), reward)
+            prediction = classify_portrait(image, reader.shop_face_roi(pos, reward=reward))
             f = Frame(context, image)
             f.shop_evidence = {}
             if name == "-":

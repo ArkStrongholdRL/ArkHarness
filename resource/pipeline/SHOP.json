@@ -237,7 +237,7 @@
     "expected": "(?i)^\\s*FREE\\s*[x×]\\s*[1-9][0-9]*\\s*$"
   },
   "Shop.CardIdentity": {
-    "recognition": "Or", "any_of": ["Shop.Face", "Shop.RewardFace", "Shop.CardPortrait", "Screen.ShopCardName"]
+    "recognition": "Or", "any_of": ["Shop.Face", "Shop.CardPortrait", "Screen.ShopCardName"]
   },
   "Shop.CardPortrait": {"enabled": false},
   "Screen.ShopCardName": {

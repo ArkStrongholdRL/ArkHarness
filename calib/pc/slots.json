@@ -14,6 +14,8 @@
     "portrait": {"radius": 36, "badge": 27, "search": 36, "thumbX": [1226, 955]}
   },
   "shop": {
+    "classifierROI": [-34, 555, 97, 94],
+    "rewardOffsetY": 7,
     "portraits": null,
     "layouts": {
       "1": [

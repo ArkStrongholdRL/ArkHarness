@@ -92,11 +92,10 @@ def resize_weights(size):
 class CardClassifier(nn.Module):
     """A single MaaFW ROI produces class zero on abstention, otherwise voted logits."""
 
-    def __init__(self, model, reward, classes):
+    def __init__(self, model, classes):
         super().__init__()
         self.model = model
-        self.reward = reward
-        self.offsets = (0, 4, 8, 10, 12) if reward else (0, 2, 4)
+        self.offsets = (0, 4, 8, 10, 12)
         item = torch.tensor([k.startswith("chess_item_") for k in classes])
         self.register_buffer("allowed", torch.stack([~item, item]).repeat_interleave(len(self.offsets), 0))
         self.register_buffer("item_x", resize_weights(76))
@@ -118,28 +117,22 @@ class CardClassifier(nn.Module):
         count = (votes > 0).float().sum(0)
         second = votes.topk(2, dim=0).values[1]
         accept = (count >= 2) & (count == count.sum())
-        if self.reward:
-            accept = accept | ((count >= 3) & (count + 1 == count.sum()) & (second >= .98))
+        accept = accept | ((count >= 3) & (count + 1 == count.sum()) & (second >= .98))
         # MaaFW applies softmax. Keep the runner-up confidence as the winning score.
         score = torch.where(accept, second, torch.zeros_like(second)).clamp(max=0.999999)
         return torch.cat([1 - score.sum().reshape(1), score[1:]]).clamp(min=1e-12).log()[None]
 
 
-def export_classifiers(model, classes):
+def export_classifier(model, classes):
     output = RESOURCE / "model/classify"
     output.mkdir(parents=True, exist_ok=True)
-    nodes = {}
-    for reward, name, filename in ((False, "Shop.Face", "shop_faces.onnx"),
-                                   (True, "Shop.RewardFace", "shop_rewards.onnx")):
-        wrapper = CardClassifier(model, reward, classes).eval()
-        extra = wrapper.offsets[-1]
-        path = output / filename
-        torch.onnx.export(wrapper, torch.zeros(1, 3, 92 + extra, 108), path,
-                          input_names=["rgb"], output_names=["logits"], opset_version=17, dynamo=False)
-        onnx.checker.check_model(str(path))
-        nodes[name] = dict(enabled=False, recognition="NeuralNetworkClassify", model=filename,
-                           roi_offset=[0, 0 if reward else -2, 0, extra],
-                           labels=["background", *classes[1:]], expected=list(range(1, len(classes))))
+    wrapper = CardClassifier(model, classes).eval()
+    path = output / "shop_faces.onnx"
+    torch.onnx.export(wrapper, torch.zeros(1, 3, 92 + wrapper.offsets[-1], 108), path,
+                      input_names=["rgb"], output_names=["logits"], opset_version=17, dynamo=False)
+    onnx.checker.check_model(str(path))
+    nodes = {"Shop.Face": dict(enabled=False, recognition="NeuralNetworkClassify", model=path.name,
+                               labels=["background", *classes[1:]], expected=list(range(1, len(classes))))}
     (RESOURCE / "pipeline/SHOP_FACES.json").write_text(
         json.dumps(nodes, indent=2) + "\n", encoding="utf-8")
 
@@ -167,7 +160,7 @@ def main():
                 pred = model.eval()(augment(x)).softmax(1)
                 print(step + 1, float(loss), int((pred.argmax(1) == y).sum()), flush=True)
                 model.train()
-    export_classifiers(model, classes)
+    export_classifier(model, classes)
 
 
 if __name__ == "__main__":

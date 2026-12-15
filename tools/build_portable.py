@@ -116,7 +116,7 @@ def assemble(out, engine, strong, slim):
         "calib/*.json",
         "calib/pc/*.json",
         "resource/default_pipeline.json",
-        "resource/model/classify/shop_faces.onnx", "resource/model/classify/shop_rewards.onnx",
+        "resource/model/classify/shop_faces.onnx",
         "resource/pipeline/*.json",
         "resource/image/**/*.png",
         "resource_pc/pipeline/*.json",

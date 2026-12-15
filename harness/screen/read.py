@@ -291,7 +291,7 @@ class Reader:
 
     def __init__(self, catalog: Path, slots: dict):
         self.slots = slots
-        # The PC calibration sets no portraits: the templates were cut at the emulator scale.
+        # Fixed-scale templates and the resizable ONNX input have separate calibrations.
         self.portrait_rois = slots.get("shop", {}).get("portraits") or {}
         config = read_json(catalog / "config.json")
         self.mode_records = config["modes"]
@@ -742,6 +742,13 @@ class Reader:
         left, top, width, height = self.portrait_rois[kind]
         return [position["center"][0] + left, top, width, height]
 
+    def shop_face_roi(self, position: dict, *, reward: bool = False) -> list[int]:
+        shop = self.slots["shop"]
+        left, top, width, height = shop["classifierROI"]
+        if reward:
+            top += shop["rewardOffsetY"]
+        return [position["center"][0] + left, top, width, height]
+
     def shop_portraits(self, frame: Frame, shop: dict, known: frozenset[str], *, mode=None) -> dict[str, str]:
         slots = shop.get("slots")
         if (not slots or frame.scene() != "preparation"
@@ -827,7 +834,7 @@ class Reader:
         portraits = {k: self.shop_portrait_ids.get((k, level), {}) for k in rois}
         key, raw_name, score = card_identity(
             frame, rois, portraits, position["nameROI"], self.offer_expected,
-            faces=self.face_keys, reward=reward_phase)
+            face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys)
         if score is not None:
             evidence.update(source="model", confidence=score)
         elif rois:
