@@ -7,6 +7,20 @@ from ..read import ROOT, clean
 
 
 FIELD_CONFIDENCE = 0.8
+# Camera views shared by the board and hand calibrations; the shop panel switches between them.
+CAMERA_VIEWS = ("normal", "shopExpanded")
+
+
+def camera_points(board, tile):
+    """The tile's foot in every calibrated camera view, for displays that outlive the frame."""
+    from ..deploy import tile_point
+    points = {}
+    for name in CAMERA_VIEWS:
+        try:
+            points[name] = tile_point(board, *tile, view_name=name)
+        except ValueError:
+            pass
+    return points
 
 
 def confident_operator(row, threshold=FIELD_CONFIDENCE):
@@ -101,7 +115,7 @@ def reviewed_identity(reader, row, reviewed, key):
 
 
 def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
-                      *, view="normal", field="normal", summons=frozenset(), reviewed=None):
+                      *, view="normal", field="normal", summons=frozenset(), reviewed=None, board=None):
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
     if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
@@ -116,9 +130,10 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         for row in rows:
             row["dir"] = field_facing(field, row["dir"])
     if report := getattr(reader, "report_recognition", None):
-        report("recognition", source="field", stage=stage, expected=expected, thresholds=params,
-               cells=[dict(row, point=points[(row["row"], row["col"])])
-                      for row in rows if (row["row"], row["col"]) in points])
+        tiles = [(row, (row["row"], row["col"])) for row in rows if (row["row"], row["col"]) in points]
+        report("recognition", source="field", stage=stage, expected=expected, thresholds=params, view=view,
+               cells=[dict(row, point=points[tile], points=camera_points(board, tile) if board else {view: points[tile]})
+                      for row, tile in tiles])
     occupancy = params.get("occupancy", FIELD_CONFIDENCE)
     # The HUD deployment count excludes summons, which the model sees as occupied tiles.
     # Tracked summon tiles are left to the caller, which inspects them separately.

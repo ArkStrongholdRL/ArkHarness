@@ -35,6 +35,7 @@ class BoardReadRecognition(CustomRecognition):
         self.saved_facings = {}
         self.field_pieces = {}
         self.summons = frozenset()
+        self.board = None
         self.include_hand = False
         self.bare = None
         self.scan_reason = "The preparation board was not visible"
@@ -97,7 +98,7 @@ class BoardReadRecognition(CustomRecognition):
             expected = self.deploy_cap - hud[2]
             result = field_observation(model, self.reader, argv.image, self.stage, self.points,
                                        self.saved_ids, expected, params, self.saved_facings, field=self.field,
-                                       summons=self.summons, reviewed=self.reviewed)
+                                       summons=self.summons, reviewed=self.reviewed, board=self.board)
             if result is None:
                 self.scan_reason = f"Field could not resolve positions and directions for {expected} operators on {self.stage}"
                 return None
@@ -180,6 +181,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         reader.stages[stage]["options"]["characterLimit"], reader.deploy_cap_floor)
     recognition = BoardReadRecognition(reader, stage, points, deploy_cap=deploy_cap, field=field)
     recognition.include_hand = include_hand
+    recognition.board = board
     recognition.reviewed = reviewed
     recognition.saved_ids = saved_ids or {}
     recognition.saved_facings = saved_facings or {}

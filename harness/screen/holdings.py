@@ -58,7 +58,7 @@ class HoldingsRead:
                       for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
             result = field_observation(model, self.reader, self.shop_frame, stage, points,
                                        self.saved_ids or {}, self.deployed, params, self.saved_facings,
-                                       view=view, reviewed=self.reviewed)
+                                       view=view, reviewed=self.reviewed, board=self.board)
             if result is None or len(result[1]) != self.deployed:
                 return
             pieces = list(result[1].values())

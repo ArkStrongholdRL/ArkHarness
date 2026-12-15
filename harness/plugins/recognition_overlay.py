@@ -10,24 +10,42 @@ from PIL import Image, ImageDraw, ImageFont
 
 LOG = logging.getLogger(__name__)
 ARROWS = {"RIGHT": "→", "LEFT": "←", "UP": "↑", "DOWN": "↓"}
+# The shop panel lifts the camera: board tiles and hand slots move between these two views.
+EXPANDED, NORMAL = "shopExpanded", "normal"
+HAND_CONFIDENCE = 0.8
 
 
-def labels(data):
+def frame_view(data, current):
+    """The camera of the frame an event was read from. Shop cards are only read while the shop is open."""
+    return EXPANDED if data["source"] == "shop" else data.get("view", current)
+
+
+def labels(data, view=NORMAL):
+    """Yield (points per view, text, weak). A cell is redrawn at the point of the view on screen."""
     source = data["source"]
     for cell in data["cells"]:
-        x, y = cell["point"]
-        arrow = ARROWS.get(cell.get("dir"), "?")
+        points = tuple(sorted((name, tuple(point)) for name, point in
+                              (cell.get("points") or {view: cell["point"]}).items()))
         if source == "shop":
             if cell.get("sold"):
                 continue
             name, price = cell.get("name"), cell.get("price")
             text = (name or "未识别") + (f"  {price}金" if price is not None else "")
-            yield x, y, text, not name
+            yield points, text, not name
+        elif source == "hand":
+            name, confidence = cell.get("operator"), cell["confidence"]
+            yield points, f"{name or '未知'}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
         else:
             limits = data["thresholds"]
+            arrow = ARROWS.get(cell.get("dir"), "?")
             name, confidence = cell.get("operator"), cell["confidence"]
             weak = not name or confidence < limits["identity"] or cell["dir_confidence"] < limits["direction"]
-            yield x, y, f"{name or '未知'} {arrow}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
+            yield points, f"{name or '未知'} {arrow}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
+
+
+def visible(layers, view):
+    return tuple(sorted((*dict(points)[view], text, weak) for items in layers.values()
+                        for points, text, weak in items if view in dict(points)))
 
 
 def viewport(width, height, margins):
@@ -85,6 +103,11 @@ def present(user, hwnd, origin, image):
 
 
 class RecognitionOverlay:
+    # Replaced, never mutated: the display thread reads `latest` while events arrive.
+    layers = {}
+    view = NORMAL
+    latest = ()
+
     def __init__(self, controller):
         from .overlay_target import EmulatorWindow, GameWindow
         self.target = GameWindow() if controller == "win32" else EmulatorWindow(controller)
@@ -95,10 +118,17 @@ class RecognitionOverlay:
 
     def on_event(self, event):
         if event.kind == "recognition":
-            # Compare what the player sees, ignoring detection order and sub-percent jitter.
-            self.latest = tuple(sorted(labels(event.data())))
+            data = event.data()
+            # Each source keeps its latest read; compare what the player sees, ignoring detection order.
+            self.view = frame_view(data, self.view)
+            self.layers = {**self.layers, data["source"]: tuple(sorted(labels(data, self.view)))}
+        elif event.kind == "view":
+            self.view = EXPANDED if event.data()["expanded"] else NORMAL
         elif event.kind == "match_result" or (event.kind == "phase" and event.data().get("phase") != "preparation"):
-            self.latest = ()
+            self.layers = {}
+        else:
+            return
+        self.latest = visible(self.layers, self.view)
 
     def close(self):
         self.stop.set()

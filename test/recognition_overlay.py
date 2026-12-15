@@ -79,3 +79,25 @@ class OverlayDisplay(TestCase):
         self.assertNotEqual(read(.901), read(.899))
         overlay.on_event(event("match_result"))
         self.assertFalse(overlay.latest)
+
+    def test_labels_follow_the_camera_view(self):
+        overlay = RecognitionOverlay.__new__(RecognitionOverlay)
+        tile = dict(points={"normal": [100, 200], "shopExpanded": [110, 150]}, point=[100, 200], operator="A",
+                    dir="LEFT", confidence=1, dir_confidence=1)
+        slot = dict(points={"normal": [139, 609], "shopExpanded": [187, 482]}, operator="B", confidence=.5)
+        overlay.on_event(event("recognition", source="field", view="normal", cells=[tile],
+                               thresholds=dict(identity=.9, direction=.9)))
+        overlay.on_event(event("recognition", source="hand", view="normal", cells=[slot]))
+        self.assertEqual([(x, y) for x, y, *_ in overlay.latest], [(100, 200), (139, 609)])
+        self.assertTrue(overlay.latest[1][3], "a low-confidence hand read is drawn as a warning")
+
+        overlay.on_event(event("view", expanded=True))
+        self.assertEqual([(x, y) for x, y, *_ in overlay.latest], [(110, 150), (187, 482)])
+        overlay.on_event(event("recognition", source="shop", cells=[dict(point=[600, 600], name="C", price=3)]))
+        self.assertEqual(len(overlay.latest), 3)
+
+        overlay.on_event(event("view", expanded=False))
+        self.assertEqual([(x, y) for x, y, *_ in overlay.latest], [(100, 200), (139, 609)],
+                         "shop cards are hidden with the panel; board and hand return to the low camera")
+        overlay.on_event(event("phase", phase="battle"))
+        self.assertFalse(overlay.latest)

@@ -675,6 +675,8 @@ class Reader:
     def read_shop(self, frame: Frame, shop: dict, mode: dict, incomplete: set[str], *,
                   round_no: int | None = None, verified_level: int | None = None) -> bool:
         expanded = frame.hit("Shop.Expanded")
+        if report := getattr(self, "report_recognition", None):
+            report("view", expanded=expanded)
         shop["level"] = verified_level if verified_level is not None else self.shop_level_hint
         if shop["level"] is None:
             shop["level"] = expanded_shop_level(frame) if expanded else tier(frame.text("Screen.ShopLevelCollapsed"))

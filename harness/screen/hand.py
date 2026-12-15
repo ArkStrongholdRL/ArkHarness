@@ -12,7 +12,8 @@ from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
 from .read import Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
-from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity, recognizer, reviewed_identity
+from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_operator, field_identity, recognizer,
+                          reviewed_identity)
 
 
 def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
@@ -21,7 +22,13 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None)
     if model is None:
         return []
     matches = []
-    for row in model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view):
+    rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
+    if report := getattr(reader, "report_recognition", None):
+        centers = reader.slots["hand"]["centersByView"]
+        report("recognition", source="hand", view=view,
+               cells=[dict(row, points={name: centers[name][row["slot"]] for name in CAMERA_VIEWS if name in centers})
+                      for row in rows if row["occupied"]])
+    for row in rows:
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:
             matches.append(empty_slot_row(slot))
