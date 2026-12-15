@@ -148,7 +148,7 @@ def title_cases(tasker, controller):
         "Entry.Login": {"timeout": 300},
         "Entry.HomeRoute": {"enabled": False},
     }
-    for template, target in (("start", (640, 680)), ("wake", (640, 511)), (None, None)):
+    for template, target in ((None, None), ("wake", (640, 511)), ("start", (640, 680))):
         controller.visible, controller.clicks = set(), []
         controller.following = iter([{"arrived"}])
         controller.image.fill(0)
@@ -158,7 +158,20 @@ def title_cases(tasker, controller):
                 controller.image[y:y+image.height, x:x+image.width] = np.asarray(image.convert("RGB"))[:, :, ::-1]
         job = tasker.post_task("Replay.Title", overrides).wait()
         assert job.succeeded and controller.clicks == ([target] if target else []), (template, controller.clicks)
-    print("3 title template cases passed")
+    # Reuse the START frame above until a simulated transition. Keep the PC
+    # press and hit budget, shortening only the animation delay for replay.
+    pc = json.loads(Path("resource_pc/pipeline/ENTRY.json").read_text())["Entry.StartScreen"]
+    overrides["Entry.StartScreen"] = {**pc, "post_delay": 0}
+    for accepted in (1, 2, 3, None):
+        controller.visible, controller.clicks = set(), []
+        controller.following = iter([set()] * (accepted - 1) + [{"arrived"}] if accepted else [])
+        job = tasker.post_task("Replay.Title", overrides).wait()
+        steps = job.get().nodes
+        expected = "Scene.EventAccess" if accepted else "Observe.UnexpectedScreen"
+        assert steps[-1].name == expected, [node.name for node in steps]
+        assert controller.clicks == [(640, 680)] * (accepted or 3), controller.clicks
+        assert all(node.action.action == "LongPress" for node in steps if node.name == "Entry.StartScreen")
+    print("3 title template and 4 PC start cases passed")
 
 
 def entrance_cases(tasker, controller, navigation):
