@@ -42,7 +42,9 @@ class ObserverTicks(TestCase):
         published = []
         item = Observer.__new__(Observer)
         item.stage = item.round = None
+        item.band = "band_known"  # Commander lookup runs a device task; covered by the offline replay.
         item.notes = ()
+        item.guide_lines = lambda: []
         item.publish = lambda kind, **data: published.append((kind, data))
         item.read = lambda: reads.pop(0)
         item.read_holdings = lambda image: published.append(("holdings", {}))
@@ -73,7 +75,6 @@ class ObserverTicks(TestCase):
                 patch("harness.screen.session.task_recognition"):
             Observer.read(item)
         self.assertEqual(tasks, ["ReadScreen"])
-
 
     def test_top1_read_maps_to_the_matching_variant(self):
         item, _ = self.observer([])
