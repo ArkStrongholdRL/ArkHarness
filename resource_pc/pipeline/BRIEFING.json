@@ -1,4 +1,5 @@
 {
+  "Briefing.ReadSolo": {"end": [440, 350], "end_hold": [220]},
   "Briefing.Addon.preciShip": {"template": "pc/addon/preciShip.png", "threshold": 0.8},
   "Briefing.Addon.swiftShip": {"template": "pc/addon/swiftShip.png", "threshold": 0.8},
   "Briefing.Addon.skillfulShip": {"template": "pc/addon/skillfulShip.png", "threshold": 0.8},

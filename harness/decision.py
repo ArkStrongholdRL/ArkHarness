@@ -2,6 +2,7 @@
 from .adapters import LIFTED_WEIGHT, MODEL_DIRS, STRONG_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
+from .adapters.profiles import FUZOU_HASHES
 from .core.errors import Stop
 
 
@@ -13,7 +14,7 @@ def __getattr__(name):
 
 
 def _checkpoint_types(path):
-    if path.name == LIFTED_WEIGHT:
+    if path.name == LIFTED_WEIGHT or path.name in FUZOU_HASHES:
         from .adapters.lifted import LiftedBackend, LiftedPolicy
         return LiftedPolicy, LiftedBackend
     if path.name == STRONG_WEIGHT:
@@ -70,7 +71,7 @@ def create_decision_backend(policy=None, *, backend: str = "local",
     from .adapters.strong import StrongBackend, StrongPolicy
     if isinstance(policy, StrongPolicy):
         return StrongBackend(policy)
-    if getattr(getattr(policy, "checkpoint", None), "name", None) == LIFTED_WEIGHT:
+    if getattr(getattr(policy, "checkpoint", None), "name", None) in (LIFTED_WEIGHT, *FUZOU_HASHES):
         from .adapters.lifted import LiftedBackend
         return LiftedBackend(policy)
     from .adapters.local.backend import LocalPolicyBackend

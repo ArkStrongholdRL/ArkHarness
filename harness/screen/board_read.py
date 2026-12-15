@@ -64,7 +64,8 @@ class BoardReadRecognition(CustomRecognition):
         params = json.loads(argv.custom_recognition_param)
         kind = params["kind"] if isinstance(params, dict) else params
         if kind == "field":
-            if self.field != "normal" or self.deploy_cap is None or self.expected_remaining is not None:
+            # The left leader board shares normal geometry. The right board is mirrored.
+            if self.field not in ("normal", "bossLeft") or self.deploy_cap is None or self.expected_remaining is not None:
                 return None
             model = recognizer()
             if model is None or not (model.is_validated(self.stage) or self.stage in params.get("assistStages", ())):
@@ -225,6 +226,7 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      saved_ids: dict[tuple[int, int], str] | None = None,
                      saved_facings: dict[tuple[int, int], str] | None = None,
+                     board_summons: dict[tuple[int, int], str | None] | None = None,
                      inspect_tiles: set[tuple[int, int]] | None = None,
                      expected_facings: dict[tuple[int, int], str] | None = None,
                      verified_up: set[tuple[int, int]] | None = None,
@@ -251,9 +253,11 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     recognition.saved_ids = saved_ids or {}
     recognition.saved_facings = saved_facings or {}
     pieces = {}
+    summon_tiles = {}
 
     def inspect(screen_tasks, tile):
         recognition.tile = tile
+        recognition.allow_missing = known_layout is not None or tile in summon_tiles
         job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.ReadDetails",
                                allow_empty=recognition.allow_missing)
         identity = completed_data(job.nodes, job.last)
@@ -272,12 +276,20 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
             require_terminal(tasker, "BoardRead.Scan", "BoardRead.Anchor")
         except RuntimeError as error:
             raise RuntimeError(f"{error}: {recognition.scan_reason}") from error
+        # A full resume scan discards the saved operator layout. Neither the field
+        # model nor the HUD operator count covers summons. Inspect their old tiles
+        # as candidates only, without overwriting a newly observed occupant.
+        if known_layout is None:
+            for tile, facing in (board_summons or {}).items():
+                if tile in points and not recognition.markers.get(tile):
+                    summon_tiles[tile] = facing
+                    recognition.markers[tile] = (facing,)
         candidates = [tile for tile, directions in recognition.markers.items()
                       if directions and (inspect_tiles is None or tile in inspect_tiles)]
         pieces.update(recognition.field_pieces or {})
         run_sequence(tasker, [partial(inspect, tile=tile) for tile in candidates if tile not in pieces],
                      name="BoardRead.InspectCandidates")
-        if recognition.allow_missing:
+        if known_layout is not None:
             # An arrow only proposes a location. Require a matching operator
             # from a missing saved tile before accepting a relocation.
             missing = Counter((name, recognition.saved_ids.get(tile)) for tile, (name, _) in known_layout.items()
@@ -298,7 +310,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                                    f"unread saved tiles: {unread}")
     ordered = [pieces[tile] for tile in candidates if tile in pieces]
     scanned_markers = ({(p["row"], p["col"]): (p["facing"],) for p in ordered}
-                       if recognition.allow_missing else recognition.markers)
+                       if known_layout is not None or summon_tiles else recognition.markers)
     facing_source = "track" if known_layout is not None or any(p["facing"] is None for p in ordered) else "markers"
     return {"stageId": stage, "round": recognition.hud[0], "funds": recognition.hud[1],
             "remaining": recognition.hud[2], "pieces": ordered,

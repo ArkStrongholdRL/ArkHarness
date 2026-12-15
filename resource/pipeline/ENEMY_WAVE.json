@@ -16,7 +16,7 @@
     "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
     "action": "LongPress", "duration": 200, "pre_delay": 0,
     "post_delay": 350,
-    "next": ["Panel.CloseEnemyPreview", "Scene.ActionBoundary"],
+    "next": ["Panel.CloseEnemyPreview", "Scene.ActionBoundary", "[JumpBack]Panel.ReopenEnemyPreview"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.CloseEnemyPreview": {
@@ -30,8 +30,17 @@
     "all_of": ["Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"],
     "action": "LongPress", "duration": 200, "pre_delay": 0,
     "post_delay": 350,
-    "next": ["Panel.ScrollEnemyPreview", "Scene.ActionBoundary"],
+    "next": ["Panel.ScrollEnemyPreview", "Scene.ActionBoundary", "[JumpBack]Panel.ReopenEnemyPreview"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.ReopenEnemyPreview": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "enemyPreviewRecovery"},
+      "Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"
+    ],
+    "box_index": 1,
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Panel.ScrollEnemyPreview": {
     "recognition": "Custom",

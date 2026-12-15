@@ -7,6 +7,7 @@ import urllib.request
 
 from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
+from .profiles import MCP_PROFILE
 from .contract import (
     INPUTS,
     SHOP_COMMANDS,
@@ -113,11 +114,16 @@ class McpDecisionBackend(DecisionBackend):
         self._proc = None
         self._rpc_id = 0
 
+    def configure(self, gd):
+        super().configure(gd)
+        self.targets = MCP_PROFILE.openings(gd) if self.newsim else None
+
     @property
     def capabilities(self):
         return Capabilities("mcp", INPUTS + ("actionContext", "legalActions", "deployTiles"), (),
                             SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy"),
-                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=(1, 20))
+                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=(1, 20),
+                            targets=getattr(self, "targets", None))
 
     def probe_info(self) -> dict:
         transport = ("callback" if self.handler is not None else

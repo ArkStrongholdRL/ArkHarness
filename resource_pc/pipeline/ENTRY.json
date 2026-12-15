@@ -1,0 +1,24 @@
+{
+  "Entry.StartGame": {"action": "DoNothing", "post_delay": 0},
+  "Entry.ClickStart": {"action": "LongPress", "target": [1151, 657], "duration": 180},
+  "Entry.SquadName1": {"roi": [326, 240, 870, 305]},
+  "Entry.SquadName2": {"roi": [326, 240, 870, 305]},
+  "Entry.SquadAnchor": {
+    "all_of": [
+      {"recognition": "ColorMatch", "roi": [1029, 639, 9, 46], "method": 40,
+       "lower": [72, 100, 115], "upper": [95, 255, 255], "count": 230},
+      "Lifecycle.Squad"
+    ]
+  },
+  "Entry.Announcement": {"target": [1205, 70], "pre_delay": 400},
+  "Entry.OpenTerminal": {
+    "recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"
+  },
+  "Entry.ProtocolCard": {
+    "recognition": "OCR", "roi": [988, 85, 142, 440], "expected": "^卫戍协议$",
+    "replace": [["^卫成协议$", "卫戍协议"]]
+  },
+  "Lifecycle.Title": {
+    "recognition": "OCR", "roi": [550, 470, 180, 55], "expected": "^开始唤醒$"
+  }
+}

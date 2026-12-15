@@ -206,6 +206,20 @@ def normalize_item_description(text: str) -> str:
     return clean(unicodedata.normalize("NFKC", text)).replace(",", "").replace("。", "")
 
 
+def item_description(rows) -> str:
+    """Group OCR fragments by line before ordering them from left to right."""
+    lines = []
+    for row in sorted(rows, key=lambda r: r.box[1] + r.box[3] / 2):
+        _, y, _, height = row.box
+        center = y + height / 2
+        if not lines or center - line_center > min(height, line_height) / 2:
+            lines.append([])
+            line_center, line_height = center, height
+        lines[-1].append(row)
+    text = "".join(row.text for line in lines for row in sorted(line, key=lambda r: r.box[0]))
+    return normalize_item_description(text)
+
+
 def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> dict:
     if kind == "chess":
         rows = frame.rows(node, expected=reader.chess_detail_expected)
@@ -240,8 +254,7 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
             level = integer(levels[0].text) if len(levels) == 1 and levels[0].score >= 0.9 else None
             exact = [entry for entry in candidates if level is not None and entry[1].get("status", {}).get("level") == level]
         else:
-            lines = sorted(frame.rows("EquipmentRead.Description"), key=lambda row: (row.box[1], row.box[0]))
-            description = normalize_item_description("".join(row.text for row in lines))
+            description = item_description(frame.rows("EquipmentRead.Description"))
             exact = [entry for entry in candidates if description and
                      normalize_item_description(entry[1].get("desc") or "") == description]
         if len(exact) == 1:
@@ -385,6 +398,9 @@ class Reader:
         self.refresh_portraits()
 
     def read_mode(self, frame: Frame) -> dict:
+        # The regulation is fixed for the match, even when a panel covers the HUD.
+        if self.mode_id_hint in self.mode_records:
+            return self.mode_records[self.mode_id_hint]
         label = clean(frame.text("Screen.Mode"))
         rows = self.modes.get(label, [])
         if not rows and (match := re.fullmatch(r".{1,2}(规程等级[0-9]+)", label)):
@@ -896,6 +912,9 @@ class ScreenRecognition(CustomRecognition):
         if hasattr(frame, "shop_evidence"):
             result["shopEvidence"] = frame.shop_evidence
             self.shop_frame = frame.image
+            if samples := getattr(self.reader, "rack_samples", None):
+                samples.save(samples.capture(frame, state["match"].get("round"),
+                                             state["self"].get("funds"), "shop"))
         if collect and self.known_portraits is not None:
             portraits = self.reader.shop_portraits(frame, state["self"]["shop"], self.known_portraits, mode=mode)
             if portraits:

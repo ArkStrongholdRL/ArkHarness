@@ -42,7 +42,15 @@ $run = '.\.venv\Scripts\python.exe'
 | ModAVD Extras | 自动搜索并填入 ModAVD 安装目录、adb.exe 和设备地址。手动选择安装目录时应包含 `extras/modavd_extras.dll`。截图和输入都使用 Extras，需要 MaaFramework 6.0 |
 | Win32（实验） | 选择正在运行的游戏窗口 |
 
-开发时可用 **Win32 IPC** 让普通权限的启动器和调试脚本复用管理员端。只打开一个游戏窗口，在项目根目录的管理员 PowerShell 运行 `.\.venv\Scripts\python.exe -m tools.win32_provider`（前台），后台模式追加 `--background`。启动器选择 Win32 并勾选「IPC（开发）」，输入方式与管理员端保持一致。脚本可用 `device.controller: win32`、`device.win32_ipc: true` 和 `device.win32_input: seize`（后台为 `window_pos`）。每次只连接一个客户端，调试结束用 Ctrl+C 关闭管理员端。
+开发时可用 **Win32 IPC** 让普通权限的启动器和调试脚本复用管理员端。只打开一个游戏窗口，在项目根目录的管理员 PowerShell 运行 `.\.venv\Scripts\python.exe -m tools.win32_provider`，按下表追加参数。启动器选择 Win32 并勾选「IPC（开发）」。脚本设置 `device.controller: win32` 和 `device.win32_ipc: true`。每次只连接一个客户端，调试结束用 Ctrl+C 关闭管理员端。
+
+| 输入方式 | 管理员端参数 | `device.win32_input` |
+| --- | --- | --- |
+| 前台（推荐） | 无 | `seize` |
+| 后台触控 | `--anchored-touch` | `anchored_touch` |
+| 后台（实验） | `--background` | `window_pos` |
+
+当副屏位于主屏左侧或上方时，后台触控需要包含[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/issues/1645)的 Win32 控制模块。重装 maafw 可能覆盖本地替换的 DLL。
 
 默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
 
@@ -54,7 +62,7 @@ $run = '.\.venv\Scripts\python.exe'
 | `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
-| `live.save_battle_layout` | 记录部署和开战前的布局，仅在 m03、m12 采集部署截图 |
+| `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
 | `live.recognition_overlay` | 在 Windows 游戏窗口上叠加本次读屏的识别结果，默认关闭 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
@@ -128,7 +136,9 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署、移位或撤回后的棋盘和手牌，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存截图和同名 JSON。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，所有地图的 `deployment` 都会记录每次部署、移位或撤回后的棋盘、手牌和装备栏，并保存截图和同名 JSON。`starting battle` 记录最终布局。
+
+训练 field 装备栏识别时，使用部署截图和同名 JSON 的 `equipment` 字段。五格从左到右排列，空位为 `null`，非空格记录 `screenSlot`、`kind`、`id`、`name`、`tier` 和 `isGolden`。标签来自记账，只包含独立装备栏，排除已穿戴装备和隐藏队列。裁剪时使用与截图视图对应的坐标。
 
 训练整备区识别时，将截图与同名 JSON 配对，使用[整备区标定](../calib/hand.json)中商店收起时的 `normal` 坐标。JSON 的 `hand` 与日志的 `battleLayout.hand` 相同，从左到右固定 10 格，空位为 `null`。标签来自记账，未经画面核验。建议先排除 `handUncertain: true` 的样本，再抽查遮挡、动画和错账。相邻帧可能重复，训练集与验证集请按对局划分。
 
@@ -138,6 +148,21 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 - **模拟器** 支持按窗口标题自动定位 ModAVD 和 MuMu。若窗口未识别或标记偏移，保持模拟器在前台，将鼠标依次移到游戏画面左上角和右下角，各按一次 `Ctrl+Alt+F8`。避开工具栏和黑边。校准仅本次运行有效。
 - **Win32** 直接绑定启动器选中的游戏窗口，按 16:9 客户区定位，无需手动校准。
+
+### 单人开局
+
+启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
+
+| 决策方式 | 可指定的指挥官 | 盟约选择 |
+| --- | --- | --- |
+| Lifted | 复奏 | 优先使用选定的主盟约 |
+| 复奏、复奏β | 复奏 | 乌萨斯、莱塔尼亚、叙拉古、维多利亚、炎 |
+| R4 | 杰西卡、华法琳、复奏 | 简报时保留指定盟约 |
+| Strong、MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
+
+「保留盟约」只影响简报分组。复奏和复奏β分别使用 `models/adapter/models/` 下的 `fuzou-multi.pt` 和 `fuzou-latest.pt`，需要交付包中的 `engine/` 和 PyTorch。β 是续训快照。铃兰的主动技能尚未接通。
+
+适配器在 `harness/adapters/profiles.py` 声明指挥官 ID 到有序盟约 ID 的映射。启动器据此生成选项，运行时在 `Capabilities.describe()` 的 `opening.commanders` 中公布映射，并在单人开局校验指定组合。
 
 ### 自选编队
 

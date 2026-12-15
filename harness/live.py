@@ -21,7 +21,7 @@ from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_fr
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, restore_track, save_checkpoint
-from .adapters import MODEL_DIRS
+from .adapters.profiles import LOG_DIRS, PROFILES
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
@@ -75,14 +75,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if backend_name == "mcp":
             self.log_dir = LOGS / McpDecisionBackend.log_subdir
             if a.start == "resume":
-                sources = [self.log_dir, *(LOGS / name for name in MODEL_DIRS.values())]
+                sources = [self.log_dir, *(LOGS / name for name in LOG_DIRS)]
                 source, self.resume_doc = latest_session(sources, multi=a.multi)
                 if source and source.parent.parent != self.log_dir:
                     state = self.resume_doc["state"]
                     state["game"] = max(state["game"], max((i for i, _ in self.game_checkpoints()), default=-1) + 1)
                     print(f"MCP 接管 {source.parent.parent.name}/{source.parent.name}，原存档保留。", flush=True)
         elif backend_name == "local" and requested is None and a.start == "resume":
-            latest, self.resume_doc = latest_session((LOGS / name for name in MODEL_DIRS.values()), multi=a.multi)
+            latest, self.resume_doc = latest_session((LOGS / name for name in LOG_DIRS), multi=a.multi)
             if latest:
                 self.log_dir = latest.parent.parent
         elif a.start == "resume":
@@ -100,6 +100,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.models_dir = paths.models
         if backend_name == "local":
             self.backend = explicit or checkpoint_backend(saved_policy)
+            profile = PROFILES.get(getattr(requested or saved_policy, "name", None))
+            if profile and profile.solo_only and a.multi:
+                raise Stop(f"{profile.label} 仅支持个人模拟")
         else:
             self.backend = create_decision_backend(
                 backend=backend_name,
@@ -150,6 +153,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
+        if self.a.save_battle_layout:
+            from .screen.rack_samples import RackSamples
+            self.reader.rack_samples = RackSamples(self)
         self.slots = self.reader.slots
         self.stages = read_json(self.catalog_dir / "stages.json")
 
@@ -336,8 +342,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return mode_id in MULTI_MODES or (level is not None and low <= level <= high)
 
     def use_mode(self, mode_id):
+        if not mode_id:
+            raise Stop("尚未识别本局规程，且没有可用的模式记录")
         if mode_id not in LIVE_MODES and mode_id not in MULTI_MODES:
-            raise Stop(f"Harness supports regulation 1–20 or joint modes; screen reports {mode_id or 'unreadable mode'}")
+            raise Stop(f"Harness supports regulation 1–20 or joint modes; screen reports {mode_id}")
         # Keep existing sessions on 10–20 resumable. Lower levels are opt-in per adapter.
         if mode_id in LIVE_MODES and LIVE_MODES[mode_id] < 10 and not self.supports_mode(mode_id):
             low, high = self.backend.capabilities.regulation
@@ -564,7 +572,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.observed = s = self.read(entry=entry)
         rnd = s["match"]["round"]
         self.state.round = rnd
-        self.use_mode(s["config"].get("modeId"))
+        if self.state.mode_id is None:
+            self.use_mode(s["config"].get("modeId"))
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)

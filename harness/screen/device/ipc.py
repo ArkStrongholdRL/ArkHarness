@@ -9,7 +9,7 @@ SIZE = 512
 
 
 def mapping_name(target, method):
-    if not re.fullmatch(r"[1-9]\d*:[1-9]\d*", target) or method not in ("seize", "window_pos"):
+    if not re.fullmatch(r"[1-9]\d*:[1-9]\d*", target) or method not in ("seize", "window_pos", "anchored_touch"):
         raise ValueError("无效的 Win32 IPC 窗口或输入方式")
     return rf"Local\ArkHarness.Win32.{target}.{method}"
 
@@ -55,7 +55,7 @@ def connect(target, method):
 
     connection = descriptor(target, method)
     if not connection:
-        flag = " --background" if method == "window_pos" else ""
+        flag = {"window_pos": " --background", "anchored_touch": " --anchored-touch"}.get(method, "")
         raise RuntimeError(f"Win32 IPC 未就绪，请在管理员终端运行 python -m tools.win32_provider{flag}")
     controller = IpcController(connection)
     if not controller.set_screenshot_use_raw_size(True) or not controller.post_connection().wait().succeeded:

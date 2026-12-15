@@ -88,6 +88,8 @@ def connect_window(input_method):
     screencap, mouse, keyboard = {
         "seize": (screens.FramePool, methods.Seize, methods.Seize),
         "window_pos": (screens.PrintWindow, methods.PostMessageWithWindowPos, methods.Null),
+        # AnchoredTouch dims occluded windows to alpha 1 during a drag. FramePool then returns black.
+        "anchored_touch": (screens.PrintWindow, methods.AnchoredTouch, methods.Null),
     }[input_method]
     controller = Win32Controller(hwnd, screencap, mouse, keyboard)
     if input_method == "window_pos":

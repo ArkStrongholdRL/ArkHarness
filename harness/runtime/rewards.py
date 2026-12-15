@@ -116,7 +116,8 @@ class LiveRewardMixin:
     def io_equip_hand(self):
         from ..screen.equip import equip_to_hand
         e = self._equipment
-        e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name, **e.options)
+        e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
+                                  samples=getattr(self.reader, "rack_samples", None), **e.options)
 
     def io_replace(self):
         from ..screen.navigation.equip_choice import choose_equipment_dialog

@@ -20,6 +20,8 @@ import numpy as np
 import yaml
 
 from harness.adb import check_endpoint, require_online
+from harness.adapters import STRONG_WEIGHT
+from harness.adapters.profiles import PROFILES
 from harness.live import Live
 from harness.screen.device import win32
 from tools import launcher
@@ -62,6 +64,22 @@ def exercise(window):
 
     devices = {"emulator-5554": ["AVD", sys.executable, None]}
     launch, resume = buttons["开始新局"], buttons["继续对局"]
+    commander = next(w for w in widgets if w.winfo_name() == "commander")
+    bond = next(w for w in widgets if w.winfo_name() == "bond")
+    assert commander["values"] == ("自动", "复奏")
+    assert "谢拉格" in bond["values"]
+    buttons["R4"].invoke()
+    assert commander["values"] == ("自动", "杰西卡", "华法琳", "复奏")
+    commander.set("华法琳")
+    commander.event_generate("<<ComboboxSelected>>")
+    bond.set("叙拉古")
+    buttons["复奏"].invoke()
+    assert commander.get() == bond.get() == "自动"
+    assert bond["values"] == ("自动", "乌萨斯", "莱塔尼亚", "叙拉古", "维多利亚", "炎")
+    assert buttons["联合模拟"]["state"] == "disabled"
+    buttons["Strong"].invoke()
+    assert "杰西卡" in commander["values"] and "铃兰" not in commander["values"]
+    buttons["Lifted"].invoke()
     assert int(launch.grid_info()["columnspan"]) == 2 and launch["bg"] == launcher.JADE
     assert not resume.winfo_manager()
     game = launcher.ROOT / "logs/live/strong/game00"
@@ -87,7 +105,7 @@ def exercise(window):
         buttons["检查连接"].invoke()
         assert not flags and "modavd_extras.dll" in console.get("1.0", "end")
         buttons["ADB"].invoke()
-        combo = next(w for w in widgets if isinstance(w, ttk.Combobox))
+        combo = next(w for w in widgets if isinstance(w, ttk.Combobox) and w not in (commander, bond))
         deadline = time.monotonic() + 2
         while not combo.get().startswith("emulator-5554"):
             assert time.monotonic() < deadline
@@ -125,7 +143,7 @@ def exercise(window):
         for title in ("检查连接", "开始新局", "继续对局", "检查连接"):
             if len(flags) == 3:
                 buttons["Win32（实验）"].invoke()
-                pc = next(w for w in widgets if isinstance(w, ttk.Combobox) and w is not combo)
+                pc = next(w for w in widgets if isinstance(w, ttk.Combobox) and w not in (combo, commander, bond))
                 assert pc.get() == "测试窗口"
                 buttons["显示全部窗口"].invoke()
                 assert "其他窗口" in pc["values"]
@@ -189,7 +207,8 @@ def exercise(window):
         assert "123:456" not in launcher.SETTINGS.read_text(encoding="utf8")
         live = launcher.load_config()["live"]
         assert live["backend"] == "local" and not live["use_mumu"]
-        assert live["multi"] and live["loop"] and live["policy"] == launcher.MODELS["Strong"]
+        assert live["multi"] and live["loop"] and live["policy"] == PROFILES[STRONG_WEIGHT].path
+        assert live["commander"] is None and live["bond"] is None
         buttons["MCP"].invoke()
         session = launcher.SETTINGS.with_name("agent-session.json")
         session.unlink(missing_ok=True)
@@ -227,8 +246,14 @@ def exercise(window):
 
         if not start_match().get("isError") or flags[-1] != "--resume":
             raise ValueError("Agent must not launch a game")
+        buttons["个人模拟"].invoke()
+        commander.set("杰西卡")
+        commander.event_generate("<<ComboboxSelected>>")
+        bond.set("乌萨斯")
         buttons["开始新局"].invoke()
-        assert flags[-1] == "--new" and launcher.load_config()["live"]["backend"] == "mcp"
+        saved = launcher.load_config()["live"]
+        assert flags[-1] == "--new" and saved["backend"] == "mcp"
+        assert (saved["commander"], saved["bond"]) == ("band_jesica", "ursusShip")
         with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
             assert json.loads(json.load(response)["result"]["content"][0]["text"])["round"] == 1
         assert worker_urls[-1] and worker_urls[-1] != url
@@ -288,7 +313,7 @@ def check_prewarm(root):
         (root / "harness/live.py").write_text(
             "import os, sys\n"
             "def main(*, launch, stop_event):\n"
-            "    assert 'torch' in sys.modules and launch.start == 'new'\n"
+            "    assert 'onnxruntime' in sys.modules and launch.start == 'new'\n"
             "    assert launch.config.read_text() == 'fresh'\n"
             "    assert os.environ['ARK_HARNESS_CONFIG'] == str(launch.config)\n"
             "    assert stop_event.wait(3)\n"
@@ -438,9 +463,10 @@ def main():
         shutil.copyfile(launcher.ROOT / "public/hero.png", root / "public/hero.png")
         shutil.copyfile(launcher.ROOT / "public/hero-compact.png", root / "public/hero-compact.png")
         shutil.copyfile(launcher.ROOT / "public/arkharness.ico", root / "public/arkharness.ico")
-        model = root / launcher.MODELS["Strong"]
-        model.parent.mkdir(parents=True)
-        model.touch()
+        for profile in PROFILES.values():
+            model = root / profile.path
+            model.parent.mkdir(parents=True, exist_ok=True)
+            model.touch()
         config = yaml.safe_load((launcher.ROOT / "config_example.yaml").read_text(encoding="utf8"))
         config["device"].update(mumu=folder, adb=sys.executable)
         config["live"].update(policy=None, multi=False, loop=False)

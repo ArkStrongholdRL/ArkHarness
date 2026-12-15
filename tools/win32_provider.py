@@ -1,4 +1,4 @@
-"""Elevated development helper. Run python -m tools.win32_provider [--background]."""
+"""Elevated development helper. Run python -m tools.win32_provider [--background | --anchored-touch]."""
 import argparse
 import ctypes
 import json
@@ -57,13 +57,15 @@ def session(sock, monitor, controller, token, target, method, alive):
                         if ok:
                             held.remove(key)
             elif op == "inactive":
-                ok = True
+                ok = controller.post_inactive().wait().succeeded if method == "anchored_touch" else True
             sock.send_json(dict(_ControlResponse=1, _resp_id=seq, ok=ok, result=result))
             if not connected:
                 return
     finally:
         for key in held:
             (controller.post_touch_up() if key == "mouse" else controller.post_key_up(key)).wait()
+        if connected and method == "anchored_touch":
+            controller.post_inactive().wait()
 
 
 def serve(controller, target, method, alive):
@@ -88,7 +90,9 @@ def serve(controller, target, method, alive):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--background", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--background", dest="method", action="store_const", const="window_pos")
+    modes.add_argument("--anchored-touch", dest="method", action="store_const", const="anchored_touch")
     args = parser.parse_args()
     if not ctypes.windll.shell32.IsUserAnAdmin():
         parser.error("请从管理员终端运行")
@@ -97,7 +101,7 @@ def main():
         parser.error("请只打开一个明日方舟 PC 游戏窗口")
     target = os.environ[win32.TARGET] = games[0]
     handle, pid = win32.selected_window()
-    method = "window_pos" if args.background else "seize"
+    method = args.method or "seize"
     from maa.tasker import Tasker
     from pathlib import Path
     Tasker.set_log_dir(Path("debug/win32-provider").resolve())

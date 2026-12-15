@@ -2,13 +2,13 @@
   "Board.Deploy": {
     "anchor": {"Scene.Command": "Board.DeployGuard"}, "pre_delay": 0, "post_delay": 0,
     "next": ["Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator"],
     "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Board.DeployKnown": {
     "anchor": {"Scene.Command": "Board.BeginKnown"}, "pre_delay": 0, "post_delay": 0,
     "next": ["Scene.BoardAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator"],
     "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Board.ResolveDragSource": {

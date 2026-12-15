@@ -23,10 +23,12 @@ class HoldingsRead:
     """One observation request. HOLDINGS owns the order and view changes."""
 
     def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open,
-                 saved_ids=None, saved_facings=None):
+                 saved_ids=None, saved_facings=None, saved_hand=None, board_summons=None):
         self.tasker, self.reader, self.board = tasker, reader, board
         self.saved_ids = saved_ids
+        self.saved_hand = saved_hand
         self.saved_facings = saved_facings
+        self.board_summons = board_summons
         self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
         self.view = view
         self.phases = [view] if view else []
@@ -45,12 +47,14 @@ class HoldingsRead:
                           restore=self.facts["restore"] or transition["clicked"])
 
     def io_hand(self):
-        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons)
+        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons,
+                              saved_hand=self.saved_hand)
         self.phases.append(self.hand)
 
     def io_board(self):
         self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout,
-                                      saved_ids=self.saved_ids, saved_facings=self.saved_facings)
+                                      saved_ids=self.saved_ids, saved_facings=self.saved_facings,
+                                      board_summons=self.board_summons)
         self.phases.append(self.field)
 
     def io_items(self):
@@ -60,8 +64,10 @@ class HoldingsRead:
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
+                  saved_hand: dict[int, str] | None = None,
                   saved_ids: dict[tuple[int, int], str] | None = None,
                   saved_facings: dict[tuple[int, int], str] | None = None,
+                  board_summons: dict[tuple[int, int], str | None] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
@@ -72,7 +78,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
     request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
-                           shop_view, keep_shop_open, saved_ids, saved_facings)
+                           shop_view, keep_shop_open, saved_ids, saved_facings, saved_hand, board_summons)
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
@@ -121,7 +127,8 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         issues.append("board: observed occupants disagree with the deployment count")
     for piece in scan["board"] or []:
         key = f"board:{piece['row']},{piece['col']}"
-        unknown = piece["facing"] is None and scan.get("facingSource") == "track"
+        # Non-directional summons (e.g. 樱桃三号) have no facing even on a field scan.
+        unknown = piece["facing"] is None and (scan.get("facingSource") == "track" or piece.get("kind") == "token")
         if key in rows or not unknown and piece["facing"] not in {"UP", "RIGHT", "DOWN", "LEFT"}:
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)

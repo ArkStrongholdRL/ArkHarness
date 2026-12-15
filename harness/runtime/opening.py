@@ -36,12 +36,14 @@ class LiveOpeningMixin:
 
     def io_read_briefing(self):
         from ..screen.navigation.briefing import inspect_solo_briefing
+        self.reader.mode_id_hint = None
         self._briefing = inspect_solo_briefing(self.tasker, self.reader)
 
     def io_encode_opening(self):
         b = self._briefing
         if b.get("modeId"):
             self.use_mode(b["modeId"])
+        self.backend.capabilities.validate_opening(self.target_id("band"), self.target_id("bond"))
         s = solo_view(self.gd, b)
         groups = s["match"]["bondChoice"]["groups"]
         vote = self.take_primary_vote()
@@ -167,6 +169,7 @@ class LiveOpeningMixin:
 
     def io_multi_briefing(self):
         from ..screen.navigation.briefing import confirm_multi_briefing
+        self.reader.mode_id_hint = None
         self.facts.update(start="current", noMode=False, jointOpening=True, noBand=True)
         briefing = confirm_multi_briefing(self.tasker, self.reader)
         self.use_mode(briefing["modeId"])
@@ -179,6 +182,7 @@ class LiveOpeningMixin:
         self.save()
 
     def io_joint_attach(self):
+        self.reader.mode_id_hint = None
         self.facts.update(jointOpening=True, noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
@@ -284,7 +288,7 @@ class LiveOpeningMixin:
         if not target:
             return band, options, weights
         name = self.gd.band(target)["name"]
-        return target, {name: target, **options}, {**(weights or {}), "source": "config", "forced": target}
+        return target, {name: target}, {**(weights or {}), "source": "config", "forced": target}
 
     # ---------- combat drafts ----------
     def io_bounty_turn(self):
@@ -308,7 +312,7 @@ class LiveOpeningMixin:
     def io_draft_encode(self, kind):
         entered_at = time.perf_counter()
         s = self.read()
-        if s["config"].get("modeId") is not None:
+        if self.state.mode_id is None and s["config"].get("modeId") is not None:
             self.use_mode(s["config"]["modeId"])
         s["match"]["round"] = self.draft_round(s["match"], kind)
         self.start_prep_timer(s["match"]["round"], entered_at)

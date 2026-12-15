@@ -11,6 +11,7 @@
   "Battle.ClickReady": {"action": "LongPressKey", "key": 67, "duration": 100},
   "Panel.OpenEnemyPreview": {"action": "LongPressKey", "key": 87, "duration": 100},
   "Panel.OpenEnemyPreviewForScroll": {"action": "LongPressKey", "key": 87, "duration": 100},
+  "Panel.ReopenEnemyPreview": {"action": "LongPressKey", "key": 87, "duration": 100},
   "Panel.CloseEnemyPreview": {"action": "LongPressKey", "key": 87, "duration": 100},
   "Panel.CloseEnemyPreviewScrolled": {"action": "LongPressKey", "key": 87, "duration": 100}
 }

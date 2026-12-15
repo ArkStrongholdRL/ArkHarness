@@ -1,9 +1,13 @@
 {
+  "Shop.BuySlot": {"action": "LongPress", "duration": 100},
+  "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0]},
+  "Shop.ConfirmBuy": {"action": "LongPress", "duration": 100},
   "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^[展屏]开$"},
   "Shop.ExpandFromPrep": {"target": [1200, 675]},
   "Scene.OpenRack": {"target": [1200, 675]},
   "Scene.FoldShop": {"target": [1200, 675]},
   "Shop.RefreshText": {"roi": [1135, 463, 130, 44]},
+  "Shop.RefreshKnown": {"target": [1200, 484]},
   "Shop.FreezeText": {"roi": [1003, 463, 128, 44]},
   "Shop.LevelHeading": {"roi": [0, 566, 443, 41]},
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},

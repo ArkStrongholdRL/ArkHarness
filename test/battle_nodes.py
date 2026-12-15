@@ -10,15 +10,21 @@ from maa.tasker import Tasker
 from PIL import Image
 
 from harness.screen.native import OfflineController, recognition_data
+from harness.screen.flow import NavigationRecognition
 
 
 class Replay(OfflineController):
+    following = iter(())
+
     def touch_down(self, contact, x, y, pressure):
         self.clicks.append((x, y))
         return True
 
     def touch_up(self, contact):
-        self.visible = {"Supply.Screen"}
+        self.visible = next(self.following, {"Supply.Screen"})
+        return True
+
+    def touch_move(self, contact, x, y, pressure):
         return True
 
 
@@ -29,6 +35,32 @@ class Signals(CustomRecognition):
             return self.AnalyzeResult((0, 0, 1, 1), {"snapshot": {"screen": "fixture"}})
         if name in self.controller.visible:
             return (10, 10, 4, 4)
+
+
+def preview_cases(tasker, controller):
+    ready = {"Panel.EnemyPreviewButton", "Rest.Active", "Round.Expected"}
+    panel = {"Panel.CloseEnemyPreview", "Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled"}
+    recover = "Panel.ReopenEnemyPreview"
+    stop = "Observe.UnexpectedScreen"
+    for scroll in (False, True):
+        entry = "Panel.OpenEnemyPreviewForScroll" if scroll else "Panel.OpenEnemyPreview"
+        target = ["Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled"] if scroll else ["Panel.CloseEnemyPreview"]
+        cases = [
+            ([panel | ready, panel], target),
+            ([ready, panel, panel], [recover, *target]),
+            ([ready, ready], [recover, stop]),
+            ([ready | {"Supply.Screen"}], ["Scene.ActionBoundary"]),
+            ([ready | {"Scene.Obstruction"}], [stop]),
+            ([ready - {"Round.Expected"}], [stop]),
+            ([set()], [stop]),
+        ]
+        for frames, expected in cases:
+            controller.visible, controller.following, controller.clicks = ready, iter(frames), []
+            job = tasker.post_task(entry).wait()
+            names = [step.name for step in job.get().nodes if step.name]
+            assert names == [entry, *expected], (entry, frames, names)
+            assert len(controller.clicks) == 1 + sum(name.startswith("Panel.") for name in expected), names
+    print("14 enemy preview cases passed")
 
 
 def main():
@@ -42,10 +74,14 @@ def main():
         "Bounty.Screen", "Supply.Screen", "Tactic.Screen", "Result.EndPanel", "Result.HomeButton",
         "Recovery.Notice", "Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Screen.EnemyPanel",
         "Screen.EnemyPreviewButton", "Rest.Text", "Withdraw.Icon", "HandSale.Button",
+        "Panel.EnemyPreviewButton", "Round.Expected", "Scene.Obstruction", "Scene.LeftPreparation",
+        "Panel.CloseEnemyPreview", "Panel.ScrollEnemyPreview", "Panel.CloseEnemyPreviewScrolled",
     }
     for name in leaves:
         nodes[name].update(recognition="Custom", custom_recognition="Signals", custom_recognition_param=name)
     for name, node in nodes.items():
+        if name.startswith("Panel.") and "EnemyPreview" in name:
+            node.update(timeout=200, rate_limit=20, pre_delay=0, post_delay=0, duration=20)
         if node.get("on_error") == ["Battle.WaitExpired"]:
             node.update(timeout=200, rate_limit=20, pre_delay=0, post_delay=0)
 
@@ -56,6 +92,7 @@ def main():
     signals = Signals()
     signals.controller = controller
     resource.register_custom_recognition("Signals", signals)
+    resource.register_custom_recognition("ArkNavigation", NavigationRecognition({}, "inspect-enemies", None, None, 9))
     nodes["Replay.Probe"] = {"next": ["Screen.BossRight", "Replay.Miss"], "post_delay": 0}
     nodes["Replay.Miss"] = {"post_delay": 0}
     assert resource.post_image(Path("resource/image").resolve()).wait().succeeded
@@ -81,6 +118,7 @@ def main():
                 {"snapshot": {"screen": "fixture"}}
             ], names
     print(f"{len(cases)} battle node cases passed")
+    preview_cases(tasker, controller)
     for sample in ("normal", "shopExpanded", "drag", "drag2"):
         with Image.open(f"samples/boss-right/{sample}.png") as image:
             controller.image = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()

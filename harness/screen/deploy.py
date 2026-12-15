@@ -13,12 +13,12 @@ import numpy as np
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .read import CATALOG, ROOT, clean, integer, read_json
-from .device.hud import load_slots
+from .device.hud import PC, load_slots
 from .session import run as run_task, task_recognition
 
 
 # The down swipe must extend past the bottom of the picker outline.
-FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 205), "LEFT": (-182, 0)}
+FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 235 if PC else 205), "LEFT": (-182, 0)}
 FACING_MARKERS = {"UP": (0, -19), "RIGHT": (34, 4), "DOWN": (0, 25), "LEFT": (-34, 4)}
 
 
@@ -121,6 +121,7 @@ class DeployRecognition(CustomRecognition):
         self.expected_round = expected_round
         self.stage_confirmed = stage_confirmed
         self.summon = summon
+        self.picker_center = None
         self.reason = "The calibrated preparation view was not recognized"
         self.facing_reason = "The direction picker did not open after releasing the drag"
 
@@ -129,13 +130,24 @@ class DeployRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "facing":
+        if kind == "resumeFacing":
+            if self.picker_center is None or not frame.hit("Scene.DirectionPicker"):
+                return None
+            if integer(frame.text("Round.Number"), r"回合([0-9]+)") != self.expected_round:
+                return None
+        if kind in ("facing", "resumeFacing"):
             anchor = self.facing_anchor(frame)
             if anchor:
                 center = facing_outline_center(frame.image, anchor)
                 if center is None:
                     self.facing_reason = "The direction picker opened, but its swipe center could not be located"
                     return None
+                if kind == "resumeFacing":
+                    if max(abs(a - b) for a, b in zip(center, self.picker_center)) > 20:
+                        return None
+                    self.picker_center = None
+                else:
+                    self.picker_center = center
                 return (*center, 1, 1)
             return None
         if kind == "noFacing":
@@ -269,6 +281,8 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     no_facing = summon and job.finished("Board.PlacementWithoutSwipe")
     guard = {"round": expected_round} if board_open else completed_data(job.nodes, "Board.DeployGuard")
     if (faced or no_facing) and guard is not None:
+        if faced and expected_round is not None:
+            tasker.screen_recognizers.pending_facing = (recognition, direction)
         return {"name": name, "stageId": stage, "row": row, "col": col, **guard,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:

@@ -5,12 +5,10 @@ import time
 from collections import deque
 from types import SimpleNamespace
 
+from ..core.actions import TEMP
 from ..core.checkpoint import snapshot_holdings
 from ..core.execution import EQUIPMENT_MUTATIONS, device_action
 from ..core.errors import Stop, Unsupported
-
-
-OCCLUSION_SAMPLE_STAGES = {"act3autochess_m01", "act3autochess_m03", "act3autochess_m12"}
 
 
 class LiveEndTurnMixin:
@@ -55,6 +53,18 @@ class LiveEndTurnMixin:
 
         return BossTiming(data, report)
 
+    def equipment_labels(self):
+        """Only the visible rack, excluding equipped items and the overflow queue."""
+        slots = []
+        for slot, piece in enumerate(self.track.temp[:TEMP]):
+            if piece is None:
+                slots.append(None)
+                continue
+            item = self.gd.item(piece.id) or {}
+            slots.append(dict(screenSlot=slot, kind=piece.kind, id=piece.id, name=item.get("name") or piece.id,
+                              tier=item.get("tier"), isGolden=item.get("isGolden")))
+        return slots
+
     def log_placement(self, receipt):
         """Snapshot the ledger at the same step as the training frame, without device reads for labels."""
         if not self.a.save_battle_layout:
@@ -69,13 +79,10 @@ class LiveEndTurnMixin:
                     chess = self.gd.chess(piece["id"]) or {}
                     piece.update(tier=chess.get("tier"), isGolden=chess.get("isGolden"))
         layout = {"stageId": receipt["stageId"], "board": holdings["board"], "hand": hand,
-                  "handSource": "track", "handUncertain": bool(
+                  "equipment": self.equipment_labels(), "handSource": "track", "handUncertain": bool(
                       "hand" in self.state.dirty_areas or self.track.guessed or self.track.unpredicted)}
         row = {"screen": "preparation", "round": rnd, "decision": "deployment",
                "placement": receipt, "battleLayout": layout}
-        if receipt["stageId"] not in OCCLUSION_SAMPLE_STAGES:
-            self.log(row)
-            return
 
         from PIL import Image
         from ..screen.capture import capture
@@ -98,7 +105,7 @@ class LiveEndTurnMixin:
         self.log(row)
 
     def field_check(self, rnd):
-        """Debug: compare the field model against the final layout; keep the frame only when they disagree."""
+        """Keep one diagnostic frame for disagreements or uncertain field predictions."""
         from PIL import Image
         from ..screen.capture import capture
         from ..screen.board.field import field_differences, recognizer
@@ -125,14 +132,17 @@ class LiveEndTurnMixin:
         elapsed = round((time.perf_counter() - started) * 1000, 1)
         tiles, unsure, diffs = field_differences(board, rows, self.name)
         result = {"tiles": tiles, "unsure": len(unsure), "unsureTiles": unsure, "diffs": len(diffs), "ms": elapsed}
-        if diffs:
-            name = f"field-mismatch-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}"
+        if diffs or unsure:
+            category = "mismatch" if diffs else "unsure"
+            name = f"field-{category}-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}"
             path = self.game_dir() / f"{name}.png"
             try:
                 Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
                 path.with_suffix(".json").write_text(json.dumps(
                     {"game": self.state.game, "round": rnd, "stageId": stage, "view": "normal", "board": board,
                      "recognition": [r for r in rows if r.get("occupied", True)],
+                     "unsureEmpty": [r for r in rows if not r.get("occupied", True)
+                                     and (r["row"], r["col"]) in unsure],
                      "unsureTiles": unsure, "diffs": diffs}, ensure_ascii=False), encoding="utf8")
             except (OSError, TypeError, ValueError) as error:
                 result["saveError"] = str(error)

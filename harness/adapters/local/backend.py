@@ -57,7 +57,7 @@ class LocalPolicyBackend(DecisionBackend):
             self.check_width()
 
     def configure(self, gd) -> None:
-        self.gd = gd
+        super().configure(gd)
         self.enc = (PPO20Encoder(gd, self.policy.spec, dynamic_upper=self.dynamic_upper)
                     if self.beta else Encoder(gd))
         self.plan = Plan(gd, self.enc.vocab.bond_ids, pair=self.beta)

@@ -50,8 +50,17 @@
   },
   "Scene.Obstruction": {
     "recognition": "Or",
-    "any_of": ["Screen.OperatorDetailsVisible", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon",
+    "any_of": ["Screen.OperatorDetailsVisible", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
                "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
+  },
+  "Scene.DirectionPicker": {
+    "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]
+  },
+  "Scene.ResumeFacing": {
+    "enabled": false,
+    "recognition": "Custom", "custom_recognition": "ArkPendingFacing", "custom_recognition_param": "resumeFacing",
+    "action": "Swipe", "begin": true, "end": true, "duration": 300, "end_hold": [180],
+    "pre_delay": 180, "post_delay": 350
   },
   "Scene.PrepAccess": {
     "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel", "Screen.BondPanel"], "inverse": true,

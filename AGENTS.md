@@ -2,6 +2,7 @@
 
 ## 按任务选择指南
 
+- 调试 Win32 管理员窗口、IPC 连接或后台触控时读 [win32-ipc](.agents/skills/win32-ipc/SKILL.md)。普通权限运行客户端，仅管理员端 Provider 需要提权。
 - 修改或审查节点时读 [pipeline-guide](.agents/skills/pipeline-guide/SKILL.md)。基础资源在 resource/pipeline，PC 依次叠加 resource_pc 和按输入模式启用的 resource_pc_keys。
 - 排查故障、采集和查询轨迹时读 [arkharness-maatrace](.agents/skills/arkharness-maatrace/SKILL.md)。
 - 公共场景由 SCENE.json 定义。业务节点保留阶段专属条件和动作，Python 负责参数、复杂识别和消费结果。新增合法出口时优先修改公共场景，并补充离线回归。

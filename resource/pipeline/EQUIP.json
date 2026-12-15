@@ -2,13 +2,13 @@
   "Equip.Hand": {
     "anchor": {"Scene.Command": "Equip.Pick"}, "pre_delay": 0, "post_delay": 0,
     "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator"],
     "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Equip.Board": {
     "anchor": {"Scene.Command": "Equip.Pick"}, "pre_delay": 0, "post_delay": 0,
     "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
-             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator"],
     "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Equip.Pick": {

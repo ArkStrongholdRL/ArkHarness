@@ -7,11 +7,10 @@ from ..core.errors import Stop
 from .local.backend import LocalPolicyBackend
 from .local.policy import Policy
 from .local.ppo20_contract import NEWSIM_DATA_ID
+from .profiles import BAND, FUZOU_HASHES, PROFILES, ROUTES
 
 SHA256 = "036c55ba599611a670e5e4cd43f8295fe362e094df7ec66ebc75fae4a3a8b800"
-BAND = "band_bonus"
 CHECKPOINT_ROUTES = ("ursusShip", "lethaniaShip")
-ROUTES = (*CHECKPOINT_ROUTES, "yanShip", "victoriaShip", "kjeragShip", "siracusaShip")
 
 
 class LiftedPolicy(Policy):
@@ -24,8 +23,10 @@ class LiftedPolicy(Policy):
         else:
             with ckpt.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != SHA256:
-            raise ValueError("lifted.pt does not match the ArkGuardRL Lifted BC checkpoint")
+        if digest != FUZOU_HASHES.get(ckpt.name, SHA256):
+            raise ValueError(f"Unexpected ArkGuardRL checkpoint hash for {ckpt.name}")
+        if ckpt.name in FUZOU_HASHES:
+            kwargs["dynamic_engine"] = ckpt.parent.parent / "engine"
         super().__init__(ckpt, **kwargs)
 
     def validate_dynamic(self):
@@ -47,6 +48,11 @@ class LiftedBackend(LocalPolicyBackend):
     def __init__(self, policy, *, gd=None):
         super().__init__(policy)
         self.log_subdir = "lifted"
+        name = getattr(getattr(policy, "checkpoint", None), "name", None)
+        if name in FUZOU_HASHES:
+            profile = PROFILES[name]
+            self.log_subdir = profile.log_dir
+            self.primary_routes = profile.choices[BAND]
         self.engine_options.update(boss10_budget=16, allow_direct=False)
         self.capabilities = replace(self.capabilities, adapter="lifted", commander="fixed",
                                     bond_group="ordered", regulation=(20, 20),
@@ -57,12 +63,11 @@ class LiftedBackend(LocalPolicyBackend):
 
     def probe_info(self):
         return {**super().probe_info(), "backend": "lifted", "commander": BAND,
-                "routes": list(ROUTES), "secondary": "paired"}
+                "routes": list(self.primary_routes), "secondary": "paired"}
 
-    @staticmethod
-    def primary_order(vote):
+    def primary_order(self, vote):
         counts = (vote or {}).get("counts", {})
-        return sorted(ROUTES, key=lambda key: -counts.get(key, 0))
+        return sorted(self.primary_routes, key=lambda key: -counts.get(key, 0))
 
     def decorate_screen_state(self, st, state):
         super().decorate_screen_state(st, state)

@@ -17,9 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "config/launcher.yaml"
 PROBE_TIMEOUT_MS = 60_000
 ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
-MODELS = {"Lifted": "models/lifted/lifted.pt", "Strong": "models/strong/distill_run02_abyss_best.pt"}
-# The Lifted-only package ships no Strong weights; offer only what is installed.
-MODELS = {name: path for name, path in MODELS.items() if (ROOT / path).is_file()} or MODELS
 BG, CARD, FIELD, LINE, INK, MUTED, JADE = (
     "#0d131a",
     "#131d26",
@@ -59,17 +56,17 @@ def version_key(tag):
 TOKEN_FILE = ROOT / "config/github_token"
 
 
-def saved_match(choice, multi):
+def saved_match(profile, multi):
     """Whether --resume would find an unfinished match, mirroring Live's checkpoint lookup."""
-    from harness.adapters import MODEL_DIRS
+    from harness.adapters.profiles import LOG_DIRS
     from harness.core.checkpoint import latest_session, match_ended
 
     logs = ROOT / "logs/live"
-    if choice == "MCP":
-        path, _ = latest_session([logs / "mcp", *(logs / name for name in MODEL_DIRS.values())], multi=multi)
+    if profile is None:
+        path, _ = latest_session([logs / "mcp", *(logs / name for name in LOG_DIRS)], multi=multi)
     else:
         # A launcher model is an explicit policy: Live reads the newest game in its own folder.
-        folder = logs / MODEL_DIRS[Path(MODELS[choice]).name]
+        folder = logs / profile.log_dir
         games = [d for d in folder.glob("game*") if d.name[4:].isdigit() and (d / "state.json").is_file()]
         path = max(games, key=lambda d: int(d.name[4:]), default=None)
         path = path and path / "state.json"
@@ -282,7 +279,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
+                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
             ),
         ):
             for key in keys:
@@ -306,6 +303,9 @@ def run_gui(*, prewarm=True):
 
     from PIL import Image, ImageTk
 
+    from harness.adapters.profiles import MCP_PROFILE, installed_profiles, routes_for
+    from harness.catalog import NEWSIM_CATALOG, load
+    from harness.screen.commander import available_portraits
     from harness.screen.device.win32 import TARGET, windows
 
     ctypes.windll.user32.SetProcessDPIAware()
@@ -648,8 +648,8 @@ def run_gui(*, prewarm=True):
     def options(parent, title, value, choices, *, rows=1, tiles=False):
         columns = len(choices) // rows
         label(parent, title, INK, 15, "bold").pack(fill="x")
-        group = tk.Frame(parent, bg=CARD, height=px(90 if tiles else 46 * rows))
-        group.pack(fill="x", pady=(px(9), px(17)))
+        group = tk.Frame(parent, bg=CARD, height=px(74 if tiles else 46 * rows))
+        group.pack(fill="x", pady=(px(7), px(12 if parent is game else 17)))
         group.grid_propagate(False)
         for index in range(rows):
             group.rowconfigure(index, weight=1, uniform="row")
@@ -693,12 +693,13 @@ def run_gui(*, prewarm=True):
             for b in items:
                 selected = b["value"] == var.get()
                 color = JADE if selected else MUTED
-                b.symbol = icon(b["value"], color, 27) if tiles else tick if selected else ""
+                symbol = b["value"] if b["value"] in ("Lifted", "Strong", "MCP") else "Strong"
+                b.symbol = icon(symbol, color, 25) if tiles else tick if selected else ""
                 b.configure(
                     fg=color,
                     image=b.symbol,
                     compound="top" if tiles else "left",
-                    font=font(15 if tiles else 14, "bold" if selected else "normal"),
+                    font=font(13 if tiles and len(items) > 4 else 14, "bold" if selected else "normal"),
                     highlightthickness=1,
                     highlightbackground="#388d7d" if selected else LINE,
                     highlightcolor=JADE,
@@ -706,6 +707,7 @@ def run_gui(*, prewarm=True):
 
         var.trace_add("write", update)
         update()
+        var.buttons = items
         return var
 
     def field(parent, title, value, browse=None, link=None):
@@ -753,9 +755,11 @@ def run_gui(*, prewarm=True):
         if file:
             adb.set(file)
 
-    local_model = "Strong" if "Strong" in MODELS and Path(live["policy"] or "").name == Path(MODELS["Strong"]).name else next(iter(MODELS))
+    profiles = installed_profiles(ROOT)
+    local_model = next((key for key, p in profiles.items() if Path(p.path).name == Path(live["policy"] or "").name),
+                       next(iter(profiles), "MCP"))
     model = options(
-        game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*MODELS, "MCP"), tiles=True
+        game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"), tiles=True
     )
 
     def update_service_tab(*_):
@@ -772,7 +776,61 @@ def run_gui(*, prewarm=True):
     model.trace_add("write", update_service_tab)
     update_service_tab()
     mode = options(game, "模拟模式", "联合模拟" if live["multi"] else "个人模拟", ("个人模拟", "联合模拟"))
+    opening_row = tk.Frame(game, bg=CARD)
+    opening_row.pack(fill="x")
+    opening = tk.Frame(opening_row, bg=CARD)
+    opening.columnconfigure((0, 1), weight=1, uniform="opening")
+    label(opening, "指挥官", INK, 15, "bold").grid(row=0, column=0, sticky="w")
+    bond_title = label(opening, "主盟约", INK, 15, "bold")
+    bond_title.grid(row=0, column=1, sticky="w", padx=px(4))
+    commander = ttk.Combobox(opening, name="commander", state="readonly", font=font(13), width=1)
+    bond = ttk.Combobox(opening, name="bond", state="readonly", font=font(13), width=1)
+    commander.grid(row=1, column=0, sticky="ew", padx=(0, px(4)), pady=(px(6), 0))
+    bond.grid(row=1, column=1, sticky="ew", padx=(px(4), 0), pady=(px(6), 0))
+    controls.extend((commander, bond))
     loop = options(game, "运行次数", "连续开局" if live["loop"] else "仅一局", ("仅一局", "连续开局"))
+
+    gd = load(NEWSIM_CATALOG)
+    portraits = available_portraits(gd.band(key)["name"] for key in gd.band_ids())
+    targets = {}
+    commanders, bonds = {}, {}
+
+    def fill(box, values, saved):
+        box.configure(values=tuple(values))
+        box.set(next((name for name, key in values.items() if saved in (name, key)), next(iter(values))))
+
+    def update_bonds(event=None, saved=None):
+        key = commanders.get(commander.get())
+        routes = routes_for(targets, key)
+        bonds.clear()
+        bonds["自动"] = None
+        bonds.update((gd.bond(b)["name"], b) for b in routes)
+        fill(bond, bonds, saved)
+
+    def update_opening(*_, restore=False):
+        profile = profiles.get(model.get(), MCP_PROFILE)
+        solo = profile.solo_only
+        mode.buttons[1].configure(state="disabled" if solo else "normal")
+        if solo and mode.get() == "联合模拟":
+            mode.set("个人模拟")
+        targets.clear()
+        if mode.get() == "个人模拟":
+            targets.update({k: v for k, v in profile.openings(gd).items() if gd.band(k)["name"] in portraits})
+        commanders.clear()
+        commanders["自动"] = None
+        commanders.update((gd.band(k)["name"], k) for k in targets)
+        fill(commander, commanders, live.get("commander") if restore else None)
+        update_bonds(saved=live.get("bond") if restore else None)
+        if targets:
+            bond_title.configure(text="主盟约" if profile.primary else "保留盟约")
+            opening.pack(fill="x", pady=(0, px(12)))
+        else:
+            opening.pack_forget()
+
+    commander.bind("<<ComboboxSelected>>", update_bonds)
+    for var in (model, mode):
+        var.trace_add("write", update_opening)
+    update_opening(restore=True)
 
     overlay = options(
         prefs, "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
@@ -1017,29 +1075,31 @@ def run_gui(*, prewarm=True):
     all_button = button(pc_tools, "显示全部窗口", toggle_windows, quiet=True)
     all_button.pack(side="right")
     controls.extend((reload_button, target, all_button, ipc_button))
-    foreground, background = "前台（推荐）", "后台（实验）"
-    win_input = options(pc, "输入方式", background if device.get("win32_input") in ("window_pos", "anchored_touch")
-                        else foreground, (foreground, background))
+    inputs = {"seize": "前台（推荐）", "anchored_touch": "后台触控", "window_pos": "后台（实验）"}
+    win_input = options(pc, "输入方式", inputs[device.get("win32_input", "seize")], tuple(inputs.values()))
     input_hint = label(pc, "", JADE)
     input_hint.pack(fill="x")
 
     def update_input_hint(*_):
-        input_hint.configure(text="前台会接管鼠标，运行时请勿移动。" if win_input.get() == foreground
-                             else "后台不占用鼠标，点击时游戏窗口会短暂移动。")
+        input_hint.configure(text={
+            inputs["seize"]: "前台会接管鼠标，运行时请勿移动。",
+            inputs["anchored_touch"]: "AnchoredTouch 不移动鼠标和窗口，遮挡时可能短暂置顶。",
+            inputs["window_pos"]: "后台不占用鼠标，点击时游戏窗口会短暂移动。",
+        }[win_input.get()])
 
     win_input.trace_add("write", update_input_hint)
     update_input_hint()
     label(pc, "使用 16:9 窗口模式，请勿最小化或调整大小。").pack(fill="x")
 
-    profiles = {}
+    device_profiles = {}
     active = None
 
     def switch(*_):
         nonlocal active
         if active:
-            profiles[active] = adb.get(), address.get()
+            device_profiles[active] = adb.get(), address.get()
         active = transport.get()
-        program, serial = profiles.get(active, (device["adb"], device["address"]))
+        program, serial = device_profiles.get(active, (device["adb"], device["address"]))
         adb.set(program)
         address.set(serial)
         android.pack_forget()
@@ -1092,11 +1152,13 @@ def run_gui(*, prewarm=True):
             address=address.get().strip(),
         )
         device["controller"] = {desktop: "win32", mod: "modavd"}.get(transport.get(), "adb")
-        device["win32_input"] = "window_pos" if win_input.get() == background else "seize"
+        device["win32_input"] = next(key for key, label in inputs.items() if label == win_input.get())
         device["win32_ipc"] = ipc.get()
         device["modavd"] = modavd.get().strip() or None
         live.update(
-            policy=MODELS.get(model.get(), live["policy"]),
+            policy=profiles[model.get()].path if model.get() in profiles else live["policy"],
+            commander=commanders.get(commander.get()),
+            bond=bonds.get(bond.get()),
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
             recognition_overlay=overlay.get() == "开启",
@@ -1222,7 +1284,9 @@ def run_gui(*, prewarm=True):
             app.destroy()
             return
         for widget in controls:
-            widget.configure(state="readonly" if widget in (target, found) else "normal")
+            widget.configure(state="readonly" if isinstance(widget, ttk.Combobox) else "normal")
+        if model.get() in profiles and profiles[model.get()].solo_only:
+            mode.buttons[1].configure(state="disabled")
         stop_button.grid_remove()
         arrange_actions()
         compact_banner(False)
@@ -1416,7 +1480,7 @@ def run_gui(*, prewarm=True):
         if proc:
             return
         try:
-            saved = saved_match(model.get(), mode.get() == "联合模拟")
+            saved = saved_match(profiles.get(model.get()), mode.get() == "联合模拟")
         except (OSError, ValueError, KeyError):
             saved = True
         emphasize(launch, not saved)
@@ -1468,7 +1532,7 @@ def run_gui(*, prewarm=True):
     pump()
     if "--smoke" in sys.argv:
         app.update()
-        assert model.get() in (*MODELS, "MCP") and actions.winfo_height() >= actions.winfo_reqheight()
+        assert model.get() in (*profiles, "MCP") and actions.winfo_height() >= actions.winfo_reqheight()
         app.destroy()
     else:
         app.attributes("-alpha", 1)

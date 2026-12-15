@@ -29,6 +29,8 @@ class EquipRecognition(CustomRecognition):
         self.highlight_roi = None
         self.hand_second_highlight_roi = None
         self.expanded_hand_highlight_roi = None
+        self.samples = None
+        self.sample = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -54,19 +56,23 @@ class EquipRecognition(CustomRecognition):
         if self.expected_round is not None and current_round != self.expected_round:
             return None
         state = {"round": current_round, "funds": funds}
+        if kind == "before" and self.samples is not None:
+            self.sample = self.samples.capture(frame, current_round, funds, "equip",
+                                               slot=self.item_slot, name=self.item_name)
         return self.AnalyzeResult((0, 0, 1, 1), state) if kind == "before" else None
 
 
 def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: int,
                   name: str, *, expected_gain: int | None = None,
                   expected_round: int | None = None, opens_choice: bool = False,
-                  gain_range: tuple[int, int | None] | None = None) -> dict:
+                  gain_range: tuple[int, int | None] | None = None, samples=None) -> dict:
     centers = calibration["hand"]["centersByView"]
     targets = centers["drag"]
     if type(hand_slot) is not int or not 0 <= hand_slot < len(targets):
         raise ValueError("A valid zero-based hand slot is required")
-    result = drag_equipment(tasker, calibration, item_slot, name, targets[hand_slot],
-                            EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range),
+    recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
+    recognition.samples = samples
+    result = drag_equipment(tasker, calibration, item_slot, name, targets[hand_slot], recognition,
                             entry="Equip.Hand", opens_choice=opens_choice,
                             expanded_hand_target=centers["shopExpanded"][hand_slot])
     return {"handSlot": hand_slot, **result}
@@ -90,6 +96,7 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
         expected_round = snapshot["round"]
     recognition = EquipRecognition(expected_gain, expected_round=expected_round,
                                    stage=None if tracked else board["stageId"], gain_range=gain_range)
+    recognition.samples = getattr(reader, "rack_samples", None)
     result = drag_equipment(tasker, reader.slots, item_slot, name, target, recognition, entry="Equip.Board",
                             tracked=tracked, opens_choice=opens_choice)
     return {"stageId": board["stageId"], "row": row, "col": col,
@@ -155,8 +162,11 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     if not tracked:
         override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
+        recognition.item_slot, recognition.item_name = item_slot, name
         job = run_task(tasker, entry, override)
     before = completed_data(job.nodes, "Equip.Pick")
+    if recognition.samples is not None and before is not None:
+        recognition.samples.save(recognition.sample)
     if not job.finished(terminal) or before is None:
         completed = {node.name for node in job.nodes if node.completed}
         last_drag_node = next((node.name for node in reversed(job.nodes)

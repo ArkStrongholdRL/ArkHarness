@@ -20,6 +20,7 @@ SCREEN_RECOGNIZERS = (
     "ArkCommander",
     "ArkSquad",
     "ArkDeploy",
+    "ArkPendingFacing",
     "ArkEquip",
     "ArkEquipChoice",
     "ArkEquipmentRead",
@@ -64,6 +65,7 @@ class SessionRecognizers:
     def __init__(self, resource, normalize=None):
         self.resource = resource
         self.router = None
+        self.pending_facing = None
         self.live = _TaskAction()
         self.facts = _TaskRecognizer()
         if not resource.register_custom_action("ArkLive", self.live):
@@ -124,6 +126,25 @@ class RunResult:
 
 def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = None) -> RunResult:
     """Wait for the framework task and snapshot its result within the active callback binding."""
+    session = getattr(tasker, "screen_recognizers", None)
+    if session and session.pending_facing and entry in {
+        "Board.Deploy", "Board.DeployKnown", "Withdraw.Board", "Withdraw.BoardKnown",
+        "Equip.Hand", "Equip.Board", "Equip.Destroy", "Battle.ReadyBattle", "Battle.StartBattle",
+    }:
+        # Nested tasks share the resource. Keep the previous gesture separate from
+        # the next deployment's ArkDeploy binding, and expire it at this entry.
+        previous, direction = session.pending_facing
+        session.pending_facing = None
+        pending = session._recognizers["ArkPendingFacing"]
+        pending.active = previous
+        try:
+            return _run(tasker, entry, {**(override or {}), "Scene.ResumeFacing": {"enabled": True, **direction}})
+        finally:
+            pending.active = None
+    return _run(tasker, entry, override)
+
+
+def _run(tasker, entry, override):
     if entry in {"Entry.LaunchSoloBriefing", "Entry.LaunchSoloEntrance", "Entry.LaunchMultiEntrance"}:
         print("正在启动游戏，等待进入「卫戍协议」…", file=sys.stderr, flush=True)
     if isinstance(tasker, _NestedTasks):

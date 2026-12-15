@@ -1,4 +1,10 @@
 {
-  "Screen.DeployExpanded": {"roi": [1248, 407, 29, 28]},
+  "Screen.StageM04Expanded": {
+    "all_of": [
+      {"recognition": "TemplateMatch", "template": "stage/stage-m04-left-crates.png", "roi": [430, 125, 68, 86], "threshold": 0.89},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m04-right-crate.png", "roi": [769, 125, 94, 85], "threshold": 0.89}
+    ]
+  },
+  "Screen.DeployExpanded": {"roi": [1250, 411, 25, 27]},
   "Screen.DeployCollapsed": {"roi": [1250, 480, 26, 25]}
 }

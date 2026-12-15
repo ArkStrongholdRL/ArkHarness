@@ -61,7 +61,7 @@
     "anchor": {"Scene.Command": "Battle.ReadyOnce"},
     "next": ["Battle.ResumeReady", "Scene.PrepAccess", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
-             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
+             "[JumpBack]Scene.ResumeFacing", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
     "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Battle.ReadyOnce": {

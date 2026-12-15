@@ -34,6 +34,7 @@ class EquipmentReadRecognition(CustomRecognition):
         self.reader = reader
         self.expected_hud = expected_hud
         self.bare_slot = None
+        self.sample = None
         self.centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -54,10 +55,16 @@ class EquipmentReadRecognition(CustomRecognition):
             if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
                 return None
             if kind == "bare":
+                if samples := getattr(self.reader, "rack_samples", None):
+                    self.sample = samples.capture(frame, *self.expected_hud, "scan")
                 return self.AnalyzeResult(hit, {"empty": empty_slots(argv.image, "rack", self.centers)})
             return self.AnalyzeResult(hit, empty_slot_row(self.bare_slot))
         if kind == "before":
-            return None if frame.hit("Shop.DismissibleDetails") else hit
+            if frame.hit("Shop.DismissibleDetails"):
+                return None
+            if self.sample is None and (samples := getattr(self.reader, "rack_samples", None)):
+                self.sample = samples.capture(frame, *self.expected_hud, "scan")
+            return hit
         if kind == "empty":
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
@@ -68,6 +75,7 @@ class RackRead:
     def __init__(self, tasker, reader, selected, skip_bare, hud):
         self.tasker, self.reader, self.selected, self.hud = tasker, reader, selected, hud
         self.observations = []
+        self.sample = None
         self.facts = dict(expanded=hud is not None, restore=False, skipBare=skip_bare,
                           multiple=len(selected) > 1, slots=True)
 
@@ -87,6 +95,7 @@ class RackRead:
         if not job.succeeded or scan is None:
             raise RuntimeError("Equipment rack entry unavailable")
         bare = set(self.selected).intersection(scan["empty"])
+        self.sample = recognition.sample
         self.observations.extend(empty_slot_row(slot) for slot in bare)
         self.selected = [slot for slot in self.selected if slot not in bare]
         self.facts.update(slots=bool(self.selected))
@@ -112,6 +121,8 @@ class RackRead:
         with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
             run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
                          name="EquipmentRead.InspectSequence")
+        if self.sample is None:
+            self.sample = recognition.sample
 
 
 def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
@@ -129,6 +140,8 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     dispatch(request, "Rack.Start", request.facts)
     current_round, funds = request.hud
     observations = sorted(request.observations, key=lambda row: row["screenSlot"])
+    if samples := getattr(reader, "rack_samples", None):
+        samples.save(request.sample, observations)
     return {"round": current_round, "funds": funds, "slots": observations}
 
 

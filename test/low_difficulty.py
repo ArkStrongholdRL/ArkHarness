@@ -89,6 +89,24 @@ class LowDifficulty(TestCase):
             with self.assertRaises(Stop):
                 live.use_mode(mode)
 
+    def test_mode_is_read_once_per_match(self):
+        live = Live.__new__(Live)
+        live.reader = self.reader
+        live.tasker = None
+        live.gd = SimpleNamespace(mode_id=HIGH["modeId"], mode=HIGH)
+        live.state = SimpleNamespace()
+        live.use_mode(HIGH["modeId"])
+        self.assertIs(self.reader.read_mode(self.frame), HIGH)
+        self.frame.text.assert_not_called()
+
+        self.reader.modes = {"规程等级1": [(LOW["modeId"], LOW)]}
+        self.frame.text.return_value = "规程等级1"
+        with patch.object(briefing, "inspect_solo_briefing",
+                          side_effect=lambda _, reader: reader.read_mode(self.frame)):
+            live.io_read_briefing()
+        self.assertIs(live._briefing, LOW)
+        self.frame.text.assert_called_once_with("Screen.Mode")
+
     def test_calibrated_tiles(self):
         tiles = json.loads(Path("bridge/normal-calibrations.json").read_text())[M01]
         self.assertEqual(len(tiles), 28)
