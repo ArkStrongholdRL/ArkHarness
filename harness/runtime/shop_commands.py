@@ -154,7 +154,7 @@ class ShopCommands:
     def _refresh(self, action, st):
         from ..screen.shop import submit_shop_control
         receipt = submit_shop_control(self.tasker, "refresh", st)
-        if receipt["before"]["funds"] == receipt["after"]["funds"]:
+        if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
         return receipt
 

@@ -309,6 +309,14 @@ class ShopControlRecognition(CustomRecognition):
         prior = {"before": {**state, "level": previous}, "price": price}
         return self.AnalyzeResult(tuple(labels[0].box), prior)
 
+def _control_after(before: dict, action: str, price: int | None) -> dict:
+    funds = before["funds"]
+    after = {**before, "funds": funds - price if funds is not None and price is not None else None}
+    if action == "level":
+        after["level"] += 1
+    return after
+
+
 def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
     """Translate a decision from the expanded shop observation into a Pipeline task."""
     own = state["self"]
@@ -316,6 +324,8 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
     level = shop["level"]
     before = {"round": state["match"]["round"], "level": level, "funds": own["funds"]}
     if action == "level":
+        if level is None:
+            raise ShopLevelNotSent("Cannot locate the upgrade card without a shop level")
         entry = f"Shop.RequestUpgrade.{upgrade_index(level)}"
         price = shop.get("upgradePrice")
     else:
@@ -323,8 +333,7 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
         price = shop.get("refreshPrice")
     if not run_task(tasker, entry).finished("Shop.Submitted"):
         raise RuntimeError(f"Shop {action} input did not complete")
-    after = {**before, "level": level + (action == "level"),
-             "funds": before["funds"] - price if price is not None else None}
+    after = _control_after(before, action, price)
     return {"action": action, "before": before, "after": after, "clicked": True}
 
 
@@ -342,9 +351,7 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
     if job.finished("Shop.Submitted") and (
             prior := completed_data(nodes, *CONTROL_CLICKS)):
         before, price = prior["before"], prior["price"]
-        funds = before["funds"]
-        after = {**before, "funds": funds - price if type(funds) is int else None,
-                 "level": before["level"] + (action == "level")}
+        after = _control_after(before, action, price)
         if action == "freeze":
             after["frozen"] = frozen
         return {"action": action, "before": before, "after": after, "clicked": True}

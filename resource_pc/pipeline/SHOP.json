@@ -8,7 +8,7 @@
   "Shop.RefreshText": {"roi": [1135, 463, 130, 44]},
   "Shop.RefreshKnown": {"target": [1200, 484]},
   "Shop.FreezeText": {"roi": [1003, 463, 128, 44]},
-  "Shop.LevelHeading": {"roi": [0, 566, 443, 41]},
+  "Shop.LevelHeading": {"roi": [120, 644, 410, 46], "expected": "^(确认)?升级$"},
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},
   "Screen.ShopCardName": {"color_filter": ""},
   "Shop.FreezeDisabledColor": {"roi": [1052, 468, 11, 19], "count": 170},
@@ -36,8 +36,8 @@
   "Screen.UpgradePriceTight.2": {"roi": [464, 542, 20, 19]},
   "Shop.UpgradeKnown.2": {"target": [474, 665]},
   "Shop.UpgradeKnownConfirm.2": {"target": [474, 675]},
-  "Screen.ShopLevelStroke.Left": {"roi": [308, 601, 14, 26], "count": 84},
-  "Screen.ShopLevelStroke.Right": {"roi": [334, 601, 14, 26], "count": 84},
-  "Screen.ShopLevelStroke.Center": {"roi": [326, 601, 4, 26], "count": 68},
+  "Screen.ShopLevelStroke.Left": {"roi": [310, 606, 16, 23], "count": 78},
+  "Screen.ShopLevelStroke.Right": {"roi": [334, 606, 16, 23], "count": 78},
+  "Screen.ShopLevelStroke.Center": {"roi": [328, 606, 4, 23], "count": 60},
   "Shop.ConfirmBuyText": {"color_filter": "", "attach": {"aroundName": [-20, -17, 32, 45]}}
 }
