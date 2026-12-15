@@ -70,6 +70,7 @@ def main():
         p = decision("bondGroup")
         assert p["state"]["match"]["disabledBonds"] == ["arcaneShip"]
         assert "乌萨斯" in p["brief"] and p["ctx"]["guideRecommendations"]
+        assert "<在场6名不同【乌萨斯】干员>" in p["brief"]
         try:
             choose(p, 99)
         except ValueError:
@@ -81,6 +82,7 @@ def main():
         assert p["state"]["match"]["disabledBonds"] == sorted(groups[0] + ["arcaneShip"])
         choice = next(a for a in p["legalActions"] if a["command"]["bandId"] == "band_cannot")
         assert "坎诺特" in p["brief"] and "利滚利" in p["brief"]
+        assert "<在场6名不同【乌萨斯】干员>" in p["brief"]
         choose(p, choice["id"])
         work.result(3)
         assert live.state.pending_opening["group"] == 1
@@ -95,7 +97,7 @@ def main():
             if node == "Entry.ReadyButton":
                 return [SimpleNamespace(box=(1080, 630, 60, 30))]
             assert node == "Entry.SquadName1"
-            return [SimpleNamespace(text=n, score=1, box=(100 + i * 150, 200, 40, 20))
+            return [SimpleNamespace(text=n, score=1, box=(970 + i * 150, 280, 40, 20))
                     for i, n in enumerate(catalog)]
         with patch("harness.runtime.opening.squad_catalog", return_value=catalog), patch(
             "harness.screen.squad.Frame"
@@ -109,7 +111,7 @@ def main():
             choose(p, 3)
             work.result(5)
             assert frame.call_count == 1
-        assert controller.points == [(120, 210), (270, 210), (1110, 645)], controller.points
+        assert controller.points == [(980, 190), (1130, 190), (1110, 645)], controller.points
         assert live.state.pending_opening["squadPicks"] == ["赤刃明霄陈", "莫菲丝"]
         assert len(squad_options(range(6))) == 22
 

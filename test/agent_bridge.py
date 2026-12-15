@@ -38,7 +38,8 @@ def native_server(folder):
 
         try:
             assert request("initialize", protocolVersion="2025-06-18")["protocolVersion"] == "2025-06-18"
-            assert "next_decision" in {t["name"] for t in request("tools/list")["tools"]}
+            assert {"next_decision", "evaluate_lineup", "inspect_operator", "inspect_bond",
+                    "inspect_enemy", "inspect_item"} <= {t["name"] for t in request("tools/list")["tools"]}
             assert tool("next_decision")["isError"]
             prompt = bridge.prompt()
             assert "codex mcp add" in prompt and "claude mcp add" in prompt and bridge.base not in prompt
@@ -57,6 +58,12 @@ def native_server(folder):
             state = {"match": {"round": 2}, "self": {"shop": {"slots": []}}}
             task = pool.submit(backend.decide, state, "prep", ctx=Ctx())
             first = waiting.result(4)["decisionId"]
+            assert "霰射弹头" in str(tool("inspect_operator", query="陨星"))
+            assert "自然回复生命" in str(tool("inspect_enemy", query="enemy_1043_zomsbr"))
+            assert "维式重锤" in str(tool("inspect_bond", query="维多利亚"))
+            assert "法术伤害" in str(tool("inspect_item", query="伊比利亚骨刺刀"))
+            assert tool("evaluate_lineup", decisionId="stale")["isError"]
+            assert tool("evaluate_lineup", decisionId=first)["isError"]
             assert bridge.invoke("next_decision", {"after": first}) == {"status": "waiting"}
             assert "乌萨斯" in str(tool("guide_context", bonds=["乌萨斯"], round=2))
             assert tool("choose_action", decisionId=first, actionId=1234)["isError"]

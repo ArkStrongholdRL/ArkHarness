@@ -108,6 +108,8 @@ class McpDecisionBackend(DecisionBackend):
         self.url = url
         self.tool = tool or "decide_action"
         self.newsim = newsim
+        self._prep_lp = {}
+        self._sidecar = None
         self._proc = None
         self._rpc_id = 0
 
@@ -159,9 +161,22 @@ class McpDecisionBackend(DecisionBackend):
                     raise Stop(f"MCP RPC error: {msg['error']}")
                 return msg.get("result") or {}
 
+    def bind_engine(self, sc):
+        self._sidecar = sc
+
     def _call_mcp_tool(self, payload: dict) -> dict | int:
         if self.handler is not None:
-            return self.handler(payload)
+            result = self.handler(payload)
+            while isinstance(result, dict) and "lineupRequest" in result:
+                from .mcp_analysis import evaluate
+
+                reply = {"lineupReply": result["lineupRequest"]}
+                try:
+                    reply["result"] = evaluate(self._sidecar, payload, result["plans"])
+                except (ValueError, LookupError, TypeError, OSError) as exc:
+                    reply["error"] = str(exc)
+                result = self.handler(reply)
+            return result
         rpc_body = {
             "jsonrpc": "2.0", "id": self._next_id(), "method": "tools/call",
             "params": {"name": self.tool, "arguments": payload},
@@ -202,6 +217,7 @@ class McpDecisionBackend(DecisionBackend):
         self._proc = None
 
     def choose_opening(self, phase, state, options):
+        self._prep_lp.clear()
         from .guides import opening_recommendations
         from .mcp_brief import opening_brief
 
@@ -227,7 +243,12 @@ class McpDecisionBackend(DecisionBackend):
             from .guides import recommendations
             from .mcp_brief import decision_brief
 
-            payload = {"brief": decision_brief(st, self.gd, legal), **payload}
+            rnd, lp = payload["round"], st["self"].get("lp")
+            if self._prep_lp and rnd < max(self._prep_lp):
+                self._prep_lp.clear()
+            if kind == "prep" and lp is not None:
+                self._prep_lp[rnd] = lp
+            payload = {"brief": decision_brief(st, self.gd, legal, self._prep_lp.get(rnd - 1)), **payload}
 
             try:
                 suggestions = recommendations(st, self.gd)
