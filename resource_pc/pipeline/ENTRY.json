@@ -1,7 +1,13 @@
 {
   "Entry.StartGame": {"action": "DoNothing", "post_delay": 0},
   "Entry.StartScreen": {"action": "LongPress", "target": [640, 680], "duration": 180, "post_delay": 3000},
+  "Entry.WakeForEntrance": {"post_delay": 1000},
+  "Entry.DailySupply": {"post_delay": 1000},
+  "Entry.Calendar": {"post_delay": 1000},
+  "Entry.SwitchToSolo": {"post_delay": 1000},
+  "Entry.SwitchToMulti": {"post_delay": 1000},
   "Entry.ClickStart": {"action": "LongPress", "target": [1151, 657], "duration": 180},
+  "Entry.StartStalled": {"post_delay": 5000},
   "Entry.ClickStartAgain": {"action": "LongPress", "target": [1151, 657], "duration": 180},
   "Entry.SquadName1": {"roi": [326, 240, 870, 305]},
   "Entry.SquadName2": {"roi": [326, 240, 870, 305]},
@@ -12,8 +18,9 @@
       "Lifecycle.Squad"
     ]
   },
-  "Entry.Announcement": {"target": [1205, 70], "pre_delay": 400},
+  "Entry.Announcement": {"target": [1205, 70], "pre_delay": 400, "post_delay": 1000},
   "Entry.OpenTerminal": {
+    "post_delay": 1000,
     "recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"
   },
   "Entry.ProtocolCard": {
