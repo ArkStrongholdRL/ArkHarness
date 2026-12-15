@@ -1,11 +1,18 @@
 {
+  "Draft.Reopen": {
+    "action": "Click", "target": [1240, 360], "pre_delay": 0, "post_delay": 400
+  },
   "Draft.Phase": {
-    "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
-    "timeout": 10000, "rate_limit": 250, "post_delay": 0
+    "next": ["Scene.Preparation", "Scene.LeftPreparation",
+             "Scene.PendingBounty", "Scene.PendingTactic", "Scene.PendingSupply",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 10000, "rate_limit": 250, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Draft.MultiPhase": {
-    "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
-    "timeout": 60000, "rate_limit": 300, "post_delay": 0
+    "next": ["Scene.Preparation", "Scene.LeftPreparation",
+             "Scene.PendingMultiBounty", "Scene.PendingTactic", "Scene.PendingSupply",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 60000, "rate_limit": 300, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Draft.ReadyEntry": {
     "recognition": "TemplateMatch", "template": "preparation/draft-ready.png",
@@ -19,13 +26,13 @@
     "recognition": "And",
     "all_of": [
       {"recognition": "OCR", "roi": [178, 29, 171, 50], "expected": "悬[赏賞][决決]策"},
-      {"recognition": "OCR", "roi": [363, 30, 254, 29], "expected": "选定悬[赏賞]目标"}
+      {"recognition": "OCR", "roi": [320, 26, 300, 33], "expected": "悬[赏賞]目标"}
     ]
   },
   "Supply.Screen": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "机密商店"},
+      {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "机密商店|道具补给"},
       {"recognition": "OCR", "roi": [356, 21, 299, 43], "expected": "获得装备补给"}
     ]
   },
@@ -73,7 +80,7 @@
   "Bounty.MultiClick": {
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
-    "next": ["Bounty.SendConfirm"], "timeout": 300
+    "next": ["Bounty.MultiConfirm"], "timeout": 3500
   },
   "Bounty.MultiConfirm": {
     "recognition": "OCR", "roi": [173, 307, 289, 62], "expected": "确认选择",
@@ -91,11 +98,7 @@
     "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325,
     "max_hit": 1,
-    "next": ["Bounty.SendConfirm"], "timeout": 300
-  },
-  "Bounty.SendConfirm": {
-    "action": "Click", "pre_delay": 0, "post_delay": 0,
-    "next": ["Draft.Submitted"]
+    "next": ["Bounty.ConfirmSlot"], "timeout": 3500
   },
   "Bounty.ConfirmSlot": {
     "recognition": "And",
@@ -114,7 +117,7 @@
   "Supply.ClickSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
-    "next": ["Supply.SendConfirm"], "timeout": 300
+    "next": ["Supply.ConfirmSlot"], "timeout": 3500
   },
   "Supply.ConfirmSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
@@ -126,19 +129,6 @@
   },
   "Tactic.Select": {
     "next": ["Tactic.ConfirmSlot", "Tactic.ClickSlot"], "timeout": 4000
-  },
-  "Tactic.Submit": {
-    "next": ["Tactic.SubmitConfirm", "Tactic.SubmitClick"], "timeout": 4000
-  },
-  "Tactic.SubmitClick": {
-    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 325, "max_hit": 1,
-    "next": ["Tactic.SubmitConfirm"], "timeout": 3500
-  },
-  "Tactic.SubmitConfirm": {
-    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 250, "max_hit": 1,
-    "next": ["Draft.Submitted"]
   },
   "Tactic.ClickSlot": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedOffer"], "box_index": 1,

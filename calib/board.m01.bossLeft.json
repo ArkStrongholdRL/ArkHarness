@@ -1,0 +1,9 @@
+{
+  "stageId": "act3autochess_m01",
+  "deployField": "bossLeft",
+  "groundGeometry": "board.m01.json",
+  "views": {
+    "normal": {"status": "shared", "geometryVerifiedOn": "act3autochess_m12"},
+    "drag": {"status": "shared", "geometryVerifiedOn": "act3autochess_m12"}
+  }
+}

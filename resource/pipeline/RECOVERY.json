@@ -5,48 +5,51 @@
     "expected": "请重新同步\\s*\\[TIME_OUT\\]"
   },
   "Recovery.Route": {
-    "next": ["Recovery.Returned", "Recovery.Acknowledge", "Recovery.Wake", "Recovery.OpenEvent", "Recovery.Resume"],
-    "timeout": 30000,
-    "rate_limit": 500
+    "next": ["Recovery.Returned", "Recovery.Resume", "[JumpBack]Recovery.Acknowledge",
+      "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance", "[JumpBack]Entry.DailySupply",
+      "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
+      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+    "on_error": ["Observe.UnexpectedScreen"], "timeout": 30000, "rate_limit": 500
   },
   "Recovery.Acknowledge": {
+    "max_hit": 3,
     "recognition": "And",
     "all_of": [
       "Recovery.Notice",
       {"recognition": "ColorMatch", "roi": [618, 470, 44, 42], "method": 40,
        "lower": [0, 0, 235], "upper": [179, 25, 255], "count": 400}
     ],
-    "action": "Click", "target": [640, 492], "max_hit": 1,
-    "next": ["Recovery.Route"]
-  },
-  "Recovery.Wake": {
-    "recognition": "And",
-    "all_of": [
-      "Lifecycle.Title",
-      {"recognition": "OCR", "roi": [548, 461, 184, 91], "expected": "^开始唤醒$"}
-    ],
-    "action": "Click", "target": [640, 511], "max_hit": 1,
-    "next": ["Recovery.Route"]
-  },
-  "Recovery.OpenEvent": {
-    "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"],
-    "action": "Click", "target": [1150, 237], "max_hit": 1,
-    "next": ["Recovery.Route"]
+    "action": "Click", "target": [640, 492]
   },
   "Recovery.Resume": {
-    "recognition": "And",
-    "all_of": [
-      "Recovery.SavedRound",
-      {"recognition": "OCR", "roi": [1090, 649, 177, 47], "expected": "^断线重连$"}
-    ],
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
     "action": "Click", "target": [1120, 650], "max_hit": 1,
-    "next": ["Recovery.Returned"], "timeout": 60000,
-    "rate_limit": 500
+    "next": ["Recovery.Returned", "[JumpBack]Recovery.ResumeStalled"], "timeout": 60000,
+    "rate_limit": 500, "on_error": ["Recovery.TimedOut"]
   },
-  "Recovery.SavedRound": {
-    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "recoverySavedRound"
+  "Recovery.TimedOut": {
+    "recognition": "DirectHit", "pre_delay": 0, "post_delay": 0
+  },
+  "Recovery.ResumeButton": {
+    "recognition": "OCR", "roi": [1090, 649, 177, 47], "expected": "^断线重连$"
+  },
+  "Recovery.ResumeStalled": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
+    "pre_delay": 0, "post_delay": 4000, "max_hit": 2,
+    "next": ["Recovery.ResumeAgain", "Recovery.ResumeLeft"], "timeout": 0
+  },
+  "Recovery.ResumeAgain": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
+    "action": "Click", "target": [1120, 650], "pre_delay": 0, "post_delay": 500
+  },
+  "Recovery.ResumeLeft": {
+    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0
   },
   "Recovery.Returned": {
-    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "recoveryReturned"
+    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": {
+      "screens": ["preparation", "battle", "settlement", "readyWaiting",
+                  "bountySelection", "equipmentSelection", "tacticSelection"]
+    }
   }
 }

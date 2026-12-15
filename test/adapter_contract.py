@@ -4,6 +4,8 @@ import sys
 from types import SimpleNamespace
 
 from harness.core.actions import ACT, Ctx
+from harness.core.errors import Stop
+from harness.adapters.profiles import routes_for
 from harness.decision import create_decision_backend
 from harness.live import Rules, load
 
@@ -39,6 +41,18 @@ def main():
     lifted = LiftedBackend(SimpleNamespace(spec={"dataId": "test"}))
     if set(lifted.capabilities.controls) != {"cardVote", "primaryVote"}:
         raise ValueError(lifted.capabilities)
+    from dataclasses import replace
+    targets = {"band_bonus": ("ursusShip", "yanShip"), "band_jesica": ("yanShip",)}
+    caps = replace(lifted.capabilities, targets=targets)
+    assert caps.describe()["opening"]["commanders"]["band_jesica"] == ["yanShip"]
+    assert routes_for(targets, None) == ("yanShip",)
+    caps.validate_opening("band_bonus", "ursusShip")
+    for key, route in [(None, "ursusShip"), ("band_jesica", "ursusShip"), ("band_gain", None)]:
+        try:
+            caps.validate_opening(key, route)
+        except Stop:
+            continue
+        raise AssertionError((key, route))
     ppo = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test"}))
     r4 = LocalPolicyBackend(SimpleNamespace(spec={"dataId": "test", "upperEquip": True,
                                                   "dynamicUpper": {}, "limits": {"REWARDS": 6}}))

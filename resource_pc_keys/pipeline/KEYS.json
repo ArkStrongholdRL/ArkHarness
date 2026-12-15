@@ -1,0 +1,15 @@
+{
+  "Shop.ClickRefresh": {"action": "LongPressKey", "key": 68, "duration": 100},
+  "Shop.RefreshKnown": {"action": "LongPressKey", "key": 68, "duration": 100},
+  "Shop.ClickFreeze": {"action": "LongPressKey", "key": 83, "duration": 100},
+  "Shop.UpgradeKnown.0": {"action": "LongPressKey", "key": 71, "duration": 100},
+  "Shop.UpgradeKnown.1": {"action": "LongPressKey", "key": 71, "duration": 100},
+  "Shop.UpgradeKnown.2": {"action": "LongPressKey", "key": 71, "duration": 100},
+  "Shop.UpgradeKnownConfirm.0": {"action": "LongPressKey", "key": 71, "duration": 100},
+  "Shop.UpgradeKnownConfirm.1": {"action": "LongPressKey", "key": 71, "duration": 100},
+  "Shop.UpgradeKnownConfirm.2": {"action": "LongPressKey", "key": 71, "duration": 100},
+  "Battle.ClickReady": {"action": "LongPressKey", "key": 67, "duration": 100},
+  "Panel.OpenEnemyPreview": {"action": "LongPressKey", "key": 87, "duration": 100},
+  "Panel.CloseEnemyPreview": {"action": "LongPressKey", "key": 87, "duration": 100},
+  "Panel.CloseEnemyPreviewScrolled": {"action": "LongPressKey", "key": 87, "duration": 100}
+}

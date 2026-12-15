@@ -1,0 +1,121 @@
+{
+  "Panel.InspectEnemies": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitEnemyPreview"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Panel.InspectEnemiesScrolled": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitEnemyPreviewForScroll"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Panel.WaitEnemyPreview": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Live.StopRequested", "Panel.CloseEnemyPreview", "Scene.ActionBoundary",
+             "Panel.PreviewBlocked", "[JumpBack]Panel.OpenEnemyPreview"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.CloseEnemyPreview": {
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "enemyPreview",
+    "action": "Click", "pre_delay": 0, "post_delay": 250
+  },
+  "Panel.WaitEnemyPreviewForScroll": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Live.StopRequested", "Panel.ScrollEnemyPreview", "Scene.ActionBoundary",
+             "Panel.PreviewBlocked", "[JumpBack]Panel.OpenEnemyPreview"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.PreviewBlocked": {
+    "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel"],
+    "action": "StopTask", "pre_delay": 0, "post_delay": 0
+  },
+  "Panel.OpenEnemyPreview": {
+    "recognition": "And",
+    "all_of": ["Panel.EnemyPreviewButton", "Rest.Active"],
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
+  },
+  "Panel.ScrollEnemyPreview": {
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "enemyPreview",
+    "action": "Swipe", "pre_delay": 0,
+    "begin": [1110, 445],
+    "end": [1110, 210],
+    "duration": 320, "post_delay": 300,
+    "next": ["Panel.CloseEnemyPreviewScrolled", "Scene.ActionBoundary"],
+    "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.CloseEnemyPreviewScrolled": {
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "enemyPreviewScrolled",
+    "action": "Click", "pre_delay": 0, "post_delay": 250
+  },
+  "Panel.EnemyPreviewButton": {
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "enemyPreviewButton"
+  },
+  "Screen.EnemyPanel": {
+    "recognition": "Or",
+    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelFrame", "Screen.EnemyPanelHeader", "Screen.EnemyPanelWithBounty", "Screen.EnemyPanelWithLeader", "Screen.EnemyPanelScrolled"]
+  },
+  "Screen.EnemyPanelFrame": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-top-right.png", "roi": [1153, 63, 26, 12], "threshold": 0.88},
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-bottom-right.png", "roi": [1153, 467, 26, 10], "threshold": 0.88}
+    ]
+  },
+  "Screen.EnemyPanelScrolled": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "OCR", "roi": [795, 84, 55, 358], "expected": "^敌人$"}
+    ]
+  },
+  "Screen.EnemyPanelHeader": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "OCR", "roi": [794, 63, 78, 42], "expected": "^敌人$"}
+    ]
+  },
+  "Screen.EnemyPanelIcon": {
+    "recognition": "TemplateMatch",
+    "template": "enemy/enemy-header-icon.png",
+    "roi": [765, 75, 33, 38],
+    "threshold": 0.87
+  },
+  "Screen.EnemyPanelWithBounty": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "OCR", "roi": [790, 75, 75, 37], "expected": "^悬赏$"}
+    ]
+  },
+  "Screen.EnemyPanelWithLeader": {
+    "recognition": "And",
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "OCR", "roi": [790, 75, 75, 37], "expected": "^领袖$"}
+    ]
+  },
+  "Screen.EnemyPreviewButton": {
+    "recognition": "ColorMatch",
+    "roi": [916, 18, 61, 32],
+    "method": 40,
+    "lower": [7, 125, 115],
+    "upper": [37, 255, 255],
+    "count": 25
+  },
+  "Screen.EnemyNames": {
+    "recognition": "OCR",
+    "roi": [849, 112, 321, 547]
+  },
+  "Screen.LeaderName": {
+    "recognition": "OCR",
+    "roi": [853, 112, 310, 37]
+  }
+}

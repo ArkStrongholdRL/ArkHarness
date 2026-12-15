@@ -10,16 +10,10 @@
     "closeMatchInfo": {"screen": "matchInfo", "center": [1204, 44], "roi": [1179, 20, 49, 49]},
     "enemyPreview": {"center": [943, 34], "roi": [916, 18, 61, 32]}
   },
-  "commander": {
-    "gridPlain": {"columns": [718, 858, 998, 1138], "rows": [246, 387, 528, 666]},
-    "gridWithDetail": {"columns": [454, 594, 734, 874], "rows": [246, 387, 528, 666]}
-  },
   "shop": {
     "capacity": 10,
-    "portraits": {
-      "chess": [10, 548, 60, 70],
-      "item": [-38, 548, 76, 92]
-    },
+    "classifierROI": [-38, 540, 108, 104],
+    "rewardOffsetY": 8,
     "layoutAliases": {"3": "2", "5": "4", "6": "4"},
     "layouts": {
       "1": [

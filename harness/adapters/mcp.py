@@ -5,8 +5,9 @@ import subprocess
 import time
 import urllib.request
 
-from ..core.actions import ACT, HAND, TEMP, action_name, owned
+from ..core.actions import ACT, HAND, TEMP, action_name, owned, purchase_space
 from ..core.errors import Stop
+from .profiles import MCP_PROFILE
 from .contract import (
     INPUTS,
     SHOP_COMMANDS,
@@ -49,7 +50,8 @@ def choices(st, kind, only):
                 command["frozen"] = not shop.get("frozen")
             yield i, command
         for i, offer in enumerate(shop.get("slots") or []):
-            if offer and offer.get("id") and not offer.get("sold") and affordable(offer.get("price")):
+            if (offer and offer.get("id") and not offer.get("sold") and affordable(offer.get("price"))
+                    and purchase_space(own, offer.get("kind"))):
                 yield ACT["BUY"] + i, dict(name="buy", slot=i)
         for i, piece in enumerate(owned(own)):
             if piece and piece.get("kind", "chess") == "chess" and not HAND <= i < HAND + TEMP:
@@ -113,11 +115,16 @@ class McpDecisionBackend(DecisionBackend):
         self._proc = None
         self._rpc_id = 0
 
+    def configure(self, gd):
+        super().configure(gd)
+        self.targets = MCP_PROFILE.openings(gd) if self.newsim else None
+
     @property
     def capabilities(self):
         return Capabilities("mcp", INPUTS + ("actionContext", "legalActions", "deployTiles"), (),
                             SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy"),
-                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True)
+                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=(1, 20),
+                            targets=getattr(self, "targets", None))
 
     def probe_info(self) -> dict:
         transport = ("callback" if self.handler is not None else

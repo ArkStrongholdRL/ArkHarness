@@ -2,14 +2,31 @@
   "interface_version": 2,
   "name": "ArkHarness",
   "label": "ArkHarness 卫戍协议读屏",
-  "version": "v0.1.0",
-  "description": "ArkHarness 的 MaaFramework 资源包，仅供调试",
+  "version": "v0.3.0",
+  "description": "ArkHarness 的 MaaFramework 资源包，仅供调试（MaaDebugger 等）查看节点识别结果。harness 本身在 Python 里加载 resource/ 并注册自定义识别，不经过本文件。基准分辨率 1280×720（原始尺寸截图）。",
   "controller": [
     {
       "name": "MuMu-Adb",
       "label": "MuMu 12（ADB，1280×720 原始截图）",
       "type": "Adb",
       "display_raw": true
+    },
+    {
+      "name": "PC-Win32",
+      "label": "PC 客户端（Win32 前台，叠加 resource_pc 与快捷键）",
+      "type": "Win32",
+      "permission_required": true,
+      "win32": {
+        "class_regex": "UnityWndClass",
+        "window_regex": "明日方舟|Arknights",
+        "screencap": "FramePool",
+        "mouse": "Seize",
+        "keyboard": "Seize"
+      },
+      "attach_resource_path": [
+        "./resource_pc",
+        "./resource_pc_keys"
+      ]
     }
   ],
   "resource": [
@@ -23,11 +40,6 @@
   ],
   "group": [
     {
-      "name": "navigation",
-      "label": "启动游戏与活动导航（官服 ADB）",
-      "default_expand": true
-    },
-    {
       "name": "probe",
       "label": "纯识别（可单独运行）",
       "default_expand": true
@@ -40,20 +52,6 @@
   ],
   "task": [
     {
-      "name": "Entry.LaunchSoloEntrance",
-      "label": "启动明日方舟 → 卫戍协议 · 个人模拟",
-      "entry": "Entry.LaunchSoloEntrance",
-      "group": ["navigation"],
-      "description": "使用已登录的账号，停在个人模拟页，不开始或继续对局。"
-    },
-    {
-      "name": "Entry.LaunchMultiEntrance",
-      "label": "启动明日方舟 → 卫戍协议 · 联合模拟",
-      "entry": "Entry.LaunchMultiEntrance",
-      "group": ["navigation"],
-      "description": "使用已登录的账号，停在联合模拟页，不搜寻队友。"
-    },
-    {
       "name": "ReadScreen",
       "label": "读屏：输出 ScreenState",
       "entry": "ReadScreen",
@@ -63,58 +61,58 @@
       "description": "需要 ArkReadScreen。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/SCREEN.json"
     },
     {
-      "name": "ArkObserve",
+      "name": "Observe.Scene",
       "label": "导航：观察当前界面",
-      "entry": "ArkObserve",
+      "entry": "Observe.Scene",
       "group": [
         "flow"
       ],
-      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/NAVcommon.json"
+      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/NAV_COMMON.json"
     },
     {
-      "name": "ArkClosePanel",
+      "name": "Panel.ClosePanel",
       "label": "导航：关闭面板回到准备界面",
-      "entry": "ArkClosePanel",
+      "entry": "Panel.ClosePanel",
       "group": [
         "flow"
       ],
-      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/NAVcommon.json"
+      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/NAV_COMMON.json"
     },
     {
-      "name": "ArkInspectMatchInfo",
+      "name": "Panel.InspectMatchInfo",
       "label": "导航：打开本局信息",
-      "entry": "ArkInspectMatchInfo",
+      "entry": "Panel.InspectMatchInfo",
       "group": [
         "flow"
       ],
-      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/MATCHinfo.json"
+      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/MATCH_INFO.json"
     },
     {
-      "name": "ArkInspectEnemies",
+      "name": "Panel.InspectEnemies",
       "label": "导航：打开敌人预告",
-      "entry": "ArkInspectEnemies",
+      "entry": "Panel.InspectEnemies",
       "group": [
         "flow"
       ],
-      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/ENEMYwave.json"
+      "description": "需要 ArkNavigation。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/ENEMY_WAVE.json"
     },
     {
-      "name": "ArkInspectBond",
+      "name": "Panel.InspectBond",
       "label": "导航：打开盟约详情",
-      "entry": "ArkInspectBond",
+      "entry": "Panel.InspectBond",
       "group": [
         "flow"
       ],
       "description": "需要 ArkNavigation（参数：盟约名）。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/BOND.json"
     },
     {
-      "name": "ArkStartBattle",
+      "name": "Battle.StartBattle",
       "label": "导航：准备就绪并核对开战",
-      "entry": "ArkStartBattle",
+      "entry": "Battle.StartBattle",
       "group": [
         "flow"
       ],
-      "description": "需要 Harness 注册 ArkNavigation 识别和 ArkRememberAndClickReady 动作。会点击「准备就绪」。来源：resource/pipeline/BATTLE.json"
+      "description": "需要 Harness 注册 ArkNavigation 识别。由 Pipeline 点击「准备就绪」。来源：resource/pipeline/BATTLE.json"
     },
     {
       "name": "Entry.EnterLayout",
@@ -124,33 +122,6 @@
         "flow"
       ],
       "description": "需要 ArkNavigation；会点击。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/ENTRY.json"
-    },
-    {
-      "name": "Commander.Observe",
-      "label": "指挥官：读选择页",
-      "entry": "Commander.Observe",
-      "group": [
-        "flow"
-      ],
-      "description": "需要 ArkCommander。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.Preview",
-      "label": "指挥官：预览某格",
-      "entry": "Commander.Preview",
-      "group": [
-        "flow"
-      ],
-      "description": "需要 ArkCommander（参数：行列）；会点击。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.Confirm",
-      "label": "指挥官：确认",
-      "entry": "Commander.Confirm",
-      "group": [
-        "flow"
-      ],
-      "description": "需要 ArkCommander（参数：名字）；会点击。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/COMMANDER.json"
     },
     {
       "name": "Shop.Buy",
@@ -267,24 +238,16 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/BOND.json"
     },
     {
-      "name": "Commander.GridPlain",
-      "entry": "Commander.GridPlain",
+      "name": "Commander.Thumb",
+      "entry": "Commander.Thumb",
       "group": [
         "probe"
       ],
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
     },
     {
-      "name": "Commander.GridWithDetail",
-      "entry": "Commander.GridWithDetail",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.Portrait",
-      "entry": "Commander.Portrait",
+      "name": "Commander.ListEnd",
+      "entry": "Commander.ListEnd",
       "group": [
         "probe"
       ],
@@ -299,24 +262,8 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
     },
     {
-      "name": "Commander.SelectedBadge",
-      "entry": "Commander.SelectedBadge",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Board.FinishFacing",
-      "entry": "Board.FinishFacing",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/DEPLOY.json"
-    },
-    {
-      "name": "Board.FacingCancelText",
-      "entry": "Board.FacingCancelText",
+      "name": "Board.FacingCancelIcon",
+      "entry": "Board.FacingCancelIcon",
       "group": [
         "probe"
       ],
@@ -339,28 +286,12 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/DEPLOY.json"
     },
     {
-      "name": "Board.LegalTile",
-      "entry": "Board.LegalTile",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/DEPLOY.json"
-    },
-    {
-      "name": "Board.FacingMarker",
-      "entry": "Board.FacingMarker",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/DEPLOY.json"
-    },
-    {
       "name": "Screen.EnemyPanel",
       "entry": "Screen.EnemyPanel",
       "group": [
         "probe"
       ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/ENEMYwave.json"
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/ENEMY_WAVE.json"
     },
     {
       "name": "Screen.EnemyPreviewButton",
@@ -368,7 +299,7 @@
       "group": [
         "probe"
       ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/ENEMYwave.json"
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/ENEMY_WAVE.json"
     },
     {
       "name": "Screen.EnemyNames",
@@ -376,7 +307,7 @@
       "group": [
         "probe"
       ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/ENEMYwave.json"
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/ENEMY_WAVE.json"
     },
     {
       "name": "Lifecycle.Title",
@@ -392,7 +323,7 @@
       "group": [
         "probe"
       ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCHinfo.json"
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCH_INFO.json"
     },
     {
       "name": "Screen.MatchInfoCross",
@@ -400,7 +331,7 @@
       "group": [
         "probe"
       ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCHinfo.json"
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCH_INFO.json"
     },
     {
       "name": "Screen.EnabledBond",
@@ -408,27 +339,11 @@
       "group": [
         "probe"
       ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCHinfo.json"
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/MATCH_INFO.json"
     },
     {
-      "name": "ArkRoundNumber",
-      "entry": "ArkRoundNumber",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/PREP.json"
-    },
-    {
-      "name": "Screen.ReadyIcon",
-      "entry": "Screen.ReadyIcon",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/PREP.json"
-    },
-    {
-      "name": "Screen.ReadyColor",
-      "entry": "Screen.ReadyColor",
+      "name": "Round.Number",
+      "entry": "Round.Number",
       "group": [
         "probe"
       ],
@@ -499,8 +414,24 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
     },
     {
-      "name": "Screen.ShopLevelExpanded",
-      "entry": "Screen.ShopLevelExpanded",
+      "name": "Screen.ShopLevelGlyph.0",
+      "entry": "Screen.ShopLevelGlyph.0",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.ShopLevelGlyph.1",
+      "entry": "Screen.ShopLevelGlyph.1",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.ShopLevelGlyph.2",
+      "entry": "Screen.ShopLevelGlyph.2",
       "group": [
         "probe"
       ],
@@ -515,8 +446,24 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
     },
     {
-      "name": "Screen.UpgradePrice",
-      "entry": "Screen.UpgradePrice",
+      "name": "Screen.UpgradePrice.0",
+      "entry": "Screen.UpgradePrice.0",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.UpgradePrice.1",
+      "entry": "Screen.UpgradePrice.1",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.UpgradePrice.2",
+      "entry": "Screen.UpgradePrice.2",
       "group": [
         "probe"
       ],

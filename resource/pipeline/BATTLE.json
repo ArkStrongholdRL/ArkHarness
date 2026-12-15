@@ -8,7 +8,7 @@
         {"recognition": "And", "all_of": ["Battle.BadgeTop", "Battle.BadgeBottom"]},
         "Battle.StartBanner"
       ]},
-      "ArkRoundNumber"
+      "Round.Number"
     ]
   },
   "Battle.StartBanner": {
@@ -49,89 +49,100 @@
     "all_of": [
       {"recognition": "OCR", "roi": [594, 310, 231, 70], "expected": "^作战结束$"},
       {"recognition": "Or", "any_of": [
-        {"recognition": "And", "all_of": ["Battle.BadgeColor", "ArkRoundNumber"]},
+        {"recognition": "And", "all_of": ["Battle.BadgeColor", "Round.Number"]},
         "Battle.LeaderActive"
       ]}
     ]
   },
-  "ArkStartBattle": {
-    "next": ["ArkReadyOnce"],
-    "timeout": 6000,
-    "on_error": ["ArkUnexpectedScreen"]
+  "Battle.StartBattle": {
+    "next": ["Battle.ReadyBattle"], "pre_delay": 0, "post_delay": 0
   },
-  "ArkReadyBattle": {
-    "next": ["ArkReadyOnce"],
-    "timeout": 6000,
-    "on_error": ["ArkUnexpectedScreen"]
+  "Battle.ReadyBattle": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Battle.ReadyOnce"},
+    "next": ["Battle.ResumeReady", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "ArkReadyOnce": {
-    "recognition": "And",
-    "all_of": ["ArkRest", "ArkReadyText", "ArkRememberRound"],
-    "box_index": 1,
-    "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 0, "post_delay": 350,
-    "max_hit": 1,
-    "rate_limit": 650,
-    "timeout": 95000,
-    "next": ["ArkConfirmReady", "ArkReadySubmitted"]
+  "Battle.ReadyOnce": {
+    "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText", "Battle.RememberRound"],
+    "box_index": 1, "pre_delay": 0, "post_delay": 0,
+    "next": ["Battle.ClickReady"]
   },
-  "ArkClickReady": {"action": "Click"},
-  "ArkConfirmReady": {
-    "recognition": "And",
-    "all_of": [
+  "Battle.ClickReady": {
+    "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350,
+    "next": ["Battle.ConfirmReady", "Battle.ReadySubmitted"]
+  },
+  "Battle.ReadyPrompt": {
+    "recognition": "And", "all_of": [
       {"recognition": "OCR", "roi": [521, 254, 237, 72], "expected": "确认准备吗"},
       {"recognition": "OCR", "roi": [889, 441, 161, 85], "expected": "^确认$"}
-    ],
-    "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 350,
-    "max_hit": 1,
-    "rate_limit": 650,
-    "timeout": 95000,
-    "next": ["ArkReadySubmitted"]
+    ], "box_index": 1
   },
-  "ArkReadySubmitted": {"pre_delay": 0, "post_delay": 0},
-  "ArkWaitBattle": {
-    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam", "Battle.Wave", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
-    "rate_limit": 650, "timeout": 95000
+  "Battle.ResumeReady": {
+    "recognition": "And", "all_of": ["Battle.ReadyPrompt", "Battle.RememberRound"],
+    "box_index": 0, "action": "Click", "pre_delay": 0, "post_delay": 350,
+    "next": ["Battle.ReadySubmitted"]
+  },
+  "Battle.ConfirmReady": {
+    "recognition": "And", "all_of": ["Battle.ReadyPrompt"],
+    "action": "Click", "pre_delay": 0, "post_delay": 350,
+    "next": ["Battle.ReadySubmitted"]
+  },
+  "Battle.ReadySubmitted": {"pre_delay": 0, "post_delay": 0},
+  "Battle.WaitExpired": {"action": "StopTask"},
+  "Battle.WaitBattle": {
+    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam", "Battle.Wave", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 95000
   },
   "Battle.WaitingForTeam": {
     "recognition": "And", "all_of": ["Battle.MultiReadyWaiting"],
-    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
-    "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.Wave": {
     "recognition": "Or", "any_of": ["Battle.InProgress", "Battle.LeaderActive"],
-    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
-    "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.JointDefense": {
     "recognition": "Or", "any_of": [
       {"recognition": "OCR", "roi": [592, 10, 101, 38], "only_rec": true, "expected": "^联防开始$"},
       {"recognition": "OCR", "roi": [607, 327, 180, 59], "only_rec": true, "expected": "^联防阶段$"}
     ],
-    "next": ["Live.StopRequested", "Multi.Spectating", "ArkRestAfterBattle", "ArkBountyAfterBattle", "ArkMatchEnded", "ArkDisconnected", "ArkBossTiming"],
-    "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
+    "next": ["Live.StopRequested", "Multi.Spectating", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
-    "recognition": "And", "all_of": ["ArkRestText", "Battle.CancelReadyText"]
+    "recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]
   },
   "Battle.CancelReadyText": {
     "recognition": "OCR", "roi": [1147, 94, 108, 39], "expected": "^取消准备$"
   },
-  "ArkBossTiming": {
+  "Battle.BossTiming": {
     "enabled": false, "recognition": "Custom", "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "bossTiming"
   },
-  "ArkRestAfterBattle": {
+  "Battle.RestAfterBattle": {
     "recognition": "And",
-    "all_of": ["ArkRest", "ArkLaterRound", "ArkSnapshot"]
+    "all_of": ["Rest.Active", {
+      "recognition": "Custom", "custom_recognition": "ArkNavigation",
+      "custom_recognition_param": {"screens": ["preparation"], "battleRound": ["later"]}
+    }]
   },
-  "ArkBountyAfterBattle": {
+  "Battle.BountyAfterBattle": {
     "recognition": "And", "all_of": [
-      {"recognition": "Or", "any_of": ["Bounty.Screen", "Supply.Screen", "Tactic.Screen"]}, "ArkSnapshot"
+      {"recognition": "Or", "any_of": ["Bounty.Screen", "Supply.Screen", "Tactic.Screen"]},
+      {"recognition": "Custom", "custom_recognition": "ArkNavigation",
+       "custom_recognition_param": {
+         "screens": ["bountySelection", "equipmentSelection", "tacticSelection"],
+         "battleRound": ["later", "unreadable"]
+       }}
     ]
   },
-  "ArkMatchEnded": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton", "ArkSnapshot"]
+  "Battle.MatchEnded": {
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton", "Observe.Snapshot"]
   },
   "Result.HomeButton": {
     "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome"]
@@ -150,32 +161,22 @@
     "model": "digits"
   },
   "Result.Exit": {
-    "next": ["Result.ReturnedHome", "Result.ClickHome"], "timeout": 6000
-  },
-  "Result.ClickHome": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
-    "action": "Click", "max_hit": 1, "next": ["Result.ReturnedHome"], "timeout": 18000
+    "next": ["Result.ReturnedHome", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply",
+      "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "timeout": 30000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Result.ReturnedHome": {
     "recognition": "And", "all_of": [
-      {"recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"]},
-      "ArkSnapshot"
+      "Scene.Home",
+      "Observe.Snapshot"
     ]
   },
-  "ArkDisconnected": {
-    "recognition": "And", "all_of": ["Recovery.Notice", "ArkSnapshot"]
+  "Battle.Disconnected": {
+    "recognition": "And", "all_of": ["Recovery.Notice", "Observe.Snapshot"]
   },
-  "ArkRememberRound": {
+  "Battle.RememberRound": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "rememberRound"
-  },
-  "ArkLaterRound": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "laterRound"
-  },
-  "ArkStartedRound": {
-    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "startedRound"
   }
 }

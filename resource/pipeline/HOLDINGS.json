@@ -1,27 +1,39 @@
 {
   "Holdings.Start": {
-    "pre_delay":0,"post_delay":0,"next":["Holdings.Collapse","Holdings.Row"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Holdings.ShopFrame","Holdings.Collapse","Holdings.Field"],"timeout":300
+  },
+  "Holdings.ShopFrame": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact",
+    "custom_recognition_param":{"boardView":true,"expanded":true,"shopFrame":true,"normalField":true,"summons":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_frame","shopExpanded",
+      {"occupancy":0.8,"identity":0.8,"direction":0.8,"corroboratedIdentity":0.7,"corroboratedDirection":0.6,
+       "assistStages":["act3autochess_m03","act3autochess_m12"]}],
+    "pre_delay":0,"post_delay":0,"next":["Holdings.ShopReady","Holdings.Collapse"],"timeout":300
+  },
+  "Holdings.ShopReady": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"frameComplete":true},
+    "pre_delay":0,"post_delay":0,"next":["Holdings.Rack"],"timeout":300
   },
   "Holdings.Collapse": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"boardView":true,"collapsed":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["view",false],
-    "pre_delay":0,"post_delay":0,"next":["Holdings.Row"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Holdings.Field"],"timeout":300
   },
   "Holdings.Row": {
-    "pre_delay":0,"post_delay":0,"next":["Holdings.Hand","Holdings.Field"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Holdings.Hand","Holdings.Restore"],"timeout":300
   },
   "Holdings.Hand": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"hand":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["hand"],
-    "pre_delay":0,"post_delay":300,"next":["Holdings.Field"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Holdings.Restore"],"timeout":300
   },
   "Holdings.Field": {
-    "pre_delay":0,"post_delay":0,"next":["Holdings.Board","Holdings.Restore"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Holdings.Board","Holdings.Row"],"timeout":300
   },
   "Holdings.Board": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"board":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["board"],
-    "pre_delay":0,"post_delay":0,"next":["Holdings.Restore"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Holdings.Row"],"timeout":300
   },
   "Holdings.Restore": {
     "pre_delay":0,"post_delay":0,"next":["Holdings.Expand","Holdings.Rack"],"timeout":300

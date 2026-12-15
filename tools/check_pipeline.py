@@ -1,0 +1,282 @@
+"""Check Pipeline references, flow cycles and navigation across device profiles.
+
+resource_pc and resource_pc_keys only override base nodes, so each of its names must already exist in resource/pipeline."""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+PIPELINE = Path(__file__).resolve().parents[1] / "resource/pipeline"
+OVERLAYS = [PIPELINE.parents[1] / name / "pipeline" for name in ("resource_pc", "resource_pc_keys")]
+ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
+
+# Only these lifecycle inputs may repeat. A guarded retry shares the
+# three-input budget with the original click.
+LIFECYCLE_INPUTS = {
+    "Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
+    "Entry.Announcement", "Entry.OpenTerminal", "Entry.OpenRequestedEvent",
+    "Entry.SwitchToSolo", "Entry.SwitchToMulti", "Recovery.Acknowledge",
+    "Scene.ReturnFromResult", "Interrupt.ReturnHome", "Multi.OpenSearch",
+}
+# Opening a prompt is reversible. Confirming a transaction never belongs here.
+PANEL_INPUTS = {
+    "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
+    "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
+    "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
+    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing",
+}
+RETRY_GUARDS = {
+    "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",
+                           ["Lifecycle.Difficulty", "Entry.StartButton"],
+                           {"Entry.StartToBriefing", "Entry.StartToSquad", "Entry.StartToLayout"}),
+    "Recovery.ResumeStalled": ("Recovery.Resume", "Recovery.ResumeAgain", "Recovery.ResumeLeft",
+                              ["Lifecycle.Entrance", "Recovery.ResumeButton"], {"Recovery.Resume"}),
+}
+TIMEOUT_GROUPS = {
+    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled"},
+    (2000, 3000): {
+        "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
+        "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",
+        "Panel.WaitMatchInfo", "Panel.WaitBondDetail",
+        "Scene.Navigate", "Scene.ShopChoice", "Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess",
+        "Screen.ReadPreparation", "Shop.ExpandedAccess", "Shop.SetView", "Shop.ResumeUpgrade", "Shop.WaitRewardOffer",
+    },
+    (5000, 10000): {
+        "Entry.Navigate", "Entry.HomeRoute", "Entry.SoloLanding", "Entry.MultiLanding", "Entry.EventLanding", "Entry.ResumeLanding",
+        "Entry.StartToBriefing", "Entry.StartToSquad", "Entry.StartToLayout", "Scene.AwaitPreparation",
+    },
+    (30000, 60000): {"Entry.StartGame", "Entry.Login", "Entry.WaitLayout", "Recovery.Route", "Recovery.Resume",
+                     "Scene.AwaitHome", "Result.Exit", "Interrupt.WaitHome"},
+}
+
+
+def references(node):
+    yield from node.get("anchor", {}).values()
+    args = node.get("custom_action_param")
+    if (node.get("custom_action") == "ArkLive" and isinstance(args, list) and len(args) >= 2
+            and args[0] in ("navigate", "enter_briefing", "draft_candidates", "fixed_squad", "joint_roster")):
+        yield args[1]
+    for key in ("next", "on_error"):
+        for item in node.get(key) or []:
+            yield item if isinstance(item, str) else item.get("name")
+    for key in ("all_of", "any_of"):
+        for item in node.get(key) or []:
+            if isinstance(item, str):
+                yield item
+            elif isinstance(item, dict):
+                yield from references(item)
+
+
+def node_type(value):
+    return value.get("type") if isinstance(value, dict) else value
+
+
+def valid_freeze(name, wait):
+    if name not in LIFECYCLE_INPUTS or not isinstance(wait, dict):
+        return False
+    rect = wait.get("target")
+    if (type(wait.get("time")) is not int or wait["time"] <= 0 or not isinstance(rect, list)
+            or len(rect) != 4 or not all(type(v) is int for v in rect)):
+        return False
+    x, y, w, h = rect
+    return 0 <= x < x + w <= 1280 and 0 <= y < y + h <= 720 and w * h < 1280 * 720
+
+
+def valid_retry(nodes, parent, guard):
+    first, again, left, anchors, parents = RETRY_GUARDS[guard]
+    initial, gate, click, cancel = (nodes.get(key, {}) for key in (first, guard, again, left))
+    return (parent in parents and gate.get("next") == [again, left]
+            and type(gate.get("post_delay")) is int and gate["post_delay"] > 0 and gate.get("max_hit") in (1, 2)
+            and initial.get("max_hit") == 1 and not click.get("pre_delay")
+            and all(n.get("recognition") == "And" and n.get("all_of") == anchors
+                    for n in (initial, gate, click, cancel))
+            and not any(n.get("inverse") for n in (initial, gate, click)) and cancel.get("inverse") is True
+            and not gate.get("action") and not cancel.get("action")
+            and click.get("action") in ("Click", "LongPress") and click["action"] == initial.get("action")
+            and click.get("duration") == initial.get("duration")
+            and click.get("target") is not None and click["target"] == initial.get("target")
+            and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
+
+
+def check_structure(nodes):
+    edges = {}
+    errors = []
+    retry_owners = {retry[1]: guard for guard, retry in RETRY_GUARDS.items()}
+    for (low, high), names in TIMEOUT_GROUPS.items():
+        for name in sorted(names & nodes.keys()):
+            timeout = nodes[name].get("timeout")
+            if type(timeout) is not int or not low <= timeout <= high:
+                errors.append(f"{name}: expected timeout in {low}..{high} ms")
+    for name, node in nodes.items():
+        edges[name] = []
+        anchors = node.get("anchor", {})
+        choices = node.get("next", [])
+        if "Entry.Navigate" in choices or {"Entry.Access", "Entry.Landing"} & anchors.keys():
+            if (choices != ["Entry.Navigate"] or not anchors.get("Entry.Landing")
+                    or anchors.get("Entry.Access") not in {"Scene.EventAccess", "Scene.OpeningAccess"}):
+                errors.append(f"{name}: Entry.Navigate requires Entry.Access and Entry.Landing")
+        if "Scene.Navigate" in choices or "Scene.Command" in anchors or "Scene.Access" in anchors:
+            if (choices[-1:] != ["Scene.Navigate"] or not anchors.get("Scene.Command")
+                    or anchors.get("Scene.Access") not in {"Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess"}):
+                errors.append(f"{name}: Scene.Navigate requires Scene.Access and Scene.Command")
+        if "Scene.ShopChoice" in choices or {"Scene.ShopFirst", "Scene.ShopSecond"} & anchors.keys():
+            if choices != ["Scene.ShopChoice"] or not all(anchors.get(key) for key in ("Scene.ShopFirst", "Scene.ShopSecond")):
+                errors.append(f"{name}: Scene.ShopChoice requires both shop branches")
+        for ref in references(node):
+            target = ATTRIBUTES.sub("", ref)
+            if target in retry_owners and name != retry_owners[target]:
+                errors.append(f"{name}: {target} may only be reached through {retry_owners[target]}")
+            if target in RETRY_GUARDS and ref != "[JumpBack]" + target:
+                errors.append(f"{name}: lifecycle retry requires JumpBack")
+            if target == "Scene.ConfirmPurchase" and name != "Shop.Buy":
+                errors.append(f"{name}: purchase confirmation requires Shop.Buy")
+            if target == "Scene.ConfirmUpgrade" and name not in {"Shop.Level", "Shop.ResumeUpgrade"}:
+                errors.append(f"{name}: upgrade confirmation requires an upgrade request")
+        if node.get("post_wait_freezes") and (not valid_freeze(name, node["post_wait_freezes"])
+                                              or node_type(node.get("action")) not in ("Click", "LongPress")):
+            errors.append(f"{name}: post_wait_freezes requires an approved navigation action and local ROI")
+        limit = node.get("max_hit", 1)
+        if name in LIFECYCLE_INPUTS and "max_hit" not in node:
+            errors.append(f"{name}: lifecycle input requires explicit max_hit")
+        ceiling = 3 if name in LIFECYCLE_INPUTS else 2 if name in RETRY_GUARDS else 1
+        if type(limit) is not int or not 1 <= limit <= ceiling:
+            errors.append(f"{name}: max_hit must be in 1..{ceiling}")
+        for key in ("next", "on_error"):
+            navigating = False
+            for index, item in enumerate(node.get(key) or []):
+                ref = item if isinstance(item, str) else item["name"]
+                target = ATTRIBUTES.sub("", ref)
+                if "[Anchor]" not in ref:
+                    edges[name].append(target)
+                if "[JumpBack]" in ref or isinstance(item, dict) and item.get("jump_back"):
+                    navigating = True
+                    if key != "next" or not index or not node.get("timeout") or not node.get("on_error"):
+                        errors.append(f"{name}: JumpBack requires a prior target, timeout and on_error")
+                    nav = nodes.get(target, {})
+                    if target in RETRY_GUARDS:
+                        if not valid_retry(nodes, name, target):
+                            errors.append(f"{name}: unsafe lifecycle retry via {target}")
+                    elif target not in LIFECYCLE_INPUTS and target not in PANEL_INPUTS:
+                        errors.append(f"{name}: {target} is not an approved JumpBack action")
+                    elif (node_type(nav.get("recognition")) in (None, "DirectHit") or nav.get("inverse")
+                            or node_type(nav.get("action")) in (None, "DoNothing", "StopTask")):
+                        errors.append(f"{name}: {target} needs positive recognition and a navigation action")
+                elif navigating:
+                    errors.append(f"{name}: {ref} must precede JumpBack navigation")
+
+    visited, active = set(), []
+
+    def visit(name):
+        if name in active:
+            errors.append("cycle: " + " -> ".join(active[active.index(name):] + [name]))
+        elif name not in visited:
+            visited.add(name)
+            active.append(name)
+            for target in edges.get(name, []):
+                visit(target)
+            active.pop()
+
+    # Data routers cannot send device input. Each route must finish or publish a continuation.
+    for entry, terminals in (("Live.Step", {"Live.Done", "Live.Yield"}),
+                             ("Layout.Open", {"Layout.Done"})):
+        if entry not in nodes:
+            continue
+        visited.clear()
+        visit(entry)
+        continuations = set()
+        for name in edges[entry]:
+            params = nodes.get(name, {}).get("custom_recognition_param")
+            if isinstance(params, dict) and "previous" in params:
+                previous = params["previous"]
+                continuations.update(previous if isinstance(previous, list) else [previous])
+        for name in sorted(visited):
+            action = node_type(nodes.get(name, {}).get("action"))
+            if action not in (None, "DoNothing", "Custom", "StopTask"):
+                errors.append(f"{name}: {entry} cannot send {action} through the data controller")
+            if (not edges.get(name) and action in (None, "DoNothing")
+                    and name not in terminals and name not in continuations):
+                errors.append(f"{name}: missing {entry} continuation")
+    for name in nodes:
+        visit(name)
+    # A popup that can be dismissed mid-route must also be recognized on the first frame.
+    if "Entry.HomeRoute" in nodes:
+        home = nodes["Entry.HomeRoute"]
+        routes = [f"[JumpBack]{name}" for name in home.get("any_of", [])]
+        if not routes or home.get("next") != ["[Anchor]Entry.Access", *routes]:
+            errors.append("Entry.HomeRoute: recognition and JumpBack branches must agree")
+        if "Entry.HomeRoute" not in nodes.get("Lifecycle.GameHome", {}).get("any_of", []):
+            errors.append("Lifecycle.GameHome: missing initial home navigation recognition")
+        for name in ("Recovery.Route", "Multi.Open"):
+            if nodes.get(name, {}).get("next", [])[-len(routes):] != routes:
+                errors.append(f"{name}: home navigation differs from Entry.HomeRoute")
+    for name in nodes.get("Panel.ClosePanel", {}).get("next", []):
+        if isinstance(name, str) and not name.startswith("["):
+            target = nodes.get(name, {})
+            if node_type(target.get("action")) == "Click" and target.get("next"):
+                errors.append(f"{name}: panel close must finish without a verification step")
+    if "Multi.Spectating" in nodes:
+        exits = nodes["Multi.Spectating"].get("next", [])
+        if "Scene.SpectatorExit" not in exits or "Scene.BattleExit" in exits:
+            errors.append("Multi.Spectating: use Scene.SpectatorExit for spectator results")
+    # Phase-specific transitions precede one common exit and navigation suffix.
+    if "Battle.WaitBattle" in nodes:
+        suffix = None
+        for name in ("Battle.WaitBattle", "Battle.WaitingForTeam", "Battle.Wave", "Battle.JointDefense"):
+            choices = nodes.get(name, {}).get("next", [])
+            if choices.count("Scene.BattleExit") != 1:
+                errors.append(f"{name}: expected one Scene.BattleExit")
+                continue
+            tail = choices[choices.index("Scene.BattleExit"):]
+            if suffix is None:
+                suffix = tail
+            elif suffix != tail:
+                errors.append(f"{name}: battle navigation differs from Battle.WaitBattle")
+    return errors
+
+
+def main() -> int:
+    nodes, owner, errors = {}, {}, []
+    for path in sorted(PIPELINE.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except ValueError as error:
+            errors.append(f"{path.name}: invalid JSON: {error}")
+            continue
+        for name, node in data.items():
+            if name in nodes:
+                errors.append(f"{name}: defined in both {owner[name]} and {path.name}")
+            nodes[name], owner[name] = node, path.name
+    for name, node in nodes.items():
+        for ref in references(node):
+            if not ref or ref.startswith("[Anchor]"):
+                continue
+            if ATTRIBUTES.sub("", ref) not in nodes:
+                errors.append(f"{owner[name]}: {name} references missing node {ref}")
+    errors.extend(check_structure(nodes))
+    overrides = 0
+    effective = nodes.copy()
+    for folder in OVERLAYS:
+        for path in sorted(folder.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except ValueError as error:
+                errors.append(f"{path.parents[1].name}/{path.name}: invalid JSON: {error}")
+                continue
+            for name, node in data.items():
+                overrides += 1
+                effective[name] = {**effective.get(name, {}), **node}
+                if name not in nodes:
+                    errors.append(f"{path.parents[1].name}/{path.name}: {name} overrides no base node")
+                for ref in references(node):
+                    if ref and not ref.startswith("[Anchor]") and ATTRIBUTES.sub("", ref) not in nodes:
+                        errors.append(f"{path.parents[1].name}/{path.name}: {name} references missing node {ref}")
+        errors.extend(f"{folder.parent.name}: {error}" for error in check_structure(effective))
+    for error in errors:
+        print(error, file=sys.stderr)
+    print(f"{len(nodes)} nodes, {overrides} PC overrides, {len(errors)} problems")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

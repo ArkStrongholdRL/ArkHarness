@@ -109,6 +109,8 @@ def describe(row):
     if decision == "prep":
         op = action.rstrip("0123456789")
         if op == "buy":
+            if r.get("submitted"):
+                return f"已提交购买 {purchase(r)}"
             merge = " · 触发合成" if r.get("merge") else ""
             return f"购买 {purchase(r)}{funds(r)}{merge}"
         if op == "sell":
@@ -143,6 +145,13 @@ def describe(row):
         return f"{label} · " + (card.get("name") or f"第 {r['slot'] + 1} 项")
     if decision == "target":
         return "使用装备 · " + (r.get("operatorName") or "选择目标")
+    if decision == "starting battle" and (check := row.get("fieldCheck")):
+        if reason := check.get("skipped"):
+            reason = {"unknown stage": "地图未知", "boss round": "首领回合", "shop open": "商店展开",
+                      "field model unavailable": "棋盘模型不可用"}.get(reason, reason)
+            return f"开始战斗 · 跳过棋盘检查（{reason}）"
+        return (f"开始战斗 · 棋盘检查 {check['tiles']} 格，{check['unsure']} 格不确定，"
+                f"{check['diffs']} 处差异，耗时 {check['ms']} ms")
     if decision == "holdings refresh":
         return f"更新持有信息 · 耗时 {r['scanMs'] / 1000:.1f} 秒"
     if decision in {"deployment", "prep start", "boss replay input", "boss timing", "submit equipment task"}:

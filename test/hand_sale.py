@@ -1,5 +1,6 @@
-"""Replay the hand sale OCR recorded on round 9 without a device."""
+"""Replay hand sale OCR without a device."""
 
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -15,7 +16,7 @@ def main():
     quote = OCRResult(Rect(679, 230, 30, 18), 0.999576, "+1")
     args = SimpleNamespace(image=np.empty((720, 1280, 3), dtype=np.uint8), custom_recognition_param='"sell"')
 
-    def analyze(quotes, *, name="灰喉", expected=None, crop="+"):
+    def analyze(quotes, *, name="灰喉", expected=None, crop="+", score=0.99):
         calls = []
 
         def recognize(node, image, overrides=None):
@@ -26,9 +27,10 @@ def main():
                 return SimpleNamespace(filtered_results=[OCRResult(Rect(14, 181, 49, 30), 0.999983, name)])
             if node == "Board.SellButtonPrice":
                 assert overrides[node]["roi"] == [674, 222, 58, 34]
-                return SimpleNamespace(filtered_results=[OCRResult(quote.box, 0.99, crop)] if crop != "+" else [])
-            assert node in ("ArkRestText", "Shop.Expanded")
-            return SimpleNamespace(hit=node == "ArkRestText")
+                match = re.fullmatch(overrides[node]["expected"], crop)
+                return SimpleNamespace(filtered_results=[OCRResult(quote.box, score, crop)] if match else [])
+            assert node in ("Rest.Text", "Shop.Expanded")
+            return SimpleNamespace(hit=node == "Rest.Text")
 
         reader = HandSaleRecognition((450, 550), "灰喉", expected)
         with patch.object(Frame, "scene", return_value="preparation"):
@@ -40,6 +42,13 @@ def main():
     assert result.detail == {"price": 1} and result.box == (641, 291, 1, 1)
     assert "Board.SellButtonPrice" not in calls
     assert analyze([], crop="＋ 2")[0].detail == {"price": 2}
+    # game21, round 11: the tight crop returned "+1." twice.
+    result, _, calls = analyze([], crop="+1.", score=0.791227)
+    assert result.detail == {"price": 1} and calls.count("Board.SellButtonPrice") == 1
+    assert analyze([], crop="+1.", score=0.50)[0] is None
+    assert analyze([], crop="+1.", expected=2)[0] is None
+    for invalid in ("+1.5", "+1..", "1.", "+.1", "+1x"):
+        assert analyze([], crop=invalid)[0] is None
     result, reader, _ = analyze([quote], name="风丸")
     assert result is None and reader.identity_mismatch
     result, reader, _ = analyze([quote], expected=2)

@@ -1,8 +1,9 @@
 """Public adapter contract. Fields name capabilities, never training feature offsets."""
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
+from .profiles import PROFILES, checkpoint_name, routes_for
 
 
 @dataclass(frozen=True)
@@ -20,11 +21,22 @@ class Capabilities:
     regulation: tuple[int, int] = (10, 20)
     squad_picks: tuple[str, ...] = ()
     solo_draft: bool = False
+    targets: dict[str, tuple[str, ...]] | None = None
+
+    def validate_opening(self, commander, bond):
+        if self.targets is None:
+            return
+        if commander and commander not in self.targets:
+            raise Stop(f"{self.adapter} 不支持指挥官 {commander}")
+        if bond and bond not in routes_for(self.targets, commander):
+            raise Stop(f"{self.adapter} 不支持该开局组合 {commander or '自动'} / {bond}")
 
     def describe(self):
         opening = dict(commander=self.commander, bondGroup=self.bond_group, squadPicks=list(self.squad_picks))
         if self.solo_draft:
             opening["soloDraft"] = True
+        if self.targets is not None:
+            opening["commanders"] = {key: list(bonds) for key, bonds in self.targets.items()}
         return dict(adapter=self.adapter, inputs=list(self.inputs), outputs=list(self.outputs),
                     commands=list(self.commands), controls=list(self.controls),
                     opening=opening,
@@ -71,6 +83,10 @@ class DecisionBackend:
 
     def configure(self, gd):
         self.gd = gd
+        checkpoint = getattr(getattr(self, "policy", None), "checkpoint", None)
+        profile = PROFILES.get(checkpoint_name(checkpoint))
+        if profile:
+            self.capabilities = replace(self.capabilities, targets=profile.openings(gd))
 
     def check_width(self):
         pass

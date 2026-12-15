@@ -116,10 +116,11 @@ class LiveRewardMixin:
     def io_equip_hand(self):
         from ..screen.equip import equip_to_hand
         e = self._equipment
-        e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name, **e.options)
+        e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
+                                  samples=getattr(self.reader, "rack_samples", None), **e.options)
 
     def io_replace(self):
-        from ..screen.equip_choice import choose_equipment_dialog
+        from ..screen.navigation.equip_choice import choose_equipment_dialog
         e = self._equipment
         choose_equipment_dialog(e.tasker, ("替换装备", "装备替换", "请选择要替换的装备"),
                                 {self.name(e.replace.id): e.replace.id}, e.options["expected_round"],
@@ -174,7 +175,7 @@ class LiveRewardMixin:
                   "result": {"id": cid, "handSlot": pending.get("handSlot")}})
 
     def io_command_options(self):
-        from ..screen.equip_choice import command_options
+        from ..screen.navigation.equip_choice import command_options
         self.options = command_options(self.tasker, self.catalog_dir, self.state.round)
 
     def io_command_decide(self):
@@ -186,7 +187,7 @@ class LiveRewardMixin:
         self.offer = self.options[self.command["slot"]]
 
     def io_command_submit(self):
-        from ..screen.equip_choice import COMMAND_HEADINGS, choose_equipment_dialog
+        from ..screen.navigation.equip_choice import COMMAND_HEADINGS, choose_equipment_dialog
         pending = self.state.pending_equipment_reward
         with device_action(self.state, self.save, "command reward", ("temp",)):
             receipt = choose_equipment_dialog(self.tasker, COMMAND_HEADINGS,
@@ -236,7 +237,7 @@ class LiveRewardMixin:
                 self.track.destroy_chess(pending["target"])
                 self.mark_holdings_dirty(*areas)
             elif (not pending and "board" in self.state.dirty_areas
-                    or not self.apply_confirmed_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
+                    or not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
                 self.mark_holdings_dirty(*gain_areas)
             if reward_kind == "item":
                 self.mark_holdings_dirty("temp")

@@ -74,6 +74,10 @@ class Track:
         self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
         self._uid = 0
+        # Exact identities read from details are valid only for this piece at this
+        # location, in this round. They never enter a checkpoint or ScreenState.
+        self.review_round = None
+        self.reviews = {}
         self.unpredicted: list = []  # gifts with a random roll the tracker cannot see
         self.guessed: list = []  # pool gifts taken as their modal item
         self.gift_rack_slots: list[int | None] = []
@@ -111,6 +115,18 @@ class Track:
                 if start <= round_number < start + card["rounds"]]
 
     # ---------- basics ----------
+    def reviewed_slots(self, rnd):
+        if self.review_round != rnd:
+            self.reviews.clear()
+            self.review_round = rnd
+        current = {}
+        for loc in self._chess_locs():
+            piece = loc["piece"]
+            key = f"{loc['area']}:{loc.get('key', loc.get('idx'))}"
+            if self.reviews.get(piece) == (key, piece.id):
+                current[key] = piece.id
+        return current
+
     def _new(self, kind, pid, **kw) -> Piece:
         self._uid += 1
         return Piece(self._uid, kind, pid, **kw)
@@ -161,6 +177,7 @@ class Track:
         return out
 
     def _detach(self, loc):
+        self.reviews.pop(loc["piece"], None)
         a = loc["area"]
         if a == "hand":
             self.hand[loc["idx"]] = None
@@ -615,6 +632,7 @@ class Track:
                 return True
         self._detach(loc)
         if occ is not None:
+            self.reviews.pop(occ, None)
             self.board.pop(key)
             if loc["area"] == "board":
                 self.board[loc["key"]] = occ

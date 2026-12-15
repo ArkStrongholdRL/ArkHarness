@@ -36,12 +36,21 @@
   "EquipChoice.ReplaceConfirm": {
     "recognition": "OCR", "expected": "^确认销毁$"
   },
-  "EquipmentRead.ScanBare": {"next": ["EquipmentRead.BareSlots"], "timeout": 650, "pre_delay": 0, "post_delay": 0},
+  "EquipmentRead.ScanBare": {
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.BareSlots"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
   "EquipmentRead.BareSlots": {
-    "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bare",
+    "recognition": "And", "all_of": ["Scene.RackVisible",
+      {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bare"}],
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.ScanSlot": {
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.Visible"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "EquipmentRead.Visible": {
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
     "next": ["EquipmentRead.BareSlot", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlot": {
@@ -49,7 +58,7 @@
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.Pick": {
-    "recognition": "And", "all_of": ["ArkRestText", "Shop.Expanded", "EquipmentRead.Before"],
+    "recognition": "And", "all_of": ["Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],
     "action": "TouchDown", "pre_delay": 0, "post_delay": 300,
     "next": ["EquipmentRead.Lift"], "on_error": ["EquipmentRead.Cancel"]
   },

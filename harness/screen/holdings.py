@@ -1,20 +1,16 @@
 """Scan all visible holdings at the preparation anchor and reconcile bookkeeping."""
 
-import argparse
-import json
-from pathlib import Path
 from time import perf_counter
 
-from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
 from ..core.track import AREAS, HAND, TEMP, Track
+from .board.field import field_observation, recognizer
 from .board_read import read_board_tiles
-from .capture import add_session_args, session
-from .deploy import read_board
+from .deploy import deployment_tiles, tile_point
 from .equipment_read import read_equipment_slots
-from .hand import read_hand
-from .read import CATALOG, Reader
+from .hand import bench_matches, read_hand
+from .read import Reader
 from .live_bridge import dispatch
 from .shop import set_shop_open
 
@@ -22,20 +18,58 @@ from .shop import set_shop_open
 class HoldingsRead:
     """One observation request. HOLDINGS owns the order and view changes."""
 
-    def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open,
-                 saved_ids=None, saved_facings=None):
+    def __init__(self, tasker, reader, board, areas, rack_slots, summons, view, keep_open,
+                 saved_ids=None, saved_facings=None, board_summons=None, shop_frame=None, deployed=None, deploy_cap=None):
         self.tasker, self.reader, self.board = tasker, reader, board
+        self.reviewed = None
         self.saved_ids = saved_ids
+        self.bare = None
         self.saved_facings = saved_facings
-        self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
+        self.board_summons = board_summons
+        self.rack_slots, self.summons = rack_slots, summons
         self.view = view
+        self.shop_frame, self.deployed, self.deploy_cap = shop_frame, deployed, deploy_cap
         self.phases = [view] if view else []
         self.hand = self.field = self.temp = None
         self.facts = {area: area in areas for area in AREAS}
         self.facts.update(boardView=bool(areas & {"board", "hand"}),
+                          shopFrame=shop_frame is not None, normalField=board.get("deployField", "normal") == "normal",
+                          summons=bool(("hand" in areas and summons) or ("board" in areas and board_summons)),
                           collapsed=bool(view and not view["expanded"]),
                           expanded=bool(view and view["expanded"]),
                           restore=bool(keep_open or (view and view["expanded"])))
+
+    def io_shop_frame(self, view, params):
+        """Decode both areas on the same immutable preparation image, without device input."""
+        self.facts["frameComplete"] = False
+        model = recognizer()
+        if model is None or type(self.deployed) is not int or type(self.deploy_cap) is not int:
+            return
+        stage = self.board["stageId"]
+        hud = dict(round=self.view["round"], funds=self.view["funds"], stageId=stage,
+                   remaining=self.deploy_cap - self.deployed)
+        field = hand = None
+        if self.facts["board"]:
+            geometry = self.board["views"].get(view)
+            if not geometry or not (model.is_validated(stage) or stage in params["assistStages"]):
+                return
+            tiles = deployment_tiles(self.reader.stages[stage], "normal")
+            points = {(r, c): tile_point(self.board, r, c, view_name=view)
+                      for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
+            result = field_observation(model, self.reader, self.shop_frame, stage, points,
+                                       self.saved_ids or {}, self.deployed, params, self.saved_facings,
+                                       view=view, reviewed=self.reviewed, board=self.board)
+            if result is None or len(result[1]) != self.deployed:
+                return
+            pieces = list(result[1].values())
+            field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+        if self.facts["hand"]:
+            slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
+            if sorted(row["screenSlot"] for row in slots) != list(range(HAND)):
+                return
+            hand = dict(hud, slots=slots)
+        self.field, self.hand = field, hand
+        self.facts["frameComplete"] = True
 
     def io_view(self, expanded):
         transition = set_shop_open(self.tasker, expanded)
@@ -45,12 +79,15 @@ class HoldingsRead:
                           restore=self.facts["restore"] or transition["clicked"])
 
     def io_hand(self):
-        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons)
+        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons,
+                              bare=self.bare, reviewed=self.reviewed)
         self.phases.append(self.hand)
 
     def io_board(self):
-        self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout,
-                                      saved_ids=self.saved_ids, saved_facings=self.saved_facings)
+        self.field = read_board_tiles(self.tasker, self.reader, self.board,
+                                      saved_ids=self.saved_ids, saved_facings=self.saved_facings, reviewed=self.reviewed,
+                                      board_summons=self.board_summons, include_hand=self.facts["hand"])
+        self.bare = self.field.get("bare")
         self.phases.append(self.field)
 
     def io_items(self):
@@ -60,19 +97,21 @@ class HoldingsRead:
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
-                  saved_ids: dict[tuple[int, int], str] | None = None,
+                  reviewed: dict[str, str] | None = None, saved_ids: dict[tuple[int, int], str] | None = None,
                   saved_facings: dict[tuple[int, int], str] | None = None,
+                  board_summons: dict[tuple[int, int], str | None] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
-                  known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False) -> dict:
+                  keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
-    request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
-                           shop_view, keep_shop_open, saved_ids, saved_facings)
+    request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_summons,
+                           shop_view, keep_shop_open, saved_ids, saved_facings, board_summons,
+                           shop_frame, deployed, deploy_cap)
+    request.reviewed = reviewed
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
@@ -121,7 +160,8 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         issues.append("board: observed occupants disagree with the deployment count")
     for piece in scan["board"] or []:
         key = f"board:{piece['row']},{piece['col']}"
-        unknown = piece["facing"] is None and scan.get("facingSource") == "track"
+        # Non-directional summons (e.g. 樱桃三号) have no facing even on a field scan.
+        unknown = piece["facing"] is None and (scan.get("facingSource") == "track" or piece.get("kind") == "token")
         if key in rows or not unknown and piece["facing"] not in {"UP", "RIGHT", "DOWN", "LEFT"}:
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)
@@ -132,10 +172,13 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         identities.update({f"temp:{i}": (piece.kind, piece.id, None)
                            for i, piece in enumerate(track.temp[:TEMP]) if piece and i not in scan["rackSlots"]})
     inferred = []
+    rnd = scan.get("round")
+    reviewed = track.reviewed_slots(rnd) if rnd is not None else {}
     for key, (kind, row) in rows.items():
         candidates = set(row["candidateIds"])
         exact = row["id"]
-        if exact is None and key in old and old[key].kind == kind and old[key].id in candidates:
+        if (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
+                and (kind != "chess" or reviewed.get(key) == old[key].id)):
             exact = old[key].id
             inferred.append(key)
         lookup = {"chess": track.gd.chess, "item": track.gd.item, "token": track.gd.token}[kind]
@@ -158,13 +201,26 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         if len(matching) == len(destinations) == 1:
             assigned[key] = matching[0]
             unmatched.remove(matching[0])
+    # Match equipment returned to the rack by its observed ID. A new golden
+    # operator never inherits items just because a normal copy disappeared.
+    returned = [item for piece in unmatched if piece.kind == "chess" for item in piece.items]
+    for key, (kind, exact, _) in identities.items():
+        if kind == "item" and key not in assigned:
+            matches = [item for item in returned if item.id == exact]
+            if len(matches) == 1 and not any(p.kind == "item" and p.id == exact for p in unmatched):
+                assigned[key] = matches[0]
+                returned.remove(matches[0])
+
     token_owners = {}
     for key, (kind, exact, _) in identities.items():
-        if kind != "token" or key in assigned:
+        if kind != "token":
             continue
         owner_ids = (track.gd.token(exact) or {}).get("owners") or []
         owners = [owner for owner, (other_kind, other_id, _) in identities.items()
                   if other_kind == "chess" and other_id in owner_ids]
+        if key in assigned and any(owner in assigned and assigned[owner].uid == assigned[key].owner
+                                   for owner in owners):
+            continue
         if len(owners) != 1:
             return {"applied": False, "issues": [f"{key}: summoned unit owner unresolved"],
                     "reusedIdentityAt": inferred}
@@ -175,32 +231,21 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
             assigned[key] = track._new(kind, exact)
             created.append(key)
     for key, owner in token_owners.items():
-        assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
-        created.append(key)
+        if key in assigned:
+            assigned[key].owner = assigned[owner].uid
+        else:
+            assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
+            created.append(key)
     for key, (_, _, facing) in identities.items():
         if facing is not None or scan.get("facingSource") == "track" and key.startswith("board:") and key in rows:
             assigned[key].dir = facing
+    if rnd is not None:
+        confirmed = {key for key, (kind, row) in rows.items()
+                     if kind == "chess" and row.get("source") == "details" and row.get("id")}
+        track.reviews = {piece: (key, piece.id) for key, piece in assigned.items()
+                         if key in confirmed or reviewed.get(key) == piece.id}
     track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]
     track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
     if scan["board"] is not None:
         track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
     return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--board", type=Path, required=True)
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    try:
-        screen_session = session(args.adb, args.address, args.ocr_resource,
-                                 input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        result = scan_holdings(tasker, reader, read_board(args.board))
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

@@ -24,24 +24,22 @@ class LiveOpeningMixin:
     """Match start, multiplayer opening, commander selection, and combat drafts for Live."""
 
     def io_enter_briefing(self, entry):
-        from ..screen.flow import NavigationRecognition
-        from ..screen.session import run, task_recognition
+        from ..screen.flow import NavigationRecognition, run_navigation
 
         navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
-        with task_recognition(self.tasker, "ArkNavigation", navigation):
-            job = run(self.tasker, entry)
-        if not job.finished("Entry.BriefingCheckpoint"):
-            raise Stop(f"Briefing stopped at {job.last or entry}")
-        self.facts["screen"] = "briefing"
+        run_navigation(self.tasker, navigation, entry=entry)
+        self.facts["screen"] = navigation.snapshot["screen"]
 
     def io_read_briefing(self):
-        from ..screen.briefing import inspect_solo_briefing
+        from ..screen.navigation.briefing import inspect_solo_briefing
+        self.reader.mode_id_hint = None
         self._briefing = inspect_solo_briefing(self.tasker, self.reader)
 
     def io_encode_opening(self):
         b = self._briefing
         if b.get("modeId"):
             self.use_mode(b["modeId"])
+        self.backend.capabilities.validate_opening(self.target_id("band"), self.target_id("bond"))
         s = solo_view(self.gd, b)
         groups = s["match"]["bondChoice"]["groups"]
         vote = self.take_primary_vote()
@@ -96,14 +94,14 @@ class LiveOpeningMixin:
         return {**group, "bond": target}, (band, {}, weights)
 
     def io_resume_briefing(self):
-        from ..screen.briefing import choose_bond_group
+        from ..screen.navigation.briefing import choose_bond_group
         opening = self.state.pending_opening
         choose_bond_group(self.tasker, self.reader, opening["group"], expected_groups=opening["groups"])
 
     def io_solo_commander(self):
         from ..screen.commander import select
         opening = self.state.pending_opening
-        choice = select(self.tasker, self.slots["commander"], opening["name"], catalog=self.catalog_dir,
+        choice = select(self.tasker, opening["name"],
                         fallback_names=self.opening_commander_fallbacks(opening["passive"]))
         selected = choice["commander"]
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
@@ -118,11 +116,11 @@ class LiveOpeningMixin:
         drawn = (self.state.incomplete_bonds if self.facts["jointOpening"]
                  else disabled_bonds_from_choice(choice))
         addon = pending.get("addonDisabled", self.state.addon_disabled_bonds)
-        off = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
-        if (self.backend.capabilities.solo_draft and not self.facts["jointOpening"]
-                and drawn is not None and pending.get("groups")):
-            self.draft_squad(pending, off)
-            return
+        self._squad_disabled = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
+        self.facts.update(soloDraft=self.backend.capabilities.solo_draft,
+                          squadKnown=drawn is not None, squadGroups=bool(pending.get("groups")))
+
+    def io_fixed_squad(self, entry):
         picks = self.backend.capabilities.squad_picks
         catalog = squad_catalog(self.catalog_dir) if picks else {}
         self.facts.update(squadAvailable1=False, squadAvailable2=False)
@@ -130,21 +128,26 @@ class LiveOpeningMixin:
         for i, name in enumerate(picks, 1):
             op = catalog.get(name)
             self.facts[f"squadAvailable{i}"] = (
-                drawn is not None and op is not None and not self.rules.plan.excluded(op, off))
+                self.facts["squadKnown"] and op is not None and not self.rules.plan.excluded(op, self._squad_disabled))
             override[f"Entry.SquadName{i}"] = {"expected": [f"^{re.escape(name)}$"]}
-        self.io_phase_entry("Entry.LiveSquad", override)
+        self.io_phase_entry(entry, override)
 
-    def draft_squad(self, pending, off):
-        from ..screen.squad import read_candidates, submit_squad
+    def io_draft_candidates(self, entry):
+        from ..screen.navigation.squad import read_candidates
 
         catalog = squad_catalog(self.catalog_dir)
-        eligible = {name: op for name, op in catalog.items() if not self.rules.plan.excluded(op, off)}
-        page = read_candidates(self.tasker, eligible)
+        eligible = [name for name, op in catalog.items() if not self.rules.plan.excluded(op, self._squad_disabled)]
+        self.facts["phaseNode"], self._squad_page = read_candidates(self.tasker, entry, eligible)
+
+    def io_draft_submit_squad(self):
+        from ..screen.navigation.squad import submit_squad
+
+        pending, off, page = self.state.pending_opening, self._squad_disabled, self._squad_page
         if page is None:
-            self.facts["phaseNode"] = "Screen.PrepHud"
-            return
-        candidates = [dict(name=name, profession=eligible[name].get("profession"),
-                           bonds=[b for b in eligible[name].get("bonds") or [] if b not in off])
+            raise Stop("Squad candidates missing from the opening receipt")
+        catalog = squad_catalog(self.catalog_dir)
+        candidates = [dict(name=name, profession=catalog[name].get("profession"),
+                           bonds=[b for b in catalog[name].get("bonds") or [] if b not in off])
                       for name in page["positions"]]
         state = solo_view(self.gd, dict(groups=pending["groups"], bossId=pending.get("bossId"),
                                         disabledAddonBonds=sorted(off)))
@@ -155,7 +158,6 @@ class LiveOpeningMixin:
         selected = select_option(self.backend, "squad", state, options)
         submit_squad(self.tasker, page, selected["picks"])
         pending["squadPicks"] = selected["picks"]
-        self.facts["phaseNode"] = "Entry.DraftConfirm"
         self.save()
 
     def io_solo_roster(self):
@@ -166,7 +168,8 @@ class LiveOpeningMixin:
         self.state.boss_id = opening["bossId"]
 
     def io_multi_briefing(self):
-        from ..screen.briefing import confirm_multi_briefing
+        from ..screen.navigation.briefing import confirm_multi_briefing
+        self.reader.mode_id_hint = None
         self.facts.update(start="current", noMode=False, jointOpening=True, noBand=True)
         briefing = confirm_multi_briefing(self.tasker, self.reader)
         self.use_mode(briefing["modeId"])
@@ -179,6 +182,7 @@ class LiveOpeningMixin:
         self.save()
 
     def io_joint_attach(self):
+        self.reader.mode_id_hint = None
         self.facts.update(jointOpening=True, noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
@@ -189,8 +193,7 @@ class LiveOpeningMixin:
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
-        choice = select(self.tasker, self.slots["commander"], self.gd.band(band)["name"],
-                        fallback_names=tuple(options), catalog=self.catalog_dir, multiplayer=True)
+        choice = select(self.tasker, self.gd.band(band)["name"], fallback_names=tuple(options), multiplayer=True)
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None
@@ -198,17 +201,20 @@ class LiveOpeningMixin:
         if self.state.pending_opening:
             self.save()
 
-    def io_joint_roster(self):
-        entered_at = time.perf_counter()
-        observed = self.read()
-        mode, rnd = observed["config"].get("modeId"), observed["match"]["round"]
-        if rnd != 1 or mode not in MULTI_MODES:
-            raise Stop(f"Joint attach needs round 1, got {rnd}, {mode}")
-        self.use_mode(mode)
-        self.state.round, self.state.stage_id = rnd, observed["match"]["stageId"]
-        self.start_prep_timer(rnd, entered_at)
+    def io_joint_roster(self, entry):
+        # Defer match state changes until the attach branch accepts the observation.
+        self._joint_entered_at = time.perf_counter()
+        self._joint_observation = self.read_observation(entry=entry)
+        mode = self._joint_observation["config"].get("modeId")
+        self.facts.update(jointMode=mode in MULTI_MODES, openingRound=self._joint_observation["match"]["round"])
 
     def io_joint_info(self):
+        observed = self._joint_observation
+        self._joint_observation = None
+        self.use_mode(observed["config"]["modeId"])
+        self.apply_observation(observed)
+        self.state.round = self.facts["openingRound"]
+        self.start_prep_timer(self.state.round, self._joint_entered_at)
         result = self.flow("inspect-info", inspection_reader=self.reader, expected_round=self.state.round)
         roster = result["inspection"]["match"].get("bondRoster")
         if not roster:
@@ -284,7 +290,7 @@ class LiveOpeningMixin:
         if not target:
             return band, options, weights
         name = self.gd.band(target)["name"]
-        return target, {name: target, **options}, {**(weights or {}), "source": "config", "forced": target}
+        return target, {name: target}, {**(weights or {}), "source": "config", "forced": target}
 
     # ---------- combat drafts ----------
     def io_bounty_turn(self):
@@ -308,7 +314,7 @@ class LiveOpeningMixin:
     def io_draft_encode(self, kind):
         entered_at = time.perf_counter()
         s = self.read()
-        if s["config"].get("modeId") is not None:
+        if self.state.mode_id is None and s["config"].get("modeId") is not None:
             self.use_mode(s["config"]["modeId"])
         s["match"]["round"] = self.draft_round(s["match"], kind)
         self.start_prep_timer(s["match"]["round"], entered_at)
@@ -352,7 +358,20 @@ class LiveOpeningMixin:
             else:
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]
+        self._draft_binding = (entry, f"select-{kind}", card["idx"], card["id"], rec["round"])
         self.log({**row, "decision": "tactic draft" if tactic else row["decision"], "result": rec})
+
+    def io_draft_phase(self, entry):
+        """Expose the preceding command only to its own next phase entrance."""
+        from ..screen.flow import NavigationRecognition, draft_binding
+        from ..screen.session import task_recognition
+
+        source, action, slot, card_id, rnd = self._draft_binding
+        self._draft_binding = None
+        recognition = NavigationRecognition(self.slots["buttons"], action, None, self.reader, rnd,
+                                            bounty=(slot, card_id))
+        with task_recognition(self.tasker, "ArkNavigation", recognition):
+            self.io_phase_entry(entry, draft_binding(source, slot))
 
     def io_supply_encode(self):
         entered_at = time.perf_counter()
@@ -389,4 +408,5 @@ class LiveOpeningMixin:
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
             self.mark_holdings_dirty("temp")
+        self._draft_binding = (entry, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

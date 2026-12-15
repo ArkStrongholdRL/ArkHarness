@@ -1,0 +1,39 @@
+{
+  "sample": "pc/20261214/223827-556.png",
+  "buttons": {
+    "refresh": {"center": [1200, 484], "roi": [1135, 463, 130, 44]},
+    "freeze": {"center": [1066, 484], "roi": [1003, 463, 128, 44]},
+    "ready": {"center": [1199, 102], "roi": [1133, 87, 132, 31]},
+    "matchInfo": {"center": [370, 29], "roi": [344, 16, 52, 26]},
+    "closeMatchInfo": {"screen": "matchInfo", "center": [1210, 40], "roi": [1186, 16, 49, 49]},
+    "enemyPreview": {"center": [913, 29], "roi": [884, 16, 58, 26]},
+    "upgrade": {"center": [474, 623], "roi": [424, 540, 101, 169]}
+  },
+  "shop": {
+    "classifierROI": [-34, 555, 97, 94],
+    "rewardOffsetY": 7,
+    "layouts": {
+      "1": [
+        {"screenIndex": 0, "engineIndex": 3, "kind": "item", "center": [601, 625], "nameROI": [558, 673, 104, 24], "tierROI": [539, 547, 18, 20], "priceROI": [588, 534, 23, 22], "soldROI": [560, 607, 83, 34]},
+        {"screenIndex": 1, "engineIndex": 0, "kind": "chess", "center": [747, 625], "nameROI": [704, 673, 104, 24], "tierROI": [685, 547, 18, 20], "priceROI": [734, 534, 23, 22], "soldROI": [705, 607, 83, 34]},
+        {"screenIndex": 2, "engineIndex": 1, "kind": "chess", "center": [893, 625], "nameROI": [850, 673, 104, 24], "tierROI": [830, 547, 18, 20], "priceROI": [880, 534, 23, 22], "soldROI": [851, 607, 83, 34]},
+        {"screenIndex": 3, "engineIndex": 2, "kind": "chess", "center": [1037, 625], "nameROI": [996, 673, 104, 24], "tierROI": [976, 547, 18, 20], "priceROI": [1026, 534, 23, 22], "soldROI": [996, 607, 83, 34]}
+      ],
+      "2": [
+        {"screenIndex": 0, "engineIndex": 4, "kind": "item", "center": [455, 625], "nameROI": [407, 673, 106, 24], "tierROI": [391, 547, 21, 21], "priceROI": [442, 534, 25, 22], "soldROI": [414, 607, 83, 34]},
+        {"screenIndex": 1, "engineIndex": 0, "kind": "chess", "center": [601, 625], "nameROI": [558, 673, 104, 24], "tierROI": [539, 547, 18, 20], "priceROI": [588, 534, 23, 22], "soldROI": [560, 607, 83, 34]},
+        {"screenIndex": 2, "engineIndex": 1, "kind": "chess", "center": [747, 625], "nameROI": [704, 673, 104, 24], "tierROI": [685, 547, 18, 20], "priceROI": [734, 534, 23, 22], "soldROI": [705, 607, 83, 34]},
+        {"screenIndex": 3, "engineIndex": 2, "kind": "chess", "center": [893, 625], "nameROI": [850, 673, 104, 24], "tierROI": [830, 547, 18, 21], "priceROI": [881, 534, 23, 22], "soldROI": [851, 607, 83, 34]},
+        {"screenIndex": 4, "engineIndex": 3, "kind": "chess", "center": [1037, 625], "nameROI": [996, 673, 104, 24], "tierROI": [976, 547, 18, 20], "priceROI": [1026, 534, 23, 22], "soldROI": [996, 607, 83, 34]}
+      ],
+      "4": [
+        {"screenIndex": 0, "engineIndex": 5, "kind": "item", "center": [312, 628], "nameROI": [264, 674, 107, 28], "tierROI": [247, 547, 22, 28], "priceROI": [302, 541, 20, 21], "soldROI": [270, 611, 85, 35]},
+        {"screenIndex": 1, "engineIndex": 0, "kind": "chess", "center": [458, 628], "nameROI": [411, 674, 107, 28], "tierROI": [393, 547, 22, 28], "priceROI": [448, 541, 20, 21], "soldROI": [416, 611, 85, 35]},
+        {"screenIndex": 2, "engineIndex": 1, "kind": "chess", "center": [604, 628], "nameROI": [557, 674, 107, 28], "tierROI": [539, 547, 22, 28], "priceROI": [594, 541, 20, 21], "soldROI": [561, 611, 85, 35]},
+        {"screenIndex": 3, "engineIndex": 2, "kind": "chess", "center": [749, 628], "nameROI": [704, 674, 107, 28], "tierROI": [684, 547, 22, 28], "priceROI": [739, 541, 20, 21], "soldROI": [707, 611, 85, 35]},
+        {"screenIndex": 4, "engineIndex": 3, "kind": "chess", "center": [895, 628], "nameROI": [850, 674, 107, 28], "tierROI": [830, 547, 22, 28], "priceROI": [884, 541, 20, 21], "soldROI": [853, 611, 85, 35]},
+        {"screenIndex": 5, "engineIndex": 4, "kind": "chess", "center": [1041, 628], "nameROI": [996, 674, 107, 28], "tierROI": [976, 547, 22, 28], "priceROI": [1029, 541, 20, 21], "soldROI": [999, 611, 85, 35]}
+      ]
+    }
+  }
+}

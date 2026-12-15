@@ -1,0 +1,69 @@
+{
+  "Layout.Open": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Layout.LaunchBriefing", "Layout.Before"], "timeout": 300
+  },
+  "Layout.Before": {
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["before"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.Restart", "Layout.Route"], "timeout": 300
+  },
+  "Layout.Restart": {
+    "recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"restart": true},
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["interrupt", 1],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.Route"], "timeout": 300
+  },
+  "Layout.Route": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Layout.EnterBriefing", "Layout.Squad", "Layout.Default"], "timeout": 300
+  },
+  "Layout.Briefing": {
+    "recognition": "Or", "any_of": [
+      {"recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"stopAt": "briefing"}},
+      {"recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"chooseGroup": true}}
+    ]
+  },
+  "Layout.LaunchBriefing": {
+    "recognition": "And", "all_of": ["Layout.Briefing", {
+      "recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"launch": true, "restart": false}
+    }],
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["navigate", "Entry.LaunchSoloBriefing"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.ChooseGroup", "Layout.Done"], "timeout": 300
+  },
+  "Layout.EnterBriefing": {
+    "recognition": "And", "all_of": ["Layout.Briefing"],
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["navigate", "Entry.EnterBriefing"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.ChooseGroup", "Layout.Done"], "timeout": 300
+  },
+  "Layout.ChooseGroup": {
+    "recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"chooseGroup": true},
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["choose_group"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.Commander"], "timeout": 300
+  },
+  "Layout.Squad": {
+    "recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"stopAt": "squadSelection"},
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["navigate", "Entry.EnterSquad"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.CommanderRequired", "Layout.Done"], "timeout": 300
+  },
+  "Layout.Default": {
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["navigate", "Entry.EnterLayout"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.CommanderRequired", "Layout.Done"], "timeout": 300
+  },
+  "Layout.CommanderRequired": {
+    "recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"phaseNode": "Entry.CommanderRequired"},
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.Commander"], "timeout": 300
+  },
+  "Layout.Commander": {
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["choose_commander"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.AfterCommanderSquad", "Layout.AfterCommander"], "timeout": 300
+  },
+  "Layout.AfterCommanderSquad": {
+    "recognition": "Custom", "custom_recognition": "ArkLiveFact", "custom_recognition_param": {"stopAt": "squadSelection"},
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["navigate", "Entry.AfterCommanderSquad"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.Done"], "timeout": 300
+  },
+  "Layout.AfterCommander": {
+    "action": "Custom", "custom_action": "ArkLive", "custom_action_param": ["navigate", "Entry.AfterCommander"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Layout.Done"], "timeout": 300
+  },
+  "Layout.Done": {"pre_delay": 0, "post_delay": 0}
+}

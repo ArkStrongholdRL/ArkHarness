@@ -33,7 +33,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 ### 2. 配置设备和模型
 
-启动器的「对局」页可选择 Lifted、Strong 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提供 Strong 和 PyTorch。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -41,6 +41,16 @@ $run = '.\.venv\Scripts\python.exe'
 | ADB | 自动搜索本机设备。可在下拉框中选择，也可手动填写 adb.exe 和实例地址或序列号 |
 | ModAVD Extras | 自动搜索并填入 ModAVD 安装目录、adb.exe 和设备地址。手动选择安装目录时应包含 `extras/modavd_extras.dll`。截图和输入都使用 Extras，需要 MaaFramework 6.0 |
 | Win32（实验） | 选择正在运行的游戏窗口 |
+
+开发时可用 **Win32 IPC** 让普通权限的启动器和调试脚本复用管理员端。只打开一个游戏窗口，在项目根目录的管理员 PowerShell 运行 `.\.venv\Scripts\python.exe -m tools.win32_provider`，按下表追加参数。启动器选择 Win32 并勾选「IPC（开发）」。脚本设置 `device.controller: win32` 和 `device.win32_ipc: true`。每次只连接一个客户端，调试结束用 Ctrl+C 关闭管理员端。
+
+| 输入方式 | 管理员端参数 | `device.win32_input` |
+| --- | --- | --- |
+| 前台（推荐） | 无 | `seize` |
+| 后台触控 | `--anchored-touch` | `anchored_touch` |
+| 后台（实验） | `--background` | `window_pos` |
+
+当副屏位于主屏左侧或上方时，后台触控需要包含[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/issues/1645)的 Win32 控制模块。重装 maafw 可能覆盖本地替换的 DLL。
 
 默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
 
@@ -52,7 +62,7 @@ $run = '.\.venv\Scripts\python.exe'
 | `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
-| `live.save_battle_layout` | 记录部署和开战前的布局，仅在 m03、m12 采集部署截图 |
+| `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
 | `live.recognition_overlay` | 在 Windows 游戏窗口上叠加本次读屏的识别结果，默认关闭 |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
@@ -126,26 +136,45 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 | R4 | `logs/live/r4/game*/` |
 | 其他本地策略 | `logs/live/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，`deployment` 记录每次部署、移位或撤回后的棋盘和手牌，`starting battle` 记录最终布局。仅 m03 和 m12 额外保存截图和同名 JSON。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，所有地图的 `deployment` 都会记录每次部署、移位或撤回后的棋盘、手牌和装备栏，并保存截图和同名 JSON。`starting battle` 记录最终布局。
+
+训练 field 装备栏识别时，使用部署截图和同名 JSON 的 `equipment` 字段。五格从左到右排列，空位为 `null`，非空格记录 `screenSlot`、`kind`、`id`、`name`、`tier` 和 `isGolden`。标签来自记账，只包含独立装备栏，排除已穿戴装备和隐藏队列。裁剪时使用与截图视图对应的坐标。
 
 训练整备区识别时，将截图与同名 JSON 配对，使用[整备区标定](../calib/hand.json)中商店收起时的 `normal` 坐标。JSON 的 `hand` 与日志的 `battleLayout.hand` 相同，从左到右固定 10 格，空位为 `null`。标签来自记账，未经画面核验。建议先排除 `handUncertain: true` 的样本，再抽查遮挡、动画和错账。相邻帧可能重复，训练集与验证集请按对局划分。
 
 ### 识别叠层
 
-在启动器日志栏勾选「识别叠层」后启动任务，或在配置中设置 `live.recognition_overlay: true`。叠层只显示 Harness 当次读屏识别到的内容，不额外截图。鼠标点击会穿透叠层。结果超过 3 秒、窗口失焦或最小化时隐藏。
+在启动器「设置」页把「识别叠层」切到「开启」后启动任务，或在配置中设置 `live.recognition_overlay: true`。叠层保留最近一次读屏的标签，内容、位置、提示颜色或窗口尺寸变化时才重绘。动作执行后，标签会保留到下一次识别或离开准备阶段。窗口失焦或最小化时暂时隐藏。叠层不额外截图，鼠标点击可穿透。
 
 - **模拟器** 支持按窗口标题自动定位 ModAVD 和 MuMu。若窗口未识别或标记偏移，保持模拟器在前台，将鼠标依次移到游戏画面左上角和右下角，各按一次 `Ctrl+Alt+F8`。避开工具栏和黑边。校准仅本次运行有效。
 - **Win32** 直接绑定启动器选中的游戏窗口，按 16:9 客户区定位，无需手动校准。
 
+### 单人开局
+
+启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
+
+| 决策方式 | 可指定的指挥官 | 盟约选择 |
+| --- | --- | --- |
+| Lifted | 复奏 | 优先使用选定的主盟约 |
+| 复奏、复奏β | 复奏 | 乌萨斯、莱塔尼亚、叙拉古、维多利亚、炎 |
+| R4 | 杰西卡、华法琳、复奏 | 简报时保留指定盟约 |
+| Strong、MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
+
+「保留盟约」只影响简报分组。复奏和复奏β分别使用 `models/adapter/models/` 下的 `fuzou-multi.pt` 和 `fuzou-latest.pt`，需要交付包中的 `engine/` 和 PyTorch。β 是续训快照。铃兰的主动技能尚未接通。
+
+适配器在 `harness/adapters/profiles.py` 声明指挥官 ID 到有序盟约 ID 的映射。启动器据此生成选项，运行时在 `Capabilities.describe()` 的 `opening.commanders` 中公布映射，并在单人开局校验指定组合。
+
 ### 自选编队
 
-使用 Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+使用复奏、复奏β、Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
 
 适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 保留当前选择。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
 ### 空场样张
 
 首回合读到空场时，脚本把当前 1280 × 720 原图保存到 `samples/empty-board/<stageId>.png`。每张地图只留一张，已有文件不会覆盖。商店展开和收起时的棋盘坐标不同，做模板匹配时请先区分视角。
+
+普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
 
 ### R4 单人规程 20
 
@@ -217,17 +246,33 @@ doctor:
 
 ### Windows 便携包
 
-玩家下载文件名以 `-windows-x64-portable.zip` 结尾的压缩包即可。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含 Win32 补丁和商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。先准备好两个模型、OCR、识别模板、游戏数据和两个引擎目录，再从仓库根目录执行
+本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。准备好 OCR、指挥官和商店模板、integrations/field-recognition/、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
-.\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --strong ..\ArkHarness-engine\hyouv-strong-v070
+# 同步后确认 .venv 中的 MaaWin32ControlUnit.dll 已替换为项目补丁版
+.\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --release
+# Full 还需准备 models/strong/distill_run02_abyss_best.pt 和 Strong v0.7.0
+.\.venv\Scripts\python.exe tools/build_portable.py --variant full --release --strong ..\ArkHarness-engine\hyouv-strong-v070
 ```
 
-构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。它会在打包前和重新解压后分别检查启动器、两个模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。
+脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。同一运行环境的小版本可加 `--update-from 上一版的version.json`，仅在基础文件指纹一致时生成热更新包。
 
-`python tools/build_release.py` 从已提交的源码生成 `-source.zip`。推送与项目版本匹配的 `vX.Y.Z` 标签后，[发布工作流](../.github/workflows/release.yml) 会创建包含源码包的 GitHub Release 草稿。公开发布前需另行上传同版本的便携包和对应的校验文件。
+构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+
+### GitHub Actions 自动打包
+
+[Release 工作流](../.github/workflows/release.yml) 分别生成 Source、Portable 和 Full 三个 ZIP 及其 SHA256。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，三个任务都通过才创建 GitHub Release 草稿，不自动公开。
+
+首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
+
+- `RELEASE_FULL_URL` 指向已验证的 Full ZIP，后续可以用已发布版本的 GitHub Release 附件直链。
+- `RELEASE_FULL_SHA256` 填写本地同名 .sha256 文件中的 64 位哈希值。
+
+也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、识别和决策模型及补丁 DLL。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。模型、引擎、目录数据或补丁变更时，先在本地重建 Full，再同时更新地址和哈希。
+
+源码包可单独运行 `python tools/build_release.py` 从已提交的源码生成。干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../resource/image/) · [MaaFW Pipeline](../resource/pipeline/)

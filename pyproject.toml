@@ -1,12 +1,13 @@
 [project]
 name = "arkharness"
-version = "0.1.0"
+version = "0.3.0"
 description = "Windows automation for Arknights Stronghold Protocol with MaaFramework"
 readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "maafw==6.0.0",
+    "maafw==6.1.0b2",
+    "pyzmq>=26,<28",
     "numpy==2.5.5",
     "pillow==13.0.0",
     "psutil>=5.9",

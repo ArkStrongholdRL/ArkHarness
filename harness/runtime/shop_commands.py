@@ -8,6 +8,8 @@ from ..core.errors import Stop, Unsupported
 
 
 class ShopCommands:
+    _last_purchase = None
+
     def io_shop(self, expanded):
         self.state.check_prep_time("shop")
         from ..screen.shop import set_shop_open
@@ -17,17 +19,16 @@ class ShopCommands:
 
     def io_shop_entry(self, entry):
         self.state.check_prep_time(entry)
-        from ..screen.session import run
-        result = run(self.tasker, entry)
-        if not result.succeeded:
-            raise Stop(f"Shop entry stopped at {result.last or entry}")
-        self._shop_open = True
+        self.io_phase_entry(entry)
+        self._shop_open = self.facts["phaseNode"] in ("Scene.RackVisible", "Scene.OpenRack")
 
     def io_upgrade(self):
         from ..screen.shop import change_shop
         self.reader.shop_level_hint = self.state.shop_level
-        with device_action(self.state, self.save, "level"):
-            result = self._record_level(change_shop(self.tasker, self.reader, "level"))
+        with device_action(self.state, self.save, "level_confirm"):
+            result = change_shop(self.tasker, self.reader, "level", entry="Shop.ResumeUpgrade")
+            self.state.pending_upgrade_round = None
+            result["estimated"] = True
         self.log({"screen": "prep", "round": self.state.round, "decision": "shop level recovery", "result": result})
 
     def remove_visible(self, op, uid, round_number, stage_id):
@@ -61,7 +62,7 @@ class ShopCommands:
         row, col = map(int, r.loc["key"].split(","))
         self._shop_open = False
         r.receipt = sell_board(r.tasker, self.slots, self.board_calibration(r.stage), r.name, row, col,
-                               expected_round=r.rnd, stage_confirmed=True, by_balance=True)
+                               expected_round=r.rnd)
 
     def io_sold(self):
         r = self._removal
@@ -71,10 +72,7 @@ class ShopCommands:
         if r.equipped:
             self.mark_holdings_dirty("temp")
         if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
-            self.state.pending_sale_grant = r.rnd
-            self.state.tracked_deploy_count_round = None
-        elif r.loc["area"] == "board":
-            self.state.tracked_deploy_count_round = r.rnd
+            self.mark_holdings_dirty("hand", "board", "temp")
 
     def _submit_shop(self, send):
         action, state = self.action, self.model_state
@@ -126,8 +124,15 @@ class ShopCommands:
                  and self.track._completes_chess_merge(sl["id"]))
         self.facts["purchaseMerge"] = merge
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
-                          expected_round=rnd, merge=merge)
-        if not self.apply_confirmed_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):
+                          expected_round=rnd)
+        # A pending confirmation can complete the purchase already credited on the previous action.
+        key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
+        previous = self._last_purchase
+        self._last_purchase = (self.state.actions + 1, key)
+        if r.get("pendingConfirmation") and previous == (self.state.actions, key):
+            self.facts["purchaseMerge"] = False
+            return {**r, "alreadyTracked": True}
+        if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")
@@ -138,9 +143,12 @@ class ShopCommands:
         return self._record_level(submit_shop_control(self.tasker, "level", st))
 
     def _record_level(self, receipt):
-        self.state.shop_level = self.reader.shop_level_hint = receipt["after"]["level"]
-        self.state.shop_level_uncertain = False
-        self.state.shop_level_round = receipt["after"]["round"]
+        # Keep the last observed tier until the next ordinary shop observation.
+        self.state.shop_level = receipt["before"]["level"]
+        self.state.pending_upgrade_round = receipt["before"]["round"]
+        self.state.shop_level_uncertain = True
+        self.reader.shop_level_hint = None
+        receipt["estimated"] = True
         return receipt
 
     def _refresh(self, action, st):

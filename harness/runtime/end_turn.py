@@ -5,19 +5,17 @@ import time
 from collections import deque
 from types import SimpleNamespace
 
+from ..core.actions import TEMP
 from ..core.checkpoint import snapshot_holdings
 from ..core.execution import EQUIPMENT_MUTATIONS, device_action
 from ..core.errors import Stop, Unsupported
-
-
-OCCLUSION_SAMPLE_STAGES = {"act3autochess_m03", "act3autochess_m12"}
 
 
 class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
 
     def boss_clock(self, rnd):
-        from ..screen.boss_timing import BossTiming
+        from ..screen.navigation.boss_timing import BossTiming
 
         if rnd is None or rnd not in (self.gd.boss_round, self.gd.hidden_round):
             return None
@@ -55,6 +53,18 @@ class LiveEndTurnMixin:
 
         return BossTiming(data, report)
 
+    def equipment_labels(self):
+        """Only the visible rack, excluding equipped items and the overflow queue."""
+        slots = []
+        for slot, piece in enumerate(self.track.temp[:TEMP]):
+            if piece is None:
+                slots.append(None)
+                continue
+            item = self.gd.item(piece.id) or {}
+            slots.append(dict(screenSlot=slot, kind=piece.kind, id=piece.id, name=item.get("name") or piece.id,
+                              tier=item.get("tier"), isGolden=item.get("isGolden")))
+        return slots
+
     def log_placement(self, receipt):
         """Snapshot the ledger at the same step as the training frame, without device reads for labels."""
         if not self.a.save_battle_layout:
@@ -69,13 +79,10 @@ class LiveEndTurnMixin:
                     chess = self.gd.chess(piece["id"]) or {}
                     piece.update(tier=chess.get("tier"), isGolden=chess.get("isGolden"))
         layout = {"stageId": receipt["stageId"], "board": holdings["board"], "hand": hand,
-                  "handSource": "track", "handUncertain": bool(
+                  "equipment": self.equipment_labels(), "handSource": "track", "handUncertain": bool(
                       "hand" in self.state.dirty_areas or self.track.guessed or self.track.unpredicted)}
         row = {"screen": "preparation", "round": rnd, "decision": "deployment",
                "placement": receipt, "battleLayout": layout}
-        if receipt["stageId"] not in OCCLUSION_SAMPLE_STAGES:
-            self.log(row)
-            return
 
         from PIL import Image
         from ..screen.capture import capture
@@ -97,6 +104,52 @@ class LiveEndTurnMixin:
                 row["annotationError"] = str(error)
         self.log(row)
 
+    def field_check(self, rnd):
+        """Keep one diagnostic frame for disagreements or uncertain field predictions."""
+        from PIL import Image
+        from ..screen.capture import capture
+        from ..screen.board.field import field_differences, recognizer
+
+        stage = self.state.stage_id
+        if not stage:
+            return {"skipped": "unknown stage"}
+        if rnd in (self.gd.boss_round, self.gd.hidden_round):
+            return {"skipped": "boss round"}
+        if self._shop_open:
+            return {"skipped": "shop open"}
+        model = recognizer()
+        if model is None:
+            return {"skipped": "field model unavailable"}
+        if model._stage(stage) not in model.stages:
+            return {"skipped": f"stage {stage} not in model geometry"}
+        board = self.track.to_screen()["self"]["board"]
+        try:
+            image = capture(self.controller)
+        except (OSError, RuntimeError, ValueError) as error:
+            return {"skipped": f"capture failed: {error}"}
+        started = time.perf_counter()
+        rows = model.recognize(image[:, :, ::-1], stage, include_empty=True)
+        elapsed = round((time.perf_counter() - started) * 1000, 1)
+        tiles, unsure, diffs = field_differences(board, rows, self.name)
+        result = {"tiles": tiles, "unsure": len(unsure), "unsureTiles": unsure, "diffs": len(diffs), "ms": elapsed}
+        if diffs or unsure:
+            category = "mismatch" if diffs else "unsure"
+            name = f"field-{category}-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}"
+            path = self.game_dir() / f"{name}.png"
+            try:
+                Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
+                path.with_suffix(".json").write_text(json.dumps(
+                    {"game": self.state.game, "round": rnd, "stageId": stage, "view": "normal", "board": board,
+                     "recognition": [r for r in rows if r.get("occupied", True)],
+                     "unsureEmpty": [r for r in rows if not r.get("occupied", True)
+                                     and (r["row"], r["col"]) in unsure],
+                     "unsureTiles": unsure, "diffs": diffs}, ensure_ascii=False), encoding="utf8")
+            except (OSError, TypeError, ValueError) as error:
+                result["saveError"] = str(error)
+            else:
+                result["screenshot"] = path.name
+        return result
+
     def ready_battle(self, replay_state, *, screen_tasks=None):
         with device_action(self.state, self.save, "ready"):
             rnd = self.state.round
@@ -113,6 +166,8 @@ class LiveEndTurnMixin:
                     row["battleLayout"].update({
                         key: self.state.layout_rng[key] for key in ("rngState", "rngStateAfter")
                     })
+            if self.a.field_check:
+                row["fieldCheck"] = self.field_check(rnd)
             try:
                 receipt = self.flow("ready-battle", screen_tasks=screen_tasks, expected_round=rnd, boss_timing=timing)
             except RuntimeError as error:
@@ -161,7 +216,7 @@ class LiveEndTurnMixin:
     def end_pending(self):
         state = self.state
         self.facts.update(endPending=bool(state.pending_equipment_reward or state.pending_mimic_recruit
-                                          or state.pending_sale_grant is not None or state.dirty_areas))
+                                          or state.dirty_areas))
 
     def io_end_room(self):
         e = self.end
@@ -309,7 +364,7 @@ class LiveEndTurnMixin:
 
     def execute_end_layout(self, st, board, final, state, layout, receipts):
         """Submit preparation operations and persist each completed placement."""
-        from ..screen.layout import execute_layout
+        from ..screen.board.layout import execute_layout
 
         rnd = st["match"]["round"]
 
@@ -333,6 +388,10 @@ class LiveEndTurnMixin:
                                                     operator_names={p["uid"]: self.name(p["id"]) for p in final},
                                                     before_step=remember_step, on_step=commit_step,
                                                     on_placement=self.log_placement)
+                # The first motion enters Scene.BoardAccess, which folds the shop.
+                # An empty plan sends no motion and leaves the current view unchanged.
+                if receipts["layout"]["actions"]:
+                    self._shop_open = False
             except (RuntimeError, ValueError) as error:
                 if "Expected board operator" in str(error):
                     self.state.layout_before = None
@@ -408,7 +467,7 @@ class LiveEndTurnMixin:
                                       "source": None, "target": tile, "handSlot": slot}
             self.save()
             receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
-                             *tile, target["dir"], expected_round=e.rnd, stage_confirmed=True, summon=True)
+                             *tile, target["dir"], expected_round=e.rnd, summon=True)
             placed = self.track.move(summon.uid, tile, receipt["facing"])
             self.state.layout_step = None
             self._shop_open = False

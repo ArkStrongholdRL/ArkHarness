@@ -17,7 +17,7 @@ from ..config import settings
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
 from ..core.actions import ACT, action_name, owned as owned_slots
 from ..core.errors import Stop, Unsupported
-from ..core.shop_derive import refresh_price, upgrade_price
+from ..core.shop_derive import known_upgrade_price, refresh_price
 
 from . import STRONG_WEIGHT as WEIGHT
 
@@ -165,7 +165,7 @@ class StrongBackend(DecisionBackend):
         if shop.get("maxLevel") is None:
             shop["maxLevel"] = gd.mode["maxShopLevel"]
         if shop.get("upgradePrice") is None:
-            shop["upgradePrice"] = upgrade_price(gd, shop.get("level"), state.shop_level_round, rnd)
+            shop["upgradePrice"] = known_upgrade_price(gd.mode, state, shop.get("level"), rnd)
         if shop.get("refreshPrice") is None:
             shop["refreshPrice"] = refresh_price(gd, state.tactic_free_refreshes)
         if shop.get("freeRefreshes") is None:

@@ -1,5 +1,5 @@
 {
-  "ArkRest": {
+  "Rest.Active": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "preparation"
@@ -10,9 +10,9 @@
   },
   "Screen.PrepHud": {
     "recognition": "And",
-    "all_of": ["ArkRestText", {
+    "all_of": ["Rest.Text", {
       "recognition": "Or",
-      "any_of": ["ArkReadyText", "Screen.ShopFundsNotice"]
+      "any_of": ["Prep.ReadyText", "Screen.ShopFundsNotice"]
     }]
   },
   "Screen.ShopFundsNotice": {
@@ -22,18 +22,18 @@
       "Shop.Expanded"
     ]
   },
-  "ArkRestText": {
+  "Rest.Text": {
     "recognition": "OCR",
     "roi": [617, 14, 85, 34],
     "only_rec": true,
     "expected": "^休息一下$"
   },
-  "ArkReadyText": {
+  "Prep.ReadyText": {
     "recognition": "OCR",
     "roi": [1115, 93, 148, 44],
     "expected": "准备就绪"
   },
-  "ArkRoundNumber": {
+  "Round.Number": {
     "recognition": "OCR",
     "roi": [443, 21, 74, 24],
     "only_rec": true,
@@ -44,11 +44,6 @@
     "recognition": "TemplateMatch", "roi": [720, 285, 155, 165],
     "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
     "threshold": 0.82
-  },
-  "ArkExpectedRound": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "expectedRound"
   },
   "Screen.Mode": {
     "recognition": "OCR",

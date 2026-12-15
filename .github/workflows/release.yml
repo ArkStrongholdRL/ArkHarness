@@ -1,7 +1,14 @@
-name: Source release
+name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      full_url:
+        description: "Trusted Full ZIP URL (defaults to RELEASE_FULL_URL)"
+        type: string
+      full_sha256:
+        description: "Full ZIP SHA256 (defaults to RELEASE_FULL_SHA256)"
+        type: string
   push:
     tags: ["v*"]
 
@@ -10,7 +17,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [source, portable, full]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,7 +33,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.33"
-      - name: Build ZIP and SHA256
+          enable-cache: false
+      - name: Build source and verify tag
+        if: matrix.variant == 'source'
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
@@ -29,10 +43,36 @@ jobs:
           } else {
             python tools/build_release.py
           }
+      - uses: actions/setup-node@v4
+        if: matrix.variant != 'source'
+        with:
+          node-version: "24.12.0"
+      - name: Restore verified dependencies
+        if: matrix.variant != 'source'
+        shell: pwsh
+        env:
+          FULL_URL: ${{ inputs.full_url || vars.RELEASE_FULL_URL }}
+          FULL_SHA256: ${{ inputs.full_sha256 || vars.RELEASE_FULL_SHA256 }}
+        run: |
+          if ($env:FULL_URL -notmatch '^https://' -or $env:FULL_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Configure RELEASE_FULL_URL and RELEASE_FULL_SHA256 or provide both workflow inputs.'
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'previous-full.zip'
+          curl.exe --fail --silent --show-error --location --proto '=https' --retry 3 --output $zip $env:FULL_URL
+          if ($LASTEXITCODE) { throw 'Full ZIP download failed' }
+          python -m pip install PyYAML==6.0.4
+          if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
+          python tools/restore_release_inputs.py $zip $env:FULL_SHA256 ${{ matrix.variant }}
+      - name: Package and smoke test extracted Windows ZIP
+        if: matrix.variant != 'source'
+        shell: pwsh
+        run: |
+          python tools/build_portable.py --variant ${{ matrix.variant }} --release --engine build/engines/newsim-lifted --strong build/engines/hyouv-strong-v070 --win32-dll build/MaaWin32ControlUnit.dll
       - uses: actions/upload-artifact@v4
         with:
-          name: ArkHarness-source
-          path: dist/*.zip*
+          name: ArkHarness-${{ matrix.variant }}
+          path: dist/*-${{ matrix.variant }}.zip*
+          compression-level: 0
           if-no-files-found: error
 
   draft:
@@ -44,13 +84,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ArkHarness-source
+          pattern: ArkHarness-*
+          merge-multiple: true
           path: dist
-      - name: Create draft release
+      - name: Verify all three archives and create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum --check *.sha256
+          for kind in source windows-x64-portable windows-x64-full; do
+            sha256sum --check "ArkHarness-$GITHUB_REF_NAME-$kind.zip.sha256"
+          done
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --generate-notes --title "ArkHarness $GITHUB_REF_NAME" *.zip *.sha256

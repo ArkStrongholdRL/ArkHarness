@@ -1,34 +1,31 @@
 """Drag a named equipment item to a hand or board operator through MaaFramework."""
 
-import argparse
 import json
-from pathlib import Path
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
-from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
 from ..core.execution import EquipmentDragUncleared
 from .board_read import read_board_tiles
-from .capture import add_session_args, session
-from .deploy import read_board, tile_point
+from .deploy import tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import CATALOG, ROOT, Reader, clean, screen_integer
+from .read import Reader, clean, screen_integer
 
 
 class EquipRecognition(CustomRecognition):
     def __init__(self, expected_gain: int | None, *, expected_round: int | None = None,
-                 stage: str | None = None, gain_range: tuple[int, int | None] | None = None):
+                 gain_range: tuple[int, int | None] | None = None):
         super().__init__()
         self.expected_gain = expected_gain
         self.gain_range = gain_range
         self.expected_round = expected_round
-        self.stage = stage
         self.highlight_roi = None
         self.hand_second_highlight_roi = None
         self.expanded_hand_highlight_roi = None
+        self.samples = None
+        self.sample = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -45,28 +42,30 @@ class EquipRecognition(CustomRecognition):
                     and frame.hit("Equip.TargetHighlight", roi=self.expanded_hand_highlight_roi)):
                 return (0, 0, 1, 1)
             return None
-        if frame.scene() != "preparation" or self.stage is not None and frame.stage_id() != self.stage:
+        if kind != "before":
             return None
-        current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+        # Scene.RackVisible anchors the drag; round and balance only fill the receipt.
+        current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
+        if current_round is None:
+            current_round = self.expected_round
         funds = screen_integer(frame, "Screen.Funds")
-        if current_round is None or funds is None:
-            return None
-        if self.expected_round is not None and current_round != self.expected_round:
-            return None
-        state = {"round": current_round, "funds": funds}
-        return self.AnalyzeResult((0, 0, 1, 1), state) if kind == "before" else None
+        if self.samples is not None and current_round is not None and funds is not None:
+            self.sample = self.samples.capture(frame, current_round, funds, "equip",
+                                               slot=self.item_slot, name=self.item_name)
+        return self.AnalyzeResult((0, 0, 1, 1), {"round": current_round, "funds": funds})
 
 
 def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: int,
                   name: str, *, expected_gain: int | None = None,
                   expected_round: int | None = None, opens_choice: bool = False,
-                  gain_range: tuple[int, int | None] | None = None) -> dict:
+                  gain_range: tuple[int, int | None] | None = None, samples=None) -> dict:
     centers = calibration["hand"]["centersByView"]
     targets = centers["drag"]
     if type(hand_slot) is not int or not 0 <= hand_slot < len(targets):
         raise ValueError("A valid zero-based hand slot is required")
-    result = drag_equipment(tasker, calibration, item_slot, name, targets[hand_slot],
-                            EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range),
+    recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
+    recognition.samples = samples
+    result = drag_equipment(tasker, calibration, item_slot, name, targets[hand_slot], recognition,
                             entry="Equip.Hand", opens_choice=opens_choice,
                             expanded_hand_target=centers["shopExpanded"][hand_slot])
     return {"handSlot": hand_slot, **result}
@@ -88,8 +87,8 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
         if len(snapshot["pieces"]) != 1 or snapshot["pieces"][0]["name"] != operator_name:
             raise RuntimeError("The expected board equipment recipient was not verified; no drag was sent")
         expected_round = snapshot["round"]
-    recognition = EquipRecognition(expected_gain, expected_round=expected_round,
-                                   stage=None if tracked else board["stageId"], gain_range=gain_range)
+    recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
+    recognition.samples = getattr(reader, "rack_samples", None)
     result = drag_equipment(tasker, reader.slots, item_slot, name, target, recognition, entry="Equip.Board",
                             tracked=tracked, opens_choice=opens_choice)
     return {"stageId": board["stageId"], "row": row, "col": col,
@@ -155,8 +154,11 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     if not tracked:
         override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
+        recognition.item_slot, recognition.item_name = item_slot, name
         job = run_task(tasker, entry, override)
     before = completed_data(job.nodes, "Equip.Pick")
+    if recognition.samples is not None and recognition.sample is not None and before is not None:
+        recognition.samples.save(recognition.sample)
     if not job.finished(terminal) or before is None:
         completed = {node.name for node in job.nodes if node.completed}
         last_drag_node = next((node.name for node in reversed(job.nodes)
@@ -172,40 +174,6 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         raise RuntimeError(f"Equip did not reach a verified item and highlighted target ({detail})")
     after = None
     if not opens_choice and recognition.gain_range is None:
-        after = {**before, "funds": before["funds"] + (recognition.expected_gain or 0)}
+        funds = before["funds"]
+        after = {**before, "funds": funds + (recognition.expected_gain or 0) if type(funds) is int else None}
     return {"itemSlot": item_slot, "name": name, "before": before, "after": after}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--item-slot", required=True, type=int)
-    target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--hand-slot", type=int)
-    target.add_argument("--tile", nargs=2, type=int, metavar=("ROW", "COL"))
-    parser.add_argument("--name", required=True)
-    parser.add_argument("--operator", help="Exact displayed operator name for --tile")
-    parser.add_argument("--board", type=Path, default=ROOT / "calib/board.json")
-    add_session_args(parser, catalog=CATALOG)
-    parser.add_argument("--expected-gain", type=int, help="Require this change in funds after equipping")
-    args = parser.parse_args()
-    if args.tile is not None and not args.operator:
-        parser.error("--tile requires --operator")
-    try:
-        screen_session = session(args.adb, args.address, args.ocr_resource,
-                                 input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        slots = reader.slots
-        if args.tile is None:
-            result = equip_to_hand(tasker, slots, args.item_slot, args.hand_slot, args.name,
-                                   expected_gain=args.expected_gain)
-        else:
-            result = equip_to_board(tasker, reader, read_board(args.board),
-                                    args.item_slot, args.name, *args.tile, args.operator,
-                                    expected_gain=args.expected_gain)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

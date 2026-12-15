@@ -8,7 +8,7 @@ import numpy as np
 from harness.catalog import NEWSIM_CATALOG, load
 from harness.screen.capture import session
 from harness.screen.holdings import scan_holdings
-from harness.screen.layout import execute_model_move
+from harness.screen.board.layout import execute_model_move
 from harness.screen.native import OfflineController
 from harness.core.track import Piece, Track
 
@@ -36,14 +36,21 @@ def holdings(tasker):
     with patch.multiple("harness.screen.holdings", set_shop_open=view, read_hand=read("hand", slots=[]),
                         read_board_tiles=read("board", pieces=[], facingSource="track", unreadTiles=[]),
                         read_equipment_slots=read("rack", slots=[])):
-        for areas, expanded, wanted in [({"hand", "board", "temp"}, True, "close hand board open rack"),
+        for areas, expanded, wanted in [({"hand", "board", "temp"}, True, "close board hand open rack"),
                                         ({"temp"}, True, "rack"), ({"hand"}, False, "hand"),
                                         ({"board"}, None, "close board open")]:
             calls.clear()
             start = None if expanded is None else dict(hud, expanded=expanded)
-            scan_holdings(tasker, None, dict(stageId="map"), areas=areas, known_layout={}, shop_view=start)
+            scan_holdings(tasker, None, dict(stageId="map"), areas=areas, shop_view=start)
             if calls != wanted.split():
                 raise ValueError((areas, calls))
+        calls.clear()
+        with patch("harness.screen.holdings.recognizer"), \
+             patch("harness.screen.holdings.bench_matches", return_value=[]) as bench:
+            scan_holdings(tasker, None, dict(stageId="map"), areas={"hand"}, shop_view=dict(hud, expanded=True),
+                          shop_frame=np.zeros((1, 1, 3)), deployed=3, deploy_cap=8)
+            bench.assert_called_once()
+            assert calls == ["close", "hand", "open"], calls
         calls.clear()
         with patch("harness.screen.holdings.read_hand", side_effect=RuntimeError("lost entry")):
             try:
@@ -62,8 +69,8 @@ def movement(tasker):
     reader = SimpleNamespace(stages={}, slots={})
     def send(uid, to):
         return execute_model_move(tasker, reader, {}, track, dict(uid=uid, to=to, dir="RIGHT"), 2)
-    with (patch("harness.screen.layout.deploy", return_value={"drag": True}) as deploy,
-          patch("harness.screen.layout.withdraw_board", return_value={}) as withdraw,
+    with (patch("harness.screen.board.layout.deploy", return_value={"drag": True}) as deploy,
+          patch("harness.screen.board.layout.withdraw_board", return_value={}) as withdraw,
           patch("harness.screen.deploy.tile_point", return_value=(0, 0)),
           patch("harness.screen.deploy.place_operator", return_value={}) as shift):
         send(2, dict(area="hand", idx=8))

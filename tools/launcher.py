@@ -17,9 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "config/launcher.yaml"
 PROBE_TIMEOUT_MS = 60_000
 ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
-MODELS = {"Lifted": "models/lifted/lifted.pt", "Strong": "models/strong/distill_run02_abyss_best.pt"}
-# The Lifted-only package ships no Strong weights; offer only what is installed.
-MODELS = {name: path for name, path in MODELS.items() if (ROOT / path).is_file()} or MODELS
 BG, CARD, FIELD, LINE, INK, MUTED, JADE = (
     "#0d131a",
     "#131d26",
@@ -32,9 +29,25 @@ BG, CARD, FIELD, LINE, INK, MUTED, JADE = (
 RAISED, HOVER, PRESSED = "#28333e", "#334451", "#3d5160"
 JADE_HOVER, JADE_BG, SELECT = "#9df5e2", "#16342f", "#295049"
 DANGER, DANGER_BG, DISABLED = "#ffab92", "#482d2e", "#788894"
+OUTLINE, FAINT = "#388d7d", "#56636f"
 
 
 RELEASES = "ArkStrongholdRL/ArkHarness"
+
+
+def is_admin():
+    import ctypes
+
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def relaunch_elevated():
+    """Start this launcher again with administrator rights; False if the user declined UAC."""
+    import ctypes
+
+    args = subprocess.list2cmdline(["-B", "-X", "utf8", "-m", "tools.launcher", *sys.argv[1:]])
+    # ShellExecuteW returns a value above 32 on success.
+    return ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, str(ROOT), 1) > 32
 
 
 def version_key(tag):
@@ -44,17 +57,17 @@ def version_key(tag):
 TOKEN_FILE = ROOT / "config/github_token"
 
 
-def saved_match(choice, multi):
+def saved_match(profile, multi):
     """Whether --resume would find an unfinished match, mirroring Live's checkpoint lookup."""
-    from harness.adapters import MODEL_DIRS
+    from harness.adapters.profiles import LOG_DIRS
     from harness.core.checkpoint import latest_session, match_ended
 
     logs = ROOT / "logs/live"
-    if choice == "MCP":
-        path, _ = latest_session([logs / "mcp", *(logs / name for name in MODEL_DIRS.values())], multi=multi)
+    if profile is None:
+        path, _ = latest_session([logs / "mcp", *(logs / name for name in LOG_DIRS)], multi=multi)
     else:
         # A launcher model is an explicit policy: Live reads the newest game in its own folder.
-        folder = logs / MODEL_DIRS[Path(MODELS[choice]).name]
+        folder = logs / profile.log_dir
         games = [d for d in folder.glob("game*") if d.name[4:].isdigit() and (d / "state.json").is_file()]
         path = max(games, key=lambda d: int(d.name[4:]), default=None)
         path = path and path / "state.json"
@@ -76,7 +89,7 @@ def github_token():
 
 
 def latest_release(token=None):
-    """Return (tag, url) of the newest GitHub release if it is newer than this build, else None."""
+    """Return the newest GitHub release if it is newer than this build, else None."""
     from urllib.request import Request, urlopen
 
     request = Request(
@@ -87,8 +100,7 @@ def latest_release(token=None):
         request.add_header("Authorization", f"Bearer {token}")
     with urlopen(request, timeout=8) as response:
         data = json.load(response)
-    tag = data["tag_name"]
-    return (tag, data["html_url"]) if version_key(tag) > version_key(local_version()) else None
+    return data if version_key(data["tag_name"]) > version_key(local_version()) else None
 
 
 def worker(agent_url=None):
@@ -151,11 +163,45 @@ def warm_worker():
     if flag not in ("--new", "--resume"):
         raise ValueError("Invalid launcher request")
     if window:
-        from harness.screen.win32 import TARGET
+        from harness.screen.device.win32 import TARGET
 
         os.environ[TARGET] = window
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
     worker(*agent)
+
+
+def monitor_worker(child, output, dev, probe):
+    """A descendant may inherit stdout and keep the pipe open after the worker exits."""
+    failed = threading.Event()
+
+    def read_lines():
+        from tools.launcher_log import display_line, status_update
+
+        with child.stdout:
+            for line in child.stdout:
+                line = ANSI_COLOR.sub("", line)
+                if (not probe and not failed.is_set() and "[ERR]" in line
+                        and "ControllerAgent::handle_screencap] controller screencap failed" in line):
+                    failed.set()
+                    output.put("运行停止  ·  设备截图失败，正在安全停止。请检查模拟器和设备连接。")
+                    try:
+                        child.stdin.write("stop\n")
+                        child.stdin.flush()
+                    except (OSError, ValueError):
+                        pass
+                # Status first, so the round header lands above that round's first entry.
+                update = status_update(line)
+                if update:
+                    output.put(update)
+                message = display_line(line, dev=dev, prefix=False)
+                if message is not None:
+                    output.put(message)
+
+    reader = threading.Thread(target=read_lines, daemon=True)
+    reader.start()
+    code = child.wait()
+    reader.join(timeout=0.5)
+    output.put((code, failed.is_set()))
 
 
 def spawn_worker(args, env):
@@ -231,10 +277,10 @@ def load_config():
         if source.name == "config_example.yaml" and "doctor" in previous:
             cfg["doctor"] = previous["doctor"]
         for section, keys in (
-            ("device", ("mumu", "modavd", "adb", "address", "controller")),
+            ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
+                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
             ),
         ):
             for key in keys:
@@ -258,7 +304,10 @@ def run_gui(*, prewarm=True):
 
     from PIL import Image, ImageTk
 
-    from harness.screen.win32 import TARGET, windows
+    from harness.adapters.profiles import MCP_PROFILE, installed_profiles, routes_for
+    from harness.catalog import NEWSIM_CATALOG, load
+    from harness.screen.commander import available_portraits
+    from harness.screen.device.win32 import TARGET, windows
 
     ctypes.windll.user32.SetProcessDPIAware()
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ArkStrongholdRL.ArkHarness")
@@ -296,24 +345,34 @@ def run_gui(*, prewarm=True):
 
     style = ttk.Style(app)
     style.theme_use("clam")
-    style.configure("TCombobox", padding=px(5), arrowcolor=JADE, arrowsize=px(14))
+    style.configure("TCombobox", padding=(px(10), px(6), px(6), px(6)), arrowsize=px(11))
     for prop, color in (
         ("fieldbackground", FIELD),
         ("background", FIELD),
         ("foreground", INK),
         ("selectbackground", FIELD),
         ("selectforeground", INK),
-        ("bordercolor", LINE),
         ("lightcolor", FIELD),
         ("darkcolor", FIELD),
-        ("arrowcolor", JADE),
     ):
-        disabled = DISABLED if prop in ("foreground", "selectforeground", "arrowcolor") else color
+        disabled = DISABLED if prop in ("foreground", "selectforeground") else color
         style.map("TCombobox", **{prop: [("disabled", disabled), ("", color)]})
+    # A quiet chevron and a 1px outline that lights up on hover/focus, like the option tiles.
+    style.map("TCombobox", bordercolor=[("disabled", LINE), ("focus", OUTLINE), ("hover", OUTLINE), ("", LINE)],
+              arrowcolor=[("disabled", DISABLED), ("hover", JADE), ("focus", JADE), ("", MUTED)])
     app.option_add("*TCombobox*Listbox.background", FIELD)
     app.option_add("*TCombobox*Listbox.foreground", INK)
     app.option_add("*TCombobox*Listbox.selectBackground", SELECT)
     app.option_add("*TCombobox*Listbox.font", font(13))
+    app.option_add("*TCombobox*Listbox.selectForeground", INK)
+    app.option_add("*TCombobox*Listbox.borderWidth", 0)
+    app.option_add("*TCombobox*Listbox.selectBorderWidth", 0)
+    # The highlight ring, painted in the field color, doubles as inner padding for the popup list.
+    app.option_add("*TCombobox*Listbox.highlightThickness", px(6))
+    app.option_add("*TCombobox*Listbox.highlightBackground", FIELD)
+    app.option_add("*TCombobox*Listbox.highlightColor", FIELD)
+    app.option_add("*TCombobox*Listbox.activeStyle", "none")
+    app.option_add("*TCombobox*Listbox.relief", "flat")
     style.configure(
         "Vertical.TScrollbar",
         background=LINE,
@@ -374,7 +433,55 @@ def run_gui(*, prewarm=True):
         elif name == "signal":
             for i in range(4):
                 line((4 + i * 5, 20), (4 + i * 5, 16 - i * 4))
+        elif name in ("box", "boxcheck"):
+            draw.rounded_rectangle((10, 10, 86, 86), radius=14, outline=color, width=7)
+            if name == "boxcheck":
+                line((7, 12), (11, 16), (18, 8))
+        elif name == "external":
+            line((14, 4), (20, 4), (20, 10))
+            line((20, 4), (11, 13))
+            line((17, 14), (17, 20), (4, 20), (4, 7), (10, 7))
         return ImageTk.PhotoImage(image.resize((px(size), px(size)), Image.Resampling.LANCZOS))
+
+    def combo_field(outline, fill, size=32, radius=7):
+        """Rounded field with a 1px outline, drawn at 4x and stretched as a nine-slice."""
+        from PIL import ImageDraw
+
+        image = Image.new("RGB", (px(size) * 4, px(size) * 4), CARD)
+        ImageDraw.Draw(image).rounded_rectangle(
+            (0, 0, px(size) * 4 - 1, px(size) * 4 - 1), radius=px(radius) * 4, fill=fill, outline=outline,
+            width=max(4, px(1) * 4),
+        )
+        return ImageTk.PhotoImage(image.resize((px(size), px(size)), Image.Resampling.LANCZOS))
+
+    def chevron(color, fill):
+        from PIL import ImageDraw
+
+        image = Image.new("RGB", (96, 96), fill)
+        ImageDraw.Draw(image).line([(26, 38), (48, 60), (70, 38)], fill=color, width=8, joint="curve")
+        return ImageTk.PhotoImage(image.resize((px(22), px(22)), Image.Resampling.LANCZOS))
+
+    # Replace clam's square field and boxed arrow with a rounded field and an inline chevron.
+    app.combo_images = (
+        combo_field(LINE, FIELD), combo_field(OUTLINE, FIELD), combo_field(LINE, CARD),
+        chevron(MUTED, FIELD), chevron(JADE, FIELD), chevron(DISABLED, CARD),
+    )
+    plain, lit, off, arrow, arrow_lit, arrow_off = app.combo_images
+    style.element_create(
+        "Round.field", "image", plain, ("disabled", off), ("focus", lit), ("hover", lit),
+        ("pressed", lit), border=px(8), sticky="nswe",
+    )
+    style.element_create(
+        "Round.chevron", "image", arrow, ("disabled", arrow_off), ("focus", arrow_lit), ("hover", arrow_lit),
+        ("pressed", arrow_lit), sticky="",
+    )
+    style.layout("TCombobox", [("Round.field", {"sticky": "nswe", "children": [
+        ("Round.chevron", {"side": "right", "sticky": ""}),
+        ("Combobox.padding", {"sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]}),
+    ]})])
+    style.configure("TCombobox", padding=(px(11), px(7), px(6), px(7)))
+    style.configure("ComboboxPopdownFrame", relief="solid", borderwidth=1, bordercolor=OUTLINE,
+                    lightcolor=OUTLINE, darkcolor=OUTLINE, background=FIELD)
 
     def decorate(widget, name, color):
         widget.symbol = icon(name, color)
@@ -410,6 +517,44 @@ def run_gui(*, prewarm=True):
         b.bind("<Enter>", lambda _: b.configure(bg=b.hover) if b["state"] == "normal" else None)
         b.bind("<Leave>", lambda _: b.configure(bg=b.base))
         return b
+
+    def text_link(parent, title, command, *, symbol=None):
+        """Inline text action: jade text that brightens on hover, no fill."""
+        b = button(parent, title, command, quiet=True)
+        b.configure(fg=JADE, activeforeground=JADE_HOVER, activebackground=parent["bg"], font=font(13),
+                    pady=0, padx=px(2))
+        b.hover = b.base
+        if symbol:
+            b.symbol_name = symbol
+            decorate(b, symbol, JADE)
+            b.configure(compound="left")
+        b.bind("<Enter>", lambda _: b.configure(fg=JADE_HOVER) if b["state"] == "normal" else None, add="+")
+        b.bind("<Leave>", lambda _: b.configure(fg=JADE), add="+")
+        return b
+
+    def outline(parent, title, command, *, symbol=None, **pack):
+        """Secondary full-width action: a 1px frame on the card instead of a filled slab.
+
+        tk.Button ignores highlight colours on Windows, so a LINE-coloured frame draws the border.
+        """
+        border = tk.Frame(parent, bg=LINE)
+        border.pack(fill="x", **pack)
+        b = button(border, title, command, symbol=symbol)
+        b.base, b.hover = parent["bg"], FIELD
+        b.configure(bg=b.base, font=font(14), pady=px(8), activebackground=FIELD)
+        b.pack(fill="x", padx=1, pady=1)
+        b.bind("<Enter>", lambda _: border.configure(bg=OUTLINE) if b["state"] == "normal" else None, add="+")
+        b.bind("<Leave>", lambda _: border.configure(bg=LINE), add="+")
+        return b
+
+    def heading(parent, title, note=""):
+        """Section title with an optional muted note on the right."""
+        row = tk.Frame(parent, bg=parent["bg"])
+        row.pack(fill="x")
+        label(row, title, INK, 15, "bold").pack(side="left")
+        if note:
+            label(row, note, FAINT, 12).pack(side="right")
+        return row
 
     def emphasize(b, primary):
         """Restyle a filled footer button as the primary or secondary action."""
@@ -485,12 +630,12 @@ def run_gui(*, prewarm=True):
     ):
         board.columnconfigure(i, weight=1, uniform="fact")
         label(board, title, MUTED, 12).grid(row=0, column=i, sticky="w", padx=(0, px(18)))
-        facts[key] = label(board, "—", INK, 15, "bold")
+        facts[key] = label(board, "—", FAINT, 15, "bold")
         facts[key].grid(row=1, column=i, sticky="w", padx=(0, px(18)))
     enemy_row = tk.Frame(board, bg=CARD)
     enemy_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(px(8), 0))
     label(enemy_row, "敌情", MUTED, 12).pack(side="left", anchor="n", padx=(0, px(10)))
-    facts["enemies"] = label(enemy_row, "—", INK, 13, justify="left")
+    facts["enemies"] = label(enemy_row, "—", FAINT, 13, justify="left")
     facts["enemies"].pack(side="left", fill="x", expand=True)
     enemy_row.bind("<Configure>", lambda e: facts["enemies"].configure(wraplength=max(e.width - px(48), 1)))
     shown_round = None
@@ -498,7 +643,7 @@ def run_gui(*, prewarm=True):
     def show_status(update):
         nonlocal shown_round
         for key, value in update.items():
-            facts[key].configure(text="—" if value is None else str(value))
+            facts[key].configure(text="—" if value is None else str(value), fg=FAINT if value is None else INK)
         if update.get("round") is not None and update["round"] != shown_round:
             shown_round = update["round"]
             log(f"第 {shown_round} 回合", "round", "")
@@ -600,8 +745,8 @@ def run_gui(*, prewarm=True):
     def options(parent, title, value, choices, *, rows=1, tiles=False):
         columns = len(choices) // rows
         label(parent, title, INK, 15, "bold").pack(fill="x")
-        group = tk.Frame(parent, bg=CARD, height=px(90 if tiles else 46 * rows))
-        group.pack(fill="x", pady=(px(9), px(17)))
+        group = tk.Frame(parent, bg=CARD, height=px(74 if tiles else 46 * rows))
+        group.pack(fill="x", pady=(px(7), px(12 if parent is game else 17)))
         group.grid_propagate(False)
         for index in range(rows):
             group.rowconfigure(index, weight=1, uniform="row")
@@ -645,12 +790,13 @@ def run_gui(*, prewarm=True):
             for b in items:
                 selected = b["value"] == var.get()
                 color = JADE if selected else MUTED
-                b.symbol = icon(b["value"], color, 27) if tiles else tick if selected else ""
+                symbol = b["value"] if b["value"] in ("Lifted", "Strong", "MCP") else "Strong"
+                b.symbol = icon(symbol, color, 25) if tiles else tick if selected else ""
                 b.configure(
                     fg=color,
                     image=b.symbol,
                     compound="top" if tiles else "left",
-                    font=font(15 if tiles else 14, "bold" if selected else "normal"),
+                    font=font(13 if tiles and len(items) > 4 else 14, "bold" if selected else "normal"),
                     highlightthickness=1,
                     highlightbackground="#388d7d" if selected else LINE,
                     highlightcolor=JADE,
@@ -658,25 +804,23 @@ def run_gui(*, prewarm=True):
 
         var.trace_add("write", update)
         update()
+        var.buttons = items
         return var
 
     def field(parent, title, value, browse=None, link=None):
         if link:
             head_row = tk.Frame(parent, bg=parent["bg"])
-            head_row.pack(fill="x", pady=(px(6), px(3)))
-            b = button(head_row, link[0], link[1], quiet=True)
-            b.configure(pady=px(0))
-            b.pack(side="right")
+            head_row.pack(fill="x", pady=(px(6), px(4)))
+            text_link(head_row, link[0], link[1], symbol="external").pack(side="right")
             label(head_row, title).pack(side="left")
         else:
-            label(parent, title).pack(fill="x", pady=(px(6), px(3)))
-        row = tk.Frame(parent, bg=FIELD)
+            label(parent, title).pack(fill="x", pady=(px(6), px(4)))
+        row = tk.Frame(parent, bg=FIELD, highlightthickness=1, highlightbackground=LINE)
         row.pack(fill="x")
         var = tk.StringVar(value=value)
         if browse:
-            b = button(row, "浏览", browse, quiet=True)
-            b.configure(pady=px(3))
-            b.pack(side="right")
+            b = text_link(row, "浏览", browse)
+            b.pack(side="right", padx=(0, px(6)))
             controls.append(b)
         entry = tk.Entry(
             row,
@@ -689,8 +833,10 @@ def run_gui(*, prewarm=True):
             disabledbackground=FIELD,
             disabledforeground=MUTED,
         )
-        entry.pack(fill="x", expand=True, padx=px(9), pady=px(6))
+        entry.pack(fill="x", expand=True, padx=px(10), pady=px(7))
         entry.xview_moveto(0)
+        entry.bind("<FocusIn>", lambda _: row.configure(highlightbackground=OUTLINE))
+        entry.bind("<FocusOut>", lambda _: row.configure(highlightbackground=LINE))
         controls.append(entry)
         return var
 
@@ -705,9 +851,11 @@ def run_gui(*, prewarm=True):
         if file:
             adb.set(file)
 
-    local_model = "Strong" if "Strong" in MODELS and Path(live["policy"] or "").name == Path(MODELS["Strong"]).name else next(iter(MODELS))
+    profiles = installed_profiles(ROOT)
+    local_model = next((key for key, p in profiles.items() if Path(p.path).name == Path(live["policy"] or "").name),
+                       next(iter(profiles), "MCP"))
     model = options(
-        game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*MODELS, "MCP"), tiles=True
+        game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"), tiles=True
     )
 
     def update_service_tab(*_):
@@ -724,16 +872,66 @@ def run_gui(*, prewarm=True):
     model.trace_add("write", update_service_tab)
     update_service_tab()
     mode = options(game, "模拟模式", "联合模拟" if live["multi"] else "个人模拟", ("个人模拟", "联合模拟"))
+    opening_row = tk.Frame(game, bg=CARD)
+    opening_row.pack(fill="x")
+    opening = tk.Frame(opening_row, bg=CARD)
+    opening.columnconfigure((0, 1), weight=1, uniform="opening")
+    label(opening, "指挥官", INK, 15, "bold").grid(row=0, column=0, sticky="w")
+    bond_title = label(opening, "主盟约", INK, 15, "bold")
+    bond_title.grid(row=0, column=1, sticky="w", padx=px(4))
+    commander = ttk.Combobox(opening, name="commander", state="readonly", font=font(13), width=1)
+    bond = ttk.Combobox(opening, name="bond", state="readonly", font=font(13), width=1)
+    commander.grid(row=1, column=0, sticky="ew", padx=(0, px(4)), pady=(px(6), 0))
+    bond.grid(row=1, column=1, sticky="ew", padx=(px(4), 0), pady=(px(6), 0))
+    controls.extend((commander, bond))
     loop = options(game, "运行次数", "连续开局" if live["loop"] else "仅一局", ("仅一局", "连续开局"))
+
+    gd = load(NEWSIM_CATALOG)
+    portraits = available_portraits(gd.band(key)["name"] for key in gd.band_ids())
+    targets = {}
+    commanders, bonds = {}, {}
+
+    def fill(box, values, saved):
+        box.configure(values=tuple(values))
+        box.set(next((name for name, key in values.items() if saved in (name, key)), next(iter(values))))
+
+    def update_bonds(event=None, saved=None):
+        key = commanders.get(commander.get())
+        routes = routes_for(targets, key)
+        bonds.clear()
+        bonds["自动"] = None
+        bonds.update((gd.bond(b)["name"], b) for b in routes)
+        fill(bond, bonds, saved)
+
+    def update_opening(*_, restore=False):
+        profile = profiles.get(model.get(), MCP_PROFILE)
+        targets.clear()
+        if mode.get() == "个人模拟":
+            targets.update({k: v for k, v in profile.openings(gd).items() if gd.band(k)["name"] in portraits})
+        commanders.clear()
+        commanders["自动"] = None
+        commanders.update((gd.band(k)["name"], k) for k in targets)
+        fill(commander, commanders, live.get("commander") if restore else None)
+        update_bonds(saved=live.get("bond") if restore else None)
+        if targets:
+            bond_title.configure(text="主盟约" if profile.primary else "保留盟约")
+            opening.pack(fill="x", pady=(0, px(12)))
+        else:
+            opening.pack_forget()
+
+    commander.bind("<<ComboboxSelected>>", update_bonds)
+    for var in (model, mode):
+        var.trace_add("write", update_opening)
+    update_opening(restore=True)
 
     overlay = options(
         prefs, "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
     )
     try:
-        version = f"  ·  当前版本 {local_version()}"
+        version = f"当前 {local_version()}"
     except (OSError, KeyError, ValueError):
         version = ""
-    label(prefs, "更新" + version, INK, 15, "bold").pack(fill="x")
+    heading(prefs, "更新", version)
     try:
         saved_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
     except OSError:
@@ -744,11 +942,10 @@ def run_gui(*, prewarm=True):
         saved_token,
         link=("生成 Token", lambda: webbrowser.open("https://github.com/settings/personal-access-tokens/new")),
     )
-    update_button = button(prefs, "检查更新", lambda: check_update(True), symbol="refresh")
-    update_button.pack(fill="x", pady=(px(10), px(17)))
+    update_button = outline(prefs, "检查更新", lambda: check_update(True), symbol="refresh", pady=(px(10), px(20)))
     controls.append(update_button)
-    label(prefs, "日志", INK, 15, "bold").pack(fill="x")
-    button(prefs, "打开日志目录", lambda: os.startfile(logs), symbol="folder").pack(fill="x", pady=(px(9), 0))
+    heading(prefs, "日志", "logs/")
+    outline(prefs, "打开日志目录", lambda: os.startfile(logs), symbol="folder", pady=(px(8), 0))
 
     bridge = None
 
@@ -818,7 +1015,7 @@ def run_gui(*, prewarm=True):
         if expanded:
             manual.pack(fill="x")
 
-    manual_button = button(android, "手动配置", lambda: show_manual(not manual.winfo_manager()), quiet=True)
+    manual_button = text_link(android, "手动配置", lambda: show_manual(not manual.winfo_manager()))
     controls.append(manual_button)
 
     def pick_device(*_):
@@ -938,32 +1135,67 @@ def run_gui(*, prewarm=True):
     row.pack(fill="x")
     choices = {}
     target = ttk.Combobox(row, state="readonly", font=font(13), width=1)
+    show_all = False
 
     def refresh():
         previous = choices.get(target.get())
         choices.clear()
-        choices.update(windows())
+        choices.update(windows(show_all))
         target.configure(values=list(choices))
-        target.set(next((name for name, token in choices.items() if token == previous), "请选择游戏窗口"))
+        default = "请选择游戏窗口" if choices else "未找到游戏窗口"
+        if not show_all and len(choices) == 1:
+            default = next(iter(choices))
+        target.set(next((name for name, token in choices.items() if token == previous), default))
         target.event_generate("<<ComboboxSelected>>")
 
-    reload_button = button(row, "刷新", refresh, quiet=True)
-    reload_button.pack(side="right", padx=(px(6), 0))
-    target.pack(side="left", fill="x", expand=True, ipady=px(5))
-    controls.extend((reload_button, target))
-    label(pc, "使用 16:9 窗口模式，建议 1280 × 720。").pack(fill="x", pady=(px(12), 0))
-    label(pc, "运行期间请勿最小化或调整窗口大小。").pack(fill="x")
-    label(pc, "后台点击和拖拽兼容性待验证。", JADE).pack(fill="x")
+    def toggle_windows():
+        nonlocal show_all
+        show_all = not show_all
+        all_button.configure(text="仅游戏窗口" if show_all else "显示全部窗口")
+        refresh()
 
-    profiles = {}
+    reload_button = text_link(row, "刷新", refresh, symbol="refresh")
+    reload_button.pack(side="right", padx=(px(10), 0))
+    target.pack(side="left", fill="x", expand=True, ipady=px(3))
+    pc_tools = tk.Frame(pc, bg=CARD)
+    pc_tools.pack(fill="x", pady=(px(6), px(10)))
+    ipc = tk.BooleanVar(value=device.get("win32_ipc", False))
+    ipc_button = tk.Checkbutton(
+        pc_tools, text="IPC（开发）", padx=px(2), variable=ipc, indicatoron=False, font=font(13), bd=0, relief="flat",
+        offrelief="flat", overrelief="flat", bg=CARD, fg=MUTED, selectcolor=CARD, activebackground=CARD,
+        activeforeground=INK, disabledforeground=DISABLED, cursor="hand2", compound="left",
+    )
+    ipc_button.icons = (icon("box", MUTED, 16), icon("boxcheck", JADE, 16))
+    ipc_button.configure(image=ipc_button.icons[0], selectimage=ipc_button.icons[1])
+    ipc_button.pack(side="left")
+    all_button = text_link(pc_tools, "显示全部窗口", toggle_windows)
+    all_button.pack(side="right")
+    controls.extend((reload_button, target, all_button, ipc_button))
+    inputs = {"seize": "前台（推荐）", "anchored_touch": "后台触控", "window_pos": "后台（实验）"}
+    win_input = options(pc, "输入方式", inputs[device.get("win32_input", "seize")], tuple(inputs.values()))
+    input_hint = label(pc, "", JADE)
+    input_hint.pack(fill="x")
+
+    def update_input_hint(*_):
+        input_hint.configure(text={
+            inputs["seize"]: "前台会接管鼠标，运行时请勿移动，按 F12 可强制停止。",
+            inputs["anchored_touch"]: "AnchoredTouch 不移动鼠标和窗口，遮挡时可能短暂置顶。",
+            inputs["window_pos"]: "后台不占用鼠标，点击时游戏窗口会短暂移动。",
+        }[win_input.get()])
+
+    win_input.trace_add("write", update_input_hint)
+    update_input_hint()
+    label(pc, "使用 16:9 窗口模式，请勿最小化或调整大小。").pack(fill="x")
+
+    device_profiles = {}
     active = None
 
     def switch(*_):
         nonlocal active
         if active:
-            profiles[active] = adb.get(), address.get()
+            device_profiles[active] = adb.get(), address.get()
         active = transport.get()
-        program, serial = profiles.get(active, (device["adb"], device["address"]))
+        program, serial = device_profiles.get(active, (device["adb"], device["address"]))
         adb.set(program)
         address.set(serial)
         android.pack_forget()
@@ -990,6 +1222,22 @@ def run_gui(*, prewarm=True):
     transport.trace_add("write", switch)
     switch()
 
+    def elevated_for_win32():
+        """The PC client runs elevated; Windows (UIPI) drops input and PrintWindow from a normal process."""
+        if transport.get() != desktop or ipc.get() or is_admin():
+            return True
+        if messagebox.askyesno(
+            "需要管理员权限",
+            "明日方舟 PC 客户端以管理员权限运行，普通权限的启动器无法截图和点击。\n\n是否以管理员身份重新启动启动器？",
+        ):
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            if relaunch_elevated():
+                app.after(0, close)
+                return False
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        log("Win32 需要以管理员身份运行启动器，未开始。", "error")
+        return False
+
     def save(flag):
         # Re-read non-UI options (engine paths, HUD, recording) before every run.
         fresh = load_config()
@@ -1000,9 +1248,13 @@ def run_gui(*, prewarm=True):
             address=address.get().strip(),
         )
         device["controller"] = {desktop: "win32", mod: "modavd"}.get(transport.get(), "adb")
+        device["win32_input"] = next(key for key, label in inputs.items() if label == win_input.get())
+        device["win32_ipc"] = ipc.get()
         device["modavd"] = modavd.get().strip() or None
         live.update(
-            policy=MODELS.get(model.get(), live["policy"]),
+            policy=profiles[model.get()].path if model.get() in profiles else live["policy"],
+            commander=commanders.get(commander.get()),
+            bond=bonds.get(bond.get()),
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
             recognition_overlay=overlay.get() == "开启",
@@ -1026,8 +1278,57 @@ def run_gui(*, prewarm=True):
     closing = False
     agent_error = None
     messages = queue.Queue()
+    # F12 is a global hotkey: in foreground (Seize) mode the game holds focus and the mouse.
+    hotkey = None
+    hotkey_events = queue.Queue()
+    forced = False
+
+    def arm_hotkey():
+        nonlocal hotkey
+        from tools.hotkey import VK_F12, GlobalHotkey
+
+        hotkey = GlobalHotkey(VK_F12, lambda: hotkey_events.put(True))
+        if hotkey.start():
+            log("运行中可按 F12 强制停止。")
+        else:
+            hotkey = None
+            log("F12 监听启动失败，请用「停止」按钮结束运行。", "error")
+
+    def disarm_hotkey():
+        nonlocal hotkey
+        if hotkey:
+            hotkey.stop()
+            hotkey = None
+
+    def force_stop():
+        nonlocal forced
+        if proc is None:
+            return
+        if probe_timer is not None:
+            cancel_probe()
+            return
+        forced = True
+        if bridge and bridge.worker_path:
+            bridge.end()
+        # Kill the whole tree at once: the worker may be mid-drag and never reach a task boundary.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)  # release a button held by a drag
+        status.configure(text="正在停止")
+        stop_button.configure(state="disabled", text="正在停止")
+        log("已强制停止（F12），当前操作可能中断，继续对局前请检查游戏画面。", "error")
+        app.deiconify()
+        app.lift()
+        app.focus_force()
+
+    checking = False
+    announced = None
 
     def check_update(manual=False):
+        nonlocal checking
+        if checking:
+            return
+        checking = True
         found = queue.Queue()
         if manual:
             TOKEN_FILE.parent.mkdir(exist_ok=True)
@@ -1036,29 +1337,59 @@ def run_gui(*, prewarm=True):
 
         def fetch():
             try:
-                found.put(latest_release(token))
+                release = latest_release(token)
+                patch = None
+                if release:
+                    from tools.updater import stage
+
+                    patch = stage(release)
+                found.put((release, patch))
             except Exception as exc:
                 found.put(exc)
 
         def poll():
+            nonlocal checking, announced
             try:
                 result = found.get_nowait()
             except queue.Empty:
                 app.after(200, poll)
                 return
+            checking = False
             if isinstance(result, Exception):
                 if manual:
                     log(f"检查更新失败：{result}", "error")
-            elif result:
-                log(f"发现新版本 {result[0]}（当前 {local_version()}），下载页已在浏览器打开。" if manual else
-                    f"发现新版本 {result[0]}（当前 {local_version()}）：{result[1]}", "accent")
+                return
+            release, patch = result
+            if not release:
                 if manual:
-                    webbrowser.open(result[1])
+                    log(f"已是最新版本 {local_version()}。", "accent")
+                return
+            tag = release["tag_name"]
+            if patch:
+                restart_button.pack(side="right")
+                if manual or announced != tag:
+                    log(f"已下载更新 {tag}（当前 {local_version()}），点击「更新并重启」或下次启动时生效。", "accent")
             elif manual:
-                log(f"已是最新版本 {local_version()}。", "accent")
+                log(f"发现新版本 {tag}（当前 {local_version()}），需下载完整包，下载页已在浏览器打开。", "accent")
+                webbrowser.open(release["html_url"])
+            elif announced != tag:
+                log(f"发现新版本 {tag}（当前 {local_version()}）：{release['html_url']}", "accent")
+            announced = tag
 
         threading.Thread(target=fetch, daemon=True).start()
         poll()
+
+    restarting = False
+
+    def restart_for_update():
+        nonlocal restarting
+        if proc:
+            log("请先停止当前任务，再更新并重启。", "error")
+            return
+        restarting = True
+        close()
+
+    restart_button = text_link(head, "更新并重启", restart_for_update, symbol="refresh")
 
     def warm():
         nonlocal idle
@@ -1078,21 +1409,6 @@ def run_gui(*, prewarm=True):
             idle.stdout.close()
             idle = None
 
-    def stream(child, output):
-        from tools.launcher_log import display_line, status_update
-
-        with child.stdout:
-            for line in child.stdout:
-                line = ANSI_COLOR.sub("", line)
-                # Status first, so the round header lands above that round's first entry.
-                update = status_update(line)
-                if update:
-                    output.put(update)
-                message = display_line(line, dev=dev, prefix=False)
-                if message is not None:
-                    output.put(message)
-        output.put(child.wait())
-
     def finish(text, failed=False):
         nonlocal proc, probe_timer
         if bridge and bridge.worker_path:
@@ -1100,13 +1416,19 @@ def run_gui(*, prewarm=True):
         if probe_timer is not None:
             app.after_cancel(probe_timer)
             probe_timer = None
-        proc.stdin.close()
+        disarm_hotkey()
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass  # the pipe is already broken after a forced kill
         proc = None
+        if forced:
+            text, failed = "已强制停止", True
         if closing:
             app.destroy()
             return
         for widget in controls:
-            widget.configure(state="readonly" if widget in (target, found) else "normal")
+            widget.configure(state="readonly" if isinstance(widget, ttk.Combobox) else "normal")
         stop_button.grid_remove()
         arrange_actions()
         compact_banner(False)
@@ -1132,6 +1454,9 @@ def run_gui(*, prewarm=True):
     def pump():
         nonlocal agent_error
         scan_results()
+        while not hotkey_events.empty():
+            hotkey_events.get_nowait()
+            force_stop()
         if bridge:
             if bridge.ended:
                 hint = "对局已结束，再次复制 Prompt 可重新连接"
@@ -1159,7 +1484,11 @@ def run_gui(*, prewarm=True):
                     agent_error = item[:500]
                 log(item)
                 continue
-            if probe_timer is not None:
+            item, capture_failed = item
+            if capture_failed:
+                log(f"进程已退出（{item}）")
+                finish("设备截图失败", True)
+            elif probe_timer is not None:
                 finish("检查通过" if item == 0 else "连接失败", item != 0)
             else:
                 log(f"进程已退出（{item}）")
@@ -1169,8 +1498,11 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle, agent_error
+        nonlocal proc, probe_timer, idle, agent_error, messages, forced
         if proc:
+            return
+        forced = False
+        if not elevated_for_win32():
             return
         agent_error = None
         try:
@@ -1250,7 +1582,10 @@ def run_gui(*, prewarm=True):
             if use_agent and not bridge.connected:
                 show(service)
                 log("等待 Agent 接管。请复制 MCP 页的 Prompt 发给 Agent。", "accent")
-        threading.Thread(target=stream, args=(proc, messages), daemon=True).start()
+        messages = queue.Queue()
+        if flag != "--probe":
+            arm_hotkey()
+        threading.Thread(target=monitor_worker, args=(proc, messages, dev, flag == "--probe"), daemon=True).start()
 
     def stop():
         if probe_timer is not None:
@@ -1293,7 +1628,7 @@ def run_gui(*, prewarm=True):
         if proc:
             return
         try:
-            saved = saved_match(model.get(), mode.get() == "联合模拟")
+            saved = saved_match(profiles.get(model.get()), mode.get() == "联合模拟")
         except (OSError, ValueError, KeyError):
             saved = True
         emphasize(launch, not saved)
@@ -1313,7 +1648,7 @@ def run_gui(*, prewarm=True):
     actions.pack_configure(before=pages)
     connection.pack(side="bottom", fill="x", before=pages, pady=(0, px(18)))
     tk.Frame(connection, bg=LINE, height=1).pack(fill="x", pady=(0, px(14)))
-    probe = button(connection, "检查连接", lambda: start("--probe"), symbol="signal", quiet=True)
+    probe = text_link(connection, "检查连接", lambda: start("--probe"), symbol="signal")
     probe.pack(side="right")
     controls.append(probe)
     summary = label(connection, "", INK, 14, "bold")
@@ -1345,17 +1680,23 @@ def run_gui(*, prewarm=True):
     pump()
     if "--smoke" in sys.argv:
         app.update()
-        assert model.get() in (*MODELS, "MCP") and actions.winfo_height() >= actions.winfo_reqheight()
+        assert model.get() in (*profiles, "MCP") and actions.winfo_height() >= actions.winfo_reqheight()
         app.destroy()
     else:
         app.attributes("-alpha", 1)
         app.after_idle(warm)
+        app.after(3000, check_update)
         try:
             app.mainloop()
         finally:
             discard_idle()
             if bridge:
                 bridge.close()
+            lock.close()
+    if restarting:
+        from tools.bootstrap import RESTART
+
+        return RESTART
 
 
 if __name__ == "__main__":
@@ -1365,4 +1706,4 @@ if __name__ == "__main__":
         del sys.argv[1]
         worker(os.environ.pop("ARK_HARNESS_AGENT_WORKER", None))
     else:
-        run_gui()
+        sys.exit(run_gui() or 0)

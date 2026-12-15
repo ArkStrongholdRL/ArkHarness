@@ -3,7 +3,7 @@ import ctypes as C
 from ctypes import wintypes as W
 from dataclasses import dataclass
 
-from ..screen.win32 import selected_window, window_pid
+from ..screen.device.win32 import near_widescreen, selected_window, window_pid
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,32 @@ class Client:
     y: int
     width: int
     height: int
+
+
+def process_name(pid):
+    kernel = C.windll.kernel32
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        path, size = C.create_unicode_buffer(520), W.DWORD(520)
+        ok = kernel.QueryFullProcessImageNameW(handle, 0, path, C.byref(size))
+        return path.value.rsplit("\\", 1)[-1].lower() if ok else ""
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def child_margins(user, client, class_name):
+    """Margins of a child window's client area inside the parent client, or None."""
+    child = user.FindWindowExW(W.HWND(client.identity[0]), None, class_name, None)
+    if not child:
+        return None
+    rect, origin = W.RECT(), W.POINT()
+    if not user.GetClientRect(child, C.byref(rect)) or not user.ClientToScreen(child, C.byref(origin)):
+        return None
+    left, top = origin.x - client.x, origin.y - client.y
+    right, bottom = client.width - left - rect.right, client.height - top - rect.bottom
+    return (left, top, right, bottom) if min(left, top, right, bottom) >= 0 else None
 
 
 def foreground(user):
@@ -38,7 +64,7 @@ class GameWindow:
 
     def locate(self, user):
         client = foreground(user)
-        if client and client.identity == self.identity and client.width * 9 == client.height * 16:
+        if client and client.identity == self.identity and near_widescreen(client.width, client.height):
             return client
         return None
 
@@ -68,9 +94,13 @@ class EmulatorWindow:
             title = C.create_unicode_buffer(256)
             user.GetWindowTextW(W.HWND(client.identity[0]), title, len(title))
             name = title.value.lower()
-            if (self.controller == "modavd" and name == "modavd") or (
-                self.controller == "adb" and name.startswith(("mumu模拟器", "mumu player", "mumu 模拟器"))
-            ):
+            if self.controller == "modavd":
+                # The ModAVD window is only the manager UI. The game renders in qemu's own
+                # top-level window, inside a "subWin" child below the toolbar.
+                if process_name(client.identity[1]).startswith("qemu-system"):
+                    self.identity = client.identity
+                    self.margins = child_margins(user, client, "subWin") or self.margins
+            elif self.controller == "adb" and name.startswith(("mumu模拟器", "mumu player", "mumu 模拟器")):
                 self.identity = client.identity
         return client if client.identity == self.identity else None
 

@@ -1,29 +1,48 @@
 """Inspect items in equipment slots through MaaFramework without using them."""
 
-import argparse
+import importlib.util
 import json
-from functools import partial
-from pathlib import Path
+from functools import lru_cache, partial
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
-from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
-from .capture import add_session_args, session
 from .live_bridge import dispatch
 from .native import Frame, completed_data
-from .read import CATALOG, Reader, catalog_identity, screen_integer
+from .read import ROOT, Reader, catalog_identity, screen_integer
 from .session import run as run_task, run_sequence, task_recognition
 from .shop import set_shop_open
-from .slot_scan import empty_slot_row, empty_slots
+from .recognition.slot_scan import empty_slot_row, empty_slots
+
+
+@lru_cache(maxsize=1)
+def equipment_recognizer():
+    folder = ROOT / "integrations" / "field-recognition"
+    source, weights, meta = (folder / name for name in ("equip_infer.py", "item_model.onnx", "item_meta.json"))
+    if not all(path.is_file() for path in (source, weights, meta)):
+        return None
+    spec = importlib.util.spec_from_file_location("equip_infer", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.EquipmentRecognizer(str(weights), str(meta))
+
+
+def empty_rack_slots(image, centers):
+    """Only skip clear empty slots. Never infer an equipment ID from an icon."""
+    model = equipment_recognizer()
+    if model is None:
+        return empty_slots(image, "rack", centers)
+    rows = model.recognize(image[:, :, ::-1], centers=centers)
+    # Partially covered ID badges have scored up to 0.986 empty on PC.
+    return [row["slot"] for row in rows if not row["occupied"] and row["p_empty"] >= 0.995]
 
 
 def hud_status(frame: Frame) -> tuple[int, int] | None:
     """Round and funds on the expanded preparation HUD. The rack does not depend on the shop level (whose heading OCR is unstable)."""
-    if not frame.hit("ArkRestText") or len(frame.rows("Shop.RefreshText")) != 1:
+    if not frame.hit("Rest.Text") or len(frame.rows("Shop.RefreshText")) != 1:
         return None
-    current_round = screen_integer(frame, "ArkRoundNumber", r"回合([0-9]+)")
+    current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
     funds = screen_integer(frame, "Screen.Funds")
     return None if current_round is None or funds is None else (current_round, funds)
 
@@ -34,15 +53,15 @@ class EquipmentReadRecognition(CustomRecognition):
         self.reader = reader
         self.expected_hud = expected_hud
         self.bare_slot = None
+        self.sample = None
         self.centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "bareSlot":
-            if self.bare_slot is None or not empty_slots(argv.image, "rack", self.centers, [self.bare_slot]):
-                return None
+        if kind == "bareSlot" and self.bare_slot is None:
+            return None
         frame = Frame(context, argv.image)
         hit = (0, 0, 1, 1)
         if kind == "name":
@@ -53,11 +72,20 @@ class EquipmentReadRecognition(CustomRecognition):
         if kind in {"bare", "bareSlot"}:
             if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
                 return None
+            empty = empty_rack_slots(argv.image, self.centers)
             if kind == "bare":
-                return self.AnalyzeResult(hit, {"empty": empty_slots(argv.image, "rack", self.centers)})
-            return self.AnalyzeResult(hit, empty_slot_row(self.bare_slot))
+                if samples := getattr(self.reader, "rack_samples", None):
+                    self.sample = samples.capture(frame, *self.expected_hud, "scan")
+                return self.AnalyzeResult(hit, {"empty": empty})
+            if self.bare_slot not in empty:
+                return None
+            return self.AnalyzeResult(hit, dict(empty_slot_row(self.bare_slot), source="rack_occupancy"))
         if kind == "before":
-            return None if frame.hit("Shop.DismissibleDetails") else hit
+            if frame.hit("Shop.DismissibleDetails"):
+                return None
+            if self.sample is None and (samples := getattr(self.reader, "rack_samples", None)):
+                self.sample = samples.capture(frame, *self.expected_hud, "scan")
+            return hit
         if kind == "empty":
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
@@ -68,6 +96,7 @@ class RackRead:
     def __init__(self, tasker, reader, selected, skip_bare, hud):
         self.tasker, self.reader, self.selected, self.hud = tasker, reader, selected, hud
         self.observations = []
+        self.sample = None
         self.facts = dict(expanded=hud is not None, restore=False, skipBare=skip_bare,
                           multiple=len(selected) > 1, slots=True)
 
@@ -87,7 +116,8 @@ class RackRead:
         if not job.succeeded or scan is None:
             raise RuntimeError("Equipment rack entry unavailable")
         bare = set(self.selected).intersection(scan["empty"])
-        self.observations.extend(empty_slot_row(slot) for slot in bare)
+        self.sample = recognition.sample
+        self.observations.extend(dict(empty_slot_row(slot), source="rack_occupancy") for slot in bare)
         self.selected = [slot for slot in self.selected if slot not in bare]
         self.facts.update(slots=bool(self.selected))
 
@@ -112,6 +142,8 @@ class RackRead:
         with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
             run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
                          name="EquipmentRead.InspectSequence")
+        if self.sample is None:
+            self.sample = recognition.sample
 
 
 def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
@@ -129,23 +161,6 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     dispatch(request, "Rack.Start", request.facts)
     current_round, funds = request.hud
     observations = sorted(request.observations, key=lambda row: row["screenSlot"])
+    if samples := getattr(reader, "rack_samples", None):
+        samples.save(request.sample, observations)
     return {"round": current_round, "funds": funds, "slots": observations}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--item-slot", type=int, action="append", dest="indices")
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    try:
-        screen_session = session(args.adb, args.address, args.ocr_resource,
-                                 input_methods=MaaAdbInputMethodEnum.Maatouch, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        print(json.dumps(read_equipment_slots(tasker, reader, args.indices),
-                         ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

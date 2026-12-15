@@ -608,6 +608,33 @@ async function main() {
         out({ id: req.id, ok: true });
         continue;
       }
+      if (req.op === 'squadCatalog') {
+        const { diyRecord } = await import(pathToFileURL(resolve(E.enginePath, 'shared/diy.js')));
+        const { data } = E;
+        const operators = Object.entries(data.backups.diy.operators);
+        const records = {};
+        const picks = {};
+        for (const [index, name] of req.names.entries()) {
+          const matches = operators.filter(([, op]) => op.name === name);
+          if (matches.length !== 1) continue;
+          // Fixed policy slots follow declaration order, independent of lobby position or bans.
+          const slot = `chess_char_5_diy${index + 1}_a`;
+          const [charId] = matches[0];
+          // Same first available skill convention as the engine's ownedPick.
+          for (const skillIndex of [0, 1, 2]) {
+            const pick = { charId, skillIndex, uniEquipId: null };
+            const normal = diyRecord(slot, pick, { data });
+            const golden = diyRecord(slot, pick, { data, elite: true });
+            if (!normal || !golden) continue;
+            records[slot] = normal;
+            records[golden.chessId] = golden;
+            picks[slot] = pick;
+            break;
+          }
+        }
+        out({ id: req.id, ok: true, records, picks });
+        continue;
+      }
       if (req.op === 'capabilities') {
         const normalRehearsal = E.direct ? null
           : (typeof E.bot.xPlaceProblemForTraining === 'function' ? 'harness'

@@ -1,6 +1,11 @@
 {
   "Bench.Read": {
-    "pre_delay":0,"post_delay":0,"next":["Bench.EmptySlots","Bench.Single","Bench.Slots"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Bench.Field","Bench.EmptySlots","Bench.Single","Bench.Slots"],"timeout":300
+  },
+  "Bench.Field": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"fieldHand":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["field_hand"],
+    "pre_delay":0,"post_delay":0,"next":["Bench.Slots","Bench.Done"],"timeout":300
   },
   "Bench.EmptySlots": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"skipBare":true,"multiple":true},

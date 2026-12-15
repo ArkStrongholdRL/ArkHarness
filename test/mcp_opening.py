@@ -14,6 +14,7 @@ from harness.decision import create_decision_backend
 from harness.live import Live
 from harness.planning.rules import Rules
 from harness.screen.capture import session
+from harness.screen.live_bridge import dispatch
 from harness.screen.native import OfflineController
 from tools.agent_bridge import Bridge, decision_client
 
@@ -100,16 +101,18 @@ def main():
             return [SimpleNamespace(text=n, score=1, box=(970 + i * 150, 280, 40, 20))
                     for i, n in enumerate(catalog)]
         with patch("harness.runtime.opening.squad_catalog", return_value=catalog), patch(
-            "harness.screen.squad.Frame"
+            "harness.screen.navigation.squad.Frame"
         ) as frame:
             frame.return_value.hit.return_value = True
             frame.return_value.rows.side_effect = rows
-            work = pool.submit(live.io_squad)
+            live.io_phase_entry = Mock(side_effect=lambda entry: live.facts.update(phaseNode="Scene.LeftPreparation"))
+            work = pool.submit(dispatch, live, "Opening.Squad", live.facts)
             p = decision("squad")
             assert len(p["legalActions"]) == 4 and "不可用" not in p["brief"]
             assert not controller.points
             choose(p, 3)
-            work.result(5)
+            assert work.result(5) == "Live.Yield"
+            live.io_phase_entry.assert_called_once_with("Entry.LivePreparation")
             assert frame.call_count == 1
         assert controller.points == [(980, 190), (1130, 190), (1110, 645)], controller.points
         assert live.state.pending_opening["squadPicks"] == ["赤刃明霄陈", "莫菲丝"]

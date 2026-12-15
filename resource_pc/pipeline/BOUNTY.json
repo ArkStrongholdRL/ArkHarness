@@ -1,0 +1,6 @@
+{
+  "Bounty.NameLeft": {"roi": [314, 268, 160, 78]},
+  "Bounty.NameCenter": {"roi": [622, 268, 160, 78]},
+  "Bounty.NameRight": {"roi": [930, 268, 160, 78]},
+  "Draft.ReadyEntry": {"template": "pc/preparation/draft-ready.png", "roi": [1120, 78, 155, 50]}
+}

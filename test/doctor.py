@@ -33,13 +33,15 @@ def failure(root):
     live.events = Events()
     live.mode, live.resume_doc = "auto", None
     live.save = Mock()
-    live.screenshot = Mock(return_value="stop-123.png")
+    live.tasker = Mock()
+    live.stop_frame = Mock(return_value="maa/on_error/1_Scene.Navigate.png")
     directory = live.game_dir()
-    (directory / "stop-123.png").write_bytes(b"shot")
     (directory / "decisions.jsonl").write_text("".join(
         json.dumps({"i": i, "token": "private"}) + "\n" for i in range(40)), encoding="utf8")
     maa = live.log_dir / "maa"
     maa.mkdir()
+    (maa / "on_error").mkdir()
+    (maa / "on_error" / "1_Scene.Navigate.png").write_bytes(b"shot")
     (maa / "maafw.log").write_text("Authorization: Bearer private\n127.0.0.1:5555", encoding="utf8")
     config = SimpleNamespace(enabled=True, agent="local", auto_fix=False)
     with patch("harness.plugins.settings", side_effect=lambda key: config if key == "doctor" else SimpleNamespace(enabled=False)):
@@ -50,7 +52,7 @@ def failure(root):
     stop.set()
     live.report_incident(RuntimeError("manual stop"))
     live.events.close()
-    live.screenshot.assert_called_once_with("stop")
+    live.stop_frame.assert_called_once_with()
     live.save.assert_called_once()
     folder, = doctor.ARCHIVE.iterdir()
     data = read(folder / "incident.json")

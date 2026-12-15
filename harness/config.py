@@ -24,13 +24,14 @@ except ModuleNotFoundError as error:
 SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
-                   controller=("adb", "modavd", "win32"), modavd=Path | None),
+                   controller=("adb", "modavd", "win32"), modavd=Path | None,
+                   win32_input=("seize", "window_pos", "anchored_touch"), win32_ipc=bool),
     "live": dict(
         mode=("observe", "confirm", "auto"),
         backend=("local", "mcp"),
         mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
         games=int, policy=Path | None, overrides=bool,
-        save_battle_layout=bool, recognition_overlay=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
+        save_battle_layout=bool, field_check=bool, recognition_overlay=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
         commander=str | None, bond=str | None,
     ),
     "recording": dict(enabled=bool),
@@ -92,13 +93,13 @@ def settings(section):
     if section == "doctor" and isinstance(values, dict):
         values = {"enabled": False, "agent": "local", "auto_fix": False, **values}
     if section == "device" and isinstance(values, dict):
-        values = {"controller": "adb", "modavd": None, **values}
+        values = {"controller": "adb", "modavd": None, "win32_input": "seize", "win32_ipc": False, **values}
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}
     if section == "live" and isinstance(values, dict):
         values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
                   "save_battle_layout": False, "recognition_overlay": False, "multi": False, "loop": False,
-                  "restart": False, "commander": None, "bond": None, **values}
+                  "restart": False, "commander": None, "bond": None, "field_check": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
                   "danmaku_wait_seconds": 8, **values}

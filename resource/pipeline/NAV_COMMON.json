@@ -1,0 +1,41 @@
+{
+  "Observe.Scene": {
+    "next": ["Observe.Observed"],
+    "timeout": 4500, "rate_limit": 250
+  },
+  "Observe.Before": {
+    "next": ["Observe.Snapshot"], "timeout": 0, "pre_delay": 0, "post_delay": 0
+  },
+  "Observe.Observed": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "Or", "any_of": [
+        "Screen.Scene", "Screen.Lifecycle", "Battle.MultiReadyWaiting", "Screen.MatchInfoPanel",
+        "Screen.OperatorDetailsVisible", "Board.FacingCancelIcon", "Screen.ObjectiveBanner", "Round.Number"
+      ]},
+      "Observe.Snapshot"
+    ]
+  },
+  "Panel.ClosePanel": {
+    "next": ["Rest.ReturnedRest", "Panel.CloseMatchInfo", "Panel.CloseEnemyPreview", "Panel.CloseBondDetail", "Command.ClosePanel", "Panel.CancelFacing"],
+    "timeout": 3000,
+    "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Rest.ReturnedRest": {
+    "recognition": "And", "all_of": ["Rest.Text", {
+      "recognition": "Custom", "custom_recognition": "ArkNavigation",
+      "custom_recognition_param": {"screens": ["preparation"]}
+    }]
+  },
+  "Panel.CancelFacing": {
+    "recognition": "And",
+    "all_of": ["Board.FacingCancel"],
+    "action": "Click", "pre_delay": 200, "post_delay": 250
+  },
+  "Observe.Snapshot": {
+    "recognition": "Custom",
+    "custom_recognition": "ArkNavigation",
+    "custom_recognition_param": "snapshot"
+  },
+  "Observe.UnexpectedScreen": {"action": "StopTask"}
+}

@@ -1,0 +1,11 @@
+{
+  "Commander.ThumbPlain": {"roi": [1225, 96, 3, 605]},
+  "Commander.EndPlain": {"roi": [1225, 652, 3, 49]},
+  "Commander.TopPlain": {"end": [1226, 100, 1, 1]},
+  "Commander.TakenLabel.0": {"roi_offset": [-23, 62, 46, -25]},
+  "Commander.TakenLabel.1": {"roi_offset": [-23, 62, 46, -25]},
+  "Commander.TakenLabel.2": {"roi_offset": [-23, 62, 46, -25]},
+  "Commander.TakenLabel.3": {"roi_offset": [-23, 62, 46, -25]},
+  "Commander.TakenLabel.4": {"roi_offset": [-23, 62, 46, -25]},
+  "Commander.TakenLabel.5": {"roi_offset": [-23, 62, 46, -25]}
+}

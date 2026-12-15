@@ -28,6 +28,12 @@ ADB_PATH = _device.adb
 ADB_ADDRESS = _device.address
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 OCR_RESOURCE = SAMPLES.parent / "resource"
+# The PC client lays out its HUD differently (sizes, positions, key hints). Win32 sessions load this bundle after
+# the base one; its nodes carry only the fields that differ and MaaFramework merges them over the base nodes.
+PC_RESOURCE = SAMPLES.parent / "resource_pc"
+# Foreground (Seize) only: the PC HUD has hotkeys for refresh, freeze, ready and the enemy preview. The client ignores
+# keys sent as window messages, so the background method keeps clicking.
+PC_KEYS_RESOURCE = SAMPLES.parent / "resource_pc_keys"
 MUMU_PATH = _device.mumu
 
 
@@ -57,20 +63,25 @@ class ScreenSession:
 
 def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, *,
             controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None,
-            catalog=None, slots=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
+            catalog=None, slots=None, squad_records=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
     """Build a live or offline screen session with the caller's existing device and logging options."""
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
     reader = None
     if catalog is not None:
-        from .read import Reader, read_json
+        from .device.hud import load_slots
+        from .read import Reader
 
         if slots is None:
-            slots = read_json(SAMPLES.parent / "calib/slots.json")
-        reader = Reader(catalog, slots)
+            slots = load_slots()
+        reader = Reader(catalog, slots, squad_records=squad_records)
     if controller is None and _device.controller == "win32":
-        from .win32 import connect_window
+        from .device.win32 import connect_window
 
-        controller = connect_window()
+        if _device.win32_ipc:
+            from .device.ipc import connect_game
+            controller = connect_game(_device.win32_input)
+        else:
+            controller = connect_window(_device.win32_input)
     if controller is None:
         controller = connect(adb_path, address, input_methods=input_methods, mumu=mumu)
     tasker = load_ocr(controller, resource_path) if resource_path is not None else None
@@ -107,6 +118,9 @@ def capture(controller: Controller) -> ndarray:
     if not job.succeeded:
         raise RuntimeError("MaaFramework screenshot failed")
     image = job.get()
+    if _device.controller == "win32":
+        from .device.win32 import normalize_frame
+        return normalize_frame(image)
     if image.shape != (720, 1280, 3):
         raise RuntimeError(f"截图缩放后为 {image.shape[1]} × {image.shape[0]}，请将模拟器设为 16:9 横屏。")
     return image
@@ -125,12 +139,24 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
     # Full-screen OCR is faster with DirectML. device.ocr_provider: default lets MaaFramework choose.
     if _device.ocr_provider == "cpu" and not resource.use_cpu():
         raise RuntimeError("Could not select the CPU inference provider")
+    if resource_path.resolve() == OCR_RESOURCE.resolve():
+        from .commander import build_card_templates
+        build_card_templates()
     if not resource.post_bundle(resource_path).wait().succeeded:
-        raise RuntimeError(f"Could not load OCR resources from {resource_path}")
+        raise RuntimeError(f"MaaFramework 资源包加载失败（{resource_path}），请查看 maafw.log 中的首条 ERR，"
+                           "或运行 python tools/check_pipeline.py 检查节点引用")
+    if _device.controller == "win32" and resource_path.resolve() == OCR_RESOURCE.resolve():
+        for overlay in (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,):
+            if not resource.post_bundle(overlay).wait().succeeded:
+                raise RuntimeError(f"Could not load PC overrides from {overlay}")
     tasker = Tasker()
     if not tasker.bind(resource, controller):
         raise RuntimeError("Could not bind MaaFramework resources and controller")
-    tasker.screen_recognizers = SessionRecognizers(resource)
+    normalize = None
+    if _device.controller == "win32":
+        from .device.win32 import normalize_frame
+        normalize = normalize_frame
+    tasker.screen_recognizers = SessionRecognizers(resource, normalize)
     return tasker
 
 

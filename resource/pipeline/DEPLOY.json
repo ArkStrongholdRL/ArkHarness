@@ -1,77 +1,26 @@
 {
   "Board.Deploy": {
-    "pre_delay": 0, "post_delay": 0,
-    "next": ["Board.DeployGuard", "Board.CloseShop"],
-    "timeout": 1000
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.Begin"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "Board.DeployKnown": {
+  "Board.Begin": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible"],
     "pre_delay": 0, "post_delay": 0, "next": ["Board.PickHand"]
-  },
-  "Board.ResolveDragSource": {
-    "next": ["Board.DragSourceCloseShop", "Board.DragSourceBoard"], "timeout": 0
-  },
-  "Board.DragSourceCloseShop": {
-    "recognition": "And", "all_of": ["ArkRestText", "Shop.CollapseText"], "box_index": 1,
-    "action": "Click", "post_delay": 350,
-    "next": ["Board.DragSourceAmbiguous", "Board.DragSourceFirst", "Board.DragSourceSecond"], "timeout": 0
-  },
-  "Board.DragSourceBoard": {
-    "recognition": "And", "all_of": ["ArkRestText", "Shop.ExpandText"],
-    "pre_delay": 0, "post_delay": 0,
-    "next": ["Board.DragSourceAmbiguous", "Board.DragSourceFirst", "Board.DragSourceSecond"], "timeout": 0
-  },
-  "Board.DragSourceAmbiguous": {
-    "recognition": "And", "all_of": ["Board.DragSourceFirst", "Board.DragSourceSecond"]
-  },
-  "Board.DragSourceFirst": {
-    "recognition": "Or", "any_of": ["Board.DragSourceFirstTier", "Board.DragSourceFirstFacing"],
-    "next": ["Board.DragSourceOpenShop"]
-  },
-  "Board.DragSourceFirstTier": {
-    "recognition": "TemplateMatch", "threshold": 0.82
-  },
-  "Board.DragSourceFirstFacing": {
-    "recognition": "ColorMatch", "method": 40, "roi": [0, 0, 1, 1],
-    "lower": [16, 235, 235], "upper": [20, 255, 255], "count": 60
-  },
-  "Board.DragSourceSecond": {
-    "recognition": "Or", "any_of": ["Board.DragSourceSecondTier", "Board.DragSourceSecondFacing"],
-    "next": ["Board.DragSourceOpenShop"]
-  },
-  "Board.DragSourceSecondTier": {
-    "recognition": "TemplateMatch", "threshold": 0.82
-  },
-  "Board.DragSourceSecondFacing": {
-    "recognition": "ColorMatch", "method": 40, "roi": [0, 0, 1, 1],
-    "lower": [16, 235, 235], "upper": [20, 255, 255], "count": 60
-  },
-  "Board.DragSourceOpenShop": {
-    "action": "Click", "target": [1180, 675], "post_delay": 350
-  },
-  "Board.CloseShop": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkDeploy",
-    "custom_recognition_param": "close",
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 300,
-    "next": [
-      "Board.PickHand"
-    ],
-    "timeout": 1000
-  },
-  "Board.DeployGuard": {
-    "pre_delay": 0, "post_delay": 0,
-    "recognition": "Custom",
-    "custom_recognition": "ArkDeploy",
-    "custom_recognition_param": "pick",
-    "next": ["Board.PickHand"]
   },
   "Board.PickHand": {
     "action": "TouchDown",
     "pre_delay": 0,
     "post_delay": 100,
     "next": ["Board.LiftHand"],
+    "on_error": ["Board.CancelMove"]
+  },
+  "Board.NudgeHand": {
+    "action": "TouchMove",
+    "target_offset": [-4, -5, 0, 0],
+    "pre_delay": 0,
+    "post_delay": 120,
+    "next": ["Board.LiftHand"],
+    "timeout": 3000,
     "on_error": ["Board.CancelMove"]
   },
   "Board.LiftHand": {
@@ -114,7 +63,8 @@
     "recognition": "TemplateMatch",
     "template": ["deploy/facing-cancel.png", "deploy/facing-cancel-alt.png"],
     "roi": [200, 40, 880, 500],
-    "threshold": 0.72
+    "threshold": 0.72,
+    "attach": {"pickerCenter": [166, 143]}
   },
   "Board.PlacementWithoutSwipe": {
     "enabled": false,
@@ -141,12 +91,5 @@
     "recognition": "OCR",
     "roi": [1113, 626, 151, 49],
     "expected": "拖拽至此售出"
-  },
-  "Board.FacingMarker": {
-    "recognition": "ColorMatch",
-    "method": 40,
-    "lower": [16, 235, 235],
-    "upper": [20, 255, 255],
-    "count": 20
   }
 }

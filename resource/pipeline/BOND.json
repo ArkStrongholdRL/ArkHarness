@@ -1,25 +1,24 @@
 {
-  "ArkInspectBond": {
-    "next": ["ArkOpenBondDetail"],
-    "timeout": 1500
+  "Panel.InspectBond": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitBondDetail"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
-  "ArkOpenBondDetail": {
-    "recognition": "And",
-    "all_of": ["ArkRest", "ArkNamedBond", "ArkExpectedRound"],
-    "box_index": 1,
-    "action": "Click", "pre_delay": 200, "post_delay": 200,
-    "max_hit": 1,
-    "next": ["ArkCloseBondDetail"],
-    "timeout": 1500
+  "Panel.WaitBondDetail": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Panel.CloseBondDetail", "Scene.ActionBoundary", "[JumpBack]Panel.OpenBondDetail"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
-  "ArkCloseBondDetail": {
+  "Panel.OpenBondDetail": {
+    "recognition": "And", "all_of": ["Rest.Active", "Panel.NamedBond"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 325
+  },
+  "Panel.CloseBondDetail": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "bondDetail",
-    "action": "Click", "pre_delay": 200, "post_delay": 250,
-    "max_hit": 1
+    "action": "Click", "pre_delay": 200, "post_delay": 250
   },
-  "ArkNamedBond": {
+  "Panel.NamedBond": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "namedBond"
@@ -37,14 +36,16 @@
     "lower": [72, 130, 100],
     "upper": [105, 255, 255],
     "connected": true,
-    "count": 75
+    "count": 75,
+    "attach": {"widths": [45, 70]}
   },
   "Screen.BondRing": {
     "recognition": "TemplateMatch",
     "template": ["bond/bond-ring-left.png", "bond/bond-ring-active-left.png"],
     "roi": [200, 64, 880, 49],
     "threshold": [0.79, 0.77],
-    "order_by": "Horizontal"
+    "order_by": "Horizontal",
+    "attach": {"centerOffset": 27, "pitch": 80, "box": [64, 16, 45], "clickY": 89}
   },
   "Screen.BondNameRow": {
     "recognition": "OCR",
@@ -86,6 +87,9 @@
     "model": "digits",
     "color_filter": "OCR.LightText"
   },
+  "Screen.BondLayersCheck": {"recognition": "OCR", "roi_offset": [12, 33, 20, -24], "only_rec": true, "expected": "^[0-9]+$", "model": "digits", "color_filter": "OCR.LightText"},
+  "Screen.BondLayersTight": {"recognition": "OCR", "roi_offset": [18, 35, 4, -30], "only_rec": true, "expected": "^[0-9]+$", "model": "digits", "color_filter": "OCR.LightText"},
+  "Screen.BondLayersConfirm": {"recognition": "OCR", "roi_offset": [16, 36, 8, -31], "only_rec": true, "expected": "^[0-9]+$", "model": "digits", "color_filter": "OCR.LightText"},
   "Screen.BondDetailName": {
     "recognition": "OCR",
     "roi": [329, 174, 78, 26],

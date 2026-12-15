@@ -7,6 +7,8 @@
 !/samples/empty-board/act3autochess_m[0-9][0-9].png
 !resource/image/addon/*.png
 !resource/image/entry/*.png
+!/resource_pc/image/**/*.png
+/resource_pc/image/commander-card/
 !/public/hero.png
 !/public/hero-compact.png
 !/public/arkharness.png
@@ -30,7 +32,6 @@
 !resource/image/preparation/draft-ready.png
 !resource/image/prep-slots/*.png
 !resource/image/commander-hud/band_*.png
-!resource/image/shop/shop-card-tier-[1-6].png
 !resource/image/board/board-operator-tier-[1-6].png
 !resource/image/shop/shop-level-[1-6]-*.png
 !resource/image/video/video-shop-empty-slot.png
@@ -44,6 +45,7 @@ data/catalog-newsim.json
 logs/
 wiztree-c-scan.csv
 debug/
+/.local/
 /models/*
 !/models/README.md
 !/models/strong/
@@ -55,6 +57,8 @@ debug/
 /upper-20000034.pt
 config/maa_pi_config.json
 *.md
+!/AGENTS.md
+!/.agents/skills/*/SKILL.md
 !README.md
 !LICENSE.md
 !LICENCE.md

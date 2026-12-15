@@ -1,0 +1,9 @@
+{
+  "Screen.EnemyPanelScrolled": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [780, 74, 50, 322], "expected": "^敌人$"}]},
+  "Screen.EnemyPanelHeader": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [779, 55, 70, 38], "expected": "^敌人$"}]},
+  "Screen.EnemyPanelWithBounty": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [775, 66, 68, 33], "expected": "^悬赏$"}]},
+  "Screen.EnemyPanelWithLeader": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [775, 66, 68, 33], "expected": "^领袖$"}]},
+  "Screen.EnemyNames": {"roi": [828, 99, 289, 492]},
+  "Screen.LeaderName": {"roi": [832, 99, 279, 33]},
+  "Panel.ScrollEnemyPreview": {"begin": [1063, 399], "end": [1063, 187]}
+}

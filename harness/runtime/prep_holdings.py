@@ -42,7 +42,9 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
              if piece.kind == "chess"}
     reads = {}
     if deploy_count != len(board):
-        reads["board"] = "deployment count changed"
+        reads["board"] = "deployment count unreadable" if deploy_count is None else "deployment count changed"
+        if tracked_round != current_round and type(deploy_count) is int and deploy_count < len(board):
+            reads["hand"] = "a planned deployment may still be in hand"
     if tracked_round == current_round:
         return reads, 0
     gd = track.gd

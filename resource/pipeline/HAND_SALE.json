@@ -1,47 +1,11 @@
 {
   "HandSale.Run": {
-    "next": ["HandSale.Reset", "HandSale.CloseShop", "HandSale.Open"],
-    "timeout": 4000
-  },
-  "HandSale.Reset": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkHandSale",
-    "custom_recognition_param": "reset",
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 200,
-    "target": [
-      1030,
-      70
-    ],
-    "max_hit": 1,
-    "next": [
-      "HandSale.CloseShop",
-      "HandSale.Open"
-    ],
-    "timeout": 3500
-  },
-  "HandSale.CloseShop": {
-    "recognition": "And",
-    "all_of": [
-      "Screen.PrepHud",
-      "Shop.Expanded",
-      "Shop.CollapseText"
-    ],
-    "box_index": 2,
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "HandSale.Open"
-    ],
-    "timeout": 3500
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "HandSale.Open"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "HandSale.Open": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkHandSale",
-    "custom_recognition_param": "open",
+    "recognition": "And", "box_index": 1, "all_of": ["Scene.BoardVisible",
+      {"recognition": "Custom", "custom_recognition": "ArkHandSale", "custom_recognition_param": "open"}],
     "action": "Click",
     "pre_delay": 0,
     "post_delay": 350,

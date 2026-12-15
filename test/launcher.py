@@ -16,11 +16,14 @@ from tkinter import ttk
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import yaml
 
 from harness.adb import check_endpoint, require_online
+from harness.adapters import STRONG_WEIGHT
+from harness.adapters.profiles import PROFILES
 from harness.live import Live
-from harness.screen import win32
+from harness.screen.device import win32
 from tools import launcher
 from tools.launcher_log import display_line, status_update
 
@@ -61,6 +64,27 @@ def exercise(window):
 
     devices = {"emulator-5554": ["AVD", sys.executable, None]}
     launch, resume = buttons["开始新局"], buttons["继续对局"]
+    commander = next(w for w in widgets if w.winfo_name() == "commander")
+    bond = next(w for w in widgets if w.winfo_name() == "bond")
+    assert commander["values"] == ("自动", "复奏")
+    assert "谢拉格" in bond["values"]
+    buttons["R4"].invoke()
+    assert commander["values"] == ("自动", "杰西卡", "华法琳", "复奏")
+    commander.set("华法琳")
+    commander.event_generate("<<ComboboxSelected>>")
+    bond.set("叙拉古")
+    buttons["复奏"].invoke()
+    assert commander.get() == bond.get() == "自动"
+    assert bond["values"] == ("自动", "乌萨斯", "莱塔尼亚", "叙拉古", "维多利亚", "炎")
+    buttons["联合模拟"].invoke()
+    for label in ("复奏β", "复奏"):
+        buttons[label].invoke()
+        assert buttons["联合模拟"]["state"] == "normal"
+        assert commander["values"] == ("自动",)
+    buttons["个人模拟"].invoke()
+    buttons["Strong"].invoke()
+    assert "杰西卡" in commander["values"] and "铃兰" not in commander["values"]
+    buttons["Lifted"].invoke()
     assert int(launch.grid_info()["columnspan"]) == 2 and launch["bg"] == launcher.JADE
     assert not resume.winfo_manager()
     game = launcher.ROOT / "logs/live/strong/game00"
@@ -86,7 +110,7 @@ def exercise(window):
         buttons["检查连接"].invoke()
         assert not flags and "modavd_extras.dll" in console.get("1.0", "end")
         buttons["ADB"].invoke()
-        combo = next(w for w in widgets if isinstance(w, ttk.Combobox))
+        combo = next(w for w in widgets if isinstance(w, ttk.Combobox) and w not in (commander, bond))
         deadline = time.monotonic() + 2
         while not combo.get().startswith("emulator-5554"):
             assert time.monotonic() < deadline
@@ -124,6 +148,17 @@ def exercise(window):
         for title in ("检查连接", "开始新局", "继续对局", "检查连接"):
             if len(flags) == 3:
                 buttons["Win32（实验）"].invoke()
+                pc = next(w for w in widgets if isinstance(w, ttk.Combobox) and w not in (combo, commander, bond))
+                assert pc.get() == "测试窗口"
+                buttons["显示全部窗口"].invoke()
+                assert "其他窗口" in pc["values"]
+                buttons["显示全部窗口"].invoke()
+                assert "其他窗口" not in pc["values"]
+                buttons["后台（实验）"].invoke()
+                win32.windows.return_value = {"测试窗口": "123:456", "另一个游戏": "234:567"}
+                pc.set("")
+                buttons["刷新"].invoke()
+                assert pc.get() == "请选择游戏窗口"
                 buttons["检查连接"].invoke()
                 assert len(flags) == 3
                 for field in widgets:
@@ -131,7 +166,7 @@ def exercise(window):
                         field.delete(0, "end")
                         field.insert(0, "missing")
                 buttons["刷新"].invoke()
-                next(w for w in widgets if isinstance(w, ttk.Combobox) and w is not combo).current(0)
+                pc.current(0)
             buttons[title].invoke()
             window.update_idletasks()
             banner = next(w for w in widgets if hasattr(w, "art_size"))
@@ -173,10 +208,12 @@ def exercise(window):
         assert "检查连接超时" in console.get("1.0", "end")
         assert all(child.wait(timeout=1) != 0 for child in probes)
         assert launcher.load_config()["device"]["controller"] == "win32"
+        assert launcher.load_config()["device"]["win32_input"] == "window_pos"
         assert "123:456" not in launcher.SETTINGS.read_text(encoding="utf8")
         live = launcher.load_config()["live"]
         assert live["backend"] == "local" and not live["use_mumu"]
-        assert live["multi"] and live["loop"] and live["policy"] == launcher.MODELS["Strong"]
+        assert live["multi"] and live["loop"] and live["policy"] == PROFILES[STRONG_WEIGHT].path
+        assert live["commander"] is None and live["bond"] is None
         buttons["MCP"].invoke()
         session = launcher.SETTINGS.with_name("agent-session.json")
         session.unlink(missing_ok=True)
@@ -214,8 +251,14 @@ def exercise(window):
 
         if not start_match().get("isError") or flags[-1] != "--resume":
             raise ValueError("Agent must not launch a game")
+        buttons["个人模拟"].invoke()
+        commander.set("杰西卡")
+        commander.event_generate("<<ComboboxSelected>>")
+        bond.set("乌萨斯")
         buttons["开始新局"].invoke()
-        assert flags[-1] == "--new" and launcher.load_config()["live"]["backend"] == "mcp"
+        saved = launcher.load_config()["live"]
+        assert flags[-1] == "--new" and saved["backend"] == "mcp"
+        assert (saved["commander"], saved["bond"]) == ("band_jesica", "ursusShip")
         with opener.open(url, request.replace(b'"next_decision"', b'"next_decision","arguments":{"wait":3}'), timeout=4) as response:
             assert json.loads(json.load(response)["result"]["content"][0]["text"])["round"] == 1
         assert worker_urls[-1] and worker_urls[-1] != url
@@ -275,7 +318,7 @@ def check_prewarm(root):
         (root / "harness/live.py").write_text(
             "import os, sys\n"
             "def main(*, launch, stop_event):\n"
-            "    assert 'torch' in sys.modules and launch.start == 'new'\n"
+            "    assert 'onnxruntime' in sys.modules and launch.start == 'new'\n"
             "    assert launch.config.read_text() == 'fresh'\n"
             "    assert os.environ['ARK_HARNESS_CONFIG'] == str(launch.config)\n"
             "    assert stop_event.wait(3)\n"
@@ -354,7 +397,49 @@ def check_adb_preflight():
                 raise AssertionError(expected)
 
 
+def check_win32():
+    assert win32.game_window("UnityWndClass", "明日方舟")
+    assert win32.game_window("UnityWndClass", "ARKNIGHTS")
+    assert not win32.game_window("Chrome_WidgetWin_1", "明日方舟")
+    assert not win32.game_window("UnityWndClass", "Other")
+    assert win32.near_widescreen(1366, 768) and win32.near_widescreen(1280, 724)
+    assert not win32.near_widescreen(1280, 800) and not win32.near_widescreen(0, 0)
+    frame = np.zeros((724, 1280, 3), dtype=np.uint8)
+    normalized = win32.normalize_frame(frame)
+    assert normalized.shape == (720, 1280, 3)
+    assert win32.normalize_frame(normalized) is normalized
+
+
+def check_worker_disconnect():
+    import io
+    import queue
+
+    release = threading.Event()
+    stopped = threading.Event()
+
+    def lines():
+        for _ in range(2):
+            yield "[ERR][MaaNS::ControllerNS::ControllerAgent::handle_screencap] controller screencap failed\n"
+        stopped.set()
+        release.wait(4)  # A descendant still holds the write handle.
+
+    pipe = MagicMock()
+    pipe.__enter__.return_value = pipe
+    pipe.__iter__.return_value = lines()
+    child = SimpleNamespace(stdin=io.StringIO(), stdout=pipe, wait=lambda: 0 if stopped.wait(2) else 1)
+    output = queue.Queue()
+    try:
+        launcher.monitor_worker(child, output, False, False)
+        assert child.stdin.getvalue() == "stop\n"
+        assert list(output.queue)[-1] == (0, True)
+        assert not pipe.__exit__.called
+    finally:
+        release.set()
+
+
 def main():
+    check_worker_disconnect()
+    check_win32()
     check_adb_preflight()
     check_log_display()
     with socket.socket() as endpoint:
@@ -372,7 +457,8 @@ def main():
     stop = threading.Event()
     stop.set()
     args = SimpleNamespace(start="new", loop=False, multi=False)
-    live = SimpleNamespace(a=args, acting=lambda: True, mode="auto", resume_doc=None)
+    tasker = SimpleNamespace(add_context_sink=lambda sink: None, post_stop=lambda: None)
+    live = SimpleNamespace(a=args, acting=lambda: True, mode="auto", resume_doc=None, tasker=tasker)
     assert Live.run(live, 1, stop_event=stop) == 0
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -382,9 +468,10 @@ def main():
         shutil.copyfile(launcher.ROOT / "public/hero.png", root / "public/hero.png")
         shutil.copyfile(launcher.ROOT / "public/hero-compact.png", root / "public/hero-compact.png")
         shutil.copyfile(launcher.ROOT / "public/arkharness.ico", root / "public/arkharness.ico")
-        model = root / launcher.MODELS["Strong"]
-        model.parent.mkdir(parents=True)
-        model.touch()
+        for profile in PROFILES.values():
+            model = root / profile.path
+            model.parent.mkdir(parents=True, exist_ok=True)
+            model.touch()
         config = yaml.safe_load((launcher.ROOT / "config_example.yaml").read_text(encoding="utf8"))
         config["device"].update(mumu=folder, adb=sys.executable)
         config["live"].update(policy=None, multi=False, loop=False)
@@ -393,7 +480,9 @@ def main():
             patch.object(launcher, "ROOT", root),
             patch.object(launcher, "SETTINGS", root / "config/launcher.yaml"),
             patch.object(launcher, "find_mumu", lambda current: current),
-            patch.object(win32, "windows", return_value={"测试窗口": "123:456"}),
+            patch.object(launcher, "is_admin", return_value=True),
+            patch.object(win32, "windows", return_value={"测试窗口": "123:456"},
+                         side_effect=lambda show_all: {"其他窗口": "111:222"} if show_all else win32.windows.return_value),
             patch.object(tk.Tk, "mainloop", exercise),
         ):
             launcher.run_gui(prewarm=False)

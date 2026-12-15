@@ -81,6 +81,19 @@ class Frame:
             self.results[name] = self.context.run_recognition(name, self.image)
         return self.results[name]
 
+    def data(self, name: str) -> dict:
+        if (key := ("data", name)) not in self.results:
+            self.results[key] = self.context.get_node_data(name) or {}
+        return self.results[key]
+
+    def roi(self, name: str) -> list[int]:
+        """The node's ROI, as written in the pipeline (and the PC overrides)."""
+        return self.data(name)["recognition"]["param"]["roi"]
+
+    def attach(self, name: str) -> dict:
+        """Layout values the pipeline keeps next to a node for code that computes positions from detections."""
+        return self.data(name).get("attach") or {}
+
     def hit(self, name: str, **override) -> bool:
         result = self.node(name, **override)
         return result is not None and result.hit
@@ -131,17 +144,18 @@ class Frame:
 
     def bond_boxes(self, *, leader: bool = False) -> list[list[int]]:
         # Grey rings may miss the template, and clipped names may be off-centre.
-        # Both lie on the same 80-pixel grid, whose start can shift with the screen layout.
+        # Both lie on the same ring grid, whose start can shift with the screen layout.
         names = [row.box[0] + row.box[2] // 2 for row in self.rows("Screen.BondNameRow")
                  if row.score >= MIN_NAME_SCORE and 2 <= len(re.sub(r"\s+", "", row.text)) <= 6]
         ring_node = "Leader.BondRing" if leader else "Screen.BondRing"
         ring = self.node(ring_node)
-        rings = [item.box[0] + 27 for item in ring.filtered_results] if ring and ring.hit else []
-        pitch = 80
+        layout = self.attach("Screen.BondRing")
+        offset, pitch = layout["centerOffset"], layout["pitch"]
+        rings = [item.box[0] + offset for item in ring.filtered_results] if ring and ring.hit else []
         if not rings and names:
             # Inactive rings can miss the normal template cutoff; accept weaker matches only as a regular strip.
             weak = self.node(ring_node, threshold=[0.65, 0.65])
-            weak_centers = [item.box[0] + 27 for item in weak.filtered_results] if weak and weak.hit else []
+            weak_centers = [item.box[0] + offset for item in weak.filtered_results] if weak and weak.hit else []
             groups = [[x for x in weak_centers if abs(x - anchor - pitch * round((x - anchor) / pitch)) <= 3]
                       for anchor in weak_centers]
             supported = max(groups, key=len, default=[])
@@ -153,26 +167,25 @@ class Frame:
         first = anchors[0]
         origin = round(median(x - pitch * round((x - first) / pitch) for x in anchors))
         centers = {origin + pitch * round((x - origin) / pitch) for x in rings + names}
-        return [[center - 27, 64, 16, 45] for center in sorted(centers)]
+        top, width, height = layout["box"]
+        return [[center - offset, top, width, height] for center in sorted(centers)]
 
     def bond_layers(self, prefix: str, name: str, box: list[int]) -> str | None:
         node = f"{prefix}.BondLayers"
         rows = self.rows(node, roi=box)
         layers = rows[0].text.strip() if rows else ""
         if not rows or rows[0].score < 0.90:
-            checked = self.text(node, roi=[box[0] + 12, 97, 36, 21], roi_offset=[0, 0, 0, 0],
-                                min_score=MIN_NUMBER_SCORE)
+            # The check crops are offsets from the ring box in the pipeline, shared by solo and leader rings.
+            checked = self.text("Screen.BondLayersCheck", roi=box, min_score=MIN_NUMBER_SCORE)
             # A bright ring can intrude on both wide crops. Confirm the
             # number in two centered crops that exclude the sides of the ring.
             if not checked or checked != layers:
-                tight = self.text(node, roi=[box[0] + 18, 99, 20, 15],
-                                  roi_offset=[0, 0, 0, 0], min_score=MIN_NUMBER_SCORE)
-                confirmed = self.text(node, roi=[box[0] + 16, 100, 24, 14],
-                                      roi_offset=[0, 0, 0, 0], min_score=MIN_NUMBER_SCORE)
+                tight = self.text("Screen.BondLayersTight", roi=box, min_score=MIN_NUMBER_SCORE)
+                confirmed = self.text("Screen.BondLayersConfirm", roi=box, min_score=MIN_NUMBER_SCORE)
                 if tight and tight == confirmed:
                     return tight
             if checked != layers:
                 LOG.warning("Unverified bond layers: name=%r x=%d first=%r second=%r",
-                            name, box[0] + 27, layers, checked)
+                            name, box[0] + self.attach("Screen.BondRing")["centerOffset"], layers, checked)
                 return None
         return layers
