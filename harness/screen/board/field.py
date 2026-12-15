@@ -84,7 +84,7 @@ def field_identity(reader, row):
 
 
 def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
-                      *, view="normal", field="normal"):
+                      *, view="normal", field="normal", summons=frozenset()):
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
     if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
@@ -103,7 +103,10 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
                cells=[dict(row, point=points[(row["row"], row["col"])])
                       for row in rows if (row["row"], row["col"]) in points])
     occupancy = params.get("occupancy", FIELD_CONFIDENCE)
-    rows = [row for row in rows if 1 - row.get("p_empty", 0) >= occupancy]
+    # The HUD deployment count excludes summons, which the model sees as occupied tiles.
+    # Tracked summon tiles are left to the caller, which inspects them separately.
+    rows = [row for row in rows if 1 - row.get("p_empty", 0) >= occupancy
+            and (row["row"], row["col"]) not in summons]
     if len(rows) != expected:
         return None
     assist = not model.is_validated(stage)

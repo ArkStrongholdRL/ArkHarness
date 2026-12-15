@@ -58,6 +58,22 @@ class FieldConfidence(TestCase):
         facings, pieces = field_observation(*args, {(10, 7): "UP"})
         self.assertEqual(set(facings), set(tiles))
         self.assertEqual(facings.keys() - pieces.keys(), {(10, 7), (12, 6)})
+
+    def test_tracked_summons_stay_outside_operator_count(self):
+        # m05 round 11: two summoned cats occupy tiles, but the HUD counts only the 8 operators.
+        params = json.loads(Path("resource/pipeline/BOARD_READ.json").read_bytes())["BoardRead.Anchor"]["custom_recognition_param"]
+        operators = [(9, 4), (10, 4), (10, 5), (11, 4), (11, 5), (11, 6), (12, 4), (12, 5)]
+        summons = {(9, 5), (12, 6)}
+        model = Mock()
+        model.is_validated.return_value = True
+        model.recognize.return_value = [dict(self.row, row=r, col=c) for r, c in operators] + [
+            dict(self.row, row=r, col=c, operator=None, confidence=0.3) for r, c in summons]
+        reader = SimpleNamespace(shop_names={"杰克": [("chess", "jack", {})]})
+        tiles = dict.fromkeys([*operators, *summons])
+        args = (model, reader, np.zeros((1, 1, 3)), "act3autochess_m05", tiles, {}, 8, params)
+        self.assertIsNone(field_observation(*args))
+        facings, _ = field_observation(*args, summons=frozenset(summons))
+        self.assertEqual(set(facings), set(operators))
         self.assertIsNone(field_observation(*args, {(10, 7): "DOWN"}))
 
     def test_right_leader_uses_own_board_coordinates(self):
