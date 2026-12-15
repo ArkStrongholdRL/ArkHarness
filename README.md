@@ -1,10 +1,11 @@
 <a href="guide/README.md"><img src="public/hero.webp" alt="ArkHarness · 明日方舟卫戍协议" width="100%"></a>
 
 <p align="center">
-  <a href="guide/README.md#下载说明"><img src="public/install.svg" alt="下载说明" height="42"></a>
-  <a href="guide/README.md#首次准备"><img src="public/models.svg" alt="使用指南" height="42"></a>
-  <a href="guide/README.md#llm-接入"><img src="public/guides.svg" alt="LLM 接入" height="42"></a>
-  <a href="https://github.com/ArkStrongholdRL/ArkHarness/issues"><img src="public/issues.svg" alt="问题反馈" height="42"></a>
+  <a href="guide/README.md#下载说明"><img src="public/install.svg" alt="下载说明" height="38"></a>
+  <a href="guide/README.md#首次准备"><img src="public/models.svg" alt="使用指南" height="38"></a>
+  <a href="guide/README.md#llm-接入"><img src="public/guides.svg" alt="LLM 接入" height="38"></a>
+  <a href="https://github.com/ArkStrongholdRL/ArkHarness/issues"><img src="public/issues.svg" alt="问题反馈" height="38"></a>
+  <a href="https://qm.qq.com/q/UStKTtlhGa"><img src="public/qq.svg" alt="加入 QQ 群 1087240380" height="38"></a>
 </p>
 
 <p align="center">
@@ -13,15 +14,15 @@
   &nbsp;<a href="https://github.com/ModAVD/ModAVD"><img src="public/modavd.svg" alt="推荐使用 ModAVD" height="36" align="absmiddle"></a>
 </p>
 
-- **多人联合模拟** 单人、联合模拟都支持！
-- **自动决策**　内置强化学习模型，根据商店、手牌和棋盘自动决定。亦可使用MCP协议供大模型接入！
-- **插件化架构**　自己训练了模型？只需写好适配器即可直接接入，无需重复造轮子！也可以接入直播插件、实时胜率插件等~
+- **对局模式**　支持单人模拟和多人联合模拟。
+- **自动决策**　强化学习模型根据商店、手牌和棋盘状态决定下一步操作。也可以通过 MCP 让大模型接管对局。
+- **插件扩展**　用适配器接入自己训练的模型，或用插件实现直播互动、实时胜率统计等功能。
 
 <img src="public/start.svg" alt="01 快速启动" width="100%">
 
-1. 在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，解压后双击 `ArkHarness.exe`。
-2. 将模拟器分辨率设为 **16:9**，打开《明日方舟》。在「设备」页选择连接方式.
-3. 进入「卫戍协议」活动入口，在「对局」页选择配置后可直接开始
+1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。
+2. **连接设备**　将模拟器分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。在「设备」页选择连接方式，点击「检查连接」。
+3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，点击「开始新局」。
 
 使用 PC 客户端可试用 [Win32 连接](packaging/README.md#win32-实验模式)。从源码运行请看[使用指南](guide/README.md#首次准备)。
 
@@ -29,23 +30,39 @@
 
 在「对局」页选择「联合模拟」，手动创建或加入私人房。
 
-1. **房主** 建房后点击「开始新局」，等待全体准备就绪。
-2. **队员** 进房后点击「开始新局」，等待房主开局。
+- **房主**　建房后点击「开始新局」，等待全体队员准备就绪。
+- **队员**　进房后点击「开始新局」，等待房主开局。
 
 ![联合模拟准备阶段](public/multiplayer.webp)
 
 <img src="public/adapters.svg" alt="03 扩展开发" width="100%">
 
-想改变 AI 的下棋策略，可以接入新的决策模型。想记录下每回合的选择，也可以写一个插件，订阅核心发出的决策和结算事件。
-
 ![ArkHarness 架构图](public/architecture.svg)
 
-- **开发插件**　在入口用 `events.subscribe` 注册订阅者，按需监听决策（`decision`）、阶段变化（`phase`）或结算（`match_result`）等信息。示例的[首领录像插件](harness/plugins/recording.py)展示了如何根据对局事件开始和结束录像。
-- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，将模型输出翻译成游戏指令。可参考已有的两个适配器的实现。
-- **接入大模型**　提供 [MCP 适配器](harness/adapters/mcp.py)。配合[RAG](tools/guide_rag/README.md)，为大模型提供手把手攻略教学！
+- **开发插件**　用 `events.subscribe` 订阅决策（`decision`）、阶段变化（`phase`）或结算（`match_result`）事件。[首领录像插件](harness/plugins/recording.py)演示了如何根据对局事件开始和结束录像。
+- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [Lifted](harness/adapters/lifted.py) 和 [Strong](harness/adapters/strong.py) 的实现。
+- **接入大模型**　通过 [MCP 适配器](harness/adapters/mcp.py)读取对局状态、执行操作，配合 [RAG 攻略检索](tools/guide_rag/README.md)查询玩法和策略。
+
+<img src="public/policies.svg" alt="04 关于模型" width="100%">
+
+启动器支持两款本地决策模型（还有MCP），也欢迎大家来PR自己的模型适配器！
+
+| 模型 | 训练与设计 |
+| --- | --- |
+| [**Lifted**](models/lifted/README.md) | 我自己训练的模型，以多层感知机（MLP）为主干，搭配指挥官和盟约适配器。 |
+| [**Strong**](https://github.com/hyouv/strong) | hyouv 训练的模型。作者报告了很高的胜率，他的标准操作流程（SOP）也很值得我学习。 |
+
+<img src="public/credits.svg" alt="05 特别感谢" width="100%">
+
+感谢以下项目和开发者对 ArkHarness 的帮助与启发。
+
+- **MaaFramework**　提供高效的自动化框架，负责界面识别和操作执行。
+- **sggangs**　开发了 Protocol 模拟器。
+- **Stardust-minus**　提出了将决策分为上下两层的分层强化学习（HRL）思路。
+- **hyouv**　提出了结合端到端训练与知识蒸馏的方法。
 
 ---
 
-欢迎[提交问题](https://github.com/ArkStrongholdRL/ArkHarness/issues)或贡献代码。
+欢迎加入 [ArkHarness｜卫戍协议 AI 自动化](https://qm.qq.com/q/UStKTtlhGa) QQ 群（群号 `1087240380`），也欢迎[提交问题](https://github.com/ArkStrongholdRL/ArkHarness/issues)或贡献代码。
 
 ArkHarness 采用 [GPL-3.0-only](LICENSE) 许可证。

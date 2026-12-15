@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="162" height="46" viewBox="0 0 162 46">
+  <title>加入 QQ 群</title>
+  <rect x="22" y="5" width="139" height="36" rx="6" fill="#70dfcb" stroke="#348c83"/>
+  <g stroke="#132c35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#26585c" d="M3 25 26 14l23 11v7L26 44 3 32Z"/>
+    <path fill="#173b45" d="M26 37 49 25v7L26 44Z"/>
+    <path fill="#70dfcb" d="M3 25 26 14l23 11-23 12Z"/>
+    <path fill="#fff4d9" d="M23 21a10 10 0 0 1 20 0v1l-10 5-10-5Z"/>
+    <circle cx="33" cy="9" r="6" fill="#fff4d9"/>
+    <path fill="#ffbc59" d="M8 25a12 12 0 0 1 24 0v1l-12 6-12-6Z"/>
+    <circle cx="20" cy="11" r="7" fill="#ffbc59"/>
+  </g>
+  <text x="104" y="30" text-anchor="middle" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-weight="bold" font-size="19" fill="#142b32">加入 QQ 群</text>
+</svg>
