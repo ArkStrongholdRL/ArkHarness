@@ -3,6 +3,9 @@
 Each tick runs the recognition-only ReadScreen task on one screenshot, then reads the board and the
 hand with the field model on that same frame. Every operator is drawn as a box with its top-1 name:
 nothing is confirmed through detail panels, because opening one would need a click.
+
+The side panel lists the matching guides and the loss forecast. The forecast needs this round's enemy
+kinds, which only the enemy preview panel shows, so the player is asked to open it once per round.
 """
 
 import sys
@@ -11,7 +14,7 @@ from pathlib import Path
 
 from maa.custom_recognition import CustomRecognition
 
-from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, load
+from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .config import settings
 from .core.errors import Stop
 from .core.events import Events
@@ -46,9 +49,13 @@ class Observer:
         self.events, self.stop_event = events, stop_event
         self.gd = load(NEWSIM_CATALOG)
         self.catalog_dir = paths.newsim_engine / NEWSIM_DATA_DIR
+        self.engine = paths.newsim_engine
         self.stage = self.round = self.band = None
         self.notes = ()
-        self.board_pieces, self.hand_pieces = [], []
+        self.board_pieces, self.hand_pieces, self.hand_slots = [], [], []
+        self.own = {}  # The latest preparation HUD read: lp, funds, deploy cap.
+        self.enemies = self.preview = self.forecast = None
+        self.sc = None
         self.tasker, self.reader = self._connect()
         self.reader.report_recognition = self.publish
 
@@ -84,16 +91,28 @@ class Observer:
             self.round = match["round"]
         if match.get("stageId"):
             self.stage = match["stageId"]
+        mode = seen.state["config"].get("modeId")
+        if mode and mode != self.gd.mode_id:
+            self.gd = self.gd.for_mode(mode)
         if seen.scene == "preparation":
             self.publish("phase", phase="preparation")
             if self.band is None:
                 from .screen.command import identify_commander
                 self.band = identify_commander(self.tasker)
+            self.own = seen.state["self"]
             self.read_holdings(seen.image)
-            lines = [] if self.stage else ["地图未识别：棋子挡住了地形标记", "从开局第 1 回合开始观战即可识别"]
-            self.note(lines + self.guide_lines())
+            self.show()
+        elif seen.scene == "enemyPreview":
+            kinds = seen.state.get("enemyKinds")
+            if self.round is not None and kinds:
+                self.enemies = (self.round, tuple(sorted(kinds)))
+                self.show()
         elif seen.scene in ("battle", "result", "lobby"):
             self.publish("phase", phase=seen.scene)
+
+    def show(self):
+        lines = [] if self.stage else ["地图未识别：棋子挡住了地形标记", "从开局第 1 回合开始观战即可识别"]
+        self.note(lines + self.forecast_lines() + self.guide_lines())
 
     def note(self, lines):
         if tuple(lines) != self.notes:
@@ -110,7 +129,8 @@ class Observer:
             raise Stop("Observe mode needs the field model in integrations/field-recognition")
         bench = model.recognize_bench(image[:, :, ::-1], include_empty=True)
         report_bench(self.reader, bench, style="box")
-        self.hand_pieces = [piece for row in bench if row["occupied"] and (piece := self.piece(row))]
+        self.hand_slots = [self.piece(row) if row["occupied"] else None for row in bench]
+        self.hand_pieces = [piece for piece in self.hand_slots if piece]
         board = self.board()
         self.board_pieces = []
         if board is None:
@@ -132,6 +152,50 @@ class Observer:
                  if data.get("tier") == row.get("tier") and bool(data.get("isGolden")) == row.get("gold")]
         key = next(iter(exact or [key for key, _ in entries]), None)
         return {"kind": "chess", "id": key, "items": []} if key else None
+
+    def forecast_lines(self):
+        """The loss of the current roster against this round's enemies, after the engine's quick formation."""
+        if self.round is None or not (self.board_pieces or self.hand_pieces):
+            return []
+        if self.round in (self.gd.boss_round, self.gd.hidden_round):
+            return ["首领回合暂不预测扣血"]
+        if self.enemies is None or self.enemies[0] != self.round:
+            return ["打开敌情预览，即可预测本回合扣血"]
+        if not self.stage:
+            return []
+        key = (self.enemies, self.stage, self.band, repr(self.hand_slots), repr(self.board_pieces),
+               self.own.get("lp"), self.own.get("deployCap"))
+        if self.forecast is None or self.forecast[0] != key:
+            self.forecast = key, self.evaluate()
+        return self.forecast[1]
+
+    def evaluate(self):
+        from .core.bond_derive import derive_bonds
+        from .core.track import Track
+        from .sidecar import Sidecar, SidecarError
+        if self.sc is None:
+            self.sc = Sidecar(str(self.engine), version=NEWSIM_VERSION)
+        config = {"modeId": self.gd.mode_id}
+        try:
+            if self.preview is None or self.preview[0] != self.enemies:
+                found = self.sc.request("preview", {"config": config}, kinds=list(self.enemies[1]), allowPartial=True,
+                                        round=self.round, bossId=None, bounties=[], factions=None)
+                self.preview = self.enemies, [{key: enemy[key] for key in ("enemyKey", "count", "fly", "elite", "boss", "gate")}
+                                              for enemy in found["preview"]]
+            track = Track(self.gd, legacy_equip_snapshot=False)
+            track.calibrate({"self": {"hand": self.hand_slots, "temp": [], "board": self.board_pieces}})
+            held = track.to_screen()["self"]
+            own = {"lp": self.own.get("lp"), "funds": 0, "bandId": self.band, "deployCap": self.own.get("deployCap"),
+                   "shop": {"level": (self.own.get("shop") or {}).get("level"), "slots": []}, "bounties": [],
+                   "hand": held["hand"], "temp": held["temp"], "board": held["board"], "nextEnemies": self.preview[1],
+                   "bonds": derive_bonds(held["board"], self.gd, held["hand"])}
+            state = {"config": config, "self": own,
+                     "match": {"round": self.round, "stageId": self.stage, "bossId": None, "disabledBonds": []}}
+            row = self.sc.request("evaluateLineup", state, actions=[])
+        except SidecarError as error:
+            return [f"扣血预测失败：{str(error).split(': ', 1)[-1]}"]
+        verdict = "预测出局" if row["defeated"] else f"预测扣血 {row['loss']}"
+        return [f"{verdict}  ·  漏怪 {row['leaks']}（按当前棋子自动布阵估算）"]
 
     def guide_lines(self):
         from .adapters.guides import recommendations
@@ -176,6 +240,10 @@ class Observer:
                 print(f"observe: {error}", file=sys.stderr, flush=True)
             time.sleep(max(0.0, TICK_SECONDS - (time.monotonic() - started)))
 
+    def close(self):
+        if self.sc is not None:
+            self.sc.close()
+
 
 # Thresholds only colour the boxes; every read keeps its top-1 name.
 FIELD_PARAMS = {"identity": 0.8, "direction": 0.8, "occupancy": 0.8,
@@ -187,9 +255,13 @@ def run(stop_event=None):
     from .plugins.recognition_overlay import RecognitionOverlay
     overlay = RecognitionOverlay(settings("device").controller)
     events.subscribe(overlay, "recognition", "view", "inspect", "notes", "phase", "match_result")
+    observer = None
     try:
-        Observer(events, stop_event=stop_event).run()
+        observer = Observer(events, stop_event=stop_event)
+        observer.run()
     finally:
+        if observer is not None:
+            observer.close()
         events.close()
         overlay.close()
     return 0

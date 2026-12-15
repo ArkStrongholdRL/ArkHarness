@@ -44,6 +44,9 @@ class ObserverTicks(TestCase):
         item.stage = item.round = None
         item.band = item.tasker = None
         item.notes = ()
+        item.gd = SimpleNamespace(mode_id="mode_x", boss_round=10, hidden_round=20)
+        item.own, item.enemies, item.forecast = {}, None, None
+        item.board_pieces, item.hand_pieces, item.hand_slots = [], [], []
         item.guide_lines = lambda: []
         item.publish = lambda kind, **data: published.append((kind, data))
         item.read = lambda: reads.pop(0)
@@ -51,9 +54,9 @@ class ObserverTicks(TestCase):
         return item, published
 
     @staticmethod
-    def seen(scene, round_number, stage=None):
-        return SimpleNamespace(scene=scene, image=None,
-                               state={"match": {"round": round_number, "stageId": stage}, "self": {}})
+    def seen(scene, round_number, stage=None, **state):
+        return SimpleNamespace(scene=scene, image=None, state={"config": {"modeId": "mode_x"}, "self": {},
+                                                               "match": {"round": round_number, "stageId": stage}, **state})
 
     def test_stage_is_kept_until_a_new_match(self):
         item, published = self.observer([self.seen("preparation", 1, "m05"), self.seen("preparation", 4),
@@ -68,6 +71,37 @@ class ObserverTicks(TestCase):
         self.assertIsNone(item.stage)
         self.assertEqual(published[-1][0], "notes")
         self.assertIn("phase", [kind for kind, _ in published])
+
+    def test_forecast_asks_for_the_enemy_preview_once_per_round(self):
+        item, published = self.observer([self.seen("preparation", 3, "m05"),
+                                         self.seen("enemyPreview", 3, enemyKinds=["b", "a"]),
+                                         self.seen("preparation", 4)])
+        item.band = "band_known"
+        item.hand_pieces = [{"kind": "chess", "id": "x", "items": []}]
+        item.evaluate = lambda: ["预测扣血 2"]
+        item.tick()
+        self.assertEqual(published[-1], ("notes", {"lines": ["打开敌情预览，即可预测本回合扣血"]}))
+        item.tick()
+        self.assertEqual(item.enemies, (3, ("a", "b")))
+        self.assertEqual(published[-1], ("notes", {"lines": ["预测扣血 2"]}))
+        item.tick()
+        self.assertEqual(published[-1], ("notes", {"lines": ["打开敌情预览，即可预测本回合扣血"]}),
+                         "last round's enemies do not forecast this round")
+
+    def test_forecast_skips_leader_rounds_and_reuses_an_unchanged_roster(self):
+        item, _ = self.observer([])
+        item.round, item.stage, item.enemies = 10, "m05", (10, ("a",))
+        item.hand_pieces = item.hand_slots = [{"kind": "chess", "id": "x", "items": []}]
+        self.assertEqual(item.forecast_lines(), ["首领回合暂不预测扣血"])
+        calls = []
+        item.evaluate = lambda: calls.append(1) or ["预测扣血 1"]
+        item.round, item.enemies = 5, (5, ("a",))
+        item.forecast_lines()
+        item.forecast_lines()
+        self.assertEqual(len(calls), 1)
+        item.board_pieces = [{"kind": "chess", "id": "y", "items": [], "row": 0, "col": 0, "dir": "RIGHT"}]
+        item.forecast_lines()
+        self.assertEqual(len(calls), 2, "a changed roster is evaluated again")
 
     def test_never_posts_a_task_with_actions(self):
         item, _ = self.observer([])
