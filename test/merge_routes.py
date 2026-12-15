@@ -11,7 +11,8 @@ from harness.core.checkpoint import GameState, snapshot_holdings
 from harness.core.track import Track
 from harness.live import Live
 from harness.screen.board.field import field_observation
-from harness.screen.hand import bench_matches, read_hand
+from harness.screen.equipment_read import empty_rack_slots
+from harness.screen.hand import bench_matches, read_hand, resolve_hand_details
 from harness.screen.holdings import reconcile_holdings
 from harness.screen.live_bridge import dispatch
 from .execution_routes import offline
@@ -204,6 +205,33 @@ class Roster(TestCase):
             self.assertEqual(bench()[0]["id"], ELITE)
             row.update(p_empty=0.99)
             self.assertEqual(bench()[0]["status"], "empty")
+
+    def test_detail_name_disambiguates_bench_variant(self):
+        row = dict(cell(6, "UP", score=.4758), operator=None, top=[("Meteorite", .4758)], slot=9)
+        self.model.recognize_bench.return_value = [row]
+        variants = []
+        with patch("harness.screen.hand.recognizer", return_value=self.model):
+            self.assertEqual(bench_matches(self.live.reader, IMAGE, variants=variants), [])
+        details = dict(status="occupied", name="Meteorite", id=None, candidateIds=[BASE, ELITE])
+        self.assertEqual(resolve_hand_details(details, variants[0])["id"], BASE)
+        self.assertIsNone(resolve_hand_details(dict(details, name="Other"), variants[0])["id"])
+        self.assertIsNone(resolve_hand_details(dict(details, candidateIds=[ELITE]), variants[0])["id"])
+        self.assertEqual(resolve_hand_details(dict(details, id=ELITE), variants[0])["id"], ELITE)
+
+    def test_rack_skips_only_confident_empty_slots(self):
+        centers = [(100, 100), (200, 100), (300, 100)]
+        image = np.array([[[12, 34, 56]]], dtype=np.uint8)
+        self.model.recognize.return_value = [
+            dict(slot=0, occupied=False, p_empty=.9999),
+            dict(slot=1, occupied=False, p_empty=.9861),
+            dict(slot=2, occupied=True, p_empty=.001, icon_id="ignored", confidence=.999)]
+        with patch("harness.screen.equipment_read.equipment_recognizer", return_value=self.model):
+            self.assertEqual(empty_rack_slots(image, centers), [0])
+        self.assertEqual(self.model.recognize.call_args.kwargs["centers"], centers)
+        self.assertEqual(self.model.recognize.call_args.args[0].tolist(), [[[56, 34, 12]]])
+        with patch("harness.screen.equipment_read.equipment_recognizer", return_value=None), \
+                patch("harness.screen.equipment_read.empty_slots", return_value=[1]):
+            self.assertEqual(empty_rack_slots(image, centers), [1])
 
     def test_uncertain_variant_or_direction_cannot_replace_roster(self):
         for row in (cell(7, "LEFT", gold=True, score=0.75), cell(7, "UP", score=0.75),

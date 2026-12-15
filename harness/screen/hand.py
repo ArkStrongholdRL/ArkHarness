@@ -15,7 +15,7 @@ from .recognition.slot_scan import empty_slot_row, empty_slots
 from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity, recognizer, reviewed_identity
 
 
-def bench_matches(reader, image, *, view="normal", reviewed=None):
+def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
     """Read all visible slots, including new cards and newly empty slots."""
     model = recognizer()
     if model is None:
@@ -30,12 +30,26 @@ def bench_matches(reader, image, *, view="normal", reviewed=None):
                 matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
         elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}"):
             matches.append(dict(screenSlot=slot, status="occupied", **identity))
+        elif variants is not None and 1 - row["p_empty"] >= FIELD_CONFIDENCE and row.get("top"):
+            # Keep an uncertain top prediction separate until the detail panel supplies the name.
+            hint = field_identity(reader, dict(row, operator=row["top"][0][0]))
+            if hint:
+                variants.append(dict(screenSlot=slot, **hint))
     return matches
 
 
 def bare_hand(reader, image, hud, *, reviewed=None):
     centers = reader.slots["hand"]["centersByView"]["normal"]
-    return {"hud": hud, "empty": empty_slots(image, "hand", centers), "bench": bench_matches(reader, image, reviewed=reviewed)}
+    variants = []
+    bench = bench_matches(reader, image, reviewed=reviewed, variants=variants)
+    return {"hud": hud, "empty": empty_slots(image, "hand", centers), "bench": bench, "variants": variants}
+
+
+def resolve_hand_details(result, hint):
+    if (hint and result.get("status") == "occupied" and not result.get("id")
+            and result.get("name") == hint["name"] and hint["id"] in result.get("candidateIds", ())):
+        return {**result, "id": hint["id"], "source": "details+bench"}
+    return result
 
 
 class HandRecognition(CustomRecognition):
@@ -106,6 +120,7 @@ class HandRead:
         self.facts = dict(skipBare=skip_bare, multiple=len(selected) > 1, slots=True, fieldHand=bare is not None)
         self.anchor = None
         self.observations = []
+        self.variants = {}
         self.bare = bare
 
     def io_bare(self):
@@ -120,6 +135,7 @@ class HandRead:
 
     def consume_hand(self, scan):
         self.anchor = scan["hud"]
+        self.variants = {row["screenSlot"]: row for row in scan.get("variants", ())}
         clear = set(scan["empty"]).difference(self.summons)
         known = {slot: empty_slot_row(slot) for slot in clear}
         for row in scan.get("bench", ()):
@@ -147,6 +163,7 @@ class HandRead:
             self.anchor = completed_data(nodes, "Hand.Pick")
             if not job.succeeded or result is None or self.anchor is None:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")
+            result = resolve_hand_details(result, self.variants.get(slot))
             self.observations.append({"screenSlot": slot, "source": "details", **result})
 
         run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
