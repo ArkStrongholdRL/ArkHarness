@@ -11,7 +11,7 @@ from maa.tasker import Tasker
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
-from .board.field import field_observation, recognizer
+from .board.field import deployment_count, deployment_rows, field_observation, recognizer
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import Reader, chess_identity, screen_integer
 
@@ -28,6 +28,7 @@ class BoardReadRecognition(CustomRecognition):
         self.field = field
         self.leader_round = None
         self.hud = None
+        self.inferred_remaining = False
         self.tile = None
         self.facings = {}
         self.reviewed = None
@@ -57,14 +58,10 @@ class BoardReadRecognition(CustomRecognition):
             self.leader_round = current_round
         details = frame.hit("Screen.OperatorDetailsVisible")
         hit = (0, 0, 1, 1)
-        hud = (
-            current_round,
-            screen_integer(frame, "Screen.Funds"),
-            screen_integer(frame, "Screen.DeployCollapsed"),
-        )
-        if None in hud or (self.hud is not None and hud != self.hud):
+        hud = current_round, screen_integer(frame, "Screen.Funds")
+        if None in hud or (self.hud is not None and hud != self.hud[:2]):
             if kind == "field":
-                self.scan_reason = f"Preparation HUD read round, funds and remaining as {hud}"
+                self.scan_reason = f"Preparation HUD read round and funds as {hud}"
             return None
         if kind == "read":
             identity = chess_identity(self.reader, frame)
@@ -87,27 +84,36 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = "Operator details were still open" if details else "Stage was not recognized"
             return None
         if kind == "field":
-            self.hud = hud
             if self.deploy_cap is None:
                 # A targeted equipment inspection already has its tile.
+                self.hud = (*hud, None)
                 self.facings = dict.fromkeys(self.points)
                 return hit
             model = recognizer()
             if model is None:
                 self.scan_reason = "Field model is not installed"
                 return None
-            expected = self.deploy_cap - hud[2]
+            rows = deployment_rows(model, self.reader, argv.image, self.stage, self.points, params, field=self.field)
+            expected = deployment_count(rows, self.points, self.deploy_cap, self.summons, params["occupancy"])
+            self.inferred_remaining = expected is not None
+            if expected is None:
+                remaining = screen_integer(frame, "Screen.DeployCollapsed")
+                if remaining is None or not 0 <= remaining <= self.deploy_cap:
+                    self.scan_reason = f"Uncertain deployment count and invalid HUD remaining {remaining} on {self.stage}"
+                    return None
+                expected = self.deploy_cap - remaining
             result = field_observation(model, self.reader, argv.image, self.stage, self.points,
                                        self.saved_ids, expected, params, self.saved_facings, field=self.field,
-                                       summons=self.summons, reviewed=self.reviewed, board=self.board)
+                                       summons=self.summons, reviewed=self.reviewed, board=self.board, rows=rows)
             if result is None:
                 self.scan_reason = f"Field could not resolve positions and directions for {expected} operators on {self.stage}"
                 return None
             self.facings, self.field_pieces = result
+            self.hud = (*hud, self.deploy_cap - expected)
             if self.include_hand:
                 from .hand import bare_hand
                 self.bare = bare_hand(self.reader, argv.image, dict(round=hud[0], funds=hud[1],
-                                                                   remaining=hud[2], stageId=self.stage), reviewed=self.reviewed)
+                                                                   remaining=self.hud[2], stageId=self.stage), reviewed=self.reviewed)
             return hit
         if kind == "empty":
             if self.allow_missing and self.tile is not None:
@@ -223,7 +229,15 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         pieces.update(recognition.field_pieces)
         run_sequence(tasker, [partial(inspect, tile=tile) for tile in recognition.facings if tile not in pieces],
                      name="BoardRead.InspectCandidates")
+    remaining = recognition.hud[2]
+    if recognition.inferred_remaining:
+        # Detail reads can identify an untracked token or a replacement on a former summon tile.
+        remaining = deploy_cap - sum(p.get("kind", "chess") == "chess" for p in pieces.values())
+        if remaining < 0:
+            raise RuntimeError("Field operator count exceeds deployment capacity")
+        if recognition.bare is not None:
+            recognition.bare["hud"]["remaining"] = remaining
     return {"stageId": stage, "round": recognition.hud[0], "funds": recognition.hud[1],
-            "remaining": recognition.hud[2], "pieces": [pieces[t] for t in recognition.facings if t in pieces],
+            "remaining": remaining, "pieces": [pieces[t] for t in recognition.facings if t in pieces],
             "fieldIdentities": len(recognition.field_pieces), "bare": recognition.bare,
             "facingSource": "field", "unreadTiles": sorted(tiles - calibrated)}

@@ -5,7 +5,7 @@ from time import perf_counter
 from maa.tasker import Tasker
 
 from ..core.track import AREAS, HAND, TEMP, Track
-from .board.field import field_observation, recognizer
+from .board.field import deployment_rows, field_observation, recognizer
 from .board_read import read_board_tiles
 from .deploy import deployment_tiles, tile_point
 from .equipment_read import read_equipment_slots
@@ -56,9 +56,10 @@ class HoldingsRead:
             tiles = deployment_tiles(self.reader.stages[stage], "normal")
             points = {(r, c): tile_point(self.board, r, c, view_name=view)
                       for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
+            rows = deployment_rows(model, self.reader, self.shop_frame, stage, points, params, view=view)
             result = field_observation(model, self.reader, self.shop_frame, stage, points,
                                        self.saved_ids or {}, self.deployed, params, self.saved_facings,
-                                       view=view, reviewed=self.reviewed, board=self.board)
+                                       view=view, reviewed=self.reviewed, board=self.board, rows=rows)
             if result is None or len(result[1]) != self.deployed:
                 return
             pieces = list(result[1].values())

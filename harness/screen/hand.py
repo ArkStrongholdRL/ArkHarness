@@ -107,9 +107,16 @@ class HandRecognition(CustomRecognition):
         hud = {
             "round": screen_integer(frame, "Round.Number", r"回合([0-9]+)"),
             "funds": screen_integer(frame, "Screen.Funds"),
-            "remaining": screen_integer(frame, "Screen.DeployCollapsed"),
             "stageId": self.reader.stage_hint or frame.stage_id(),
         }
+        if self.anchor is not None:
+            hud["remaining"] = self.anchor["remaining"]
+        else:
+            deployment = {}
+            self.reader.read_deployment(frame, deployment, hud["stageId"], False, hud["round"])
+            if deployment.get("deployCount") is None:
+                return None
+            hud["remaining"] = deployment["deployCap"] - deployment["deployCount"]
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
         if kind == "bare":

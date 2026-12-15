@@ -434,7 +434,7 @@ class Observer:
             self.publish("notes", lines=list(lines), **({"panel": panel} if panel else {}))
 
     def read_holdings(self, image, view):
-        from .screen.board.field import field_rows, recognizer, report_field
+        from .screen.board.field import deployment_rows, recognizer, report_field
         from .screen.board_read import board_points
         from .screen.deploy import deployment_tiles
         from .screen.hand import report_bench
@@ -449,8 +449,8 @@ class Observer:
         if board and view in board["views"]:
             field = board.get("deployField", "normal")
             points = board_points(board, deployment_tiles(self.reader.stages[self.stage], field), view=view)
-            self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field, view=view,
-                                         include_empty=True)
+            self.field_rows = deployment_rows(model, self.reader, image, self.stage, points, FIELD_PARAMS,
+                                               field=field, view=view)
         from .screen.deploy import field_facing
         self.ticks += 1
         self.review.update((self.game, self.stage, field), self.field_rows, bench, tiles=points, frame=self.ticks)

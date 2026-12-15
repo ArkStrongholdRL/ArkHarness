@@ -10,7 +10,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from harness.runtime.end_turn import LiveEndTurnMixin
-from harness.screen.board.field import field_differences, field_observation, field_rows
+from harness.screen.board.field import deployment_count, field_differences, field_observation, field_rows
+from harness.screen.read import Reader
 from harness.screen.board_read import BoardReadRecognition
 from tools.launcher_log import describe
 
@@ -27,7 +28,7 @@ class FieldConfidence(TestCase):
         frame.hit.side_effect = visible.__contains__
         identity = dict(name="Miss.Christine", id="chess_char_2_09_b", candidateIds=["chess_char_2_09_b"])
         with patch("harness.screen.board_read.Frame", return_value=frame), \
-                patch("harness.screen.board_read.screen_integer", side_effect=[11, 11, 0] * 3), \
+                patch("harness.screen.board_read.screen_integer", side_effect=[11, 11] * 3), \
                 patch("harness.screen.board_read.chess_identity", return_value=identity):
             self.assertIsNotNone(recognition.analyze(None, argv))
             visible.remove("Screen.OperatorDetailsVisible")
@@ -106,6 +107,93 @@ class FieldConfidence(TestCase):
                                             field="bossRight")
         self.assertEqual(facings, {(9, 9): "RIGHT"})
         self.assertEqual(pieces[9, 9]["facing"], "RIGHT")
+
+    def test_model_count_needs_full_confident_coverage(self):
+        points = {(9, 9): (), (9, 8): ()}
+        empty = dict(row=9, col=8, occupied=False, p_empty=.98)
+        self.assertEqual(deployment_count([dict(self.row, confidence=.1), empty], points, 8), 1)
+        self.assertEqual(deployment_count([dict(empty, col=9), empty], points, 8), 0)
+        self.assertIsNone(deployment_count([self.row, dict(self.row, col=8)], points, 1))
+        for rows in ([self.row], [self.row, empty, empty], [self.row, dict(empty, p_empty=.79)],
+                     [dict(self.row, p_empty=.21), empty]):
+            self.assertIsNone(deployment_count(rows, points, 8))
+
+    def test_readscreen_uses_model_count_before_ocr(self):
+        reader = Reader.__new__(Reader)
+        reader.stages = {"stage": {"options": {"characterLimit": 8}}}
+        reader.mode_records = {}
+        reader.count_field = Mock(side_effect=[0, 2, None, None])
+        frame, own = Mock(), {}
+        with patch("harness.screen.read.screen_integer", side_effect=[5, 9]) as ocr:
+            for expanded, expected in [(True, 0), (False, 2)]:
+                reader.read_deployment(frame, own, "stage", expanded)
+                self.assertEqual(own["deployCount"], expected)
+            ocr.assert_not_called()
+            reader.read_deployment(frame, own, "stage", True)
+            self.assertEqual(own["deployCount"], 3)
+            ocr.assert_called_once_with(frame, "Screen.DeployExpanded")
+            reader.read_deployment(frame, own, "stage", False)
+            self.assertIsNone(own["deployCount"])
+            ocr.assert_called_with(frame, "Screen.DeployCollapsed")
+
+    def test_readscreen_reuses_same_frame_and_counts_only_chess(self):
+        reader = Reader.__new__(Reader)
+        stage = "act3autochess_m03"
+        tiles = [(9, 7), (9, 8), (11, 5)]
+        reader.stages = {stage: {"options": {"characterLimit": 1},
+                                 "deployTiles": {"normal": {"melee": tiles}}}}
+        reader.mode_records = {}
+        reader.board_summons = lambda: {(9, 8)}
+        frame = Mock(image=np.zeros((720, 1280, 3), np.uint8))
+        frame.data.return_value = {"recognition": {"param": {"custom_recognition_param": {"occupancy": .8}}}}
+        model = Mock()
+        model.is_validated.return_value = True
+        model.recognize.return_value = [dict(self.row, col=7), dict(self.row, col=8),
+                                        dict(row=11, col=5, occupied=False, p_empty=.99)]
+        own = {}
+        with patch("harness.screen.board.field.recognizer", return_value=model), \
+                patch("harness.screen.read.screen_integer", return_value=0) as ocr:
+            reader.read_deployment(frame, own, stage, True)
+            self.assertEqual(own, {"deployCap": 1, "deployCount": 1})
+            self.assertTrue(model.recognize.call_args.kwargs["include_empty"])
+            self.assertEqual(set(model.recognize.call_args.kwargs["cells"]), set(tiles))
+            frame.image = frame.image.copy()
+            reader.read_deployment(frame, own, stage, True)
+            model.recognize.assert_called_once()
+            ocr.assert_not_called()
+            reader.board_summons = None
+            reader.read_deployment(frame, own, stage, True)
+            ocr.assert_called_once_with(frame, "Screen.DeployExpanded")
+            frame.image[0, 0] = 1
+            reader.read_deployment(frame, own, stage, True)
+            self.assertEqual(model.recognize.call_count, 2)
+
+    def test_model_count_excludes_tracked_summon_and_anchors_hand_without_ocr(self):
+        points = {(9, 9): (), (9, 8): (), (9, 7): ()}
+        reader = SimpleNamespace(stage_hint="stage", shop_names={"杰克": [("chess", "jack", {})]})
+        recognition = BoardReadRecognition(reader, "stage", points, deploy_cap=8)
+        recognition.summons = {(9, 8)}
+        recognition.include_hand = True
+        frame = Mock()
+        frame.scene.return_value = "preparation"
+        frame.hit.side_effect = {"Rest.Text"}.__contains__
+        params = dict(kind="field", occupancy=.8, direction=.8, identity=.8)
+        argv = SimpleNamespace(image=np.zeros((720, 1280, 3), np.uint8), custom_recognition_param=json.dumps(params))
+        model = Mock()
+        model.recognize.return_value = [self.row, dict(row=9, col=8, occupied=True, p_empty=.32),
+                                        dict(row=9, col=7, occupied=False, p_empty=.99)]
+        with patch("harness.screen.board_read.Frame", return_value=frame), \
+                patch("harness.screen.board_read.screen_integer", side_effect=[2, 5] * 2), \
+                patch("harness.screen.board_read.recognizer", return_value=model), \
+                patch("harness.screen.hand.bare_hand") as hand:
+            self.assertIsNotNone(recognition.analyze(None, argv))
+            self.assertEqual(recognition.hud, (2, 5, 7))
+            self.assertEqual(hand.call_args.args[2]["remaining"], 7)
+            self.assertEqual(recognition.facings, {(9, 9): "LEFT"})
+            recognition.tile = (9, 8)
+            recognition.points[recognition.tile] = (12, 34)
+            argv.custom_recognition_param = '"pick"'
+            self.assertIsNotNone(recognition.analyze(None, argv))
 
     def test_calibrated_boards_return_empty_tiles_without_facing(self):
         model = Mock()
