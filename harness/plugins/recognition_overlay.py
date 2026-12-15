@@ -20,6 +20,8 @@ FIELD_NAME_FLOOR = 0.2
 BOXES = {"field": "feet", "hand": (0, -4, 84, 100)}
 # Observe-mode notes (guides, forecast, prompts) sit at the left edge, under the round and life counters.
 NOTES_AT = (16, 96)
+# The panel header's buttons, in 1280x720 game coordinates: hide the board markers and collapse the panel.
+CARD_BUTTONS = {"markers": (268, 115), "collapse": (294, 115)}
 
 
 def top1(cell):
@@ -86,6 +88,8 @@ def targets(data):
 
 def hit_rect(source, x, y):
     """The clickable area of a chip, in 1280x720 game coordinates."""
+    if source == "button":
+        return x - 12, y - 11, x + 12, y + 11
     if source == "field":
         return x - 46, y - 10, x + 46, y + 36
     dx, dy, w, h = BOXES["hand"]
@@ -135,7 +139,7 @@ UNSURE = (255, 182, 72, 255)
 BUTTON = (28, 37, 48, 255)
 GOLD = (255, 205, 80, 255)
 GOLD_MARK = "\u2605"  # Ends a chip name for a golden piece; the chip draws it as a 金 badge.
-PANEL_WIDTH = 268
+PANEL_WIDTH = 296
 PROMPT_AT = (12, 374)  # The clickable prompt window, in 1280x720 game coordinates.
 
 
@@ -207,15 +211,28 @@ def _card(draw, x, y, s, card):
     width, pad = round(PANEL_WIDTH*s), round(12*s)
     f13, f12, f11, f10 = font(round(13*s)), font(round(12*s), False), font(round(11*s), False), font(round(10*s), False)
     rows = []  # (height, painter)
-    header = card.get("header")
-    if header:
-        def paint(top, header=header):
-            tag = (x + round(10*s), top + round(3*s), x + round(46*s), top + round(21*s))
-            draw.rounded_rectangle(tag, radius=round(4*s), fill=(185, 166, 255, 40))
-            draw.text(((tag[0] + tag[2])/2, top + round(12*s)), "观战", font=font(round(11*s)), fill=SURE, anchor="mm")
-            text = _fit(draw, header, f12, width - round(60*s))
+    header, markers, collapsed = card.get("header"), card.get("markers", True), card.get("collapsed", False)
+
+    def paint(top):
+        tag = (x + round(10*s), top + round(3*s), x + round(46*s), top + round(21*s))
+        draw.rounded_rectangle(tag, radius=round(4*s), fill=(185, 166, 255, 40))
+        draw.text(((tag[0] + tag[2])/2, top + round(12*s)), "观战", font=font(round(11*s)), fill=SURE, anchor="mm")
+        if header:
+            text = _fit(draw, header, f12, width - round(116*s))
             draw.text((x + round(54*s), top + round(12*s)), text, font=f12, fill=MUTED, anchor="lm")
-        rows.append((round(26*s), paint, False))
+        cy = top + round(12*s)
+        for key, (bx, _) in CARD_BUTTONS.items():
+            cx = x + (bx - NOTES_AT[0])*s
+            draw.rounded_rectangle((cx - 11*s, cy - 10*s, cx + 11*s, cy + 10*s), radius=round(4*s), fill=BUTTON)
+            if key == "markers":
+                r, color = 6*s, SURE if markers else FAINT
+                points = [(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)]
+                draw.polygon(points, fill=color) if markers else draw.polygon(points, outline=color, width=max(1, round(1.5*s)))
+            else:
+                _triangle(draw, cx, cy, 4.5*s, "RIGHT" if collapsed else "DOWN", MUTED)
+    rows.append((round(26*s), paint, False))
+    if collapsed:
+        card = {}
     for alert in card.get("alerts") or ():
         rows.append((round(26*s), lambda top, a=alert: draw.text(
             (x + pad, top + round(13*s)), _fit(draw, a, f12, width - 2*pad), font=f12, fill=UNSURE, anchor="lm"), True))
@@ -291,6 +308,18 @@ def render(items, w, h, margins):
             # The label style while the harness plays: the chip sits on the read point, detail on a second line.
             _chip(draw, at[0], at[1] - round(14*scale), text, not weak, scale)
     return image
+
+
+def arrange(items, collapsed, markers):
+    """The panel's toggles: a collapsed card keeps its header; hidden markers leave only the card."""
+    shown = []
+    for item in items:
+        if item[4] == "card":
+            card = dict(json.loads(item[2]), collapsed=collapsed, markers=markers)
+            shown.append((*item[:2], json.dumps(card, ensure_ascii=False, sort_keys=True), *item[3:]))
+        elif markers or item[4] == "panel":
+            shown.append(item)
+    return tuple(shown)
 
 
 def _plain(draw, x, y, s, text):
@@ -540,12 +569,18 @@ class RecognitionOverlay:
     def _display(self, user, hwnd, wheel=None, hits=None):
         last_key = position = hit_key = None
         shown = pressed = answered = menu = None
+        collapsed, markers = False, True
         shortcut = None
         visible = False
         msg = W.MSG()
         while not self.stop.wait(0.04):
             client = self.target.locate(user)
-            items, spots, margins = self.latest, self.clickable, self.target.margins
+            items, margins = self.latest, self.target.margins
+            card = any(item[4] == "card" for item in items)
+            if card:
+                items = arrange(items, collapsed, markers)
+            spots = (self.clickable if markers else ()) + (tuple(
+                (*at, "button", key, ()) for key, at in CARD_BUTTONS.items()) if card and wheel else ())
             geometry = viewport(client.width, client.height, margins) if client else None
             if geometry and geometry[2] <= 0:
                 geometry = None
@@ -574,6 +609,12 @@ class RecognitionOverlay:
                     continue
                 pressed = None
                 active = self.review.manual or self.review
+                if target[0] is hits and target[1][2] == "button":
+                    if target[1][3] == "collapse":
+                        collapsed = not collapsed
+                    else:
+                        markers, menu = not markers, None
+                    continue
                 if target[0] is hits:
                     sx, sy, source, where, names = target[1]
                     same = menu and (menu.source, menu.position) == (source, where)

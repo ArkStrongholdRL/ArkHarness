@@ -289,7 +289,7 @@ class Observer:
             hud = [f"{label} {self.own[k]}" for k, label in (("lp", "生命"), ("funds", "金币"))
                    if self.own.get(k) is not None]
             lines.append("  ·  ".join([shop, *hud]))
-            header += hud
+            header += hud[:1]  # Life only: the game's own HUD shows the funds, and the header has room for one.
             if self.asking:
                 prompts.append(f"{self.asking} 处识别不确定  ·  点击橙色名牌修正")
             lines.extend(prompts)
