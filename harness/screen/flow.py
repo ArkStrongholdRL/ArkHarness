@@ -18,31 +18,28 @@ from .native import MIN_NAME_SCORE, Frame, recognition_data
 from .recognition.names import match_name
 from .read import Reader, clean, integer, read_screen
 from .session import run as run_task, task_recognition
-from .state import (
-    BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, RESULT_SCREENS,
-    require_action, require_return,
-    screen_snapshot,
-)
+from .state import BRIEFING_ACTIONS, INSPECTIONS, screen_snapshot
 
 
 ENTRIES = {
-    "observe": ("Observe.Scene", "Observe.Observed"),
-    "enter-layout": ("Entry.EnterLayout", "Rest.ReturnedRest"),
-    "open-entrance": ("Entry.OpenEvent", "Entry.EventEntrance"),
-    "close-panel": ("Panel.ClosePanel", "Rest.ReturnedRest"),
-    "inspect-info": ("Panel.InspectMatchInfo", "Panel.CloseMatchInfo"),
-    "inspect-enemies": ("Panel.InspectEnemies", "Panel.CloseEnemyPreview"),
-    "inspect-bond": ("Panel.InspectBond", "Panel.CloseBondDetail"),
-    "start-battle": ("Battle.StartBattle", "Battle.ReadySubmitted"),
-    "ready-battle": ("Battle.ReadyBattle", "Battle.ReadySubmitted"),
-    "wait-battle": ("Battle.WaitBattle", "Scene.BattleExit"),
-    "return-home": ("Result.Exit", "Result.ReturnedHome"),
-    "leave-match": ("Interrupt.Leave", "Interrupt.SavedEntrance"),
-    "interrupt-match": ("Interrupt.End", "Interrupt.NewEntrance"),
-    "select-bounty": ("Bounty.Select", "Draft.Submitted"),
-    "select-equipment": ("Supply.Select", "Draft.Submitted"),
-    "select-tactic": ("Tactic.Select", "Draft.Submitted"),
-    "recover-match": ("Recovery.Route", "Recovery.Returned"),
+    "observe": "Observe.Scene",
+    "before": "Observe.Before",
+    "enter-layout": "Entry.EnterLayout",
+    "open-entrance": "Entry.OpenEvent",
+    "close-panel": "Panel.ClosePanel",
+    "inspect-info": "Panel.InspectMatchInfo",
+    "inspect-enemies": "Panel.InspectEnemies",
+    "inspect-bond": "Panel.InspectBond",
+    "start-battle": "Battle.StartBattle",
+    "ready-battle": "Battle.ReadyBattle",
+    "wait-battle": "Battle.WaitBattle",
+    "return-home": "Result.Exit",
+    "leave-match": "Interrupt.Leave",
+    "interrupt-match": "Interrupt.End",
+    "select-bounty": "Bounty.Select",
+    "select-equipment": "Supply.Select",
+    "select-tactic": "Tactic.Select",
+    "recover-match": "Recovery.Route",
 }
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
 
@@ -61,11 +58,11 @@ ERRORS = {
     "Recovery.TimedOut": "断线重连超时，未识别到对局画面",
     "Entry.SavedMatch": "A saved match is displayed at the entrance; no opening input was sent",
     "Observe.UnexpectedScreen": "Expected the preparation screen or a supported panel",
-    "Panel.PanelNotFound": "Panel did not open after one click",
-    "Rest.ActiveNotRecovered": "Panel close clicked once; the preparation anchor was not recovered",
+    "Entry.BriefingPassed": "The opening has already passed briefing",
+    "Entry.SquadPassed": "The opening has already passed squad selection",
     "Battle.WaitExpired": "The requested battle or post-battle phase was not verified",
 }
-ENTRY_CHECKPOINTS = {"briefing": "Entry.BriefingCheckpoint", "squadSelection": "Entry.SquadCheckpoint"}
+ENTRY_CHECKPOINTS = ("briefing", "squadSelection")
 
 
 def draft_binding(source, slot):
@@ -132,7 +129,7 @@ class NavigationRecognition(CustomRecognition):
             for data in recognition_data(node.recognition):
                 if "readyRound" in data:
                     self.started_round = data["readyRound"]
-                if "snapshot" in data:
+                if node is nodes[-1] and "snapshot" in data:
                     self.snapshot = data["snapshot"]
                     self.stage_id = data.get("stageId")
                 if "inspection" in data:
@@ -176,11 +173,25 @@ class NavigationRecognition(CustomRecognition):
         if kind == "savedRound":
             # A readable saved round marks a resumable record; the caller reads which round it is.
             return hit if integer(frame.text("Entry.ResumeSoloText"), r"当前回合([0-9]+)") is not None else None
-        if kind == "recoveryReturned":
-            # Only one saved match exists. Any in-match screen is a return; the caller reads its round.
+        if isinstance(kind, dict) and "screens" in kind:
             snapshot = screen_snapshot(frame)
-            in_match = snapshot["screen"] in {"preparation", "battle", "settlement", "readyWaiting", *DRAFT_SCREENS}
-            return self.AnalyzeResult(hit, {"snapshot": snapshot}) if in_match else None
+            if snapshot["screen"] not in kind["screens"]:
+                return None
+            if kind.get("round") == "expected":
+                current = snapshot["round"]
+                if current is None or (self.expected_round is not None and current != self.expected_round):
+                    return None
+            if "battleRound" in kind:
+                current = snapshot["round"]
+                if current is None:
+                    relation = "unreadable"
+                elif self.started_round is not None and current > self.started_round:
+                    relation = "later"
+                else:
+                    relation = "notLater"
+                if relation not in kind["battleRound"]:
+                    return None
+            return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
             labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
@@ -205,12 +216,8 @@ class NavigationRecognition(CustomRecognition):
             if not frame.hit("Screen.MatchInfoCross"):
                 return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
-        if kind in ("rememberRound", "laterRound"):
+        if kind == "rememberRound":
             current = integer(frame.text("Round.Number"), r"回合([0-9]+)")
-            if kind == "laterRound":
-                advancing = current is not None and self.started_round is not None and current > self.started_round
-                return hit if advancing else None
-            # rememberRound: laterRound compares against this, so the digits must be readable.
             return self.AnalyzeResult(hit, {"readyRound": current}) if current is not None else None
 
         if kind == "enemyPreviewScrolled":
@@ -226,12 +233,8 @@ class NavigationRecognition(CustomRecognition):
 
         if kind == "namedBond":
             return self.named_bond(frame)
-        if kind in ("snapshot", "returnedRest"):
-            if kind == "returnedRest" and not frame.hit("Rest.Text"):
-                return None
+        if kind == "snapshot":
             snapshot = screen_snapshot(frame)
-            if kind == "returnedRest" and snapshot["screen"] != "preparation":
-                return None
             if snapshot.get("leaderBattle") and self.started_round is not None:
                 snapshot["round"] = self.started_round
             stage = None
@@ -254,10 +257,9 @@ class NavigationRecognition(CustomRecognition):
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int, *,
                    checkpoint: str | None = None, scroll_preview: bool = False, draft_entry: str | None = None,
                    launch: bool = False) -> None:
-    entry, terminal = ENTRIES[recognition.action]
+    entry = ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "Panel.InspectEnemiesScrolled"
-        terminal = "Panel.CloseEnemyPreviewScrolled"
     if recognition.action == "enter-layout" and checkpoint is not None:
         if launch and checkpoint == "briefing":
             entry = "Entry.LaunchSoloBriefing"
@@ -281,44 +283,23 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     recognition.steps = job.names
     if job.finished("Live.StopRequested"):
         return
-    if recognition.action in {"inspect-enemies", "inspect-info", "inspect-bond"} and job.finished(terminal):
-        return
-    if recognition.action == "close-panel" and job.finished(
-            "Panel.CloseEnemyPreview", "Panel.CloseMatchInfo", "Panel.CloseBondDetail", "Command.ClosePanel"):
-        return
-    if recognition.action in DRAFT_ACTIONS and job.finished("Draft.Submitted"):
-        return
+    message = job.failure(ERRORS)
+    if message:
+        raise RuntimeError(message)
+    if recognition.action in DRAFT_ACTIONS:
+        if job.finished("Draft.Submitted"):
+            return
+        if any(node.action is not None and node.action.action != "DoNothing" for node in steps):
+            raise RuntimeError(f"Card selection interrupted after {last or entry}")
+        raise RuntimeError("The card slot and ID did not match again; no input was sent")
     if recognition.action in {"start-battle", "ready-battle"}:
         if job.finished("Battle.ReadySubmitted") and recognition.started_round is not None:
             return
         raise RuntimeError("Ready input did not complete")
-    message = job.failure(ERRORS)
-    if message:
-        if last == "Rest.ReturnedRest":
-            message += "; returned to the preparation anchor"
-        raise RuntimeError(message)
-    opening_stop = (
-        recognition.action == "enter-layout"
-        and recognition.snapshot is not None
-        and last == {"strategySelection": "Entry.CommanderRequired", **ENTRY_CHECKPOINTS}.get(
-            recognition.snapshot["screen"]
-        )
-    )
-    battle_stop = recognition.action == "wait-battle" and last == "Scene.SpectatorExit"
-    if not job.succeeded or (last != terminal and not opening_stop and not battle_stop) or recognition.snapshot is None:
-        if recognition.action in DRAFT_ACTIONS:
-            if any(node.name.endswith((".ClickSlot", ".ConfirmSlot", ".MultiClick", ".MultiConfirm",
-                                       ".SubmitClick", ".SubmitConfirm"))
-                   and node.action is not None for node in steps):
-                where = last or next((node.name for node in reversed(steps) if node.name), entry)
-                raise RuntimeError(f"Card selection did not reach its next screen after {where}")
-            raise RuntimeError("The card slot and ID did not match again; no input was sent")
+    # Pipeline selects the exit. Only reads need a snapshot, panel actions return a receipt.
+    if not job.succeeded or (recognition.snapshot is None and recognition.action not in INSPECTIONS
+                             and recognition.action != "close-panel"):
         raise RuntimeError(f"Navigation stopped at {last or entry}")
-    if (recognition.action not in BATTLE_ACTIONS | {"observe", "open-entrance", "return-home",
-                                                   "leave-match", "interrupt-match", "recover-match"}
-            and not opening_stop
-            and recognition.snapshot["screen"] != "preparation"):
-        raise RuntimeError("Navigation did not finish at the preparation anchor")
 
 
 def observe_snapshot(tasker: Tasker) -> dict:
@@ -334,67 +315,45 @@ def observe_snapshot(tasker: Tasker) -> dict:
 def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeout_ms: int, *,
                  commander: str | None, resource_path: Path, stop_at: str | None,
                  bond_group: int | None, commander_fallbacks: tuple[str, ...] = (),
-                 expected_groups: list[list[str]] | None = None, launch: bool = False) -> dict:
-    screen = before["screen"]
+                 expected_groups: list[list[str]] | None = None, launch: bool = False,
+                 expected_round: int | None = None) -> dict:
     if stop_at is not None and stop_at not in ENTRY_CHECKPOINTS:
         raise ValueError("Opening checkpoint must be briefing or squadSelection")
     if bond_group is not None and (type(bond_group) is not int or bond_group not in (0, 1)):
         raise ValueError("Bond group must be 0 or 1")
     if stop_at == "briefing" and bond_group is not None:
         raise ValueError("Stopping before briefing confirmation conflicts with choosing a bond group")
-    if (stop_at == "briefing" or bond_group is not None) and screen not in {
-        "unknown", "title", "gameHome", "multiEntrance", "entrance", "difficultySelection", "briefing",
-    }:
-        raise RuntimeError(f"Briefing has already been passed on {screen}; no input was sent")
-    if stop_at == "squadSelection" and screen == "preparation":
-        raise RuntimeError("Squad selection has already been passed; no input was sent")
 
-    result = {"before": before, "after": before, "steps": []}
-    if screen == "preparation":
-        require_return("enter-layout", before, before)
-        return result
-
-    recognition = NavigationRecognition(slots["buttons"], "enter-layout", None, None)
+    recognition = NavigationRecognition(slots["buttons"], "enter-layout", None, None, expected_round)
     checkpoint = "briefing" if bond_group is not None else stop_at
     run_navigation(tasker, recognition, timeout_ms, checkpoint=checkpoint, launch=launch)
-    result["steps"] = recognition.steps.copy()
-    screen = recognition.snapshot["screen"]
+    result = {"before": before, "steps": recognition.steps.copy()}
     if bond_group is not None:
-        if screen != "briefing":
-            raise RuntimeError(f"Opening did not reach briefing; stopped on {screen}")
         choice = choose_bond_group(tasker, Reader(catalog, slots), bond_group, expected_groups=expected_groups)
         result["bondChoice"] = choice["bondChoice"]
         result["steps"].extend(choice["steps"])
-        screen = choice["after"]
-    if screen == "strategySelection" and stop_at != "briefing":
+    if bond_group is not None or recognition.steps[-1:] == ["Entry.CommanderRequired"]:
         if not commander:
             raise RuntimeError("At commander selection; pass --commander with the displayed name to continue")
         result["commander"] = select_commander(tasker, slots["commander"], commander, resource_path=resource_path,
                                                fallback_names=commander_fallbacks, catalog=catalog)
+        recognition = NavigationRecognition(slots["buttons"], "enter-layout", None, None, expected_round)
         run_navigation(tasker, recognition, timeout_ms,
                        checkpoint="afterCommanderSquad" if stop_at == "squadSelection" else "afterCommander")
         result["steps"].extend(recognition.steps)
-        screen = recognition.snapshot["screen"]
 
     result["after"] = recognition.snapshot
-    if stop_at is not None:
-        if screen != stop_at:
-            raise RuntimeError(f"Opening did not reach {stop_at}; stopped on {screen}")
-    else:
-        require_return("enter-layout", before, result["after"])
     return result
 
 
 def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
     """Enter the native result wait with the round from the ready receipt or battle entry."""
-    action = "wait-battle"
-    recognition = NavigationRecognition(buttons, action, None, None)
+    recognition = NavigationRecognition(buttons, "wait-battle", None, None)
     recognition.started_round = battle_round
     recognition.boss_timing = boss_timing
     run_navigation(tasker, recognition, timeout_ms)
     if recognition.steps[-1:] == ["Live.StopRequested"]:
         return None
-    require_return(action, {"round": battle_round}, recognition.snapshot)
     if boss_timing is not None:
         boss_timing.finish(recognition.snapshot)
     return {"startedRound": battle_round, "after": recognition.snapshot}
@@ -410,6 +369,14 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
             draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False) -> dict:
     buttons = slots["buttons"]
+    if action == "close-panel":
+        recognition = NavigationRecognition(buttons, action, None, None)
+        run_navigation(tasker, recognition, timeout_ms)
+        return recognition.snapshot if recognition.snapshot is not None else {"submitted": True}
+    if action == "wait-battle":
+        if type(battle_round) is not int or battle_round < 1:
+            raise ValueError("wait-battle requires a positive battle round")
+        return wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing)
     if action == "enter-layout" and launch and stop_at == "briefing":
         before = {"screen": "unknown", "round": None, "canReady": False}
     elif action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:
@@ -421,13 +388,13 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         # The device entry owns the current scene and round. A separate probe can race the timer.
         before = {"screen": "preparation", "round": expected_round, "canReady": True}
     else:
-        probe = NavigationRecognition(buttons, "observe", None, None)
+        # A receipt may start on an unknown overlay. The task owns navigation.
+        probe = NavigationRecognition(buttons, "observe" if action == "observe" else "before", None, None)
         run_navigation(tasker, probe, timeout_ms)
         before, stage_id = probe.snapshot, probe.stage_id
     if action == "observe":
         return before
 
-    require_action(action, before)
     if action in {"recover-match", "return-home"}:
         recognition = NavigationRecognition(buttons, action, None, None, expected_round)
         run_navigation(tasker, recognition, timeout_ms)
@@ -453,11 +420,9 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         try:
             opening = enter_layout(tasker, slots, catalog, recognition.snapshot, timeout_ms,
                                    commander=commander, resource_path=resource_path, stop_at=stop_at,
-                                   bond_group=bond_group)
+                                   bond_group=bond_group, expected_round=1)
         except RuntimeError as error:
             raise RuntimeError(f"The fresh entrance was verified; continue opening with enter-layout: {error}") from error
-        if stop_at is None and opening["after"]["round"] != 1:
-            raise RuntimeError("Restart did not reach round 1")
         return {"interruption": interruption, "opening": opening, "after": opening["after"]}
     if action in BRIEFING_ACTIONS:
         reader = Reader(catalog, slots)
@@ -468,26 +433,11 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if bond_group is None:
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
-    if action == "close-panel" and before["screen"] == "preparation":
-        return before
     if action == "enter-layout":
         return enter_layout(tasker, slots, catalog, before, timeout_ms, commander=commander,
                             resource_path=resource_path, stop_at=stop_at, bond_group=bond_group,
                             commander_fallbacks=commander_fallbacks, expected_groups=expected_groups,
-                            launch=launch)
-    if action == "wait-battle":
-        if type(battle_round) is not int or battle_round < 1:
-            raise ValueError("wait-battle requires a positive battle round")
-        if before["screen"] in DRAFT_SCREENS | RESULT_SCREENS | {"preparation", "disconnect"}:
-            require_return(action, {"round": battle_round}, before)
-            if boss_timing is not None:
-                boss_timing.finish(before)
-            return {"startedRound": battle_round, "after": before}
-        transition = before["screen"] in {"roundHud", "unknown"} and before["round"] in (
-            None, battle_round, battle_round + 1)
-        if not (before["round"] == battle_round or before.get("leaderBattle") or transition):
-            raise RuntimeError("The current battle round does not match the requested round")
-        return wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing)
+                            launch=launch, expected_round=before["round"])
 
     if action in DRAFT_ACTIONS:
         capacity = MULTI_SLOTS if draft_entry == "Bounty.MultiSelect" else len(BOUNTY_SLOTS)
@@ -523,8 +473,6 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
     run_navigation(tasker, recognition, timeout_ms, scroll_preview=action == "inspect-enemies" and scroll_preview)
     after = recognition.snapshot
     if action == "open-entrance":
-        if after["screen"] != "entrance":
-            raise RuntimeError("The event entrance was not verified")
         return {"before": before, "after": after, "steps": recognition.steps}
     if action in {"start-battle", "ready-battle"}:
         return {"startedRound": recognition.started_round, "submitted": True}
@@ -537,11 +485,6 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if inspection_reader is None:
             result["wave"] = match_preview(inspection, stage_id, before["round"])
         return result
-    if action == "close-panel" and recognition.steps[-1:] in (
-            ["Panel.CloseEnemyPreview"], ["Panel.CloseMatchInfo"], ["Panel.CloseBondDetail"], ["Command.ClosePanel"]):
-        return {"submitted": True}
-    if action not in {"inspect-info", "inspect-bond"}:
-        require_return(action, before, after)
 
     if reader is not None:
         inspection = recognition.inspection

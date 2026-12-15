@@ -126,11 +126,19 @@
   },
   "Battle.RestAfterBattle": {
     "recognition": "And",
-    "all_of": ["Rest.Active", "Battle.LaterRound", "Observe.Snapshot"]
+    "all_of": ["Rest.Active", {
+      "recognition": "Custom", "custom_recognition": "ArkNavigation",
+      "custom_recognition_param": {"screens": ["preparation"], "battleRound": ["later"]}
+    }]
   },
   "Battle.BountyAfterBattle": {
     "recognition": "And", "all_of": [
-      {"recognition": "Or", "any_of": ["Bounty.Screen", "Supply.Screen", "Tactic.Screen"]}, "Observe.Snapshot"
+      {"recognition": "Or", "any_of": ["Bounty.Screen", "Supply.Screen", "Tactic.Screen"]},
+      {"recognition": "Custom", "custom_recognition": "ArkNavigation",
+       "custom_recognition_param": {
+         "screens": ["bountySelection", "equipmentSelection", "tacticSelection"],
+         "battleRound": ["later", "unreadable"]
+       }}
     ]
   },
   "Battle.MatchEnded": {
@@ -170,10 +178,5 @@
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "rememberRound"
-  },
-  "Battle.LaterRound": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkNavigation",
-    "custom_recognition_param": "laterRound"
   }
 }

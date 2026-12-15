@@ -170,10 +170,12 @@
     "timeout": 60000, "rate_limit": 500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.AfterCommander": {
-    "next": ["Entry.ClickSquadReady", "Rest.ReturnedRest"], "timeout": 60000, "rate_limit": 500
+    "next": ["Entry.ClickSquadReady", "Entry.Layout"], "timeout": 60000, "rate_limit": 500,
+    "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.AfterCommanderSquad": {
-    "next": ["Entry.SquadCheckpoint", "Rest.ReturnedRest"], "timeout": 6000
+    "next": ["Entry.SquadCheckpoint", "Entry.SquadPassed"], "timeout": 6000,
+    "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.EnterLayout": {
     "anchor": {"Entry.Access": "Scene.OpeningAccess", "Entry.Landing": "Entry.Route",
@@ -192,17 +194,17 @@
     "next": ["Entry.Navigate"]
   },
   "Entry.Route": {
-    "next": ["Rest.ReturnedRest", "Entry.ClickSolo", "Entry.ClickStart",
+    "next": ["Entry.Layout", "Entry.ClickSolo", "Entry.ClickStart",
       "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady", "[JumpBack]Entry.SwitchToSolo"],
     "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.RouteBriefing": {
-    "next": ["Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint",
-      "Rest.ReturnedRest", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart", "[JumpBack]Entry.SwitchToSolo"],
+    "next": ["Entry.BriefingCheckpoint", "Entry.BriefingPassed", "Entry.SavedMatch",
+      "Entry.ClickNewSolo", "Entry.ClickStart", "[JumpBack]Entry.SwitchToSolo"],
     "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.RouteSquad": {
-    "next": ["Rest.ReturnedRest", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
+    "next": ["Entry.SquadPassed", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
       "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "[JumpBack]Entry.SwitchToSolo"],
     "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
@@ -302,7 +304,7 @@
     "next": ["[Anchor]Entry.AfterStart"]
   },
   "Entry.StartToBriefing": {
-    "next": ["Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "Rest.ReturnedRest",
+    "next": ["Entry.BriefingCheckpoint", "Entry.BriefingPassed",
              "[JumpBack]Entry.StartStalled"],
     "timeout": 6000, "rate_limit": 350, "on_error": ["Entry.StartTimedOut"]
   },
@@ -323,12 +325,12 @@
     "recognition": "DirectHit"
   },
   "Entry.StartToSquad": {
-    "next": ["Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "Rest.ReturnedRest",
+    "next": ["Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "Entry.SquadPassed",
              "[JumpBack]Entry.StartStalled"],
     "timeout": 6000, "rate_limit": 350, "on_error": ["Entry.StartTimedOut"]
   },
   "Entry.StartToLayout": {
-    "next": ["Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady", "Rest.ReturnedRest",
+    "next": ["Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady", "Entry.Layout",
              "[JumpBack]Entry.StartStalled"],
     "timeout": 6000, "rate_limit": 350, "on_error": ["Entry.StartTimedOut"]
   },
@@ -355,6 +357,12 @@
   "Entry.BriefingCheckpoint": {
     "recognition": "And", "all_of": ["Lifecycle.Briefing", "Observe.Snapshot"]
   },
+  "Entry.BriefingPassed": {
+    "recognition": "Or", "any_of": ["Lifecycle.Strategy", "Lifecycle.Squad", "Entry.SquadPassed"]
+  },
+  "Entry.SquadPassed": {
+    "recognition": "And", "all_of": ["Screen.PrepHud"]
+  },
   "Entry.CommanderRequired": {
     "recognition": "And",
     "all_of": ["Lifecycle.Strategy", "Observe.Snapshot"]
@@ -370,10 +378,16 @@
     "max_hit": 1,
     "next": ["Entry.WaitLayout"]
   },
+  "Entry.Layout": {
+    "recognition": "And", "all_of": ["Rest.Text", {
+      "recognition": "Custom", "custom_recognition": "ArkNavigation",
+      "custom_recognition_param": {"screens": ["preparation"], "round": "expected"}
+    }]
+  },
   "Entry.WaitLayout": {
-    "next": ["Rest.ReturnedRest"],
+    "next": ["Entry.Layout"],
     "rate_limit": 500,
-    "timeout": 60000
+    "timeout": 60000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.ReadyButton": {
     "recognition": "OCR",

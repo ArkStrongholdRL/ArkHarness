@@ -186,6 +186,15 @@ def check_structure(nodes):
         for name in ("Recovery.Route", "Multi.Open"):
             if nodes.get(name, {}).get("next", [])[-len(routes):] != routes:
                 errors.append(f"{name}: home navigation differs from Entry.HomeRoute")
+    for name in nodes.get("Panel.ClosePanel", {}).get("next", []):
+        if isinstance(name, str) and not name.startswith("["):
+            target = nodes.get(name, {})
+            if node_type(target.get("action")) == "Click" and target.get("next"):
+                errors.append(f"{name}: panel close must finish without a verification step")
+    if "Multi.Spectating" in nodes:
+        exits = nodes["Multi.Spectating"].get("next", [])
+        if "Scene.SpectatorExit" not in exits or "Scene.BattleExit" in exits:
+            errors.append("Multi.Spectating: use Scene.SpectatorExit for spectator results")
     # Phase-specific transitions precede one common exit and navigation suffix.
     if "Battle.WaitBattle" in nodes:
         suffix = None
