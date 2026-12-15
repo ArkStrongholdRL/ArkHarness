@@ -1,10 +1,34 @@
 """Compare one expanded-shop observation with its calibrated layout and catalog."""
 
+import json
+import logging
+from hashlib import sha256
 from time import time_ns
 
 from PIL import Image
 
 from .names import normalized_name
+from ...config import ROOT
+
+
+def save_ocr_sample(image, roi, evidence, card, reward):
+    """Keep model misses for manual labeling, never as verified training labels."""
+    x, y, w, h = roi
+    crop = image[y:y + h, x:x + w, ::-1]
+    if crop.shape != (h, w, 3) or not crop.size:
+        return
+    folder = ROOT / "samples/shop-ocr"
+    stem = sha256(crop.tobytes()).hexdigest()
+    meta = folder / f"{stem}.json"
+    if meta.exists():
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(crop).save(folder / f"{stem}.png", compress_level=1)
+        detail = dict(roi=roi, reward=reward, ocr=evidence, candidateId=(card or {}).get("id"))
+        meta.write_text(json.dumps(detail, ensure_ascii=False), encoding="utf-8")
+    except OSError as error:
+        logging.getLogger(__name__).warning("Cannot save shop OCR sample: %s", error)
 
 
 def report_shop(reader, result, image=None, *, missing_reward=False):
@@ -46,6 +70,8 @@ def report_shop(reader, result, image=None, *, missing_reward=False):
         raw = result["shopEvidence"].get(str(i), {})
         if (card and card.get("sold")) or (reward and not card and not raw.get("text") and raw.get("price") is None):
             continue
+        if image is not None and raw.get("source") == "ocr" and (raw.get("text") or card):
+            save_ocr_sample(image, reader.shop_face_roi(pos, reward=reward), raw, card, reward)
         kind = (card or {}).get("kind")
         key = (card or {}).get("id")
         row = reader.shop_catalog.get(kind, {}).get(key)

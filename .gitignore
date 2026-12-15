@@ -32,7 +32,6 @@
 !resource/image/preparation/draft-ready.png
 !resource/image/prep-slots/*.png
 !resource/image/commander-hud/band_*.png
-!resource/image/shop/shop-card-tier-[1-6].png
 !resource/image/board/board-operator-tier-[1-6].png
 !resource/image/shop/shop-level-[1-6]-*.png
 !resource/image/video/video-shop-empty-slot.png

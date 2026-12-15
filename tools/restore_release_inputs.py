@@ -20,7 +20,7 @@ def destination(name, full):
         return name
     if name in ("data/catalog.json", "data/catalog-newsim.json"):
         return name
-    if name.startswith(("resource/image/portrait/", "resource/image/commander/")) and name.endswith(".png"):
+    if name.startswith("resource/image/commander/") and name.endswith(".png"):
         return name
     if name.startswith(("resource/model/ocr/", "integrations/field-recognition/")):
         return name

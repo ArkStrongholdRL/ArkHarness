@@ -125,8 +125,11 @@ controller.post_connection().wait()
 screen = session(
     controller=controller, catalog=paths.newsim_engine / NEWSIM_DATA_DIR, log_dir=root / "logs/verify"
 )
-assert screen.reader.shop_portrait_ids
+assert screen.reader.face_keys
+assert not (root / "resource/image/portrait").exists()
+for bundle in ("resource", "resource_pc"):
+    assert any((root / bundle / "image/commander-card").glob("*.png"))
 assert recognizer() is not None and equipment_recognizer() is not None
 assert any((root / "resource/image/commander").glob("*.png"))
 print("OK field + equipment + commander portraits", flush=True)
-print("OK MaaFramework + OCR + portraits", len(screen.reader.shop_portrait_ids), flush=True)
+print("OK MaaFramework + OCR + shop labels", len(screen.reader.face_keys), flush=True)

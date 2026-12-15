@@ -12,7 +12,6 @@
   "shop": {
     "classifierROI": [-34, 555, 97, 94],
     "rewardOffsetY": 7,
-    "portraits": null,
     "layouts": {
       "1": [
         {"screenIndex": 0, "engineIndex": 3, "kind": "item", "center": [601, 625], "nameROI": [558, 673, 104, 24], "tierROI": [539, 547, 18, 20], "priceROI": [588, 534, 23, 22], "soldROI": [560, 607, 83, 34]},

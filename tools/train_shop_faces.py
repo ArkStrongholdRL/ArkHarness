@@ -1,4 +1,4 @@
-"""Train the shop portrait classifier from local template PNGs. Run with python -m tools.train_shop_faces."""
+"""Train the shop portrait classifier from local labeled crops. Run with python -m tools.train_shop_faces."""
 
 import json
 from pathlib import Path
@@ -10,40 +10,23 @@ from PIL import Image
 from torch import nn
 from torch.nn import functional as F
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
-from harness.screen.read import CATALOG, SHOP_PORTRAITS, read_json
+from tools.shop_samples import labeled_faces
 
 RESOURCE = Path(__file__).resolve().parents[1] / "resource"
 
 
-def templates():
-    catalogs = {SHOP_PORTRAITS: CATALOG, SHOP_PORTRAITS / "newsim": settings("paths").newsim_engine / NEWSIM_DATA_DIR}
+def training_data():
     images, labels = [], []
-    for folder, catalog in catalogs.items():
-        chess = read_json(catalog / "chess.json")
-        items = read_json(catalog / "items.json")
-        for path in sorted(folder.glob("*.png")):
-            with Image.open(path) as im:
-                if im.size == (60, 70):
-                    if path.stem not in chess or chess[path.stem].get("isHidden"):
-                        continue
-                    label = chess[path.stem]["charId"]
-                    if not label:
-                        raise ValueError(path)
-                elif im.size == (76, 92):
-                    label = items[path.stem]["id"]
-                else:
-                    raise ValueError(path)
-                # The other crop sees only a fragment of this artwork.
-                for offset in (45, 51):
-                    operator = im.size == (60, 70)
-                    crop = Image.new("RGB", (76, 92) if operator else (60, 70), (34, 34, 37))
-                    crop.paste(im, (offset if operator else -offset, 0))
-                    images.append(np.array(crop.resize((32, 32))))
-                    labels.append("")
-                images.append(np.array(im.convert("RGB").resize((32, 32))))
-                labels.append(label)
+    for im, label in labeled_faces():
+        # The other crop sees only a fragment of this artwork.
+        for offset in (45, 51):
+            operator = im.size == (60, 70)
+            crop = Image.new("RGB", (76, 92) if operator else (60, 70), (34, 34, 37))
+            crop.paste(im, (offset if operator else -offset, 0))
+            images.append(np.array(crop.resize((32, 32))))
+            labels.append("")
+        images.append(np.array(im.convert("RGB").resize((32, 32))))
+        labels.append(label)
     classes = sorted(set(labels))
     if not any(k.startswith("chess_item_") for k in classes) or not any(k.startswith("char_") for k in classes):
         raise ValueError("Missing item or character classes")
@@ -140,7 +123,7 @@ def export_classifier(model, classes):
 def main():
     torch.manual_seed(42)
     torch.set_num_threads(5)
-    x, y, classes = templates()
+    x, y, classes = training_data()
     print(len(x), "training crops,", len(classes) - 1, "classes", flush=True)
     model = Faces(len(classes)).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(model.parameters(), lr=.003)

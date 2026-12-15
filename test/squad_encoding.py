@@ -31,7 +31,6 @@ class SquadEncoding(TestCase):
         encoder = Encoder(gd)
         self.assertEqual(encoder.vocab.piece, Encoder(base).vocab.piece)
         reader = Reader(path / NEWSIM_DATA_DIR, load_slots(), squad_records=records)
-        reader.portrait_rois = {}
         reader.visi_disabled_hint = True
         reader.band_id_hint = "band_bonus"
         position = next(p for p in reader.shop_positions(gd.mode, 4) if p["kind"] == "chess")

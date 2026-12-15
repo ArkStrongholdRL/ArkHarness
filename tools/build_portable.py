@@ -37,7 +37,7 @@ def copy(src, dest):
 def files(src, dest, *patterns):
     for pattern in patterns:
         for path in src.glob(pattern):
-            if src == ROOT and {"tmp", "commander-masked", "commander-card"}.intersection(path.relative_to(src).parts):
+            if src == ROOT and {"tmp", "portrait", "commander-masked", "commander-card"}.intersection(path.relative_to(src).parts):
                 continue
             if path.is_file() and "__pycache__" not in path.parts:
                 copy(path, dest / path.relative_to(src))
@@ -302,7 +302,7 @@ def archive(stage, target, seven_zip=None, *, release=False, variant):
     members = [
         file.relative_to(root).as_posix() for file in sorted(stage.rglob("*"))
         if file.is_file() and file.relative_to(stage).parts[0] not in {"logs", "debug", "samples", "config", "update"}
-        and "__pycache__" not in file.parts
+        and "__pycache__" not in file.parts and "commander-card" not in file.parts
     ]
     if seven_zip:
         manifest = root / "files.txt"

@@ -237,9 +237,8 @@
     "expected": "(?i)^\\s*FREE\\s*[x×]\\s*[1-9][0-9]*\\s*$"
   },
   "Shop.CardIdentity": {
-    "recognition": "Or", "any_of": ["Shop.Face", "Shop.CardPortrait", "Screen.ShopCardName"]
+    "recognition": "Or", "any_of": ["Shop.Face", "Screen.ShopCardName"]
   },
-  "Shop.CardPortrait": {"enabled": false},
   "Screen.ShopCardName": {
     "recognition": "OCR",
     "roi_offset": [0, -9, 0, 9],
@@ -247,21 +246,6 @@
     "color_filter": "OCR.LightText"
   },
   "Screen.ShopCardTier": {"recognition": "OCR", "only_rec": true},
-  "Shop.CardTierBadge": {
-    "recognition": "Or",
-    "any_of": ["Shop.CardTier.1", "Shop.CardTier.2", "Shop.CardTier.3",
-                "Shop.CardTier.4", "Shop.CardTier.5", "Shop.CardTier.6"]
-  },
-  "Shop.CardTier.1": {"recognition": "TemplateMatch", "template": "shop/shop-card-tier-1.png", "threshold": 0.9},
-  "Shop.CardTier.2": {"recognition": "TemplateMatch", "template": "shop/shop-card-tier-2.png", "threshold": 0.9},
-  "Shop.CardTier.3": {"recognition": "TemplateMatch", "template": "shop/shop-card-tier-3.png", "threshold": 0.9},
-  "Shop.CardTier.4": {"recognition": "TemplateMatch", "template": "shop/shop-card-tier-4.png", "threshold": 0.9},
-  "Shop.CardTier.5": {"recognition": "TemplateMatch", "template": "shop/shop-card-tier-5.png", "threshold": 0.9},
-  "Shop.CardTier.6": {"recognition": "TemplateMatch", "template": "shop/shop-card-tier-6.png", "threshold": 0.9},
-  "Shop.PortraitLit": {
-    "recognition": "ColorMatch", "method": 40,
-    "lower": [15, 125, 142], "upper": [43, 255, 255], "count": 32
-  },
   "Screen.ShopCardPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
   "Screen.ShopRewardBadge": {
     "recognition": "ColorMatch", "method": 40,

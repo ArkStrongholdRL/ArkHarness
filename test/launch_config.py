@@ -25,7 +25,7 @@ def main():
         path.write_text(yaml.safe_dump(data), encoding="utf8")
         bad = Path(folder) / "missing.yaml"
         env["ARK_HARNESS_CONFIG"] = str(bad)
-        for entry in ("harness.live", "harness.live_overrides", "tools.collect_shop_portraits"):
+        for entry in ("harness.live", "harness.live_overrides"):
             result = run(entry, "--resume", "--config", str(path.relative_to(ROOT)), env=env)
             if not result.returncode or str(path) not in result.stderr or "games must be positive" not in result.stderr:
                 raise ValueError((entry, result.stderr))

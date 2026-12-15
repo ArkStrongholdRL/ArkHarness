@@ -49,7 +49,6 @@ def main():
     check_price_sources(reader, mode)
     reader.band_id_hint = "band_bonus"
     reader.visi_disabled_hint = True
-    reader.portrait_rois = {}
     positions = reader.shop_positions(mode, 5)
     item = next(p for p in positions if p["kind"] == "item")
     chess = next(p for p in positions if p["kind"] == "chess")
@@ -63,12 +62,13 @@ def main():
         assert reader.read_shop_slot(frame, chess, paid_mode=mode)["price"] == 3
         assert reader.read_shop_slot(frame, item, reward_phase=True)["price"] == 0
         key = next(k for k, row in reader.shop_catalog["item"].items() if row.get("price") == 2)
-        identity.return_value = (key, None, None)
+        identity.return_value = (key, "", .99)
         assert reader.read_shop_slot(frame, item, paid_mode=mode)["price"] == 2
         ocr.assert_not_called()
         reader.band_id_hint = "band_price"
         assert reader.read_shop_slot(frame, item, paid_mode=mode)["price"] == 1
         ocr.assert_called_once_with(frame, "Screen.ShopCardPrice", roi=item["priceROI"])
+        frame.text.assert_not_called()
     print("Fixed, reward and dynamic shop prices passed")
 
 

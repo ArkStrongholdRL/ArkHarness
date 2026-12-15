@@ -174,6 +174,8 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 
 首回合读到空场时，脚本把当前 1280 × 720 原图保存到 `samples/empty-board/<stageId>.png`。每张地图只留一张，已有文件不会覆盖。商店展开和收起时的棋盘坐标不同，做模板匹配时请先区分视角。
 
+普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
+
 ### R4 单人规程 20
 
 把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/r4/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。

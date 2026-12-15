@@ -50,7 +50,7 @@ class ShopRewardObservation(ScreenRecognition):
         phase = bool(shop.get("rewardPending"))
         cards = shop["slots"]
         choices = shop_reward_choices(cards, min_cards=1, kind=self.kind, reward_phase=phase)
-        self.last_offer = self.observation(frame, state, mode=self.mode, collect=bool(choices))
+        self.last_offer = self.observation(frame, state)
         if not choices:
             return None
         return self.AnalyzeResult((0, 0, 1, 1), self.last_offer)

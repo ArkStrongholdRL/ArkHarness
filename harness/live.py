@@ -416,7 +416,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                       "version", "normalRehearsal", "normalLayout", "enginePath", "dataPack", "botSha256", "directModel"
                   ) if key in self.engine_info},
                   "screenCatalog": str(self.catalog_dir),
-                  "shopPortraitTemplates": sum(map(len, self.reader.shop_portrait_ids.values())),
                   "leaderLayout": self.engine_info.get("leaderLayout", {"giant": "boss9", "mobile": "blue-gate"}),
                   "policy": self.backend.probe_info()}
         if snapshot["screen"] == "preparation":

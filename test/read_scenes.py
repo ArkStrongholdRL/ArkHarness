@@ -26,7 +26,7 @@ def main():
     screen = session(controller=pad, catalog=settings("paths").newsim_engine / NEWSIM_DATA_DIR,
                      log_dir=Path("debug/read-scenes").resolve())
     tasker, reader = screen.tasker, screen.reader
-    stub = SimpleNamespace(portrait_rois=None, read=lambda _: {"sample": True})
+    stub = SimpleNamespace(read=lambda _: {"sample": True})
     for entry, images in (("ReadScreen", (battle,)), ("Screen.ReadRoster", (board,)),
                           ("Screen.ReadPreparation", (enemy, board, shop)),
                           ("Screen.ReadPreparation", (info, shop))):

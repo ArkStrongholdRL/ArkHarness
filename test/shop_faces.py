@@ -12,10 +12,11 @@ from harness.catalog import NEWSIM_DATA_DIR
 from harness.config import settings
 from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
-from harness.screen.recognition.shop_portraits import card_identity
+from harness.screen.recognition.shop_faces import card_identity
 from harness.screen.capture import session
 from harness.screen.native import Frame, OfflineController
 from harness.screen.session import run, task_recognition
+from tools.shop_samples import labeled_faces
 
 
 # Screen order. A dash is an empty slot.
@@ -36,7 +37,7 @@ def pc_faces(context):
         reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
     mode = reader.mode_records["mode_single_20"]
     pos = next(p for p in reader.shop_positions(mode, 1) if p["engineIndex"] == 1)
-    assert not reader.portrait_rois and reader.shop_face_roi(pos) == [859, 555, 97, 94]
+    assert reader.shop_face_roi(pos) == [859, 555, 97, 94]
     assert reader.shop_face_roi(pos, reward=True) == [859, 562, 97, 94]
     with Image.open("samples/boss-right/shopExpanded.png") as source:
         for x, name in ((204, "蜂鸣器"), (528, "复奏")):
@@ -54,10 +55,10 @@ def pc_faces(context):
 def replay(context):
     pc_faces(context)
     image = np.zeros((720, 1280, 3), np.uint8)
-    # A blank PC card must reach the name branch when no portrait templates are bound.
+    # A blank card must reach OCR even when no model labels are eligible.
     label = Frame(context, image).data("Shop.Face")["recognition"]["param"]["labels"][1]
     for faces in ({}, {label: ["key"]}):
-        assert card_identity(Frame(context, image), {}, {}, [420, 600, 120, 23], ["杰克"],
+        assert card_identity(Frame(context, image), [420, 600, 120, 23], ["杰克"],
                              face_roi=[490, 540, 108, 104], faces=faces) == (None, "", None)
 
     def classify_portrait(image, roi):
@@ -70,19 +71,29 @@ def replay(context):
     with patch("harness.screen.device.hud.PC", False):
         reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
     mode = reader.mode_records["mode_single_20"]
+    # Keep the real name strip but give the classifier a blank input.
+    with Image.open("samples/boss-right/shopExpanded.png") as source:
+        fallback = np.asarray(source.convert("RGB"))[:, :, ::-1].copy()
+    pos = reader.shop_positions(mode, 2)[1]
+    x, y, w, h = reader.shop_face_roi(pos)
+    fallback[y:y+h, x:x+w] = 0
+    frame = Frame(context, fallback)
+    frame.shop_evidence = {}
+    card = reader.read_shop_slot(frame, pos, paid_mode=mode)
+    evidence = frame.shop_evidence[str(pos["engineIndex"])]
+    assert evidence["source"] == "ocr" and evidence["text"] == "复奏" and "tier" not in evidence, evidence
+    assert reader.shop_catalog[card["kind"]][card["id"]]["name"] == "复奏"
     # Check for false positives on known portraits with synthetic bloom.
-    for (kind, _), templates in reader.shop_portrait_ids.items():
-        for key, path in templates.items():
-            with Image.open(Path("resource/image") / path) as im:
-                art = np.asarray(im.convert("RGB"), dtype=np.float32)
-            gold = np.clip(art + [140, 78, 18], 0, 255).astype(np.uint8)
-            crop = np.full((104, 108, 3), 34, np.uint8)
-            x = 48 if kind == "chess" else 0
-            for pixels in (art, gold):
-                crop[8:8 + len(art), x:x + art.shape[1]] = pixels[:, :, ::-1]
-                prediction = classify_portrait(crop, [0, 0, 108, 104])
-                if (not prediction and pixels is art) or (prediction and key not in reader.face_keys[prediction[0]]):
-                    raise ValueError((key, prediction))
+    for im, label in labeled_faces():
+        art = np.asarray(im, dtype=np.float32)
+        gold = np.clip(art + [140, 78, 18], 0, 255).astype(np.uint8)
+        crop = np.full((104, 108, 3), 34, np.uint8)
+        x = 48 if label.startswith("char_") else 0
+        for pixels in (art, gold):
+            crop[8:8 + len(art), x:x + art.shape[1]] = pixels[:, :, ::-1]
+            prediction = classify_portrait(crop, [0, 0, 108, 104])
+            if (not prediction and pixels is art) or (prediction and label != prediction[0]):
+                raise ValueError((label, prediction))
     cases = cards = negatives = 0
     for game, stem, level, reward, labels in CASES:
         path = Path("logs/live/lifted") / game / "shop-issues" / (stem + ".png")
