@@ -95,7 +95,11 @@ class RecognitionOverlay:
         self.worker.start()
 
     def on_event(self, event):
-        self.latest = (time.monotonic(), event.data()) if event.kind == "recognition" else None
+        if event.kind == "recognition":
+            self.latest = (time.monotonic(), event.data())
+        elif event.kind != "phase" or event.data().get("phase") != "preparation":
+            # A preparation observation keeps the board read that preceded it.
+            self.latest = None
 
     def close(self):
         self.stop.set()
