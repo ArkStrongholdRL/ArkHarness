@@ -17,17 +17,16 @@ class ShopCommands:
 
     def io_shop_entry(self, entry):
         self.state.check_prep_time(entry)
-        from ..screen.session import run
-        result = run(self.tasker, entry)
-        if not result.succeeded:
-            raise Stop(f"Shop entry stopped at {result.last or entry}")
-        self._shop_open = True
+        self.io_phase_entry(entry)
+        self._shop_open = self.facts["phaseNode"] in ("Scene.ShopOpen", "Shop.ExpandFromPrep")
 
     def io_upgrade(self):
         from ..screen.shop import change_shop
         self.reader.shop_level_hint = self.state.shop_level
-        with device_action(self.state, self.save, "level"):
-            result = self._record_level(change_shop(self.tasker, self.reader, "level"))
+        with device_action(self.state, self.save, "level_confirm"):
+            result = change_shop(self.tasker, self.reader, "level", entry="Shop.ResumeUpgrade")
+            self.state.pending_upgrade_round = None
+            result["estimated"] = True
         self.log({"screen": "prep", "round": self.state.round, "decision": "shop level recovery", "result": result})
 
     def remove_visible(self, op, uid, round_number, stage_id):
@@ -138,9 +137,12 @@ class ShopCommands:
         return self._record_level(submit_shop_control(self.tasker, "level", st))
 
     def _record_level(self, receipt):
-        self.state.shop_level = self.reader.shop_level_hint = receipt["after"]["level"]
-        self.state.shop_level_uncertain = False
-        self.state.shop_level_round = receipt["after"]["round"]
+        # Keep the last observed tier until the next ordinary shop observation.
+        self.state.shop_level = receipt["before"]["level"]
+        self.state.pending_upgrade_round = receipt["before"]["round"]
+        self.state.shop_level_uncertain = True
+        self.reader.shop_level_hint = None
+        receipt["estimated"] = True
         return receipt
 
     def _refresh(self, action, st):

@@ -84,12 +84,17 @@ def connect_window(input_method):
         or not near_widescreen(rect.right, rect.bottom)
     ):
         raise RuntimeError(f"游戏客户区为 {rect.right} × {rect.bottom}，请将游戏设为 16:9 窗口模式。")
-    methods = MaaWin32InputMethodEnum
-    mouse, keyboard = {
-        "seize": (methods.Seize, methods.Seize),
-        "anchored_touch": (methods.AnchoredTouch, methods.Null),
+    methods, screens = MaaWin32InputMethodEnum, MaaWin32ScreencapMethodEnum
+    # The client places clicks by the real cursor, so plain window messages are ignored. WindowPos moves the
+    # window under the cursor instead; FramePool then sees a moving window, so that method pairs with PrintWindow.
+    screencap, mouse, keyboard = {
+        "seize": (screens.FramePool, methods.Seize, methods.Seize),
+        "window_pos": (screens.PrintWindow, methods.PostMessageWithWindowPos, methods.Null),
     }[input_method]
-    controller = Win32Controller(hwnd, MaaWin32ScreencapMethodEnum.FramePool, mouse, keyboard)
+    controller = Win32Controller(hwnd, screencap, mouse, keyboard)
+    if input_method == "window_pos":
+        controller.set_screenshot_target_long_side(1280)
+        controller = PacedInput(controller)
     if (
         not controller.set_screenshot_target_long_side(1280)
         or not controller.post_connection().wait().succeeded
@@ -99,6 +104,89 @@ def connect_window(input_method):
     if image.max() < 5:
         raise RuntimeError("Win32 截图为黑屏，请确认游戏画面正常、未最小化。")
     print(
-        f"Win32 已连接  ·  {rect.right} × {rect.bottom} → 1280 × 720  ·  FramePool / {mouse.name}", flush=True
+        f"Win32 已连接  ·  {rect.right} × {rect.bottom} → 1280 × 720  ·  {screencap.name} / {mouse.name}", flush=True
     )
     return controller
+
+
+def paced_input():
+    import time
+
+    from maa.controller import CustomController
+    from maa.define import MaaControllerFeatureEnum
+
+    class PacedInput(CustomController):
+        """Hold each press across frames.
+
+        A PostMessageWithWindowPos click releases at once, and the client samples input per frame,
+        so a press and release in one frame can be dropped."""
+
+        HOLD = 0.06
+
+        def __init__(self, inner):
+            super().__init__()
+            self.inner, self.pressed = inner, 0.0
+
+        def connect(self):
+            return self.inner.post_connection().wait().succeeded
+
+        def request_uuid(self):
+            return self.inner.uuid or "paced-win32"
+
+        def get_features(self):
+            return (MaaControllerFeatureEnum.UseMouseDownAndUpInsteadOfClick
+                    | MaaControllerFeatureEnum.UseKeyboardDownAndUpInsteadOfClick)
+
+        def start_app(self, intent):
+            return False
+
+        def stop_app(self, intent):
+            return False
+
+        def screencap(self):
+            return normalize_frame(self.inner.post_screencap().wait().get())
+
+        def click(self, x, y):
+            return self.touch_down(0, x, y, 0) and self.touch_up(0)
+
+        def swipe(self, x1, y1, x2, y2, duration):
+            if not self.touch_down(0, x1, y1, 0):
+                return False
+            steps = max(2, duration // 40)
+            for i in range(1, steps + 1):
+                time.sleep(duration / steps / 1000)
+                self.touch_move(0, x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps, 0)
+            return self.touch_up(0)
+
+        def touch_down(self, contact, x, y, pressure):
+            ok = self.inner.post_touch_down(x, y, contact, pressure).wait().succeeded
+            self.pressed = time.monotonic()
+            return ok
+
+        def touch_move(self, contact, x, y, pressure):
+            return self.inner.post_touch_move(x, y, contact, pressure).wait().succeeded
+
+        def touch_up(self, contact):
+            time.sleep(max(0.0, self.pressed + self.HOLD - time.monotonic()))
+            return self.inner.post_touch_up(contact).wait().succeeded
+
+        def click_key(self, keycode):
+            return self.inner.post_click_key(keycode).wait().succeeded
+
+        def input_text(self, text):
+            return self.inner.post_input_text(text).wait().succeeded
+
+        def key_down(self, keycode):
+            return self.inner.post_key_down(keycode).wait().succeeded
+
+        def key_up(self, keycode):
+            return self.inner.post_key_up(keycode).wait().succeeded
+
+        def scroll(self, dx, dy):
+            return self.inner.post_scroll(dx, dy).wait().succeeded
+
+    return PacedInput
+
+
+def PacedInput(inner):
+    return paced_input()(inner)

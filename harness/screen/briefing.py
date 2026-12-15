@@ -69,6 +69,9 @@ def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False, mod
 
 
 def read_addon_grid(frame: Frame, ids: list[str]) -> dict | None:
+    grid = frame.attach("Briefing.AddonGrid")
+    (first, pitch), (half, size) = grid["column"], grid["emblem"]
+    bx, by, bw, bh = grid["badge"]
     enabled, disabled, cells = [], [], set()
     for key in ids:
         label = frame.node("Briefing.Addon." + key)
@@ -76,14 +79,14 @@ def read_addon_grid(frame: Frame, ids: list[str]) -> dict | None:
             LOG.warning("Missing briefing label %s", key)
             return None
         left, top, width, height = label.best_result.box
-        x, y = left + width // 2, top + height // 2 - 54
-        cell = (round((x - 59) / 86), y // 100)
+        x, y = left + width // 2, top + height // 2 + grid["emblemDy"]
+        cell = (round((x - first) / pitch), y // grid["rowHeight"])
         if cell in cells:
             return None
         cells.add(cell)
-        if frame.hit("Screen.EnabledBond", roi=[x - 29, y - 25, 58, 58]):
+        if frame.hit("Screen.EnabledBond", roi=[x - half, y - half + 4, size, size]):
             enabled.append(key)
-        elif frame.hit("Briefing.MultiIncompleteBadge", roi=[x + 19, y - 42, 24, 23]):
+        elif frame.hit("Briefing.MultiIncompleteBadge", roi=[x + bx, y + by, bw, bh]):
             disabled.append(key)
         else:
             LOG.warning("Unknown briefing emblem %s at %s", key, (x, y))

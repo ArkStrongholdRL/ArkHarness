@@ -18,9 +18,10 @@ FILES = [
     "public/hero.png", "public/hero-compact.png", "public/arkharness.ico", "public/arkharness*.png", "public/*.svg",
     "models/README.md", "models/strong/README.md", "models/lifted/README.md",
     "models/r4/README.md", "guide/README.md", "public/hero.webp", "public/arkharness-small.webp", "public/multiplayer.webp",
-    "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json",
-    "data/stages-act3-hazard.json",
+    "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json", "calib/pc/*.json",
+    "data/stages-act3-hazard.json", "resource/model/classify/shop_faces.onnx", "resource/model/classify/shop_rewards.onnx",
     "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",
+    "resource_pc/pipeline/*.json", "resource_pc/image/*.png", "resource_pc_keys/pipeline/*.json",
     "tools/*.py", "tools/*.mjs", "tools/obs_hud.html",
     "tools/guide_rag/README.md", "tools/guide_rag/guide_index.json",
     "tools/guide_rag/guide_mcp.py", "tools/guide_rag/guide_rag.py",
@@ -69,7 +70,8 @@ def main():
         for path in ("harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
                      "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
                      "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
-                     "tools/guide_rag/guide_index.json", "public/modavd.svg"):
+                     "tools/guide_rag/guide_index.json", "public/modavd.svg", "resource/pipeline/SHOP_FACES.json",
+                     "resource/model/classify/shop_faces.onnx", "resource/model/classify/shop_rewards.onnx"):
             bundle.getinfo("ArkHarness/" + path)
         if broken := bundle.testzip():
             raise SystemExit(f"ZIP checksum failed for {broken}")

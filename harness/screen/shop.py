@@ -10,13 +10,12 @@ from maa.tasker import Tasker
 
 from ..core.execution import ShopLevelNotSent
 from .capture import add_session_args, session
-from .shop_audit import report_shop
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import (
-    CATALOG, SHOP_UPGRADE_CENTERS, Reader, ScreenRecognition, expanded_shop_level, screen_integer,
+    CATALOG, Reader, ScreenRecognition, expanded_shop_level, screen_integer,
     shop_frozen,
-    shop_confirm_box, shop_refresh_price, shop_reward_choices, shop_reward_phase, shop_upgrade_center, shop_upgrade_price,
+    shop_confirm_box, shop_reward_choices, shop_reward_phase, shop_upgrade_index, upgrade_index,
 )
 
 
@@ -56,7 +55,7 @@ class ShopRewardObservation(ScreenRecognition):
         phase = bool(shop.get("rewardPending"))
         cards = shop["slots"]
         choices = shop_reward_choices(cards, min_cards=1, kind=self.kind, reward_phase=phase)
-        self.last_offer = self.observation(frame, state)
+        self.last_offer = self.observation(frame, state, mode=self.mode, collect=bool(choices))
         if not choices:
             return None
         return self.AnalyzeResult((0, 0, 1, 1), self.last_offer)
@@ -67,8 +66,9 @@ def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict,
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, "Shop.WaitRewardOffer")
     result = completed_data(job.nodes, "Shop.RewardObservation")
-    report_shop(reader, result or recognition.last_offer, recognition.shop_frame, missing_reward=not result)
-    return (result or {}).get("state") if job.finished("Shop.RewardObservation") else None
+    finished = job.finished("Shop.RewardObservation") and bool(result)
+    recognition.publish(result or recognition.last_offer, missing_reward=not finished)
+    return result.get("state") if finished else None
 
 
 def shop_status(frame: Frame, known_level: int | None = None) -> tuple[int, int, int] | None:
@@ -92,8 +92,6 @@ class ShopViewRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "preparation":
-            return (0, 0, 1, 1) if frame.scene() == "preparation" else None
         if kind not in {"switch", "already"}:
             return None
         expanded = self.expanded if kind == "already" else not self.expanded
@@ -176,15 +174,17 @@ class BuyRecognition(CustomRecognition):
             x, y = position["center"]
             box = (x, y, 1, 1)
         phase = shop_reward_phase(frame)
+        if not quote and phase is not None and phase != (self.reward_kind is not None):
+            return reject("The selected action does not match the current shop phase")
         paid_mode = mode if self.reward_kind is None and phase is False else None
         card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind,
-                                         reward_phase=self.reward_kind is not None and phase is True,
+                                         reward_phase=phase is True,
                                          paid_mode=paid_mode)
         if self.reward_kind and card and card["kind"] != self.reward_kind:
             return reject("The selected reward has a different kind")
-        if pending and card is None:
+        if pending and card is None and phase is not True and self.expected_id is None:
             price = screen_integer(frame, "Screen.ShopCardPrice", roi=position["priceROI"])
-            card = {"kind": position["kind"], "id": None, "price": price, "sold": False}
+            card = {"kind": None, "id": None, "price": price, "sold": False}
         if not card or card["sold"] or card["price"] is None:
             return reject(f"An available card and price were not verified in engine slot {self.slot}")
         if self.expected_id is not None and card["id"] != self.expected_id:
@@ -305,7 +305,7 @@ class ShopControlRecognition(CustomRecognition):
             if state["frozen"] is None or state["frozen"] == self.frozen:
                 return None
         else:
-            price = shop_upgrade_price(frame) if self.action == "level" else shop_refresh_price(frame)
+            price = self.reader.control_price(frame, self.action, state["level"], state["round"])
             if price is None:
                 return reject(f"The {self.action} price was unreadable")
         return self.AnalyzeResult(tuple(labels[0].box), {"before": state, "price": price})
@@ -314,17 +314,17 @@ class ShopControlRecognition(CustomRecognition):
         labels = frame.rows("Shop.ConfirmLevelText")
         if len(labels) != 1:
             return None
-        price = shop_upgrade_price(frame)
-        if price is None:
-            return reject("The upgrade preview price was unreadable")
         previous = self.reader.shop_level_hint
         if previous is None:
-            center = shop_upgrade_center(frame)
+            index = shop_upgrade_index(frame)
             displayed = state["level"]
-            if center is None or displayed < 2 and center < 340:
+            if index is None or displayed < 2 and index != 2:
                 return reject("The previous shop level could not be recovered from the upgrade preview")
             # Level I still occupies the rightmost upgrade position until confirmation.
-            previous = 1 if center >= 340 else displayed - 1
+            previous = 1 if index == 2 else displayed - 1
+        price = self.reader.control_price(frame, "level", previous, state["round"])
+        if price is None:
+            return reject("The upgrade preview price was unreadable")
         prior = {"before": {**state, "level": previous}, "price": price}
         return self.AnalyzeResult(tuple(labels[0].box), prior)
 
@@ -334,27 +334,25 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
     shop = own["shop"]
     level = shop["level"]
     before = {"round": state["match"]["round"], "level": level, "funds": own["funds"]}
-    override = {}
     if action == "level":
-        entry = "Shop.UpgradeKnown"
-        x = SHOP_UPGRADE_CENTERS[2 if level == 1 else 1 if level <= 3 else 0]
-        override = {entry: {"target": [x, 662]}, "Shop.UpgradeKnownConfirm": {"target": [x, 673]}}
+        entry = f"Shop.RequestUpgrade.{upgrade_index(level)}"
         price = shop.get("upgradePrice")
     else:
-        entry = "Shop.RefreshKnown"
+        entry = "Shop.RequestRefresh"
         price = shop.get("refreshPrice")
-    if not run_task(tasker, entry, override).finished("Shop.Submitted"):
+    if not run_task(tasker, entry).finished("Shop.Submitted"):
         raise RuntimeError(f"Shop {action} input did not complete")
     after = {**before, "level": level + (action == "level"),
              "funds": before["funds"] - price if price is not None else None}
     return {"action": action, "before": before, "after": after, "clicked": True}
 
 
-def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None) -> dict:
+def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None,
+                entry: str | None = None) -> dict:
     if action not in CONTROLS or (action == "freeze" and type(frozen) is not bool):
         raise ValueError("Specify a shop action and an explicit desired freeze state for freeze")
     recognition = ShopControlRecognition(reader, action, frozen)
-    entry = {"refresh": "Shop.Refresh", "level": "Shop.Level", "freeze": "Shop.Freeze"}[action]
+    entry = entry or {"refresh": "Shop.Refresh", "level": "Shop.Level", "freeze": "Shop.Freeze"}[action]
     with task_recognition(tasker, "ArkShopControl", recognition):
         job = run_task(tasker, entry)
     nodes = job.nodes

@@ -28,6 +28,12 @@ ADB_PATH = _device.adb
 ADB_ADDRESS = _device.address
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 OCR_RESOURCE = SAMPLES.parent / "resource"
+# The PC client lays out its HUD differently (sizes, positions, key hints). Win32 sessions load this bundle after
+# the base one; its nodes carry only the fields that differ and MaaFramework merges them over the base nodes.
+PC_RESOURCE = SAMPLES.parent / "resource_pc"
+# Foreground (Seize) only: the PC HUD has hotkeys for refresh, freeze, ready and the enemy preview. The client ignores
+# keys sent as window messages, so the background method keeps clicking.
+PC_KEYS_RESOURCE = SAMPLES.parent / "resource_pc_keys"
 MUMU_PATH = _device.mumu
 
 
@@ -62,10 +68,11 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
     reader = None
     if catalog is not None:
-        from .read import Reader, read_json
+        from .hud import load_slots
+        from .read import Reader
 
         if slots is None:
-            slots = read_json(SAMPLES.parent / "calib/slots.json")
+            slots = load_slots()
         reader = Reader(catalog, slots)
     if controller is None and _device.controller == "win32":
         from .win32 import connect_window
@@ -130,6 +137,10 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
         raise RuntimeError("Could not select the CPU inference provider")
     if not resource.post_bundle(resource_path).wait().succeeded:
         raise RuntimeError(f"Could not load OCR resources from {resource_path}")
+    if _device.controller == "win32" and resource_path.resolve() == OCR_RESOURCE.resolve():
+        for overlay in (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,):
+            if not resource.post_bundle(overlay).wait().succeeded:
+                raise RuntimeError(f"Could not load PC overrides from {overlay}")
     tasker = Tasker()
     if not tasker.bind(resource, controller):
         raise RuntimeError("Could not bind MaaFramework resources and controller")

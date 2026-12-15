@@ -1,0 +1,134 @@
+{
+  "Scene.Home": {
+    "recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.CloseCalendar": {
+    "recognition": "And", "all_of": ["Entry.Calendar"],
+    "action": "Click", "pre_delay": 0, "post_delay": 400
+  },
+  "Scene.CloseAnnouncement": {
+    "recognition": "And", "all_of": ["Entry.Announcement"],
+    "action": "Click", "pre_delay": 0, "post_delay": 400
+  },
+  "Scene.ExitResult": {
+    "next": ["Scene.Home", "Scene.ReturnFromResult", "[JumpBack]Scene.CloseCalendar", "[JumpBack]Scene.CloseAnnouncement"],
+    "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.ReturnFromResult": {
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 400
+  },
+  "Scene.AwaitHome": {
+    "next": ["Scene.Home", "[JumpBack]Scene.CloseCalendar", "[JumpBack]Scene.CloseAnnouncement"],
+    "timeout": 18000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.Preparation": {
+    "recognition": "Or", "any_of": ["Draft.ReadyEntry", "Screen.PrepHud"],
+    "pre_delay": 0, "post_delay": 400
+  },
+  "Scene.BattleExit": {
+    "recognition": "Or", "any_of": [
+      "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected"
+    ],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.SpectatorExit": {
+    "recognition": "Or", "any_of": ["Battle.MatchEnded", "Battle.Disconnected", "Battle.RestAfterBattle"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.LeftPreparation": {
+    "recognition": "Or", "any_of": [
+      "Battle.Active", "Battle.LeaderActive", "Battle.MultiReadyWaiting",
+      "Battle.Settlement", "Result.EndPanel", "Recovery.Notice"
+    ],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.ActionBoundary": {
+    "recognition": "Or", "any_of": ["Scene.LeftPreparation", "Bounty.Screen", "Tactic.Screen", "Supply.Screen"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.Obstruction": {
+    "recognition": "Or",
+    "any_of": ["Screen.OperatorDetailsVisible", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon",
+               "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
+  },
+  "Scene.PrepAccess": {
+    "recognition": "Or", "any_of": ["Scene.Obstruction", "Screen.EnemyPanel", "Screen.BondPanel"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.CloseBond": {
+    "recognition": "And", "all_of": ["Screen.BondPanel", "Screen.BondUnderline"], "box_index": 1,
+    "target_offset": [0, -50, 0, 0],
+    "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.BoardAccess": {
+    "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.FoldShop"],
+    "timeout": 900, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.RackAccess": {
+    "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.OpenRack"],
+    "timeout": 900, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.BoardVisible": {
+    "recognition": "And", "all_of": ["Shop.ExpandText", "Screen.PrepHud"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.RackVisible": {
+    "recognition": "And", "all_of": ["Shop.Expanded", "Screen.PrepHud"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Scene.FoldShop": {
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.OpenRack": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible"], "box_index": 0,
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.CloseMatchInfo": {
+    "recognition": "And", "all_of": ["Screen.MatchInfoPanel", "Screen.MatchInfoCross"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.CloseEnemyPreview": {
+    "recognition": "And", "all_of": ["Screen.EnemyPanel", "Screen.EnemyPreviewButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.CloseOperator": {
+    "recognition": "And", "all_of": ["Rest.Text", {"recognition": "Or", "any_of": ["Withdraw.Icon", "HandSale.Button"]}],
+    "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.AwaitPreparation": {
+    "next": ["Scene.Preparation", "Scene.LeftPreparation", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 10000, "rate_limit": 250, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.PendingBounty": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.ExpectedConfirmation", "Bounty.ExpectedOffer"],
+    "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.PendingMultiBounty": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm", "Bounty.ExpectedOffer"],
+    "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.PendingTactic": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation", "Bounty.ExpectedOffer"],
+    "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.PendingSupply": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation", "Bounty.ExpectedOffer"],
+    "box_index": 1, "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
+  }
+}

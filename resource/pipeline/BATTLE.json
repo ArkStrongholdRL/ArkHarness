@@ -55,61 +55,67 @@
     ]
   },
   "Battle.StartBattle": {
-    "next": ["Battle.ReadyOnce"],
-    "timeout": 6000,
-    "on_error": ["Observe.UnexpectedScreen"]
+    "next": ["Battle.ReadyBattle"], "pre_delay": 0, "post_delay": 0
   },
   "Battle.ReadyBattle": {
-    "next": ["Battle.ReadyOnce"],
-    "timeout": 6000,
-    "on_error": ["Observe.UnexpectedScreen"]
+    "anchor": {"Scene.Command": "Battle.ReadyOnce"},
+    "next": ["Battle.ResumeReady", "Scene.PrepAccess", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Battle.ReadyOnce": {
-    "recognition": "And",
-    "all_of": ["Rest.Active", "Prep.ReadyText", "Battle.RememberRound"],
-    "box_index": 1,
-    "action": "Custom", "custom_action": "ArkRememberAndClickReady", "pre_delay": 0, "post_delay": 350,
-    "max_hit": 1,
-    "rate_limit": 650,
-    "timeout": 95000,
+    "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText", "Battle.RememberRound"],
+    "box_index": 1, "pre_delay": 0, "post_delay": 0,
+    "next": ["Battle.ClickReady"]
+  },
+  "Battle.ClickReady": {
+    "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350,
     "next": ["Battle.ConfirmReady", "Battle.ReadySubmitted"]
   },
-  "Battle.ClickReady": {"action": "Click"},
-  "Battle.ConfirmReady": {
-    "recognition": "And",
-    "all_of": [
+  "Battle.ReadyPrompt": {
+    "recognition": "And", "all_of": [
       {"recognition": "OCR", "roi": [521, 254, 237, 72], "expected": "确认准备吗"},
       {"recognition": "OCR", "roi": [889, 441, 161, 85], "expected": "^确认$"}
-    ],
-    "box_index": 1,
+    ], "box_index": 1
+  },
+  "Battle.ResumeReady": {
+    "recognition": "And", "all_of": ["Battle.ReadyPrompt", "Battle.RememberRound"],
+    "box_index": 0, "action": "Click", "pre_delay": 0, "post_delay": 350,
+    "next": ["Battle.ReadySubmitted"]
+  },
+  "Battle.ConfirmReady": {
+    "recognition": "And", "all_of": ["Battle.ReadyPrompt"],
     "action": "Click", "pre_delay": 0, "post_delay": 350,
-    "max_hit": 1,
-    "rate_limit": 650,
-    "timeout": 95000,
     "next": ["Battle.ReadySubmitted"]
   },
   "Battle.ReadySubmitted": {"pre_delay": 0, "post_delay": 0},
+  "Battle.WaitExpired": {"action": "StopTask"},
   "Battle.WaitBattle": {
-    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam", "Battle.Wave", "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected", "Battle.BossTiming"],
-    "rate_limit": 650, "timeout": 95000
+    "next": ["Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam", "Battle.Wave", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 95000
   },
   "Battle.WaitingForTeam": {
     "recognition": "And", "all_of": ["Battle.MultiReadyWaiting"],
-    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected", "Battle.BossTiming"],
-    "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Battle.Wave", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.Wave": {
     "recognition": "Or", "any_of": ["Battle.InProgress", "Battle.LeaderActive"],
-    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected", "Battle.BossTiming"],
-    "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.JointDefense": {
     "recognition": "Or", "any_of": [
       {"recognition": "OCR", "roi": [592, 10, 101, 38], "only_rec": true, "expected": "^联防开始$"},
       {"recognition": "OCR", "roi": [607, 327, 180, 59], "only_rec": true, "expected": "^联防阶段$"}
     ],
-    "next": ["Live.StopRequested", "Multi.Spectating", "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected", "Battle.BossTiming"],
-    "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
+    "next": ["Live.StopRequested", "Multi.Spectating", "Scene.BattleExit", "Battle.BossTiming",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
     "recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]
@@ -158,7 +164,7 @@
   },
   "Result.ReturnedHome": {
     "recognition": "And", "all_of": [
-      {"recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"]},
+      "Scene.Home",
       "Observe.Snapshot"
     ]
   },

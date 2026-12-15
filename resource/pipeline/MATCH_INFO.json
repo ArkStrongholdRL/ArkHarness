@@ -1,28 +1,29 @@
 {
   "Panel.InspectMatchInfo": {
-    "next": ["Panel.OpenMatchInfo"],
-    "timeout": 1500
+    "anchor": {"Scene.Command": "Panel.OpenMatchInfo"},
+    "next": ["Scene.PrepAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.OpenMatchInfo": {
     "recognition": "And",
     "all_of": ["Panel.MatchInfoButton", "Rest.Active", "Round.Expected"],
-    "action": "Click", "pre_delay": 0, "post_delay": 200,
-    "max_hit": 1,
-    "next": ["Panel.CloseMatchInfo"],
-    "timeout": 1500
+    "action": "Click", "pre_delay": 0, "post_delay": 325,
+    "next": ["Panel.CloseMatchInfo", "Scene.ActionBoundary"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Panel.CloseMatchInfo": {
     "recognition": "And",
     "all_of": ["Panel.MatchInfoTitle", "Panel.MatchInfoCross"],
     "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 250,
-    "max_hit": 1
+    "action": "Click", "pre_delay": 0, "post_delay": 250
   },
   "Panel.MatchInfoTitle": {
     "recognition": "OCR",
     "roi": [1058, 316, 96, 42],
     "only_rec": true,
-    "expected": "^敌方领袖$"
+    "expected": "^敌方领袖$",
+    "attach": {"bossRegion": [920, 300, 360, 130]}
   },
   "Panel.MatchInfoButton": {
     "recognition": "Custom",
@@ -55,6 +56,7 @@
     "method": 40,
     "lower": [72, 130, 90],
     "upper": [105, 255, 255],
-    "count": 125
+    "count": 125,
+    "attach": {"aroundName": [-29, -92, 58, 68], "bondRegion": [0, 250, 890, 215], "groupSplit": [445, 360]}
   }
 }

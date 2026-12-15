@@ -135,12 +135,17 @@ def recover_action(state: "GameState") -> PendingAction | None:
             state.dirty_rack_slot = None
         if action["action"] == "level":
             state.shop_level_uncertain = True
+            state.pending_upgrade_round = action["round"]
         state.pending_action = None
     return action
 
 
 class PrepCutoff(Exception):
     """The next input has not been sent. Completed receipts remain valid."""
+
+
+class SceneBoundary(PrepCutoff):
+    """A device task reached a different phase before starting the command."""
 
 
 @contextmanager
@@ -158,6 +163,7 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     except PrepCutoff:
         # A layout batch can reach the deadline between committed steps.
         state.layout_before = None
+        state.layout_step = None
         state.pending_action = None
         save()
         raise

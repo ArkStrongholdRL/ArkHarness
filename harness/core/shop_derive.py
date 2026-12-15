@@ -6,7 +6,12 @@ refreshPrice is the economy's refreshPrice, or 0 while a free refresh is held (p
 command discounts (bandCommandEffects.js onGain, the upgrade discount) are not derived.
 """
 
+from typing import TYPE_CHECKING
+
 from ..catalog import GameData
+
+if TYPE_CHECKING:
+    from .checkpoint import GameState
 
 DEFAULT_MAX_SHOP_LEVEL = 6  # gamedata.js DEFAULTS.maxShopLevel
 DEFAULT_REFRESH_PRICE = 1  # gamedata.js DEFAULTS.refreshPrice
@@ -17,19 +22,41 @@ def upgrade_price(gd: GameData, level: int | None, level_round: int | None, roun
 
     None when any input is unknown, or the mode has no price table. 0 at the maximum level (the engine view's value).
     """
-    if level is None or level_round is None or round_no is None:
+    return _upgrade_price(gd.mode, level, level_round, round_no)
+
+
+def _upgrade_price(mode: dict, level: int | None, level_round: int | None, round_no: int | None) -> int | None:
+    maximum = mode.get("maxShopLevel", DEFAULT_MAX_SHOP_LEVEL)
+    if type(level) is not int or type(maximum) is not int or not 1 <= level <= maximum:
         return None
-    if type(level) is not int or type(level_round) is not int or type(round_no) is not int:
-        return None
-    if level >= gd.mode.get("maxShopLevel", DEFAULT_MAX_SHOP_LEVEL):
+    if level == maximum:
         return 0
-    table = gd.mode.get("upgradePrices")
+    if type(level_round) is not int or type(round_no) is not int or not 1 <= level_round <= round_no:
+        return None
+    table = mode.get("upgradePrices")
     if not isinstance(table, list) or not 1 <= level <= len(table):
         return None
     base = table[level - 1]
-    if not isinstance(base, int) or isinstance(base, bool):
+    if type(base) is not int or base < 0:
         return None
-    return max(0, base - max(0, round_no - level_round))
+    return max(0, base - (round_no - level_round))
+
+
+def known_upgrade_price(mode: dict, state: "GameState | None", level: int | None,
+                        round_no: int | None) -> int | None:
+    """Use the acquisition round of the displayed level, including a pending level-up."""
+    reached = 1 if level == 1 else None
+    if state is not None and level != 1:
+        if level == state.shop_level:
+            reached = state.shop_level_round
+        elif state.shop_level_uncertain and state.shop_level and level == state.shop_level + 1:
+            reached = state.pending_upgrade_round
+    price = _upgrade_price(mode, level, reached, round_no)
+    # A command can reduce the price after three Sargon gains at this level.
+    if price and (state is None or state.command_price_unknown
+                  or state.band_id in {None, "band_random", "band_sargon"}):
+        return None
+    return price
 
 
 def refresh_price(gd: GameData, free_refreshes: int = 0) -> int:

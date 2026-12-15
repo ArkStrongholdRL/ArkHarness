@@ -185,7 +185,7 @@ def exercise(window):
         assert "检查连接超时" in console.get("1.0", "end")
         assert all(child.wait(timeout=1) != 0 for child in probes)
         assert launcher.load_config()["device"]["controller"] == "win32"
-        assert launcher.load_config()["device"]["win32_input"] == "anchored_touch"
+        assert launcher.load_config()["device"]["win32_input"] == "window_pos"
         assert "123:456" not in launcher.SETTINGS.read_text(encoding="utf8")
         live = launcher.load_config()["live"]
         assert live["backend"] == "local" and not live["use_mumu"]
@@ -380,7 +380,35 @@ def check_win32():
     assert win32.normalize_frame(normalized) is normalized
 
 
+def check_worker_disconnect():
+    import io
+    import queue
+
+    release = threading.Event()
+    stopped = threading.Event()
+
+    def lines():
+        for _ in range(2):
+            yield "[ERR][MaaNS::ControllerNS::ControllerAgent::handle_screencap] controller screencap failed\n"
+        stopped.set()
+        release.wait(4)  # A descendant still holds the write handle.
+
+    pipe = MagicMock()
+    pipe.__enter__.return_value = pipe
+    pipe.__iter__.return_value = lines()
+    child = SimpleNamespace(stdin=io.StringIO(), stdout=pipe, wait=lambda: 0 if stopped.wait(2) else 1)
+    output = queue.Queue()
+    try:
+        launcher.monitor_worker(child, output, False, False)
+        assert child.stdin.getvalue() == "stop\n"
+        assert list(output.queue)[-1] == (0, True)
+        assert not pipe.__exit__.called
+    finally:
+        release.set()
+
+
 def main():
+    check_worker_disconnect()
     check_win32()
     check_adb_preflight()
     check_log_display()
@@ -399,7 +427,8 @@ def main():
     stop = threading.Event()
     stop.set()
     args = SimpleNamespace(start="new", loop=False, multi=False)
-    live = SimpleNamespace(a=args, acting=lambda: True, mode="auto", resume_doc=None)
+    tasker = SimpleNamespace(add_context_sink=lambda sink: None, post_stop=lambda: None)
+    live = SimpleNamespace(a=args, acting=lambda: True, mode="auto", resume_doc=None, tasker=tasker)
     assert Live.run(live, 1, stop_event=stop) == 0
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -420,6 +449,7 @@ def main():
             patch.object(launcher, "ROOT", root),
             patch.object(launcher, "SETTINGS", root / "config/launcher.yaml"),
             patch.object(launcher, "find_mumu", lambda current: current),
+            patch.object(launcher, "is_admin", return_value=True),
             patch.object(win32, "windows", return_value={"测试窗口": "123:456"},
                          side_effect=lambda show_all: {"其他窗口": "111:222"} if show_all else win32.windows.return_value),
             patch.object(tk.Tk, "mainloop", exercise),

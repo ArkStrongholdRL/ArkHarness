@@ -41,17 +41,26 @@ def main(solo, joint):
             if card["soldOut"]:
                 continue
             controller.clicks = []
-            execute(screen.tasker, screen.reader.slots, "select-bounty", catalog, None, 4000,
-                    slot=i, expected_round=9, expected_id=card["id"], inspection_reader=screen.reader,
-                    draft_card=card, draft_entry="Bounty.MultiSelect" if path == joint else "Bounty.Select")
             row, col = divmod(i, 3)
             x = 317 + 342 * col
             y = 338 + 297 * row if path == joint else 483
-            # Solo center already has its confirmation open in the recorded frame.
-            if len(controller.clicks) != (1 if path == solo and i == 1 else 2):
+            # Solo center already has its confirmation open in the recorded frame. Elsewhere the static frame never
+            # shows the button the card click would open, so the flow must stop after that one click, not tap blind.
+            opened = path == solo and i == 1
+            try:
+                execute(screen.tasker, screen.reader.slots, "select-bounty", catalog, None, 4000,
+                        slot=i, expected_round=9, expected_id=card["id"], inspection_reader=screen.reader,
+                        draft_card=card, draft_entry="Bounty.MultiSelect" if path == joint else "Bounty.Select")
+            except RuntimeError:
+                if opened:
+                    raise
+            else:
+                if not opened:
+                    raise ValueError((path, i, "submitted without a visible confirmation"))
+            if len(controller.clicks) != 1:
                 raise ValueError((path, i, controller.clicks))
-            cx, cy = controller.clicks[-1]
-            if abs(cx - x) > 110 or abs(cy - y) > 30:
+            cx, cy = controller.clicks[0]
+            if opened and (abs(cx - x) > 110 or abs(cy - y) > 30):
                 raise ValueError((path, i, controller.clicks))
         print(path, len(cards), "slots passed")
 

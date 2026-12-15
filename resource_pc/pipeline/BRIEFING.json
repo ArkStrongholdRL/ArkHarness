@@ -1,0 +1,20 @@
+{
+  "Briefing.Addon.preciShip": {"template": "pc/addon/preciShip.png", "threshold": 0.8},
+  "Briefing.Addon.swiftShip": {"template": "pc/addon/swiftShip.png", "threshold": 0.8},
+  "Briefing.Addon.skillfulShip": {"template": "pc/addon/skillfulShip.png", "threshold": 0.8},
+  "Briefing.Addon.visiShip": {"template": "pc/addon/visiShip.png", "threshold": 0.8},
+  "Briefing.Addon.miraShip": {"template": "pc/addon/miraShip.png", "threshold": 0.8},
+  "Briefing.Addon.investShip": {"template": "pc/addon/investShip.png", "threshold": 0.8},
+  "Briefing.Addon.maniShip": {"template": "pc/addon/maniShip.png", "threshold": 0.8},
+  "Briefing.Addon.emptyShip": {"template": "pc/addon/emptyShip.png", "threshold": 0.8},
+  "Briefing.Addon.soloShip": {"template": "pc/addon/soloShip.png", "threshold": 0.8},
+  "Briefing.Addon.suntShip": {"template": "pc/addon/suntShip.png", "threshold": 0.8},
+  "Briefing.Addon.docShip": {"template": "pc/addon/docShip.png", "threshold": 0.8},
+  "Briefing.Addon.steadShip": {"template": "pc/addon/steadShip.png", "threshold": 0.8},
+  "Briefing.Addon.deputShip": {"template": "pc/addon/deputShip.png", "threshold": 0.8},
+  "Briefing.Addon.raidShip": {"template": "pc/addon/raidShip.png", "threshold": 0.8},
+  "Briefing.Addon.indomShip": {"template": "pc/addon/indomShip.png", "threshold": 0.8},
+  "Briefing.Addon.arcaneShip": {"template": "pc/addon/arcaneShip.png", "threshold": 0.8},
+  "Briefing.AddonGrid": {"attach": {"column": [117, 77.7], "rowHeight": 100, "emblemDy": -50, "emblem": [26, 52], "badge": [17, -38, 22, 21]}},
+  "Briefing.MultiIncompleteBadge": {"count": 57}
+}

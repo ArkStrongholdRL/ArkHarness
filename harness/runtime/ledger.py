@@ -308,6 +308,7 @@ class LiveLedgerMixin:
         board = self.board_calibration(self.observed["match"]["stageId"])
         tile = resolve_drag_source(self.tasker, board, tuple(map(as_tile, sources)), self.gd.tier_of(elite),
                                    facings=tuple(sources.values()))
+        self._shop_open = False
         self.track.move(predicted[0].uid, tile, sources[tile_key(tile)])
 
     def io_merge_record(self, source):
@@ -317,7 +318,7 @@ class LiveLedgerMixin:
         if len(keys) != 1:
             raise Stop(f"Missing unique ledger position for {merge['id']}")
         pending.pop(0)
-        self.facts.update(merges=bool(pending))
+        self.facts.update(merges=bool(pending), expanded=self._shop_open)
         self.save()
         self.log({"screen": "preparation", "round": self.state.round, "decision": "board merge",
                   "result": {"ids": [merge["id"]], "source": source, "tile": keys[0],

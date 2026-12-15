@@ -91,6 +91,55 @@ def draft_routes(tasker):
                 raise ValueError((entry, multi, terminal, calls))
 
 
+def scene_routes(tasker):
+    def shop(entry):
+        port.calls.append(entry)
+        facts["phaseNode"] = "Scene.LeftPreparation"
+
+    for multi in (False, True):
+        port = Trace(tasker)
+        facts = dict(acting=True, multi=multi, previous="Draft.Next", phaseNode=None)
+
+        def draft(entry):
+            port.calls.append(entry)
+            facts["phaseNode"] = "Scene.PendingMultiBounty" if multi else "Scene.PendingBounty"
+
+        def wait(entry, override=None):
+            port.calls.append(entry)
+            facts["phaseNode"] = "Scene.Preparation"
+
+        port.io_draft_phase, port.io_phase_entry, port.io_shop_entry = draft, wait, shop
+        terminal = dispatch(port, "Draft.StartMultiPhase" if multi else "Draft.StartPhase", facts)
+        expected = ["Draft.MultiPhase" if multi else "Draft.Phase", "Scene.AwaitPreparation", "Shop.EnterExpanded"]
+        if terminal != "Live.Yield" or port.calls != expected:
+            raise ValueError((terminal, port.calls))
+
+    for entry, remaining, expected in [
+        ("Prep.OpenForCommand", False, ["Shop.EnterExpanded"]),
+        ("Prep.Merge", True, ["merge", "merge_source", "merge_record"]),
+        ("Prep.Merge", False, ["merge", "merge_source", "merge_record", "Shop.EnterExpanded"]),
+    ]:
+        port = Trace(tasker)
+        facts = dict(previous="Prep.BoardNext", command="buy", merges=True, sourceCount=2, expanded=False)
+
+        def record(source):
+            port.calls.append("merge_record")
+            facts["merges"] = remaining
+
+        port.io_merge_record, port.io_shop_entry = record, shop
+        terminal = dispatch(port, entry, facts)
+        if terminal != ("Merge.Next" if remaining else "Live.Yield") or port.calls != expected:
+            raise ValueError((entry, terminal, port.calls))
+
+    for pending, current in [(True, True), (True, False), (False, False)]:
+        port = Trace(tasker)
+        facts = dict(acting=True, collected=False, levelPreview=True, upgradePending=pending, upgradeCurrent=current)
+        terminal = dispatch(port, "Prep.Read", facts)
+        expected = ("Live.Yield", ["read", "upgrade"]) if pending and current else ("Prep.InvalidUpgrade", ["read", "stop"])
+        if (terminal, port.calls) != expected:
+            raise ValueError((terminal, port.calls))
+
+
 def decision_route(tasker):
     """A folded decision panel is reopened by its own button before the unknown-screen stop."""
     import json
@@ -227,6 +276,7 @@ if __name__ == "__main__":
     resume_holdings(screen.tasker)
     opening(screen.tasker)
     draft_routes(screen.tasker)
+    scene_routes(screen.tasker)
     transition_route(screen.tasker)
     decision_route(screen.tasker)
     equipment(screen.tasker)

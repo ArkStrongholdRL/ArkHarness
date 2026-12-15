@@ -21,6 +21,7 @@ from .native import MIN_NAME_SCORE, Frame, completed_data
 from .names import match_name
 from .session import run as run_task, task_recognition
 from .read import CATALOG, ROOT, clean, index_names, read_json
+from .hud import load_slots
 
 
 ENTRIES = {
@@ -36,8 +37,8 @@ PORTRAIT_SEARCH = 40
 GRID_PITCH = 140
 
 
-def scroll_thumb(image, detail):
-    x = 955 if detail else 1219
+def scroll_thumb(image, detail, thumb_x=(1219, 955)):
+    x = thumb_x[1] if detail else thumb_x[0]
     strip = image[96:701, x - 1:x + 2]
     bright = (strip.min(axis=(1, 2)) > 115) & (np.ptp(strip, axis=(1, 2)) < 35)
     edges = np.flatnonzero(np.diff(np.r_[False, bright, False]))
@@ -79,16 +80,24 @@ class CommanderRecognition(CustomRecognition):
         if plain != detail:
             return self.layouts["gridWithDetail" if detail else "gridPlain"]
         for detail in (has_confirm, not has_confirm):
-            if scroll_thumb(frame.image, detail):
+            if self.thumb(frame.image, detail):
                 layout = self.layouts["gridWithDetail" if detail else "gridPlain"]
                 rows = visible_grid_rows(frame.image, layout["columns"])
                 if rows:
                     return {"columns": layout["columns"], "rows": rows}
         return None
 
+    def portrait(self) -> dict:
+        return self.layouts.get("portrait") or {"radius": PORTRAIT_RADIUS, "search": PORTRAIT_SEARCH,
+                                                "badge": PORTRAIT_BADGE_SIZE, "thumbX": [1219, 955]}
+
+    def thumb(self, image, detail):
+        return scroll_thumb(image, detail, self.portrait()["thumbX"])
+
     def template_centers(self, frame: Frame, has_confirm: bool) -> dict:
         columns = self.layouts["gridWithDetail" if has_confirm else "gridPlain"]["columns"]
-        padding = PORTRAIT_RADIUS + PORTRAIT_SEARCH
+        search = self.portrait()["search"]
+        padding = self.portrait()["radius"] + search
         left = columns[0] - padding
         right = min(1280, columns[-1] + padding)
         roi = [left, 94, right - left, 626]
@@ -99,7 +108,7 @@ class CommanderRecognition(CustomRecognition):
             for match in result.filtered_results if result is not None else ():
                 x, y, w, h = match.box
                 center = x + w // 2, y + h // 2
-                if any(abs(cx - center[0]) <= PORTRAIT_SEARCH for cx in columns):
+                if any(abs(cx - center[0]) <= search for cx in columns):
                     cx, cy = center
                     bottom = min(720, cy + 73)
                     top = cy + 26
@@ -117,7 +126,7 @@ class CommanderRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         if kind == "thumb":
-            thumb = scroll_thumb(argv.image, False) or scroll_thumb(argv.image, True)
+            thumb = self.thumb(argv.image, False) or self.thumb(argv.image, True)
             if not thumb or thumb[2] >= 687:
                 return None
             x, top, bottom = thumb
@@ -147,7 +156,7 @@ class CommanderRecognition(CustomRecognition):
                 result["templateCenters"] = self.template_centers(frame, has_confirm)
             elif grid := self.grid(frame, has_confirm):
                 result["visibleRows"] = len(grid["rows"])
-            result["scrollThumb"] = scroll_thumb(argv.image, has_confirm) or scroll_thumb(argv.image, not has_confirm)
+            result["scrollThumb"] = self.thumb(argv.image, has_confirm) or self.thumb(argv.image, not has_confirm)
             return self.AnalyzeResult((0, 0, 1, 1), result)
         if self.slot is None:
             return None
@@ -231,22 +240,22 @@ def available_portraits(names):
     return {name for name in names if (OCR_RESOURCE / "image" / portrait_template(name)).is_file()}
 
 
-def load_masked_templates(tasker: Tasker, image_dir: Path, names: tuple[str, ...]) -> dict[str, str]:
+def load_masked_templates(tasker: Tasker, image_dir: Path, names: tuple[str, ...],
+                          radius: int = PORTRAIT_RADIUS, badge: int = PORTRAIT_BADGE_SIZE) -> dict[str, str]:
     cache = image_dir / "commander-masked"
     templates = {}
     for name in names:
         source = image_dir / portrait_template(name)
         if not source.is_file():
             continue
-        target = cache / f"commander-mask{PORTRAIT_BADGE_SIZE}-{source.name}"
+        target = cache / f"commander-mask{badge}-r{radius}-{source.name}"
         if not target.is_file() or source.stat().st_mtime_ns > target.stat().st_mtime_ns:
             with Image.open(source) as original:
-                size = 2 * PORTRAIT_RADIUS
-                if original.size != (size, size):
+                size = 2 * radius
+                if original.size != (2 * PORTRAIT_RADIUS, 2 * PORTRAIT_RADIUS):
                     continue
-                masked = original.convert("RGB")
-            ImageDraw.Draw(masked).rectangle(
-                (size - PORTRAIT_BADGE_SIZE, 0, size - 1, PORTRAIT_BADGE_SIZE - 1), fill=(0, 255, 0))
+                masked = original.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+            ImageDraw.Draw(masked).rectangle((size - badge, 0, size - 1, badge - 1), fill=(0, 255, 0))
             cache.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=cache) as directory:
                 pending = Path(directory) / target.name
@@ -265,7 +274,9 @@ def select(tasker: Tasker, layouts: dict, name: str, *,
         raise ValueError("select requires the exact displayed commander name")
 
     ordered = tuple(dict.fromkeys((name, *fallback_names)))
-    templates = load_masked_templates(tasker, resource_path / "image", ordered)
+    portrait = layouts.get("portrait") or {}
+    templates = load_masked_templates(tasker, resource_path / "image", ordered,
+                                      portrait.get("radius", PORTRAIT_RADIUS), portrait.get("badge", PORTRAIT_BADGE_SIZE))
     names = index_names(read_json(catalog / "bands.json"))
     probe = CommanderRecognition(layouts, templates=templates, names=names, multiplayer=multiplayer)
     probe.ordered = ordered
@@ -299,7 +310,7 @@ def main() -> None:
     if args.action in {"select", "confirm"} and not name:
         parser.error(f"{args.action} requires --name")
     try:
-        slots = read_json(ROOT / "calib/slots.json")
+        slots = load_slots()
         tasker = session(args.adb, args.address, args.ocr_resource).tasker
         layouts = slots["commander"]
         if args.action == "select":

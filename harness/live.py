@@ -19,13 +19,13 @@ from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
                                fill_unread_bonds, merge_disabled_bonds)
 from .runtime.shop_commands import ShopCommands
-from .core.shop_derive import refresh_price, upgrade_price
+from .core.shop_derive import known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, restore_track, save_checkpoint
 from .adapters import MODEL_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
-from .core.execution import PrepCutoff, device_action, recover_action
+from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
 from .config import CONFIG, settings
 from .core.errors import Stop
 from .core.events import Events
@@ -222,7 +222,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                              action=row.get("actionId"), result=row["result"])
         else:
             self.publish("diagnostic", row=row)
-        print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error")},
+        print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error", "fieldCheck")},
                          ensure_ascii=False, default=str), flush=True)
 
     def save(self):
@@ -278,12 +278,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = self._observation["screen"]
         return LIVE_SCREENS.get(screen, "transition" if screen == "transition" else "unknown")
 
-    def read(self, *, screen_tasks=None):
+    def read(self, *, screen_tasks=None, entry="ReadScreen"):
         tasker = self.tasker if screen_tasks is None else screen_tasks
         from .screen.read import read_screen
         self.reader.shop_level_hint = None if self.state.shop_level_uncertain else self.state.shop_level
+        self.reader.shop_state = self.state
         self.reader.band_id_hint = None if self.state.command_price_unknown else self.state.band_id
-        state = read_screen(tasker, self.reader)
+        disabled = (self.state.incomplete_bonds if self.state.mode_id in MULTI_MODES
+                    else self.state.addon_disabled_bonds)
+        self.reader.visi_disabled_hint = "visiShip" in (disabled or ())
+        state = read_screen(tasker, self.reader, entry=entry)
         if stage := state["match"].get("stageId"):
             self.state.stage_id = self.reader.stage_hint = stage
         elif self.state.stage_id and state["match"].get("round") is not None:
@@ -291,16 +295,18 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             state["match"]["stageId"] = self.state.stage_id
         own = state["self"]
         shop = own["shop"]
-        if self.reader.shop_level_hint is None and shop.get("slots") and type(shop.get("level")) is int:
+        if (self.reader.shop_level_hint is None and not shop.get("levelPreview")
+                and shop.get("slots") and type(shop.get("level")) is int):
             level, rnd = shop["level"], state["match"]["round"]
             if self.state.shop_level_uncertain and self.state.shop_level is not None and level not in (
                 self.state.shop_level, self.state.shop_level + 1,
             ):
                 raise RuntimeError(f"Unexpected shop level {level} after an interrupted upgrade from {self.state.shop_level}")
             if self.state.shop_level_uncertain and self.state.shop_level is not None and self.state.shop_level != level:
-                self.state.shop_level_round = rnd
+                self.state.shop_level_round = self.state.pending_upgrade_round or rnd
             self.state.shop_level = self.reader.shop_level_hint = level
             self.state.shop_level_uncertain = False
+            self.state.pending_upgrade_round = None
         if (self.state.tracked_deploy_count_round is not None
                 and self.state.tracked_deploy_count_round == state["match"]["round"]
                 and not self.state.pending_board_merges
@@ -394,8 +400,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         M["spRound"] = bool(M.get("spRound"))
         S.setdefault("personalChoice", None)
         shop = S["shop"]
-        if shop.get("upgradePrice") is None:  # unread: the mode's price table at the level's history (shop_derive)
-            shop["upgradePrice"] = upgrade_price(self.gd, shop.get("level"), self.state.shop_level_round, M.get("round"))
+        if shop.get("upgradePrice") is None:
+            shop["upgradePrice"] = known_upgrade_price(self.gd.mode, self.state, shop.get("level"), M.get("round"))
         if shop.get("refreshPrice") is None:
             shop["refreshPrice"] = refresh_price(self.gd, self.state.tactic_free_refreshes)
         if shop.get("frozen") is not None:  # the shop freeze holds every unsold card (engine setShopSlot)
@@ -542,10 +548,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if previous != self.state.prep_expires_at:
                 self.save()
 
-    def io_read(self):
+    def io_read(self, entry):
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
-        self.observed = s = self.read()
+        self.observed = s = self.read(entry=entry)
         rnd = s["match"]["round"]
         self.state.round = rnd
         self.use_mode(s["config"].get("modeId"))
@@ -557,6 +563,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._collapsed = None
         self.facts.update(
             levelPreview=bool(shop.get("levelPreview")), upgradePending=self.state.shop_level_uncertain,
+            upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
             sale=self.state.pending_sale_grant is not None, layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
@@ -768,7 +775,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.session import run
         result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
-        if not result.succeeded:
+        if not result.succeeded or result.last == "Observe.UnexpectedScreen":
+            if (result.last == "Observe.UnexpectedScreen" and "Entry.OpenTerminal" in result.names
+                    and "Entry.OpenRequestedEvent" not in result.names):
+                raise Stop("从主页打开终端后未识别到「卫戍协议」入口或可处理的弹窗")
             raise Stop(f"Could not enter {entry}")
 
     def io_flow(self, command):
@@ -823,6 +833,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
         self.stop_event = stop_event
+        if stop_event is not None:
+            from .screen.stopper import stop_on
+            # Stop inside the running step instead of waiting for it to end; a drag in progress finishes first.
+            self._stopper = stop_on(self.tasker, stop_event)
         if self.resume_doc is not None:
             self.resume(self.resume_doc)
             if self.primary_poll and not self.state.pending_opening:
@@ -842,7 +856,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 try:
                     terminal = dispatch(self, "Live.Step", self.facts)
                 except PrepCutoff as cutoff:
-                    self.state.round = self.state.clock_round
+                    self.facts["sceneChanged"] = isinstance(cutoff, SceneBoundary)
+                    self.state.round = self.state.clock_round or self.state.round
                     self.state.prep_round = self.state.end_round = None
                     self.save()
                     row = {"screen": "preparation", "round": self.state.round,
@@ -851,7 +866,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                         row["battleLayout"] = {"stageId": self.state.stage_id,
                                                "board": self.track.to_screen()["self"]["board"]}
                     self.log(row)
-                    terminal = dispatch(self, "Live.BattleWait", self.facts)
+                    terminal = dispatch(self, "Live.PrepCutoff", self.facts)
                 if terminal == "Live.Done":
                     return 0
                 self.facts["previous"] = terminal
@@ -860,6 +875,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 }:
                     raise Stop(f"Unexpected live terminal {terminal}")
         except (RuntimeError, ValueError) as error:
+            if stop_event is not None and stop_event.is_set():
+                # The step failed because the user stopped it, not because of the game.
+                if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+                    self.save()
+                print("已停止", flush=True)
+                return 0
             screenshot = self.screenshot("stop")
             # A failed entrance probe has no match state to checkpoint.
             if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:

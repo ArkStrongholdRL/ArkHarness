@@ -12,7 +12,6 @@ from maa.define import NodeDetail
 from maa.tasker import Tasker
 
 
-READY_ACTION = "ArkRememberAndClickReady"
 SEQUENCE_ACTION = "ArkRunScreenStep"
 SCREEN_RECOGNIZERS = (
     "ArkBoardRead",
@@ -76,35 +75,30 @@ class SessionRecognizers:
         for name, recognizer in self._recognizers.items():
             if not resource.register_custom_recognition(name, recognizer):
                 raise RuntimeError(f"Could not register {name}")
-        self._ready = _TaskAction()
-        if not resource.register_custom_action(READY_ACTION, self._ready):
-            raise RuntimeError(f"Could not register {READY_ACTION}")
         self.sequence = _TaskAction()
         if not resource.register_custom_action(SEQUENCE_ACTION, self.sequence):
             raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")
 
     @contextmanager
-    def bind(self, name, recognition, ready_action=None):
+    def bind(self, name, recognition):
         recognizer = self._recognizers[name]
         if not self._task_lock.acquire(blocking=False):
             raise RuntimeError("A screen recognition task is already active in this session")
         try:
             recognizer.active = recognition
-            self._ready.active = ready_action
             yield
         finally:
-            self._ready.active = None
             recognizer.active = None
             self._task_lock.release()
 
 
 @contextmanager
-def task_recognition(tasker, name, recognition, *, ready_action=None):
+def task_recognition(tasker, name, recognition):
     """Attach callbacks until their synchronous MFW task has finished."""
     session = getattr(tasker, "screen_recognizers", None)
     if session is None:
         raise RuntimeError("Tasker has no screen callbacks; initialize it through the screen session")
-    with session.bind(name, recognition, ready_action):
+    with session.bind(name, recognition):
         yield
 
 
@@ -133,10 +127,15 @@ def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = Non
     if entry in {"Entry.LaunchSoloBriefing", "Entry.LaunchSoloEntrance", "Entry.LaunchMultiEntrance"}:
         print("正在启动游戏，等待进入「卫戍协议」…", file=sys.stderr, flush=True)
     if isinstance(tasker, _NestedTasks):
-        return tasker.run(entry, override)
-    job = (tasker.post_task(entry, override) if override is not None else tasker.post_task(entry)).wait()
-    detail = job.get()
-    return RunResult(job.succeeded, tuple(detail.nodes) if detail else ())
+        result = tasker.run(entry, override)
+    else:
+        job = (tasker.post_task(entry, override) if override is not None else tasker.post_task(entry)).wait()
+        detail = job.get()
+        result = RunResult(job.succeeded, tuple(detail.nodes) if detail else ())
+    if result.finished("Scene.ActionBoundary"):
+        from ..core.execution import SceneBoundary
+        raise SceneBoundary(entry)
+    return result
 
 
 class _NestedTasks:

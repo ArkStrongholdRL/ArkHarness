@@ -33,7 +33,7 @@
 4. 首次建议选择个人模拟、仅一局。运行中请保持窗口大小不变，不要最小化。
 5. 若画面能识别但操作无效或偏移，请点「停止」，记下窗口分辨率、系统缩放比例、出问题的操作和启动器日志。
 
-两种模式都用 FramePool 截图。请先测「前台（推荐）」的 Seize，它会接管鼠标。停止后再试「后台（实验）」的 AnchoredTouch，游戏窗口可能短暂置顶。两次都请留意购买、部署拖拽和朝向选择，反馈时附上输入方式。
+游戏客户端以管理员权限运行，选择 Win32 时启动器会提示以管理员身份重启，否则点击无效。前台（推荐）用 Seize，会接管鼠标，用 FramePool 截图。后台（实验）用 PostMessage-WindowPos，不占用鼠标，点击时游戏窗口会短暂移动，用 PrintWindow 截图。两种都请留意购买、部署拖拽和朝向选择，反馈时附上输入方式。
 
 包含 ArkHarness、Lifted、hyouv/strong v0.7.0、Stronghold Protocol 引擎及本地推理和识别资源。
 项目许可见 LICENSE。Strong 的说明与许可见 engines/hyouv-strong-v070 下的 NOTICE 和 LICENSE。

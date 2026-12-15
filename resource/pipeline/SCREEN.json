@@ -3,6 +3,28 @@
     "next": ["Screen.Read"],
     "timeout": 3000
   },
+  "Screen.ReadPreparation": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Screen.PrepObservation", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Screen.PrepObservation": {
+    "recognition": "And", "all_of": ["Scene.RackVisible", "Screen.Read"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Screen.ReadRoster": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Screen.RosterObservation", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Screen.RosterObservation": {
+    "recognition": "And", "all_of": ["Screen.PrepHud", "Screen.Read"],
+    "pre_delay": 0, "post_delay": 0
+  },
   "Screen.Read": {
     "recognition": "Custom",
     "custom_recognition": "ArkReadScreen"

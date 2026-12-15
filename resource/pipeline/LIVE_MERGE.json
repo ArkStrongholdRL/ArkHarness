@@ -6,7 +6,7 @@
   "Merge.Tracked": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"sourceCount":1},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["merge_record","tracked purchases"],
-    "pre_delay":0,"post_delay":0,"next":["Merge.Next","Prep.State"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Merge.Next","Merge.RestoreShop","Prep.State"],"timeout":300
   },
   "Merge.Pair": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"sourceCount":2},
@@ -19,7 +19,12 @@
   },
   "Merge.Record": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["merge_record","MaaFW drag source"],
-    "pre_delay":0,"post_delay":0,"next":["Merge.Next","Prep.State"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Merge.Next","Merge.RestoreShop","Prep.State"],"timeout":300
+  },
+  "Merge.RestoreShop": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"expanded":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_entry","Shop.EnterExpanded"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.SceneChanged","Prep.State"],"timeout":300
   },
   "Merge.Next": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"merges":true},

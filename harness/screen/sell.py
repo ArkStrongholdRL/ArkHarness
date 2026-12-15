@@ -13,7 +13,8 @@ from .capture import add_session_args, session
 from .deploy import has_facing_marker, read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, integer, read_json, screen_integer
+from .read import ROOT, clean, integer, screen_integer
+from .hud import load_slots
 
 
 class SellRecognition(CustomRecognition):
@@ -41,22 +42,14 @@ class SellRecognition(CustomRecognition):
     def preparation(self, frame: Frame, kind: str, nodes) -> CustomRecognition.AnalyzeResult | tuple | None:
         if not frame.hit("Rest.Text"):
             return None
-        if kind != "verify":
-            if frame.scene() != "preparation":
-                return None
-            needs_stage = not self.stage_confirmed and kind != "reset" and completed_data(
-                nodes, "Board.OpenSellDetails") is None
-            if needs_stage and frame.stage_id() != self.stage:
-                self.reason = f"Could not verify the terrain for {self.stage}"
-                return None
-            expanded = frame.hit("Shop.Expanded")
-            if kind == "close":
-                labels = frame.rows("Shop.CollapseText") if expanded else []
-                return tuple(labels[0].box) if len(labels) == 1 else None
-            if expanded:
-                return None
-            if kind == "reset":
-                return (0, 0, 1, 1) if frame.hit("Withdraw.Icon") or frame.hit("Screen.OperatorDetails") else None
+        picked = completed_data(nodes, "Board.OpenSellDetails")
+        if kind == "quote" and picked is not None:
+            return self.quote(frame, picked["before"])
+        if kind == "quote" and (frame.scene() != "preparation" or frame.hit("Shop.Expanded")):
+            return None
+        if not self.stage_confirmed and frame.stage_id() != self.stage:
+            self.reason = f"Could not verify the terrain for {self.stage}"
+            return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")
         if current_round is None or funds is None:
@@ -67,8 +60,7 @@ class SellRecognition(CustomRecognition):
             return None
         state = {"round": current_round, "funds": funds}
         if kind == "quote":
-            picked = completed_data(nodes, "Board.OpenSellDetails")
-            return self.quote(frame, state, picked["before"] if picked is not None else None)
+            return self.quote(frame, state)
         if kind == "pick":
             marked = not self.stage_confirmed and has_facing_marker(frame, self.source)
             if not self.stage_confirmed and not marked:
@@ -77,7 +69,7 @@ class SellRecognition(CustomRecognition):
             return self.AnalyzeResult((*self.source, 1, 1), {"before": state, "sourceMarked": marked})
         return None
 
-    def quote(self, frame: Frame, state: dict, before: dict | None) -> CustomRecognition.AnalyzeResult | None:
+    def quote(self, frame: Frame, state: dict) -> CustomRecognition.AnalyzeResult | None:
         if not frame.hit("Withdraw.Icon"):
             self.reason = "Board operator details were not recognized"
             return None
@@ -91,9 +83,6 @@ class SellRecognition(CustomRecognition):
             self.reason = "The sale button in board details was not uniquely verified"
             return None
         button = buttons[0].box
-        if before is not None and state != before:
-            self.reason = "The preparation round or balance changed while opening operator details"
-            return None
         dx, dy, width, height = self.layout["priceROIFromButton"]
         price = integer(frame.text("Board.SellButtonPrice", roi=[button[0] + dx, button[1] + dy, width, height]),
                         r"[+＋]([0-9]+)")
@@ -147,7 +136,7 @@ def main() -> None:
         parser.error("--expected-price must be nonnegative")
     try:
         tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        result = sell_board(tasker, read_json(ROOT / "calib/slots.json"), read_board(args.board),
+        result = sell_board(tasker, load_slots(), read_board(args.board),
                             args.name, args.row, args.col, inspect=args.inspect, expected_price=args.expected_price)
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, RuntimeError, ValueError) as error:

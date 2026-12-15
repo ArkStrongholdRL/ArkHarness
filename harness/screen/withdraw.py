@@ -12,7 +12,8 @@ from .capture import add_session_args, session
 from .deploy import read_board, tile_point
 from .native import Frame
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, read_json
+from .read import ROOT, clean
+from .hud import load_slots
 
 
 class WithdrawNotSent(RuntimeError):
@@ -37,14 +38,8 @@ class WithdrawRecognition(CustomRecognition):
         kind = json.loads(argv.custom_recognition_param)
         if kind == "withdraw":
             return self.button(frame)
-        allowed_scenes = {"preparation"} if kind == "pick" else {"preparation", "operatorDetails"}
-        if frame.scene() not in allowed_scenes or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
-            return None
-        if kind == "reset":
-            details_open = frame.hit("Screen.OperatorDetails") or frame.hit("Withdraw.Icon")
-            return (0, 0, 1, 1) if details_open else None
         if kind == "pick":
-            if frame.hit("Screen.OperatorDetails") or (not self.stage_confirmed and frame.stage_id() != self.stage):
+            if not self.stage_confirmed and frame.stage_id() != self.stage:
                 self.reason = "The requested source tile is not verified on this map"
                 return None
             return (*self.source, 1, 1)
@@ -95,7 +90,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        result = withdraw_board(tasker, read_json(ROOT / "calib/slots.json"), read_board(args.board),
+        result = withdraw_board(tasker, load_slots(), read_board(args.board),
                                 args.name, args.row, args.col, args.hand_slot)
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, RuntimeError, ValueError) as error:

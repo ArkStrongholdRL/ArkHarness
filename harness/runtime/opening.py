@@ -24,14 +24,14 @@ class LiveOpeningMixin:
     """Match start, multiplayer opening, commander selection, and combat drafts for Live."""
 
     def io_enter_briefing(self, entry):
-        from ..screen.flow import NavigationRecognition
+        from ..screen.flow import ERRORS, NavigationRecognition
         from ..screen.session import run, task_recognition
 
         navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
         with task_recognition(self.tasker, "ArkNavigation", navigation):
             job = run(self.tasker, entry)
         if not job.finished("Entry.BriefingCheckpoint"):
-            raise Stop(f"Briefing stopped at {job.last or entry}")
+            raise Stop(job.failure(ERRORS) or f"Briefing stopped at {job.last or entry}")
         self.facts["screen"] = "briefing"
 
     def io_read_briefing(self):
@@ -198,9 +198,9 @@ class LiveOpeningMixin:
         if self.state.pending_opening:
             self.save()
 
-    def io_joint_roster(self):
+    def io_joint_roster(self, entry):
         entered_at = time.perf_counter()
-        observed = self.read()
+        observed = self.read(entry=entry)
         mode, rnd = observed["config"].get("modeId"), observed["match"]["round"]
         if rnd != 1 or mode not in MULTI_MODES:
             raise Stop(f"Joint attach needs round 1, got {rnd}, {mode}")
@@ -352,7 +352,20 @@ class LiveOpeningMixin:
             else:
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]
+        self._draft_binding = (entry, f"select-{kind}", card["idx"], card["id"], rec["round"])
         self.log({**row, "decision": "tactic draft" if tactic else row["decision"], "result": rec})
+
+    def io_draft_phase(self, entry):
+        """Expose the preceding command only to its own next phase entrance."""
+        from ..screen.flow import NavigationRecognition, draft_binding
+        from ..screen.session import task_recognition
+
+        source, action, slot, card_id, rnd = self._draft_binding
+        self._draft_binding = None
+        recognition = NavigationRecognition(self.slots["buttons"], action, None, self.reader, rnd,
+                                            bounty=(slot, card_id))
+        with task_recognition(self.tasker, "ArkNavigation", recognition):
+            self.io_phase_entry(entry, draft_binding(source, slot))
 
     def io_supply_encode(self):
         entered_at = time.perf_counter()
@@ -389,4 +402,5 @@ class LiveOpeningMixin:
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
             self.mark_holdings_dirty("temp")
+        self._draft_binding = (entry, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

@@ -1,0 +1,6 @@
+{
+  "Panel.MatchInfoTitle": {"roi": [1016, 283, 86, 38], "attach": {"bossRegion": [892, 268, 388, 117]}},
+  "Screen.MatchInfoButton": {"roi": [344, 16, 51, 27], "count": 19},
+  "Screen.MatchInfoCross": {"all_of": [{"recognition": "ColorMatch", "roi": [1204, 35, 11, 11], "method": 40, "lower": [0, 0, 190], "upper": [179, 50, 255], "count": 30}, {"recognition": "ColorMatch", "roi": [1196, 25, 10, 10], "method": 40, "lower": [0, 0, 190], "upper": [179, 50, 255], "count": 20}, {"recognition": "ColorMatch", "roi": [1216, 45, 10, 10], "method": 40, "lower": [0, 0, 190], "upper": [179, 50, 255], "count": 20}]},
+  "Screen.EnabledBond": {"count": 101, "attach": {"aroundName": [-26, -83, 52, 61], "bondRegion": [0, 223, 865, 194], "groupSplit": [464, 322]}}
+}

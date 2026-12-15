@@ -25,15 +25,15 @@ from harness.screen.win32 import near_widescreen, normalize_frame, user, windows
 
 ROOT = Path(__file__).resolve().parents[1]
 # Background-capable methods first; Seize last because it moves the real cursor.
+# WindowPos moves the window during a click, so it captures with PrintWindow instead of FramePool.
 METHODS = {
-    "anchored_touch": Input.AnchoredTouch,
-    "seize": Input.Seize,
+    "window_pos": (Input.PostMessageWithWindowPos, Screencap.PrintWindow),
+    "seize": (Input.Seize, Screencap.FramePool),
 }
 EXTRA = {
-    "send_cursor": Input.SendMessageWithCursorPos,
-    "post_cursor": Input.PostMessageWithCursorPos,
-    "send_window": Input.SendMessageWithWindowPos,
-    "post_message": Input.PostMessage,
+    "post_cursor": (Input.PostMessageWithCursorPos, Screencap.FramePool),
+    "post_message": (Input.PostMessage, Screencap.FramePool),
+    "anchored_touch": (Input.AnchoredTouch, Screencap.FramePool),
 }
 TABS = {"solo": (990, 565), "multi": (1140, 565)}
 SETTLE = 1.5
@@ -66,8 +66,8 @@ def tab(tasker, controller):
     return None
 
 
-def check(hwnd, name, method):
-    controller = Win32Controller(hwnd, Screencap.FramePool, method, Input.Null)
+def check(hwnd, name, method, screencap):
+    controller = Win32Controller(hwnd, screencap, method, Input.Null)
     if not controller.set_screenshot_target_long_side(1280) or not controller.post_connection().wait().succeeded:
         return {"method": name, "result": "connect-failed"}
     tasker = load_ocr(controller, OCR_RESOURCE)
@@ -99,9 +99,9 @@ def main():
         raise SystemExit(f"游戏客户区为 {rect.right} × {rect.bottom}，请设为 16:9 窗口模式。")
     methods = {**METHODS, **(EXTRA if args.all else {})}
     rows = []
-    for name, method in methods.items():
+    for name, (method, screencap) in methods.items():
         try:
-            row = check(hwnd, name, method)
+            row = check(hwnd, name, method, screencap)
         except Exception as error:  # report every method, even when one crashes
             row = {"method": name, "result": "error", "error": str(error)}
         rows.append(row)

@@ -97,6 +97,49 @@ class LiveEndTurnMixin:
                 row["annotationError"] = str(error)
         self.log(row)
 
+    def field_check(self, rnd):
+        """Debug: compare the field model against the final layout; keep the frame only when they disagree."""
+        from PIL import Image
+        from ..screen.capture import capture
+        from ..screen.field import field_differences, recognizer
+
+        stage = self.state.stage_id
+        if not stage:
+            return {"skipped": "unknown stage"}
+        if rnd in (self.gd.boss_round, self.gd.hidden_round):
+            return {"skipped": "boss round"}
+        if self._shop_open:
+            return {"skipped": "shop open"}
+        model = recognizer()
+        if model is None:
+            return {"skipped": "field model unavailable"}
+        if model._stage(stage) not in model.stages:
+            return {"skipped": f"stage {stage} not in model geometry"}
+        board = self.track.to_screen()["self"]["board"]
+        try:
+            image = capture(self.controller)
+        except (OSError, RuntimeError, ValueError) as error:
+            return {"skipped": f"capture failed: {error}"}
+        started = time.perf_counter()
+        rows = model.recognize(image[:, :, ::-1], stage, include_empty=True)
+        elapsed = round((time.perf_counter() - started) * 1000, 1)
+        tiles, unsure, diffs = field_differences(board, rows, self.name)
+        result = {"tiles": tiles, "unsure": len(unsure), "unsureTiles": unsure, "diffs": len(diffs), "ms": elapsed}
+        if diffs:
+            name = f"field-mismatch-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}"
+            path = self.game_dir() / f"{name}.png"
+            try:
+                Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
+                path.with_suffix(".json").write_text(json.dumps(
+                    {"game": self.state.game, "round": rnd, "stageId": stage, "view": "normal", "board": board,
+                     "recognition": [r for r in rows if r.get("occupied", True)],
+                     "unsureTiles": unsure, "diffs": diffs}, ensure_ascii=False), encoding="utf8")
+            except (OSError, TypeError, ValueError) as error:
+                result["saveError"] = str(error)
+            else:
+                result["screenshot"] = path.name
+        return result
+
     def ready_battle(self, replay_state, *, screen_tasks=None):
         with device_action(self.state, self.save, "ready"):
             rnd = self.state.round
@@ -113,6 +156,8 @@ class LiveEndTurnMixin:
                     row["battleLayout"].update({
                         key: self.state.layout_rng[key] for key in ("rngState", "rngStateAfter")
                     })
+            if self.a.field_check:
+                row["fieldCheck"] = self.field_check(rnd)
             try:
                 receipt = self.flow("ready-battle", screen_tasks=screen_tasks, expected_round=rnd, boss_timing=timing)
             except RuntimeError as error:
@@ -333,6 +378,10 @@ class LiveEndTurnMixin:
                                                     operator_names={p["uid"]: self.name(p["id"]) for p in final},
                                                     before_step=remember_step, on_step=commit_step,
                                                     on_placement=self.log_placement)
+                # The first motion enters Scene.BoardAccess, which folds the shop.
+                # An empty plan sends no motion and leaves the current view unchanged.
+                if receipts["layout"]["actions"]:
+                    self._shop_open = False
             except (RuntimeError, ValueError) as error:
                 if "Expected board operator" in str(error):
                     self.state.layout_before = None

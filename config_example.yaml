@@ -24,6 +24,7 @@ live:
   policy: models/strong/distill_run02_abyss_best.pt
   overrides: false
   save_battle_layout: false
+  field_check: false  # 开战前仅对置信度 ≥ 0.8 的棋盘差异保存 field-mismatch-*，不确定格记入 unsureTiles
   recognition_overlay: false  # Windows 上显示本次读屏结果
   use_mumu: true
 

@@ -1,0 +1,18 @@
+{
+  "Scene.CloseBond": {"target_offset": [0, -45, 0, 0]},
+  "Screen.BondRing": {"template": ["pc/bond/bond-ring-left.png", "pc/bond/bond-ring-active-left.png"], "roi": [244, 56, 792, 44], "attach": {"centerOffset": 24, "pitch": 72, "box": [56, 14, 40], "clickY": 78}},
+  "Leader.BondRing": {"template": ["pc/bond/bond-ring-left.png", "pc/bond/bond-ring-active-left.png"], "roi": [244, 56, 792, 44]},
+  "Screen.BondNameRow": {"roi": [244, 96, 792, 29]},
+  "Screen.BondName": {"roi_offset": [-9, 41, 53, -20]},
+  "Leader.BondName": {"roi_offset": [-9, 43, 53, -22]},
+  "Screen.BondLayers": {"roi_offset": [5, 28, 24, -21]},
+  "Leader.BondLayers": {"roi_offset": [5, 28, 24, -21]},
+  "Screen.BondUnderline": {"roi": [244, 121, 792, 5], "count": 68, "attach": {"widths": [33, 63]}},
+  "Screen.BondDetailName": {"roi": [360, 155, 70, 23]},
+  "Screen.BondDetailLayers": {"roi": [896, 153, 76, 25]},
+  "Screen.BondMembers": {"roi": [383, 180, 95, 22]},
+  "Screen.BondPanel": {"template": "pc/bond/bond-members-icon.png", "roi": [355, 173, 38, 37]},
+  "Screen.BondLayersCheck": {"roi_offset": [11, 30, 18, -21]},
+  "Screen.BondLayersTight": {"roi_offset": [16, 32, 4, -26]},
+  "Screen.BondLayersConfirm": {"roi_offset": [14, 32, 8, -27]}
+}

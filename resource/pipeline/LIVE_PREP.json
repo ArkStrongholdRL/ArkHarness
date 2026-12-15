@@ -1,10 +1,14 @@
 {
   "Prep.Entry": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_entry","Shop.EnterExpanded"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Read"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.SceneChanged","Prep.Read"],"timeout":300
+  },
+  "Prep.SceneChanged": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Scene.LeftPreparation"},
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Prep.Read": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["read"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["read","Screen.ReadPreparation"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Collected","Prep.Upgrade","Prep.InvalidUpgrade","Prep.Sale","Prep.Layout","Prep.Pending"],"timeout":300
   },
   "Prep.Collected": {
@@ -12,7 +16,7 @@
     "pre_delay":0,"post_delay":0,"next":["Live.Done"]
   },
   "Prep.Upgrade": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"levelPreview":true,"upgradePending":true,"acting":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"levelPreview":true,"upgradePending":true,"upgradeCurrent":true,"acting":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["upgrade"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
   },
@@ -251,8 +255,8 @@
   },
   "Prep.OpenForCommand": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Prep.BoardNext","command":["buy","level","refresh","freeze","equip","destroy","g.buy","g.levelUp","g.refresh","g.freeze","g.equip","g.destroy"]},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_entry","Shop.OpenFromBoard"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Dispatch"],"timeout":300
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_entry","Shop.EnterExpanded"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.SceneChanged","Prep.Dispatch"],"timeout":300
   },
   "Prep.Freeze": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["freeze","g.freeze"],"acting":true},

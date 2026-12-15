@@ -10,6 +10,23 @@
       "label": "MuMu 12（ADB，1280×720 原始截图）",
       "type": "Adb",
       "display_raw": true
+    },
+    {
+      "name": "PC-Win32",
+      "label": "PC 客户端（Win32 前台，叠加 resource_pc 与快捷键）",
+      "type": "Win32",
+      "permission_required": true,
+      "win32": {
+        "class_regex": "UnityWndClass",
+        "window_regex": "明日方舟|Arknights",
+        "screencap": "FramePool",
+        "mouse": "Seize",
+        "keyboard": "Seize"
+      },
+      "attach_resource_path": [
+        "./resource_pc",
+        "./resource_pc_keys"
+      ]
     }
   ],
   "resource": [
@@ -95,7 +112,7 @@
       "group": [
         "flow"
       ],
-      "description": "需要 Harness 注册 ArkNavigation 识别和 ArkRememberAndClickReady 动作。会点击「准备就绪」。来源：resource/pipeline/BATTLE.json"
+      "description": "需要 Harness 注册 ArkNavigation 识别。由 Pipeline 点击「准备就绪」。来源：resource/pipeline/BATTLE.json"
     },
     {
       "name": "Entry.EnterLayout",
@@ -448,8 +465,24 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
     },
     {
-      "name": "Screen.ShopLevelExpanded",
-      "entry": "Screen.ShopLevelExpanded",
+      "name": "Screen.ShopLevelGlyph.0",
+      "entry": "Screen.ShopLevelGlyph.0",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.ShopLevelGlyph.1",
+      "entry": "Screen.ShopLevelGlyph.1",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.ShopLevelGlyph.2",
+      "entry": "Screen.ShopLevelGlyph.2",
       "group": [
         "probe"
       ],
@@ -464,8 +497,24 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
     },
     {
-      "name": "Screen.UpgradePrice",
-      "entry": "Screen.UpgradePrice",
+      "name": "Screen.UpgradePrice.0",
+      "entry": "Screen.UpgradePrice.0",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.UpgradePrice.1",
+      "entry": "Screen.UpgradePrice.1",
+      "group": [
+        "probe"
+      ],
+      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/SHOP.json"
+    },
+    {
+      "name": "Screen.UpgradePrice.2",
+      "entry": "Screen.UpgradePrice.2",
       "group": [
         "probe"
       ],

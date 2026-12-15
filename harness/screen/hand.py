@@ -39,14 +39,14 @@ class HandRecognition(CustomRecognition):
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
-        if not board_details and not hand_details and kind in {"read", "empty", "reset"}:
+        if not board_details and not hand_details and kind in {"read", "empty", "token"}:
             candidate = chess_identity(self.reader, frame)
             if candidate.get("kind") == "token":
                 token = candidate
         details = board_details or hand_details or token is not None
         hit = (0, 0, 1, 1)
-        if kind == "reset":
-            return hit if details else None
+        if kind == "token":
+            return hit if token is not None else None
         if kind == "read":
             if board_details or (not hand_details and token is None):
                 return None
@@ -100,10 +100,10 @@ class HandRead:
         recognition = self.recognition
         centers = recognition.reader.slots["hand"]["centersByView"]["normal"]
 
-        def inspect_slot(screen_tasks, position, slot):
+        def inspect_slot(screen_tasks, slot):
             recognition.center, recognition.anchor = centers[slot], self.anchor
             recognition.bare_slot = slot if check_slot and slot not in self.summons else None
-            job = run_task(screen_tasks, "Hand.InspectNext" if position else "Hand.Inspect")
+            job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
             if job.finished("Hand.BareSlot") and (clear := completed_data(nodes, "Hand.BareSlot")):
                 self.anchor = clear["hud"]
@@ -115,8 +115,8 @@ class HandRead:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")
             self.observations.append({"screenSlot": slot, **result})
 
-        run_sequence(self.tasker, [partial(inspect_slot, position=position, slot=slot)
-                                   for position, slot in enumerate(self.selected)], name="Hand.InspectSequence")
+        run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
+                     name="Hand.InspectSequence")
 
 
 def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,

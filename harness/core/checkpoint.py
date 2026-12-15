@@ -47,6 +47,7 @@ class GameState:
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
     shop_level: int | None = None
     shop_level_uncertain: bool = False
+    pending_upgrade_round: int | None = None
     shop_level_round: int | None = None  # the round the current shop level was reached (shop_derive.upgrade_price)
     pending_board_merges: list[dict] = field(default_factory=list)
     pending_action: PendingAction | None = None

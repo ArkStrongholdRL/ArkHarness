@@ -19,7 +19,12 @@ HEADER = {
                     "harness 本身在 Python 里加载 resource/ 并注册自定义识别，不经过本文件。"
                     "基准分辨率 1280×720（原始尺寸截图）。"),
     "controller": [{"name": "MuMu-Adb", "label": "MuMu 12（ADB，1280×720 原始截图）",
-                    "type": "Adb", "display_raw": True}],
+                    "type": "Adb", "display_raw": True},
+                   {"name": "PC-Win32", "label": "PC 客户端（Win32 前台，叠加 resource_pc 与快捷键）", "type": "Win32",
+                    "permission_required": True,
+                    "win32": {"class_regex": "UnityWndClass", "window_regex": "明日方舟|Arknights",
+                              "screencap": "FramePool", "mouse": "Seize", "keyboard": "Seize"},
+                    "attach_resource_path": ["./resource_pc", "./resource_pc_keys"]}],
     "resource": [{"name": "ArkHarness", "label": "ArkHarness", "path": ["./resource"]}],
     "group": [
         {"name": "probe", "label": "纯识别（可单独运行）", "default_expand": True},
@@ -54,13 +59,14 @@ PROBES = (
     "Screen.MatchInfoButton", "Screen.MatchInfoCross", "Screen.EnabledBond",
     "Round.Number", "Screen.Mode", "Screen.Life", "Screen.Funds",
     "Screen.FullText", "Shop.ConfirmBuyText", "Shop.CollapseText", "Shop.Expanded", "Screen.ShopButtons",
-    "Screen.ShopLevelExpanded", "Screen.ShopLevelCollapsed", "Screen.UpgradePrice", "Screen.RefreshPrice",
+    "Screen.ShopLevelGlyph.0", "Screen.ShopLevelGlyph.1", "Screen.ShopLevelGlyph.2", "Screen.ShopLevelCollapsed",
+    "Screen.UpgradePrice.0", "Screen.UpgradePrice.1", "Screen.UpgradePrice.2", "Screen.RefreshPrice",
     "Screen.ShopCardName", "Screen.ShopCardTier", "Screen.ShopCardPrice", "Screen.ShopSold",
 )
 
 PROBE_DESCRIPTION = "纯识别节点（不点击），可在调试器里对当前画面单独运行。"
 FLOW_DESCRIPTION = "自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。"
-READY_DESCRIPTION = "需要 Harness 注册 ArkNavigation 识别和 ArkRememberAndClickReady 动作。会点击「准备就绪」。"
+READY_DESCRIPTION = "需要 Harness 注册 ArkNavigation 识别。由 Pipeline 点击「准备就绪」。"
 
 
 def generate() -> str:

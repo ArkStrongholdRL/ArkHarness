@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from collections import Counter
 from functools import partial
 from pathlib import Path
 
@@ -81,8 +82,6 @@ class BoardReadRecognition(CustomRecognition):
         board_details = frame.hit("Withdraw.Icon")
         details = board_details or frame.hit("Screen.OperatorDetails") or frame.hit("HandSale.Button")
         hit = (0, 0, 1, 1)
-        if kind == "reset":
-            return hit if details else None
         hud = (
             current_round,
             screen_integer(frame, "Screen.Funds"),
@@ -130,6 +129,15 @@ class BoardReadRecognition(CustomRecognition):
                                         f"{known_chess} operator positions are recorded")
                     return None
                 self.markers = {tile: (facing,) for tile, (_, facing) in self.known_layout.items()}
+                # A move can leave an operator on its old tile while a deployment
+                # stays on the bench. Collect candidates from this same prep frame.
+                if self.field == "normal" and self.deploy_cap - hud[2] < known_chess:
+                    for tile, point in self.points.items():
+                        if tile in self.known_layout:
+                            continue
+                        seen = tuple(d for d in FACING_MARKERS if matches_facing(frame, point, d))
+                        if len(seen) == 1:
+                            self.markers[tile] = seen
                 return hit
             directions = {tile: self.directions(frame, tile) for tile in self.points}
             if report := getattr(self.reader, "report_recognition", None):
@@ -180,7 +188,8 @@ class BoardReadRecognition(CustomRecognition):
 
 
 _ALLOW_EMPTY_INSPECTION = {
-    "BoardRead.Pick": {"next": ["BoardRead.ReadDetails", "BoardRead.Empty"], "post_delay": 600},
+    "BoardRead.Pick": {"post_delay": 600},
+    "BoardRead.Empty": {"enabled": True},
 }
 
 
@@ -251,7 +260,8 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         if (job.last == "BoardRead.Empty" and identity is None) or (identity and identity.get("kind") == "device"):
             return
         row, col = tile
-        if identity is None or (known_layout is not None and identity["name"] != known_layout[tile][0]):
+        if identity is None or (known_layout is not None and tile in known_layout
+                                and identity["name"] != known_layout[tile][0]):
             raise RuntimeError(f"The operator at ({row}, {col}) did not match the saved board")
         directions = recognition.markers[tile]
         pieces[tile] = {"row": row, "col": col, "facing": directions[0] if len(directions) == 1 else None,
@@ -268,6 +278,18 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         run_sequence(tasker, [partial(inspect, tile=tile) for tile in candidates if tile not in pieces],
                      name="BoardRead.InspectCandidates")
         if recognition.allow_missing:
+            # An arrow only proposes a location. Require a matching operator
+            # from a missing saved tile before accepting a relocation.
+            missing = Counter((name, recognition.saved_ids.get(tile)) for tile, (name, _) in known_layout.items()
+                              if tile not in pieces and name not in reader.tokens)
+            for tile, piece in pieces.items():
+                if tile in known_layout:
+                    continue
+                name, exact = piece["name"], piece.get("id")
+                key = (name, exact) if missing[name, exact] else (name, None)
+                if piece.get("kind", "chess") != "chess" or not exact or not missing[key]:
+                    raise RuntimeError(f"Unexpected operator at {tile} outside the saved board: {name}")
+                missing[key] -= 1
             expected = deploy_cap - recognition.hud[2]
             chess_count = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
             if chess_count != expected:

@@ -45,7 +45,7 @@ class EquipRecognition(CustomRecognition):
                     and frame.hit("Equip.TargetHighlight", roi=self.expanded_hand_highlight_roi)):
                 return (0, 0, 1, 1)
             return None
-        if frame.scene() != "preparation" or self.stage is not None and frame.stage_id() != self.stage:
+        if self.stage is not None and frame.stage_id() != self.stage:
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         funds = screen_integer(frame, "Screen.Funds")

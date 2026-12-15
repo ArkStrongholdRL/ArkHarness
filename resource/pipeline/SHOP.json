@@ -1,40 +1,24 @@
 {
   "Shop.EnterExpanded": {
-    "next": ["Shop.Expanded", "Shop.ExpandFromPrep"], "timeout": 1200
+    "next": ["Scene.ShopOpen", "Shop.ExpandFromPrep", "Scene.LeftPreparation",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.ShopOpen": {
+    "recognition": "And", "all_of": ["Shop.Expanded", "Screen.PrepHud"],
+    "pre_delay": 0, "post_delay": 0
   },
   "Shop.ExpandFromPrep": {
-    "recognition": "And", "all_of": ["Shop.ExpandText"],
+    "recognition": "And", "all_of": ["Shop.ExpandText", "Screen.PrepHud"],
     "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 350
   },
-  "Shop.OpenFromBoard": {
-    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 350
-  },
-  "Shop.SetView": {"next": ["Shop.DismissOperatorDetails", "Shop.ViewAlreadySet", "Shop.SwitchView"], "timeout": 3500},
-  "Shop.DismissOperatorDetails": {
-    "recognition": "And",
-    "all_of": [
-      "Shop.DismissibleDetails",
-      "Rest.Text",
-      "Shop.ViewPreparation"
-    ],
-    "action": "Click",
-    "target": [
-      1030,
-      70
-    ],
-    "post_delay": 250,
-    "max_hit": 1,
-    "next": [
-      "Shop.ViewAlreadySet",
-      "Shop.SwitchView"
-    ],
-    "timeout": 3500
+  "Shop.SetView": {
+    "next": ["Shop.ViewAlreadySet", "Shop.SwitchView", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.DismissibleDetails": {
     "recognition": "Or", "any_of": ["Screen.OperatorDetailsVisible", "Shop.ConfirmLevelText"]
-  },
-  "Shop.ViewPreparation": {
-    "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "preparation"
   },
   "Shop.SwitchView": {
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "switch",
@@ -50,8 +34,9 @@
     "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "quote"
   },
   "Shop.Buy": {
-    "next": ["Shop.BuySlot", "Shop.ConfirmBuy"],
-    "timeout": 4000
+    "next": ["Shop.BuySlot", "Shop.ConfirmBuy", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.BuySlot": {
     "recognition": "Custom",
@@ -59,7 +44,6 @@
     "custom_recognition_param": "target",
     "action": "Click",
     "pre_delay": 0,
-    "max_hit": 1,
     "post_delay": 325,
     "next": ["Shop.BuyPopup"],
     "timeout": 800
@@ -75,36 +59,88 @@
     "custom_recognition_param": "confirm",
     "action": "Click",
     "pre_delay": 0,
-    "max_hit": 1,
     "post_delay": 420,
     "next": ["Shop.Submitted"]
   },
-  "Shop.ConfirmBuyText": {"recognition": "OCR", "color_filter": "OCR.LightText", "expected": "^(?:通\\s*)?确认购买$"},
+  "Shop.ConfirmBuyText": {"recognition": "OCR", "color_filter": "OCR.LightText", "expected": "^(?:通\\s*)?确认购买$",
+                          "attach": {"aroundName": [-8, -24, 24, 57]}},
   "Shop.CollapseText": {"recognition": "OCR", "roi": [1100, 630, 175, 83], "expected": "收起"},
   "Shop.Submitted": {"pre_delay": 0, "post_delay": 0},
   "Shop.Freeze": {
-    "next": ["Shop.AlreadySet", "Shop.ClickFreeze"], "timeout": 1200
+    "next": ["Shop.AlreadySet", "Shop.ClickFreeze", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.ClickFreeze": {
     "recognition": "Custom", "custom_recognition": "ArkShopControl", "custom_recognition_param": "target",
     "action": "Click", "pre_delay": 0, "post_delay": 350,
     "next": ["Shop.Submitted"]
   },
-  "Shop.UpgradeKnown": {
-    "action": "Click", "pre_delay": 0, "post_delay": 325,
-    "next": ["Shop.UpgradeKnownConfirm"]
+  "Shop.RequestUpgrade.0": {
+    "anchor": {"Scene.Command": "Shop.UpgradeKnown.0"}, "pre_delay": 0, "post_delay": 0,
+    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
-  "Shop.UpgradeKnownConfirm": {
-    "action": "Click", "pre_delay": 0, "post_delay": 400,
+  "Shop.UpgradeKnown.0": {
+    "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
+    "action": "Click", "target": [63, 662], "pre_delay": 0, "post_delay": 325,
+    "next": ["Shop.UpgradeKnownConfirm.0"]
+  },
+  "Shop.UpgradeKnownConfirm.0": {
+    "action": "Click", "target": [63, 673], "pre_delay": 0, "post_delay": 400,
     "next": ["Shop.Submitted"]
   },
+  "Shop.RequestUpgrade.1": {
+    "anchor": {"Scene.Command": "Shop.UpgradeKnown.1"}, "pre_delay": 0, "post_delay": 0,
+    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Shop.UpgradeKnown.1": {
+    "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
+    "action": "Click", "target": [225, 662], "pre_delay": 0, "post_delay": 325,
+    "next": ["Shop.UpgradeKnownConfirm.1"]
+  },
+  "Shop.UpgradeKnownConfirm.1": {
+    "action": "Click", "target": [225, 673], "pre_delay": 0, "post_delay": 400,
+    "next": ["Shop.Submitted"]
+  },
+  "Shop.RequestUpgrade.2": {
+    "anchor": {"Scene.Command": "Shop.UpgradeKnown.2"}, "pre_delay": 0, "post_delay": 0,
+    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Shop.UpgradeKnown.2": {
+    "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
+    "action": "Click", "target": [387, 662], "pre_delay": 0, "post_delay": 325,
+    "next": ["Shop.UpgradeKnownConfirm.2"]
+  },
+  "Shop.UpgradeKnownConfirm.2": {
+    "action": "Click", "target": [387, 673], "pre_delay": 0, "post_delay": 400,
+    "next": ["Shop.Submitted"]
+  },
+  "Shop.RequestRefresh": {
+    "anchor": {"Scene.Command": "Shop.RefreshKnown"}, "pre_delay": 0, "post_delay": 0,
+    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Shop.RefreshKnown": {
+    "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
     "action": "Click", "target": [1190, 458], "pre_delay": 0, "post_delay": 450,
     "next": ["Shop.Submitted"]
   },
+  "Shop.ResumeUpgrade": {
+    "next": ["Shop.ConfirmLevel", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 600, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Shop.Level": {
-    "next": ["Shop.ConfirmLevel", "Shop.ClickControl"],
-    "timeout": 4000
+    "next": ["Shop.ConfirmLevel", "Shop.ClickControl", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.AlreadySet": {
     "recognition": "Custom",
@@ -112,10 +148,14 @@
     "custom_recognition_param": "already"
   },
   "Shop.Refresh": {
-    "next": ["Shop.ClickRefresh"], "timeout": 4000
+    "next": ["Shop.ClickRefresh", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.WaitRewardOffer": {
-    "next": ["Shop.RewardObservation"], "timeout": 3000, "rate_limit": 150
+    "next": ["Shop.RewardObservation", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.OpenRack"],
+    "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"], "rate_limit": 150
   },
   "Shop.RewardObservation": {
     "recognition": "Custom", "custom_recognition": "ArkReadScreen", "custom_recognition_param": "reward"
@@ -126,7 +166,6 @@
     "custom_recognition_param": "target",
     "action": "Click",
     "pre_delay": 0,
-    "max_hit": 1,
     "post_delay": 450,
     "next": ["Shop.Submitted"]
   },
@@ -136,7 +175,6 @@
     "custom_recognition_param": "target",
     "action": "Click",
     "pre_delay": 0,
-    "max_hit": 1,
     "post_delay": 325,
     "next": ["Shop.LevelPopup"],
     "timeout": 1200
@@ -152,7 +190,6 @@
     "custom_recognition_param": "confirm_level",
     "action": "Click",
     "pre_delay": 0,
-    "max_hit": 1,
     "post_delay": 500,
     "next": ["Shop.Submitted"]
   },
@@ -166,7 +203,7 @@
   },
   "Shop.FreezeEnabledDefault": {
     "recognition": "ColorMatch", "roi": [1028, 445, 12, 22], "method": 40,
-    "lower": [93, 65, 205], "upper": [111, 200, 255], "count": 220
+    "lower": [93, 65, 155], "upper": [111, 200, 255], "count": 220
   },
   "Shop.FreezeEnabledThemeAlt": {
     "recognition": "ColorMatch", "roi": [1028, 445, 12, 22], "method": 40,
@@ -184,11 +221,15 @@
     "recognition": "OCR",
     "roi": [960, 424, 309, 68]
   },
-  "Screen.ShopLevelExpanded": {
-    "recognition": "OCR",
-    "roi": [370, 584, 33, 43],
-    "only_rec": true
-  },
+  "Shop.UpgradeHeading.0": {"recognition": "OCR", "roi": [37, 567, 52, 18], "only_rec": true, "expected": "^LEVEL$"},
+  "Shop.UpgradeHeading.1": {"recognition": "OCR", "roi": [199, 567, 52, 18], "only_rec": true, "expected": "^LEVEL$"},
+  "Shop.UpgradeHeading.2": {"recognition": "OCR", "roi": [361, 567, 52, 18], "only_rec": true, "expected": "^LEVEL$"},
+  "Screen.ShopLevelGlyph.0": {"recognition": "OCR", "roi": [33, 584, 60, 43], "only_rec": true},
+  "Screen.ShopLevelGlyph.1": {"recognition": "OCR", "roi": [203, 584, 44, 43], "only_rec": true},
+  "Screen.ShopLevelGlyph.2": {"recognition": "OCR", "roi": [365, 584, 44, 43], "only_rec": true},
+  "Screen.ShopLevelGlyphTight.0": {"recognition": "OCR", "roi": [44, 585, 38, 43], "only_rec": true},
+  "Screen.ShopLevelGlyphTight.1": {"recognition": "OCR", "roi": [206, 585, 38, 43], "only_rec": true},
+  "Screen.ShopLevelGlyphTight.2": {"recognition": "OCR", "roi": [368, 585, 38, 43], "only_rec": true},
   "Shop.LevelBadge": {
     "recognition": "Or",
     "any_of": ["Shop.LevelBadge.1", "Shop.LevelBadge.2", "Shop.LevelBadge.3",
@@ -207,24 +248,20 @@
                         "template": "shop/shop-level-5-dim.png", "threshold": 0.94},
   "Shop.LevelBadge.6": {"recognition": "TemplateMatch", "roi": [29, 581, 68, 47],
                         "template": "shop/shop-level-6-active.png", "threshold": 0.94},
-  "Screen.ShopLevelStroke": {
-    "recognition": "ColorMatch",
-    "method": 40,
-    "lower": [0, 0, 128],
-    "upper": [179, 255, 255]
-  },
+  "Screen.ShopLevelStroke.Left": {"recognition": "ColorMatch", "roi": [203, 590, 16, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 105},
+  "Screen.ShopLevelStroke.Right": {"recognition": "ColorMatch", "roi": [231, 590, 16, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 105},
+  "Screen.ShopLevelStroke.Center": {"recognition": "ColorMatch", "roi": [223, 590, 5, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 85},
   "Screen.ShopLevelCollapsed": {
     "recognition": "OCR",
     "roi": [1104, 591, 25, 36],
     "only_rec": true
   },
-  "Screen.UpgradePrice": {
-    "recognition": "OCR",
-    "roi": [374, 522, 25, 26],
-    "only_rec": true,
-    "expected": "^[0-9]+$",
-    "model": "digits"
-  },
+  "Screen.UpgradePrice.0": {"recognition": "OCR", "roi": [50, 522, 26, 26], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePrice.1": {"recognition": "OCR", "roi": [212, 522, 26, 26], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePrice.2": {"recognition": "OCR", "roi": [374, 522, 26, 26], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePriceTight.0": {"recognition": "OCR", "roi": [52, 523, 22, 22], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePriceTight.1": {"recognition": "OCR", "roi": [214, 523, 22, 22], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePriceTight.2": {"recognition": "OCR", "roi": [376, 523, 22, 22], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
   "Screen.RefreshPrice": {
     "recognition": "OCR",
     "color_filter": "OCR.RefreshPrice",
@@ -238,15 +275,14 @@
     "expected": "(?i)^\\s*FREE\\s*[x×]\\s*[1-9][0-9]*\\s*$"
   },
   "Shop.CardIdentity": {
-    "recognition": "Or", "any_of": ["Shop.CardPortrait", "Screen.ShopCardName"]
+    "recognition": "Or", "any_of": ["Shop.Face", "Shop.RewardFace", "Shop.CardPortrait", "Screen.ShopCardName"]
   },
   "Shop.CardPortrait": {"enabled": false},
   "Screen.ShopCardName": {
     "recognition": "OCR",
     "roi_offset": [0, -9, 0, 9],
     "only_rec": true,
-    "color_filter": "OCR.LightText",
-    "replace": [["^青积$", "青枳"], ["^乌瞅$", "乌啾"]]
+    "color_filter": "OCR.LightText"
   },
   "Screen.ShopCardTier": {"recognition": "OCR", "only_rec": true},
   "Shop.CardTierBadge": {

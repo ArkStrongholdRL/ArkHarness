@@ -10,9 +10,10 @@ from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
 from .capture import add_session_args, session
-from .native import Frame, completed_data
+from .native import CHECK_NUMBER_BELOW, Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, integer, read_json, screen_integer
+from .read import clean, integer, screen_integer
+from .hud import load_slots
 
 
 class HandSaleRecognition(CustomRecognition):
@@ -31,18 +32,7 @@ class HandSaleRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
-        if not frame.hit("Rest.Text"):
-            return None
-        if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
-            return None
-        buttons = frame.rows("HandSale.Button")
-        details = bool(buttons) or frame.hit("Screen.OperatorDetails")
-        if kind == "reset":
-            return (0, 0, 1, 1) if details or frame.hit("Withdraw.Icon") else None
         if kind == "open":
-            if details:
-                self.reason = "Operator details were already open"
-                return None
             state = self.balance(frame)
             if state is None:
                 self.reason = "The preparation round or balance was unreadable"
@@ -51,6 +41,12 @@ class HandSaleRecognition(CustomRecognition):
                 self.reason = f"Expected round {self.expected_round}, read {state['round']}"
                 return None
             return self.AnalyzeResult(self.source, state)
+        if not frame.hit("Rest.Text"):
+            return None
+        if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
+            return None
+        buttons = frame.rows("HandSale.Button")
+        details = bool(buttons) or frame.hit("Screen.OperatorDetails")
         if kind in {"sell", "dismiss"}:
             button = self.sell_button(frame, buttons)
             if kind == "sell":
@@ -107,7 +103,15 @@ class HandSaleRecognition(CustomRecognition):
                     prices.add(price)
         if prices:
             return next(iter(prices)) if len(prices) == 1 else None
-        return integer(frame.text("Board.SellButtonPrice", roi=[left, top, width, height]), r"[+＋]([0-9]+)")
+        # The hand price crop can include a stray dot after the digit (e.g. "+1.").
+        rows = frame.rows("Board.SellButtonPrice", roi=[left, top, width, height],
+                          expected=r"^[+＋]\s*[0-9]+[.]?$")
+        if len(rows) != 1:
+            return None
+        text = rows[0].text.strip()
+        if text.endswith(".") and rows[0].score >= CHECK_NUMBER_BELOW:
+            text = text[:-1]
+        return integer(text, r"[+＋]([0-9]+)")
 
 
 def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
@@ -150,7 +154,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        result = sell_hand(tasker, read_json(ROOT / "calib/slots.json"), args.hand_slot, args.name,
+        result = sell_hand(tasker, load_slots(), args.hand_slot, args.name,
                            inspect=args.inspect, expected_price=args.expected_price)
         print(json.dumps(result, ensure_ascii=False))
     except (OSError, RuntimeError, ValueError) as error:

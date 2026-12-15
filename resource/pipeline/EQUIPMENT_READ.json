@@ -36,12 +36,25 @@
   "EquipChoice.ReplaceConfirm": {
     "recognition": "OCR", "expected": "^确认销毁$"
   },
-  "EquipmentRead.ScanBare": {"next": ["EquipmentRead.BareSlots"], "timeout": 650, "pre_delay": 0, "post_delay": 0},
+  "EquipmentRead.ScanBare": {
+    "anchor": {"Scene.Command": "EquipmentRead.BareSlots"}, "pre_delay": 0, "post_delay": 0,
+    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "EquipmentRead.BareSlots": {
-    "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bare",
+    "recognition": "And", "all_of": ["Scene.RackVisible",
+      {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bare"}],
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.ScanSlot": {
+    "anchor": {"Scene.Command": "EquipmentRead.Visible"}, "pre_delay": 0, "post_delay": 0,
+    "next": ["Scene.RackAccess", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "EquipmentRead.Visible": {
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
     "next": ["EquipmentRead.BareSlot", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlot": {

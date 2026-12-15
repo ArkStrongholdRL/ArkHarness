@@ -1,11 +1,15 @@
 {
   "Draft.Phase": {
-    "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
-    "timeout": 10000, "rate_limit": 250, "post_delay": 0
+    "next": ["Scene.Preparation", "Scene.LeftPreparation",
+             "Scene.PendingBounty", "Scene.PendingTactic", "Scene.PendingSupply",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 10000, "rate_limit": 250, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Draft.MultiPhase": {
-    "next": ["Draft.ReadyEntry", "Recovery.Notice", "Result.EndPanel"],
-    "timeout": 60000, "rate_limit": 300, "post_delay": 0
+    "next": ["Scene.Preparation", "Scene.LeftPreparation",
+             "Scene.PendingMultiBounty", "Scene.PendingTactic", "Scene.PendingSupply",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
+    "timeout": 60000, "rate_limit": 300, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Draft.ReadyEntry": {
     "recognition": "TemplateMatch", "template": "preparation/draft-ready.png",
@@ -73,7 +77,7 @@
   "Bounty.MultiClick": {
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
-    "next": ["Bounty.SendConfirm"], "timeout": 300
+    "next": ["Bounty.MultiConfirm"], "timeout": 3500
   },
   "Bounty.MultiConfirm": {
     "recognition": "OCR", "roi": [173, 307, 289, 62], "expected": "确认选择",
@@ -91,11 +95,7 @@
     "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325,
     "max_hit": 1,
-    "next": ["Bounty.SendConfirm"], "timeout": 300
-  },
-  "Bounty.SendConfirm": {
-    "action": "Click", "pre_delay": 0, "post_delay": 0,
-    "next": ["Draft.Submitted"]
+    "next": ["Bounty.ConfirmSlot"], "timeout": 3500
   },
   "Bounty.ConfirmSlot": {
     "recognition": "And",
@@ -114,7 +114,7 @@
   "Supply.ClickSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedOffer"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
-    "next": ["Supply.SendConfirm"], "timeout": 300
+    "next": ["Supply.ConfirmSlot"], "timeout": 3500
   },
   "Supply.ConfirmSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,

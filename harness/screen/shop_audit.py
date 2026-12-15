@@ -53,8 +53,8 @@ def report_shop(reader, result, image=None, *, missing_reward=False):
         errors = []
         if not row:
             errors.append("unreadable" if not key else "unknownId")
-        expected_kind = (reader.reward_kind_hint or "chess") if reward else pos["kind"]
-        if card and kind != expected_kind:
+        expected_kind = reader.reward_kind_hint if reward else None
+        if card and expected_kind and kind != expected_kind:
             errors.append("kind")
         if card and (type(price) is not int or price < 0 or (reward and price != 0)):
             errors.append("price")

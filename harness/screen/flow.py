@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 from maa.context import Context
-from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
@@ -18,7 +17,8 @@ from .capture import OCR_RESOURCE, add_session_args, session
 from .commander import select as select_commander
 from .native import MIN_NAME_SCORE, Frame, recognition_data
 from .names import match_name
-from .read import CATALOG, ROOT, Reader, clean, integer, read_json, read_screen
+from .read import CATALOG, Reader, clean, integer, read_screen
+from .hud import load_slots
 from .session import run as run_task, task_recognition
 from .state import (
     BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, RESULT_SCREENS,
@@ -37,7 +37,7 @@ ENTRIES = {
     "inspect-bond": ("Panel.InspectBond", "Panel.CloseBondDetail"),
     "start-battle": ("Battle.StartBattle", "Battle.ReadySubmitted"),
     "ready-battle": ("Battle.ReadyBattle", "Battle.ReadySubmitted"),
-    "wait-battle": ("Battle.WaitBattle", "Battle.RestAfterBattle"),
+    "wait-battle": ("Battle.WaitBattle", "Scene.BattleExit"),
     "return-home": ("Result.Exit", "Result.ReturnedHome"),
     "leave-match": ("Interrupt.Leave", "Interrupt.SavedEntrance"),
     "interrupt-match": ("Interrupt.End", "Interrupt.NewEntrance"),
@@ -59,31 +59,32 @@ def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool =
 
 
 ERRORS = {
+    "Entry.StartTimedOut": "已点击「开始模拟」，6 秒内未识别到简报、指挥官选择、编队或休整界面",
     "Entry.SavedMatch": "A saved match is displayed at the entrance; no opening input was sent",
-    "Observe.UnexpectedScreen": "Expected the preparation anchor or a supported panel for close-panel",
+    "Observe.UnexpectedScreen": "Expected the preparation screen or a supported panel",
     "Panel.PanelNotFound": "Panel did not open after one click",
     "Rest.ActiveNotRecovered": "Panel close clicked once; the preparation anchor was not recovered",
     "Battle.WaitExpired": "The requested battle or post-battle phase was not verified",
 }
 ENTRY_CHECKPOINTS = {"briefing": "Entry.BriefingCheckpoint", "squadSelection": "Entry.SquadCheckpoint"}
-READY_TRANSITION_MS = 8_000
 
 
-class ReadyAction(CustomAction):
-    def __init__(self, navigation):
-        super().__init__()
-        self.navigation = navigation
+def draft_binding(source, slot):
+    """Encode the selected card layout for the device task. No default confirmation."""
+    node = {
+        "Bounty.Select": "Scene.PendingBounty", "Bounty.MultiSelect": "Scene.PendingMultiBounty",
+        "Tactic.Select": "Scene.PendingTactic", "Supply.Select": "Scene.PendingSupply",
+        "Supply.Submit": "Scene.PendingSupply",
+    }[source]
+    override = {node: {"enabled": True}}
+    if source == "Bounty.MultiSelect":
+        override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(slot)}
+    return override
 
-    def run(self, context, argv):
-        round_number = next((data["readyRound"] for data in recognition_data(argv.reco_detail)
-                             if "readyRound" in data), None)
-        if round_number is None:
-            return False
-        click = context.run_action("Battle.ClickReady", argv.box)
-        if click is None or not click.success:
-            return False
-        self.navigation.started_round = round_number
-        return True
+
+def multi_confirm_roi(slot):
+    row, col = divmod(slot, len(BOUNTY_SLOTS))
+    return [173 + 342 * col, 307 + 297 * row, 289, 62]
 
 
 class NavigationRecognition(CustomRecognition):
@@ -130,6 +131,8 @@ class NavigationRecognition(CustomRecognition):
             if not node.completed:
                 continue
             for data in recognition_data(node.recognition):
+                if "readyRound" in data:
+                    self.started_round = data["readyRound"]
                 if "snapshot" in data:
                     self.snapshot = data["snapshot"]
                     self.stage_id = data.get("stageId")
@@ -145,19 +148,21 @@ class NavigationRecognition(CustomRecognition):
     @staticmethod
     def selected_bond(frame: Frame) -> tuple[int, int, int, int] | None:
         result = frame.node("Screen.BondUnderline")
-        boxes = [row.box for row in result.filtered_results if 45 <= row.box[2] <= 70] if result else []
+        low, high = frame.attach("Screen.BondUnderline")["widths"]
+        boxes = [row.box for row in result.filtered_results if low <= row.box[2] <= high] if result else []
         if len(boxes) != 1:
             return None
         x, _, width, _ = boxes[0]
-        return x + width // 2, 89, 1, 1
+        return x + width // 2, frame.attach("Screen.BondRing")["clickY"], 1, 1
 
     def named_bond(self, frame: Frame) -> tuple | None:
         if self.reader is None:
             return None
-        candidates = [box[0] + 27 for box in frame.bond_boxes()
+        ring = frame.attach("Screen.BondRing")
+        candidates = [box[0] + ring["centerOffset"] for box in frame.bond_boxes()
                       if match_name(clean(frame.text("Screen.BondName", roi=box, min_score=MIN_NAME_SCORE)),
                                     self.reader.bonds) == self.bond]
-        return (candidates[0], 89, 1, 1) if len(candidates) == 1 else None
+        return (candidates[0], ring["clickY"], 1, 1) if len(candidates) == 1 else None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -282,27 +287,16 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         else:
             entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad",
                      "afterCommander": "Entry.AfterCommander", "afterCommanderSquad": "Entry.AfterCommanderSquad"}[checkpoint]
-    ready_timeout = min(timeout_ms, READY_TRANSITION_MS) if recognition.action == "ready-battle" else timeout_ms
-    override = {
-        "Battle.ReadyOnce": {"timeout": ready_timeout},
-        "Battle.ConfirmReady": {"timeout": ready_timeout},
-        "Battle.WaitBattle": {"timeout": timeout_ms},
-    }
+    override = {"Battle.WaitBattle": {"timeout": timeout_ms}}
     if draft_entry:
         entry = draft_entry
-    if recognition.action in ("select-bounty", "select-equipment"):
-        row, col = divmod(recognition.bounty[0], len(BOUNTY_SLOTS))
-        x = 317 + 342 * col
-        y = 483
-        if entry == "Bounty.MultiSelect":
-            y = 338 + 297 * row
-            override["Bounty.MultiConfirm"] = {"roi": [x - 144, y - 31, 289, 62]}
-        confirm = "Supply.SendConfirm" if recognition.action == "select-equipment" else "Bounty.SendConfirm"
-        override[confirm] = {"target": [x, y]}
+    if entry == "Bounty.MultiSelect":
+        override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
+    if recognition.action == "select-equipment":
+        override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
-    ready_action = ReadyAction(recognition) if recognition.action in {"start-battle", "ready-battle"} else None
-    with task_recognition(tasker, "ArkNavigation", recognition, ready_action=ready_action):
+    with task_recognition(tasker, "ArkNavigation", recognition):
         job = run_task(tasker, entry, override)
         steps = job.nodes
     recognition.collect_results(steps)
@@ -333,9 +327,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
             recognition.snapshot["screen"]
         )
     )
-    battle_stop = recognition.action in BATTLE_ACTIONS and last in {
-        "Battle.RestAfterBattle", "Battle.BountyAfterBattle", "Battle.MatchEnded", "Battle.Disconnected",
-    }
+    battle_stop = recognition.action == "wait-battle" and last == "Scene.SpectatorExit"
     if not job.succeeded or (last != terminal and not opening_stop and not battle_stop) or recognition.snapshot is None:
         if recognition.action in DRAFT_ACTIONS:
             if any(node.name.endswith((".ClickSlot", ".ConfirmSlot", ".MultiClick", ".MultiConfirm",
@@ -446,14 +438,11 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
     elif action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:
         before = {"screen": {"select-bounty": "bountySelection", "select-equipment": "equipmentSelection",
                              "select-tactic": "tacticSelection"}[action], "round": expected_round}
-    elif action == "ready-battle" and type(expected_round) is int and expected_round > 0:
-        # Battle.ReadyOnce recognizes the ready button and reads this round before clicking.
+    elif (type(expected_round) is int and expected_round > 0 and
+          (action in {"ready-battle", "start-battle"} or
+           action in INSPECTIONS and inspection_reader is not None)):
+        # The device entry owns the current scene and round. A separate probe can race the timer.
         before = {"screen": "preparation", "round": expected_round, "canReady": True}
-    elif (action in {"inspect-enemies", "inspect-info"} and inspection_reader is not None
-            and inspection_reader.stage_hint and type(expected_round) is int and expected_round > 0):
-        # Both panel-opening nodes check the preparation anchor and round before clicking.
-        before = {"screen": "preparation", "round": expected_round, "canReady": True}
-        stage_id = inspection_reader.stage_hint
     else:
         probe = NavigationRecognition(buttons, "observe", None, None)
         run_navigation(tasker, probe, timeout_ms)
@@ -641,7 +630,7 @@ def main() -> None:
         parser.error("--battle-round is required for wait-battle")
     try:
         tasker = session(args.adb, args.address, args.ocr_resource).tasker
-        slots = read_json(ROOT / "calib/slots.json")
+        slots = load_slots()
         result = execute(tasker, slots, args.action, args.catalog, bond, max(1, round(args.timeout * 1000)),
                          commander=commander, resource_path=args.ocr_resource, slot=args.slot,
                          bond_group=args.bond_group, stop_at=args.stop_at, battle_round=args.battle_round,

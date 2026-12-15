@@ -1,5 +1,11 @@
 {
-  "Hand.ScanBare": {"next": ["Hand.BareSlots"], "timeout": 650, "pre_delay": 0, "post_delay": 0},
+  "Hand.ScanBare": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Hand.BareSlots", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Hand.BareSlots": {
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "bare",
     "pre_delay": 0, "post_delay": 0
@@ -10,50 +16,14 @@
   },
   "Hand.Inspect": {
     "pre_delay": 0, "post_delay": 0,
-    "next": ["Hand.BareSlot", "Hand.ResetDetails", "Hand.CloseShop", "Hand.Pick"],
-    "timeout": 3500
+    "next": ["Hand.BareSlot", "Hand.Pick", "Scene.ActionBoundary",
+             "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
+    "timeout": 1200, "on_error": ["Observe.UnexpectedScreen"]
   },
-  "Hand.InspectNext": {
-    "pre_delay": 0, "post_delay": 0,
-    "next": ["Hand.BareSlot", "Hand.Pick"],
-    "timeout": 3500
-  },
-  "Hand.ResetDetails": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkHand",
-    "custom_recognition_param": "reset",
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 200,
-    "target": [
-      640,
-      495
-    ],
-    "max_hit": 1,
-    "next": [
-      "Hand.CloseShop",
-      "Hand.BareSlot",
-      "Hand.Pick"
-    ],
-    "timeout": 3500
-  },
-  "Hand.CloseShop": {
-    "recognition": "And",
-    "all_of": [
-      "Screen.PrepHud",
-      "Shop.Expanded",
-      "Shop.CollapseText"
-    ],
-    "box_index": 2,
-    "action": "Click",
-    "pre_delay": 0,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Hand.BareSlot",
-      "Hand.Pick"
-    ],
-    "timeout": 3500
+  "Hand.CloseToken": {
+    "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "token",
+    "action": "Click", "target": [640, 495], "pre_delay": 0, "post_delay": 325
   },
   "Hand.Pick": {
     "recognition": "Custom",
@@ -62,11 +32,8 @@
     "action": "Click",
     "pre_delay": 0,
     "post_delay": 600,
-    "next": [
-      "Hand.ReadDetails",
-      "Hand.Empty"
-    ],
-    "timeout": 3500
+    "next": ["Hand.ReadDetails", "Hand.Empty", "Scene.ActionBoundary"],
+    "timeout": 1500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.ReadDetails": {
     "recognition": "Custom",

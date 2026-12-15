@@ -13,13 +13,13 @@ import numpy as np
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .read import CATALOG, ROOT, clean, integer, read_json
+from .hud import load_slots
 from .session import run as run_task, task_recognition
 
 
 # The down swipe must extend past the bottom of the picker outline.
 FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 205), "LEFT": (-182, 0)}
 FACING_MARKERS = {"UP": (0, -19), "RIGHT": (34, 4), "DOWN": (0, 25), "LEFT": (-34, 4)}
-FACING_CENTER_FROM_CANCEL = {"Board.FacingCancelIcon": (166, 143)}
 
 
 def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] | None:
@@ -144,19 +144,15 @@ class DeployRecognition(CustomRecognition):
 
     def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
         # Use the cancel control to bound the search. The outline varies in scale across rows.
-        for node, (dx, dy) in FACING_CENTER_FROM_CANCEL.items():
-            result = frame.node(node)
-            if result is not None and result.hit and result.box is not None:
-                x, y, width, height = result.box
-                cx, cy = x + width // 2 + dx, y + height // 2 + dy
-                if 0 <= cx < 1280 and 0 <= cy < 720:
-                    return cx, cy
-        return None
+        result = frame.node("Board.FacingCancelIcon")
+        if result is None or not result.hit or result.box is None:
+            return None
+        dx, dy = frame.attach("Board.FacingCancelIcon")["pickerCenter"]
+        x, y, width, height = result.box
+        cx, cy = x + width // 2 + dx, y + height // 2 + dy
+        return (cx, cy) if 0 <= cx < 1280 and 0 <= cy < 720 else None
 
     def preparation(self, frame: Frame, kind: str) -> CustomRecognition.AnalyzeResult | tuple | None:
-        if not frame.hit("Rest.Text"):
-            self.reason = "The calibrated preparation view was not recognized"
-            return None
         # Moving a unit can cover a stage landmark. The map was verified before the drag.
         if not self.stage_confirmed and frame.stage_id() != self.stage:
             self.reason = "The calibration did not match the current preparation view"
@@ -167,13 +163,6 @@ class DeployRecognition(CustomRecognition):
             if current_round is None or self.expected_round is not None and current_round != self.expected_round:
                 self.reason = f"Expected preparation round {self.expected_round}, read {current_round}"
                 return None
-        expanded = frame.hit("Shop.Expanded")
-        if kind == "close":
-            labels = frame.rows("Shop.CollapseText") if expanded else []
-            return self.AnalyzeResult(tuple(labels[0].box), {"round": current_round}) if len(labels) == 1 else None
-        if expanded:
-            self.reason = "The shop is expanded at the deployment entry"
-            return None
         if kind != "pick":
             return None
         if not self.stage_confirmed and has_facing_marker(frame, self.normal_target):
@@ -230,10 +219,9 @@ def resolve_drag_source(tasker: Tasker, board: dict, candidates: tuple[tuple[int
         if facing in FACING_MARKERS:
             override[f"Board.DragSource{branch}Facing"] = {"roi": facing_marker_roi((x, y), facing)}
     job = run_task(tasker, "Board.ResolveDragSource", override)
-    if job.finished("Board.DragSourceOpenShop"):
-        for branch, tile in zip(("First", "Second"), candidates):
-            if f"Board.DragSource{branch}" in job.names:
-                return tile
+    for branch, tile in zip(("First", "Second"), candidates):
+        if job.finished(f"Board.DragSource{branch}"):
+            return tile
     raise RuntimeError(f"MaaFW could not choose a drag source from {candidates}")
 
 
@@ -262,6 +250,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     with task_recognition(tasker, "ArkDeploy", recognition):
         override = {
             "Board.PickHand": {"target": [source_x, source_y]},
+            "Board.NudgeHand": {"target": [source_x, source_y]},
             "Board.LiftHand": {"target": [source_x, source_y - 80]},
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
@@ -278,7 +267,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     swipes = completed_facing_swipes(job.nodes)
     faced = job.finished("Board.ChooseFacing") and swipes
     no_facing = summon and job.finished("Board.PlacementWithoutSwipe")
-    guard = {"round": expected_round} if board_open else completed_data(job.nodes, "Board.DeployGuard", "Board.CloseShop")
+    guard = {"round": expected_round} if board_open else completed_data(job.nodes, "Board.DeployGuard")
     if (faced or no_facing) and guard is not None:
         return {"name": name, "stageId": stage, "row": row, "col": col, **guard,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
@@ -338,7 +327,7 @@ def main() -> None:
         board = read_board(args.board)
         stages = read_json(args.catalog / "stages.json")
         if args.hand_slot is not None:
-            result = deploy(tasker, read_json(ROOT / "calib/slots.json"), board, stages, args.hand_slot,
+            result = deploy(tasker, load_slots(), board, stages, args.hand_slot,
                             args.name, args.row, args.col, args.facing)
         else:
             result = move_board(tasker, board, stages, args.name, args.from_row, args.from_col,

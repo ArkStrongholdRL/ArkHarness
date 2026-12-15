@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 from .capture import MUMU_PATH, SAMPLES, add_session_args, capture, save_sample, session
 from .deploy import deployment_tiles, read_board, tile_point
 from .read import CATALOG, ROOT, read_json, read_screen
+from .hud import load_slots
 
 
 def project(matrix: np.ndarray, grid: np.ndarray) -> np.ndarray:
@@ -99,7 +100,7 @@ def capture_leader_drag(adb: Path, address: str, board: dict, catalog: Path, slo
 
     if board.get("deployField") != "bossLeft" or not board["views"].get("normal"):
         raise ValueError("Select a solo leader board with preparation calibration")
-    slots = read_json(ROOT / "calib/slots.json")
+    slots = load_slots()
     if not 0 <= slot < slots["hand"]["capacity"]:
         raise ValueError("Expected a valid zero-based hand slot")
     screen = session(adb, address, mumu=MUMU_PATH, input_methods=MaaAdbInputMethodEnum.Maatouch,
@@ -172,7 +173,7 @@ def main() -> None:
     view = board["views"].get(args.view)
     if not view or not view.get("sample"):
         parser.error(f"No calibration screenshot for {args.view}")
-    slots = read_json(ROOT / "calib/slots.json")
+    slots = load_slots()
     overlay(view, slots, args.overlay, board=board, view_name=args.view, catalog=args.catalog)
     for name, view in board["views"].items():
         if view is not None:

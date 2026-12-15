@@ -35,6 +35,21 @@ DANGER, DANGER_BG, DISABLED = "#ffab92", "#482d2e", "#788894"
 RELEASES = "ArkStrongholdRL/ArkHarness"
 
 
+def is_admin():
+    import ctypes
+
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def relaunch_elevated():
+    """Start this launcher again with administrator rights; False if the user declined UAC."""
+    import ctypes
+
+    args = subprocess.list2cmdline(["-B", "-X", "utf8", "-m", "tools.launcher", *sys.argv[1:]])
+    # ShellExecuteW returns a value above 32 on success.
+    return ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, str(ROOT), 1) > 32
+
+
 def version_key(tag):
     return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
 
@@ -153,6 +168,40 @@ def warm_worker():
         os.environ[TARGET] = window
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
     worker(*agent)
+
+
+def monitor_worker(child, output, dev, probe):
+    """A descendant may inherit stdout and keep the pipe open after the worker exits."""
+    failed = threading.Event()
+
+    def read_lines():
+        from tools.launcher_log import display_line, status_update
+
+        with child.stdout:
+            for line in child.stdout:
+                line = ANSI_COLOR.sub("", line)
+                if (not probe and not failed.is_set() and "[ERR]" in line
+                        and "ControllerAgent::handle_screencap] controller screencap failed" in line):
+                    failed.set()
+                    output.put("运行停止  ·  设备截图失败，正在安全停止。请检查模拟器和设备连接。")
+                    try:
+                        child.stdin.write("stop\n")
+                        child.stdin.flush()
+                    except (OSError, ValueError):
+                        pass
+                # Status first, so the round header lands above that round's first entry.
+                update = status_update(line)
+                if update:
+                    output.put(update)
+                message = display_line(line, dev=dev, prefix=False)
+                if message is not None:
+                    output.put(message)
+
+    reader = threading.Thread(target=read_lines, daemon=True)
+    reader.start()
+    code = child.wait()
+    reader.join(timeout=0.5)
+    output.put((code, failed.is_set()))
 
 
 def spawn_worker(args, env):
@@ -961,14 +1010,14 @@ def run_gui(*, prewarm=True):
     all_button.pack(anchor="e", pady=px(4))
     controls.extend((reload_button, target, all_button))
     foreground, background = "前台（推荐）", "后台（实验）"
-    win_input = options(pc, "输入方式", background if device.get("win32_input") == "anchored_touch"
+    win_input = options(pc, "输入方式", background if device.get("win32_input") in ("window_pos", "anchored_touch")
                         else foreground, (foreground, background))
     input_hint = label(pc, "", JADE)
     input_hint.pack(fill="x")
 
     def update_input_hint(*_):
         input_hint.configure(text="前台会接管鼠标，运行时请勿移动。" if win_input.get() == foreground
-                             else "后台使用触摸输入，窗口可能短暂置顶。")
+                             else "后台不占用鼠标，点击时游戏窗口会短暂移动。")
 
     win_input.trace_add("write", update_input_hint)
     update_input_hint()
@@ -1009,6 +1058,22 @@ def run_gui(*, prewarm=True):
     transport.trace_add("write", switch)
     switch()
 
+    def elevated_for_win32():
+        """The PC client runs elevated; Windows (UIPI) drops input and PrintWindow from a normal process."""
+        if transport.get() != desktop or is_admin():
+            return True
+        if messagebox.askyesno(
+            "需要管理员权限",
+            "明日方舟 PC 客户端以管理员权限运行，普通权限的启动器无法截图和点击。\n\n是否以管理员身份重新启动启动器？",
+        ):
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            if relaunch_elevated():
+                app.after(0, close)
+                return False
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        log("Win32 需要以管理员身份运行启动器，未开始。", "error")
+        return False
+
     def save(flag):
         # Re-read non-UI options (engine paths, HUD, recording) before every run.
         fresh = load_config()
@@ -1019,7 +1084,7 @@ def run_gui(*, prewarm=True):
             address=address.get().strip(),
         )
         device["controller"] = {desktop: "win32", mod: "modavd"}.get(transport.get(), "adb")
-        device["win32_input"] = "anchored_touch" if win_input.get() == background else "seize"
+        device["win32_input"] = "window_pos" if win_input.get() == background else "seize"
         device["modavd"] = modavd.get().strip() or None
         live.update(
             policy=MODELS.get(model.get(), live["policy"]),
@@ -1135,21 +1200,6 @@ def run_gui(*, prewarm=True):
             idle.stdout.close()
             idle = None
 
-    def stream(child, output):
-        from tools.launcher_log import display_line, status_update
-
-        with child.stdout:
-            for line in child.stdout:
-                line = ANSI_COLOR.sub("", line)
-                # Status first, so the round header lands above that round's first entry.
-                update = status_update(line)
-                if update:
-                    output.put(update)
-                message = display_line(line, dev=dev, prefix=False)
-                if message is not None:
-                    output.put(message)
-        output.put(child.wait())
-
     def finish(text, failed=False):
         nonlocal proc, probe_timer
         if bridge and bridge.worker_path:
@@ -1216,7 +1266,11 @@ def run_gui(*, prewarm=True):
                     agent_error = item[:500]
                 log(item)
                 continue
-            if probe_timer is not None:
+            item, capture_failed = item
+            if capture_failed:
+                log(f"进程已退出（{item}）")
+                finish("设备截图失败", True)
+            elif probe_timer is not None:
                 finish("检查通过" if item == 0 else "连接失败", item != 0)
             else:
                 log(f"进程已退出（{item}）")
@@ -1226,8 +1280,10 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle, agent_error
+        nonlocal proc, probe_timer, idle, agent_error, messages
         if proc:
+            return
+        if not elevated_for_win32():
             return
         agent_error = None
         try:
@@ -1307,7 +1363,8 @@ def run_gui(*, prewarm=True):
             if use_agent and not bridge.connected:
                 show(service)
                 log("等待 Agent 接管。请复制 MCP 页的 Prompt 发给 Agent。", "accent")
-        threading.Thread(target=stream, args=(proc, messages), daemon=True).start()
+        messages = queue.Queue()
+        threading.Thread(target=monitor_worker, args=(proc, messages, dev, flag == "--probe"), daemon=True).start()
 
     def stop():
         if probe_timer is not None:
