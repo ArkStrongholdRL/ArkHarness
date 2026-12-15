@@ -321,6 +321,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return LIVE_SCREENS.get(screen, "transition" if screen == "transition" else "unknown")
 
     def read(self, *, screen_tasks=None, entry="ReadScreen"):
+        state = self.read_observation(screen_tasks=screen_tasks, entry=entry)
+        self.apply_observation(state)
+        return state
+
+    def read_observation(self, *, screen_tasks=None, entry="ReadScreen"):
         tasker = self.tasker if screen_tasks is None else screen_tasks
         from .screen.read import read_screen
         self.reader.shop_level_hint = None if self.state.shop_level_uncertain else self.state.shop_level
@@ -329,7 +334,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         disabled = (self.state.incomplete_bonds if self.state.mode_id in MULTI_MODES
                     else self.state.addon_disabled_bonds)
         self.reader.visi_disabled_hint = "visiShip" in (disabled or ())
-        state = read_screen(tasker, self.reader, entry=entry)
+        return read_screen(tasker, self.reader, entry=entry)
+
+    def apply_observation(self, state):
         if stage := state["match"].get("stageId"):
             self.state.stage_id = self.reader.stage_hint = stage
         elif self.state.stage_id and state["match"].get("round") is not None:
@@ -349,7 +356,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.shop_level = self.reader.shop_level_hint = level
             self.state.shop_level_uncertain = False
             self.state.pending_upgrade_round = None
-        return state
 
     def flow(self, action, *, screen_tasks=None, **kw):
         from .screen.flow import execute

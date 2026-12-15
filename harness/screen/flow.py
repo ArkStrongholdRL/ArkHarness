@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
@@ -14,6 +15,7 @@ from .navigation.briefing import (choose_bond_group, confirm_multi_briefing, ins
                                   read_multi_bonds)
 from .capture import OCR_RESOURCE
 from .commander import select as select_commander
+from .live_bridge import dispatch
 from .native import MIN_NAME_SCORE, Frame, recognition_data
 from .recognition.names import match_name
 from .read import Reader, clean, integer, read_screen
@@ -254,21 +256,14 @@ class NavigationRecognition(CustomRecognition):
         return None
 
 
-def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int, *,
-                   checkpoint: str | None = None, scroll_preview: bool = False, draft_entry: str | None = None,
-                   launch: bool = False) -> None:
-    entry = ENTRIES[recognition.action]
+def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int | None = None, *,
+                   entry: str | None = None, scroll_preview: bool = False) -> None:
+    entry = entry or ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "Panel.InspectEnemiesScrolled"
-    if recognition.action == "enter-layout" and checkpoint is not None:
-        if launch and checkpoint == "briefing":
-            entry = "Entry.LaunchSoloBriefing"
-        else:
-            entry = {"briefing": "Entry.EnterBriefing", "squadSelection": "Entry.EnterSquad",
-                     "afterCommander": "Entry.AfterCommander", "afterCommanderSquad": "Entry.AfterCommanderSquad"}[checkpoint]
-    override = {"Battle.WaitBattle": {"timeout": timeout_ms}}
-    if draft_entry:
-        entry = draft_entry
+    override = {}
+    if recognition.action == "wait-battle" and timeout_ms is not None:
+        override["Battle.WaitBattle"] = {"timeout": timeout_ms}
     if entry == "Bounty.MultiSelect":
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
     if recognition.action == "select-equipment":
@@ -312,11 +307,15 @@ def observe_snapshot(tasker: Tasker) -> dict:
     return recognition.snapshot
 
 
-def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeout_ms: int, *,
+def enter_layout(tasker: Tasker, slots: dict, catalog: Path, timeout_ms: int, *,
                  commander: str | None, resource_path: Path, stop_at: str | None,
                  bond_group: int | None, commander_fallbacks: tuple[str, ...] = (),
                  expected_groups: list[list[str]] | None = None, launch: bool = False,
-                 expected_round: int | None = None) -> dict:
+                 restart: bool = False, confirm_interrupt: bool = False) -> dict:
+    if restart and confirm_interrupt is not True:
+        raise ValueError("Pass confirm_interrupt=True to settle the current saved match")
+    if restart and stop_at != "briefing" and not clean(commander or ""):
+        raise ValueError("Supply the new commander name or stop at briefing")
     if stop_at is not None and stop_at not in ENTRY_CHECKPOINTS:
         raise ValueError("Opening checkpoint must be briefing or squadSelection")
     if bond_group is not None and (type(bond_group) is not int or bond_group not in (0, 1)):
@@ -324,25 +323,55 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, before: dict, timeo
     if stop_at == "briefing" and bond_group is not None:
         raise ValueError("Stopping before briefing confirmation conflicts with choosing a bond group")
 
-    recognition = NavigationRecognition(slots["buttons"], "enter-layout", None, None, expected_round)
-    checkpoint = "briefing" if bond_group is not None else stop_at
-    run_navigation(tasker, recognition, timeout_ms, checkpoint=checkpoint, launch=launch)
-    result = {"before": before, "steps": recognition.steps.copy()}
-    if bond_group is not None:
+    facts = {"launch": launch, "restart": restart, "stopAt": stop_at, "chooseGroup": bond_group is not None}
+    result = {"before": {"screen": "unknown", "round": None, "canReady": False}, "steps": []}
+    expected_round = None
+    interruption = None
+
+    def observe_before():
+        nonlocal expected_round
+        nav = NavigationRecognition(slots["buttons"], "before", None, None)
+        run_navigation(tasker, nav, timeout_ms)
+        result["before"] = nav.snapshot
+        expected_round = nav.snapshot["round"]
+
+    def interrupt(first_round):
+        nonlocal interruption, expected_round
+        before = result["before"]
+        nav = NavigationRecognition(slots["buttons"], "interrupt-match", None, None, before["round"])
+        run_navigation(tasker, nav, timeout_ms)
+        interruption = {"before": before, "after": nav.snapshot, "steps": nav.steps}
+        result["before"] = nav.snapshot
+        expected_round = first_round
+
+    def navigate(entry):
+        nav = NavigationRecognition(slots["buttons"], "enter-layout", None, None, expected_round)
+        run_navigation(tasker, nav, timeout_ms, entry=entry)
+        facts["phaseNode"] = nav.steps[-1]
+        result["steps"].extend(nav.steps)
+        result["after"] = nav.snapshot
+
+    def choose_group():
         choice = choose_bond_group(tasker, Reader(catalog, slots), bond_group, expected_groups=expected_groups)
         result["bondChoice"] = choice["bondChoice"]
         result["steps"].extend(choice["steps"])
-    if bond_group is not None or recognition.steps[-1:] == ["Entry.CommanderRequired"]:
+
+    def choose_commander():
         if not commander:
             raise RuntimeError("At commander selection; pass --commander with the displayed name to continue")
         result["commander"] = select_commander(tasker, slots["commander"], commander, resource_path=resource_path,
                                                fallback_names=commander_fallbacks, catalog=catalog)
-        recognition = NavigationRecognition(slots["buttons"], "enter-layout", None, None, expected_round)
-        run_navigation(tasker, recognition, timeout_ms,
-                       checkpoint="afterCommanderSquad" if stop_at == "squadSelection" else "afterCommander")
-        result["steps"].extend(recognition.steps)
 
-    result["after"] = recognition.snapshot
+    port = SimpleNamespace(tasker=tasker, io_before=observe_before, io_interrupt=interrupt, io_navigate=navigate,
+                           io_choose_group=choose_group, io_choose_commander=choose_commander)
+    try:
+        dispatch(port, "Layout.Open", facts)
+    except RuntimeError as error:
+        if interruption is not None:
+            raise RuntimeError(f"The fresh entrance was verified; continue opening with enter-layout: {error}") from error
+        raise
+    if interruption is not None:
+        return {"interruption": interruption, "opening": result, "after": result["after"]}
     return result
 
 
@@ -377,9 +406,12 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if type(battle_round) is not int or battle_round < 1:
             raise ValueError("wait-battle requires a positive battle round")
         return wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing)
-    if action == "enter-layout" and launch and stop_at == "briefing":
-        before = {"screen": "unknown", "round": None, "canReady": False}
-    elif action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:
+    if action in {"enter-layout", "restart-match"}:
+        return enter_layout(tasker, slots, catalog, timeout_ms, commander=commander,
+                            resource_path=resource_path, stop_at=stop_at, bond_group=bond_group,
+                            commander_fallbacks=commander_fallbacks, expected_groups=expected_groups,
+                            launch=launch, restart=action == "restart-match", confirm_interrupt=confirm_interrupt)
+    if action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:
         before = {"screen": {"select-bounty": "bountySelection", "select-equipment": "equipmentSelection",
                              "select-tactic": "tacticSelection"}[action], "round": expected_round}
     elif (type(expected_round) is int and expected_round > 0 and
@@ -399,31 +431,12 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         recognition = NavigationRecognition(buttons, action, None, None, expected_round)
         run_navigation(tasker, recognition, timeout_ms)
         return {"before": before, "after": recognition.snapshot, "steps": recognition.steps}
-    if action in {"leave-match", "interrupt-match", "restart-match"}:
-        if action != "leave-match" and confirm_interrupt is not True:
+    if action in {"leave-match", "interrupt-match"}:
+        if action == "interrupt-match" and confirm_interrupt is not True:
             raise ValueError("Pass confirm_interrupt=True to settle the current saved match")
-        if action == "restart-match":
-            if stop_at not in (None, *ENTRY_CHECKPOINTS):
-                raise ValueError("Opening checkpoint must be briefing or squadSelection")
-            if stop_at == "briefing" and bond_group is not None:
-                raise ValueError("Stopping at briefing and confirming a bond group are mutually exclusive")
-            if stop_at != "briefing" and not clean(commander or ""):
-                raise ValueError("Supply the new commander name or stop at briefing")
-            if bond_group is not None and (type(bond_group) is not int or bond_group not in (0, 1)):
-                raise ValueError("Bond group must be 0 or 1")
-        nav_action = "leave-match" if action == "leave-match" else "interrupt-match"
-        recognition = NavigationRecognition(buttons, nav_action, None, None, before["round"])
+        recognition = NavigationRecognition(buttons, action, None, None, before["round"])
         run_navigation(tasker, recognition, timeout_ms)
-        interruption = {"before": before, "after": recognition.snapshot, "steps": recognition.steps}
-        if action != "restart-match":
-            return interruption
-        try:
-            opening = enter_layout(tasker, slots, catalog, recognition.snapshot, timeout_ms,
-                                   commander=commander, resource_path=resource_path, stop_at=stop_at,
-                                   bond_group=bond_group, expected_round=1)
-        except RuntimeError as error:
-            raise RuntimeError(f"The fresh entrance was verified; continue opening with enter-layout: {error}") from error
-        return {"interruption": interruption, "opening": opening, "after": opening["after"]}
+        return {"before": before, "after": recognition.snapshot, "steps": recognition.steps}
     if action in BRIEFING_ACTIONS:
         reader = Reader(catalog, slots)
         if action == "inspect-briefing":
@@ -433,12 +446,6 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if bond_group is None:
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
-    if action == "enter-layout":
-        return enter_layout(tasker, slots, catalog, before, timeout_ms, commander=commander,
-                            resource_path=resource_path, stop_at=stop_at, bond_group=bond_group,
-                            commander_fallbacks=commander_fallbacks, expected_groups=expected_groups,
-                            launch=launch, expected_round=before["round"])
-
     if action in DRAFT_ACTIONS:
         capacity = MULTI_SLOTS if draft_entry == "Bounty.MultiSelect" else len(BOUNTY_SLOTS)
         if type(slot) is not int or not 0 <= slot < capacity:
@@ -463,7 +470,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
                 raise RuntimeError("The requested draft offer could not be read; no input was sent")
         card_id = card["id"]
         recognition = NavigationRecognition(buttons, action, None, reader, before["round"], bounty=(slot, card_id))
-        run_navigation(tasker, recognition, timeout_ms, draft_entry=draft_entry)
+        run_navigation(tasker, recognition, timeout_ms, entry=draft_entry)
         return {"slot": slot, "cardId": card_id, "card": card, "round": before["round"],
                 "before": before, "submitted": True, "steps": recognition.steps}
 

@@ -34,16 +34,15 @@ class SquadEntrance(CustomRecognition):
         })
 
 
-def read_candidates(tasker, eligible):
+def read_candidates(tasker, entry, eligible):
     with task_recognition(tasker, "ArkSquad", SquadEntrance(eligible)):
-        result = run(tasker, "Entry.DraftSquad")
-    if result.finished("Screen.PrepHud"):
-        return None
-    page = completed_data(result.nodes, "Entry.DraftCandidates")
-    if not result.finished("Entry.DraftCandidates") or not page:
+        result = run(tasker, entry)
+    if not result.succeeded:
         raise Stop(f"Squad entrance unavailable at {result.last}")
-    page["positions"] = dict(sorted(page["positions"].items(), key=lambda item: item[1]))
-    return page
+    page = completed_data(result.nodes, "Entry.DraftCandidates")
+    if page is not None:
+        page["positions"] = dict(sorted(page["positions"].items(), key=lambda item: item[1]))
+    return result.last, page
 
 
 def submit_squad(tasker, page, picks):

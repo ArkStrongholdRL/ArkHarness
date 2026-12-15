@@ -24,15 +24,11 @@ class LiveOpeningMixin:
     """Match start, multiplayer opening, commander selection, and combat drafts for Live."""
 
     def io_enter_briefing(self, entry):
-        from ..screen.flow import ERRORS, NavigationRecognition
-        from ..screen.session import run, task_recognition
+        from ..screen.flow import NavigationRecognition, run_navigation
 
         navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
-        with task_recognition(self.tasker, "ArkNavigation", navigation):
-            job = run(self.tasker, entry)
-        if not job.finished("Entry.BriefingCheckpoint"):
-            raise Stop(job.failure(ERRORS) or f"Briefing stopped at {job.last or entry}")
-        self.facts["screen"] = "briefing"
+        run_navigation(self.tasker, navigation, entry=entry)
+        self.facts["screen"] = navigation.snapshot["screen"]
 
     def io_read_briefing(self):
         from ..screen.navigation.briefing import inspect_solo_briefing
@@ -120,11 +116,11 @@ class LiveOpeningMixin:
         drawn = (self.state.incomplete_bonds if self.facts["jointOpening"]
                  else disabled_bonds_from_choice(choice))
         addon = pending.get("addonDisabled", self.state.addon_disabled_bonds)
-        off = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
-        if (self.backend.capabilities.solo_draft and not self.facts["jointOpening"]
-                and drawn is not None and pending.get("groups")):
-            self.draft_squad(pending, off)
-            return
+        self._squad_disabled = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
+        self.facts.update(soloDraft=self.backend.capabilities.solo_draft,
+                          squadKnown=drawn is not None, squadGroups=bool(pending.get("groups")))
+
+    def io_fixed_squad(self, entry):
         picks = self.backend.capabilities.squad_picks
         catalog = squad_catalog(self.catalog_dir) if picks else {}
         self.facts.update(squadAvailable1=False, squadAvailable2=False)
@@ -132,21 +128,26 @@ class LiveOpeningMixin:
         for i, name in enumerate(picks, 1):
             op = catalog.get(name)
             self.facts[f"squadAvailable{i}"] = (
-                drawn is not None and op is not None and not self.rules.plan.excluded(op, off))
+                self.facts["squadKnown"] and op is not None and not self.rules.plan.excluded(op, self._squad_disabled))
             override[f"Entry.SquadName{i}"] = {"expected": [f"^{re.escape(name)}$"]}
-        self.io_phase_entry("Entry.LiveSquad", override)
+        self.io_phase_entry(entry, override)
 
-    def draft_squad(self, pending, off):
-        from ..screen.navigation.squad import read_candidates, submit_squad
+    def io_draft_candidates(self, entry):
+        from ..screen.navigation.squad import read_candidates
 
         catalog = squad_catalog(self.catalog_dir)
-        eligible = {name: op for name, op in catalog.items() if not self.rules.plan.excluded(op, off)}
-        page = read_candidates(self.tasker, eligible)
+        eligible = [name for name, op in catalog.items() if not self.rules.plan.excluded(op, self._squad_disabled)]
+        self.facts["phaseNode"], self._squad_page = read_candidates(self.tasker, entry, eligible)
+
+    def io_draft_submit_squad(self):
+        from ..screen.navigation.squad import submit_squad
+
+        pending, off, page = self.state.pending_opening, self._squad_disabled, self._squad_page
         if page is None:
-            self.facts["phaseNode"] = "Screen.PrepHud"
-            return
-        candidates = [dict(name=name, profession=eligible[name].get("profession"),
-                           bonds=[b for b in eligible[name].get("bonds") or [] if b not in off])
+            raise Stop("Squad candidates missing from the opening receipt")
+        catalog = squad_catalog(self.catalog_dir)
+        candidates = [dict(name=name, profession=catalog[name].get("profession"),
+                           bonds=[b for b in catalog[name].get("bonds") or [] if b not in off])
                       for name in page["positions"]]
         state = solo_view(self.gd, dict(groups=pending["groups"], bossId=pending.get("bossId"),
                                         disabledAddonBonds=sorted(off)))
@@ -157,7 +158,6 @@ class LiveOpeningMixin:
         selected = select_option(self.backend, "squad", state, options)
         submit_squad(self.tasker, page, selected["picks"])
         pending["squadPicks"] = selected["picks"]
-        self.facts["phaseNode"] = "Entry.DraftConfirm"
         self.save()
 
     def io_solo_roster(self):
@@ -203,16 +203,19 @@ class LiveOpeningMixin:
             self.save()
 
     def io_joint_roster(self, entry):
-        entered_at = time.perf_counter()
-        observed = self.read(entry=entry)
-        mode, rnd = observed["config"].get("modeId"), observed["match"]["round"]
-        if rnd != 1 or mode not in MULTI_MODES:
-            raise Stop(f"Joint attach needs round 1, got {rnd}, {mode}")
-        self.use_mode(mode)
-        self.state.round, self.state.stage_id = rnd, observed["match"]["stageId"]
-        self.start_prep_timer(rnd, entered_at)
+        # Defer match state changes until the attach branch accepts the observation.
+        self._joint_entered_at = time.perf_counter()
+        self._joint_observation = self.read_observation(entry=entry)
+        mode = self._joint_observation["config"].get("modeId")
+        self.facts.update(jointMode=mode in MULTI_MODES, openingRound=self._joint_observation["match"]["round"])
 
     def io_joint_info(self):
+        observed = self._joint_observation
+        self._joint_observation = None
+        self.use_mode(observed["config"]["modeId"])
+        self.apply_observation(observed)
+        self.state.round = self.facts["openingRound"]
+        self.start_prep_timer(self.state.round, self._joint_entered_at)
         result = self.flow("inspect-info", inspection_reader=self.reader, expected_round=self.state.round)
         roster = result["inspection"]["match"].get("bondRoster")
         if not roster:

@@ -53,6 +53,10 @@ TIMEOUT_GROUPS = {
 
 def references(node):
     yield from node.get("anchor", {}).values()
+    args = node.get("custom_action_param")
+    if (node.get("custom_action") == "ArkLive" and isinstance(args, list) and len(args) >= 2
+            and args[0] in ("navigate", "enter_briefing", "draft_candidates", "fixed_squad", "joint_roster")):
+        yield args[1]
     for key in ("next", "on_error"):
         for item in node.get(key) or []:
             yield item if isinstance(item, str) else item.get("name")
@@ -173,11 +177,15 @@ def check_structure(nodes):
                 visit(target)
             active.pop()
 
-    # Live.Step runs on a data-only controller. Device input belongs to a separate task.
-    if "Live.Step" in nodes:
-        visit("Live.Step")
+    # Data routers cannot send device input. Each route must finish or publish a continuation.
+    for entry, terminals in (("Live.Step", {"Live.Done", "Live.Yield"}),
+                             ("Layout.Open", {"Layout.Done"})):
+        if entry not in nodes:
+            continue
+        visited.clear()
+        visit(entry)
         continuations = set()
-        for name in edges["Live.Step"]:
+        for name in edges[entry]:
             params = nodes.get(name, {}).get("custom_recognition_param")
             if isinstance(params, dict) and "previous" in params:
                 previous = params["previous"]
@@ -185,10 +193,10 @@ def check_structure(nodes):
         for name in sorted(visited):
             action = node_type(nodes.get(name, {}).get("action"))
             if action not in (None, "DoNothing", "Custom", "StopTask"):
-                errors.append(f"{name}: Live.Step cannot send {action} through the data controller")
+                errors.append(f"{name}: {entry} cannot send {action} through the data controller")
             if (not edges.get(name) and action in (None, "DoNothing")
-                    and name not in {"Live.Done", "Live.Yield"} and name not in continuations):
-                errors.append(f"{name}: missing Live.Step continuation")
+                    and name not in terminals and name not in continuations):
+                errors.append(f"{name}: missing {entry} continuation")
     for name in nodes:
         visit(name)
     # A popup that can be dismissed mid-route must also be recognized on the first frame.

@@ -366,7 +366,11 @@
   "Joint.Roster": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"noMode":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_roster","Screen.ReadRoster"],
-    "pre_delay":0,"post_delay":0,"next":["Joint.Info"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Joint.Info","Joint.InvalidAttach"],"timeout":300
+  },
+  "Joint.InvalidAttach": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Joint attach requires a joint match in round 1"],
+    "pre_delay":0,"post_delay":0
   },
   "Restart.Home": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchCompleted"},
@@ -425,6 +429,20 @@
   },
   "Opening.Squad": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["squad"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.DraftSquad","Opening.FixedSquad"],"timeout":300
+  },
+  "Opening.DraftSquad": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"soloDraft":true,"jointOpening":false,"squadKnown":true,"squadGroups":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_candidates","Entry.DraftSquad"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Opening.SubmitSquad"],"timeout":300
+  },
+  "Opening.SubmitSquad": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":"Entry.DraftCandidates"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit_squad"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.WaitPrep"],"timeout":300
+  },
+  "Opening.FixedSquad": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["fixed_squad","Entry.LiveSquad"],
     "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Opening.WaitPrep"],"timeout":300
   },
   "Opening.WaitPrep": {
@@ -448,6 +466,7 @@
     "pre_delay":0,"post_delay":0,"next":["Opening.Band"],"timeout":300
   },
   "Joint.Info": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"jointMode":true,"openingRound":1},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_info"],
     "pre_delay":0,"post_delay":0,"next":["Opening.Band"],"timeout":300
   },

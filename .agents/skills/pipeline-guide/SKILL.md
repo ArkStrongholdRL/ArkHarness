@@ -17,6 +17,7 @@ description: 在 ArkHarness 编写、审查 MaaFramework Pipeline 节点、公�
 6. 战斗阶段统一引用 Scene.BattleExit，保留阶段前进顺序。观战走 Scene.SpectatorExit，仅接受观战合法出口。新增终点通过 Observe.Snapshot 或带 screens 参数的 ArkNavigation 在同帧返回快照。回合条件只放在 Battle、Entry 的阶段专属出口，公共导航、关闭面板和重连不限制回合。
 7. 任务回执需要操作前画面时用 Observe.Before，未知画面也能进入任务。入口、恢复分支和合法出口由 Pipeline 决定。Python 消费末节点快照和动作回执，禁止重复枚举可用场景或再次判定场景是否合法。
 8. Live.Step 使用离线控制器分流，设备点击和读屏由 ArkLive 回调启动设备任务。通过 watch 参数指定等待入口。需要跨步继续时，在 Live.Step 的候选节点中用 previous 匹配上一步出口。修改此链路后运行 `python -m test.live_state_machine` 和 `python -m test.end_routes`。
+9. 自动对局的编队、联机接管和断点恢复在 LIVE.json 分流。手动调用 enter-layout 和 restart-match 时，LAYOUT_OPEN.json 的 Layout.Open 负责简报、盟约、指挥官和编队检查点。两条路径共用 ENTRY.json 的设备节点。重开必须先验证调用方明确确认，已中断的对局不重复结算。修改开局时运行 `python -m test.live_state_machine`、`python -m test.mcp_opening` 和 `python -m test.strong_opening`。
 
 ## 验证
 

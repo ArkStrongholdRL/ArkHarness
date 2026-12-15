@@ -3,15 +3,18 @@
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from harness.catalog import NEWSIM_CATALOG, load
 from harness.core.checkpoint import GameState, snapshot_holdings
 from harness.core.actions import HAND, TEMP
+from harness.core.errors import Stop
+from harness.core.modes import MULTI_MODES
 from harness.live import Live
 from harness.screen.capture import session
+from harness.screen.flow import execute
 from harness.screen.live_bridge import dispatch
 from harness.screen.session import run
 from harness.core.execution import PrepCutoff, SceneBoundary
@@ -27,12 +30,14 @@ class Trace:
     def __getattr__(self, name):
         if not name.startswith("io_"):
             raise AttributeError(name)
-        return lambda *args: self.calls.append(args[0] if name in {"io_phase_entry", "io_enter_briefing"} else name[3:])
+        entries = {"io_phase_entry", "io_enter_briefing", "io_fixed_squad", "io_draft_candidates"}
+        return lambda *args: self.calls.append(args[0] if name in entries else name[3:])
 
     def check(self, entry, path, **facts):
         self.calls.clear()
         terminal = dispatch(self, entry, dict(acting=True, multi=False, jointOpening=False,
-                                              noBand=False, phaseNode=None, **facts))
+                                              noBand=False, phaseNode=None, soloDraft=False,
+                                              squadKnown=True, squadGroups=True) | facts)
         if terminal != "Live.Yield" or self.calls != path.split():
             raise ValueError((entry, facts, terminal, self.calls))
 
@@ -40,7 +45,7 @@ class Trace:
 def opening(tasker):
     trace = Trace(tasker)
     finish = "solo_roster opening_finish"
-    squad = "squad Entry.LivePreparation " + finish
+    squad = "squad Entry.LiveSquad Entry.LivePreparation " + finish
     choose = "solo_commander " + squad
     for saved, entrance, path in [
         (True, "Entry.SavedMatch", "recover"),
@@ -50,7 +55,7 @@ def opening(tasker):
     ]:
         trace.calls.clear()
         facts = dict(start="resume", acting=True, screen="entrance", multi=False, hasCheckpoint=saved,
-                     phaseNode=entrance, preview=0, group=0, jointOpening=False, noBand=False)
+                     phaseNode=entrance, preview=0, group=0, jointOpening=False, noBand=False, soloDraft=False)
         dispatch(trace, "Live.Resume", facts)
         if trace.calls != ["Entry.ResumeEntrance", *path.split()]:
             raise ValueError((facts, trace.calls))
@@ -66,7 +71,7 @@ def opening(tasker):
         trace.calls.clear()
         trace.io_interrupt = interrupt
         facts = dict(start="restart", acting=True, multi=False, screen=screen, preview=0, group=0,
-                     phaseNode=None, noBand=False, jointOpening=False)
+                     phaseNode=None, noBand=False, jointOpening=False, soloDraft=False)
         assert dispatch(trace, "Live.Restart", facts) == "Live.Yield"
         assert trace.calls == ("snapshot " + route + "interrupt snapshot begin Entry.EnterBriefing "
                                "read_briefing encode_opening Briefing.Confirm " + choose).split()
@@ -77,6 +82,112 @@ def opening(tasker):
     for screen, path in [("briefing", "resume_briefing " + choose), ("strategySelection", choose),
                          ("squadSelection", squad), ("preparation", finish)]:
         trace.check("Live.Opening", path, screen=screen, opening=True)
+    trace.check("Opening.Squad", squad, soloDraft=True, squadKnown=False)
+    trace.check("Opening.Squad", squad, soloDraft=True, squadGroups=False)
+    trace.check("Opening.Squad", "squad Entry.DraftSquad draft_submit_squad Entry.LivePreparation " + finish,
+                soloDraft=True, phaseNode="Entry.DraftCandidates")
+    trace.check("Opening.Squad", "squad Entry.DraftSquad " + finish, soloDraft=True, phaseNode="Screen.PrepHud")
+    trace.check("Opening.Squad", "squad Entry.LiveSquad opening_finish", soloDraft=True,
+                jointOpening=True, noMode=False, phaseNode="Screen.PrepHud")
+
+
+def joint_attach(tasker):
+    mode = next(iter(MULTI_MODES))
+    for observed_mode, rnd, accepted in [(mode, 1, True), (mode, 2, False), ("mode_single_20", 1, False)]:
+        live = Live.__new__(Live)
+        live.tasker, live.reader, live.state = tasker, SimpleNamespace(), GameState()
+        live.facts = dict(noMode=True, noBand=False, screen="preparation")
+        live.use_mode, live.start_prep_timer, live.io_opening_finish = Mock(), Mock(), Mock()
+        live.flow = Mock(return_value={"inspection": {"match": {"bondRoster": {
+            "bossId": "boss", "incompleteBonds": [],
+        }}}})
+        observed = {"config": {"modeId": observed_mode}, "match": {"round": rnd, "stageId": "map"},
+                    "self": {"shop": {}}}
+        with patch("harness.screen.read.read_screen", return_value=observed) as read:
+            try:
+                terminal = dispatch(live, "Joint.Roster", live.facts)
+            except Stop as error:
+                assert not accepted and "Joint attach" in str(error), error
+                assert live.state == GameState()
+                live.use_mode.assert_not_called()
+                live.flow.assert_not_called()
+                live.io_opening_finish.assert_not_called()
+            else:
+                assert accepted and terminal == "Live.Yield"
+                live.use_mode.assert_called_once_with(mode)
+                live.io_opening_finish.assert_called_once_with()
+                assert (live.state.round, live.state.stage_id, live.state.boss_id) == (1, "map", "boss")
+            read.assert_called_once_with(tasker, live.reader, entry="Screen.ReadRoster")
+
+
+def layout_routes(tasker):
+    """Use the real data router with scripted device receipts."""
+    slots = {"buttons": {}, "commander": {}}
+    calls = []
+
+    def navigate(device, nav, timeout_ms, *, entry=None):
+        if nav.action == "before":
+            calls.append("before")
+            nav.snapshot = {"screen": "entrance", "round": None}
+            return
+        calls.append(entry or nav.action)
+        node, screen = next(receipts)
+        if node is None:
+            raise RuntimeError("opening interrupted")
+        nav.steps = [node]
+        nav.snapshot = {"screen": screen, "round": nav.expected_round}
+
+    briefing = ("Entry.BriefingCheckpoint", "briefing")
+    squad = ("Entry.SquadCheckpoint", "squadSelection")
+    commander = ("Entry.CommanderRequired", "strategySelection")
+    ready = ("Entry.Layout", "preparation")
+    fresh = ("Interrupt.NewEntrance", "entrance")
+    cases = [
+        ({}, [ready], ["before", "Entry.EnterLayout"]),
+        (dict(stop_at="briefing", launch=True), [briefing], ["Entry.LaunchSoloBriefing"]),
+        (dict(stop_at="squadSelection"), [squad], ["before", "Entry.EnterSquad"]),
+        (dict(stop_at="squadSelection"), [commander, squad],
+         ["before", "Entry.EnterSquad", "commander", "Entry.AfterCommanderSquad"]),
+        (dict(bond_group=0, stop_at="squadSelection"), [briefing, squad],
+         ["before", "Entry.EnterBriefing", "group", "commander", "Entry.AfterCommanderSquad"]),
+        (dict(confirm_interrupt=True, launch=True, stop_at="briefing"), [fresh, briefing],
+         ["before", "interrupt-match", "Entry.EnterBriefing"]),
+        (dict(confirm_interrupt=True), [fresh, commander, ready],
+         ["before", "interrupt-match", "Entry.EnterLayout", "commander", "Entry.AfterCommander"]),
+    ]
+    with patch("harness.screen.flow.run_navigation", navigate), patch("harness.screen.flow.Reader"), \
+            patch("harness.screen.flow.choose_bond_group", side_effect=lambda *a, **kw:
+                  calls.append("group") or {"bondChoice": {"picked": a[2]}, "steps": ["Briefing.Confirm"]}), \
+            patch("harness.screen.flow.select_commander", side_effect=lambda *a, **kw:
+                  calls.append("commander") or {"commander": a[2]}):
+        for options, outcomes, expected in cases:
+            calls.clear()
+            receipts = iter(outcomes)
+            action = "restart-match" if options.get("confirm_interrupt") else "enter-layout"
+            result = execute(tasker, slots, action, Path("."), None, 300, commander="test", **options)
+            assert calls == expected and result["after"]["screen"] == outcomes[-1][1], (calls, result)
+            if action == "restart-match":
+                assert result["interruption"]["after"] == result["opening"]["before"]
+                assert result["after"]["round"] == 1
+            if "group" in expected:
+                assert result["bondChoice"]["picked"] == 0
+                assert result["steps"] == [briefing[0], "Briefing.Confirm", squad[0]]
+        for options in [dict(commander="test"), dict(confirm_interrupt=True),
+                        dict(confirm_interrupt=True, stop_at="briefing", bond_group=0)]:
+            calls.clear()
+            try:
+                execute(tasker, slots, "restart-match", Path("."), None, 300, **options)
+            except ValueError:
+                assert not calls
+            else:
+                raise AssertionError(options)
+        receipts = iter([fresh, (None, None)])
+        try:
+            execute(tasker, slots, "restart-match", Path("."), None, 300, confirm_interrupt=True, commander="test")
+        except RuntimeError as error:
+            assert "enter-layout" in str(error) and calls == ["before", "interrupt-match", "Entry.EnterLayout"]
+        else:
+            raise AssertionError("Missing opening failure after restart")
 
 
 def draft_routes(tasker):
@@ -317,6 +428,8 @@ if __name__ == "__main__":
     resume_holdings(screen.tasker)
     resume_holdings(screen.tasker, interrupted=True)
     opening(screen.tasker)
+    joint_attach(screen.tasker)
+    layout_routes(screen.tasker)
     draft_routes(screen.tasker)
     scene_routes(screen.tasker)
     transition_route(screen.tasker)

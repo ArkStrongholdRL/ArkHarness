@@ -352,6 +352,8 @@ def navigation_policy_cases(nodes):
         ("Panel.CancelFacing", {"next": ["Rest.ReturnedRest"]}, False),
         ("Live.Decision", {"action": "Click"}, False),
         ("Live.Limit", {"next": []}, False),
+        ("Layout.Commander", {"action": "Click"}, False),
+        ("Layout.Route", {"next": []}, False),
     ]
     for name, change, valid in cases:
         errors = check_structure({**nodes, name: {**nodes[name], **change}})
