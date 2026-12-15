@@ -5,7 +5,7 @@ import subprocess
 import time
 import urllib.request
 
-from ..core.actions import ACT, HAND, TEMP, action_name, owned
+from ..core.actions import ACT, HAND, TEMP, action_name, owned, purchase_space
 from ..core.errors import Stop
 from .profiles import MCP_PROFILE
 from .contract import (
@@ -50,7 +50,8 @@ def choices(st, kind, only):
                 command["frozen"] = not shop.get("frozen")
             yield i, command
         for i, offer in enumerate(shop.get("slots") or []):
-            if offer and offer.get("id") and not offer.get("sold") and affordable(offer.get("price")):
+            if (offer and offer.get("id") and not offer.get("sold") and affordable(offer.get("price"))
+                    and purchase_space(own, offer.get("kind"))):
                 yield ACT["BUY"] + i, dict(name="buy", slot=i)
         for i, piece in enumerate(owned(own)):
             if piece and piece.get("kind", "chess") == "chess" and not HAND <= i < HAND + TEMP:

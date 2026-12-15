@@ -1,6 +1,6 @@
 """Reconcile visible holdings with persistent identities and equipment."""
 
-from ..core.actions import ACT
+from ..core.actions import ACT, TEMP
 from ..core.errors import Retry, Stop
 from .prep_holdings import ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 
@@ -97,13 +97,19 @@ class LiveLedgerMixin:
         return None
 
     def record_gain(self, action, st, chess_id):
-        """Leave visible operators to the next inventory observation."""
+        """Resolve hand-only purchases locally. Observe ambiguous board and equipment changes."""
         if chess_id:
-            upgraded = self.tactic_chess_purchase(chess_id) if ACT["BUY"] <= action < ACT["SELL"] else None
+            buying = ACT["BUY"] <= action < ACT["SELL"]
+            upgraded = self.tactic_chess_purchase(chess_id) if buying else None
             if upgraded:
                 self.state.tactic_upgrades["chess"] -= 1
             gained = upgraded or chess_id
-            for loc in self.track.merge_chess_sources(gained):
+            sources = self.track.merge_chess_sources(gained)
+            hand_only = all(loc["area"] == "hand" and not loc["piece"].items for loc in sources)
+            if (buying and hand_only and not self.state.dirty_areas
+                    and self.track._handslot("chess") >= 0 and not any(self.track.temp[TEMP:])):
+                return self.track.apply(action, st, purchased_chess_id=gained)
+            for loc in sources:
                 self.track.reviews.pop(loc["piece"], None)
             self.mark_holdings_dirty(*self.chess_gain_areas(gained))
             return True

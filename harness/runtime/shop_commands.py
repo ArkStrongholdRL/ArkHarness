@@ -129,10 +129,10 @@ class ShopCommands:
         key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
         previous = self._last_purchase
         self._last_purchase = (self.state.actions + 1, key)
-        if sl["kind"] == "item" and r.get("pendingConfirmation") and previous == (self.state.actions, key):
+        if r.get("pendingConfirmation") and previous == (self.state.actions, key):
             self.facts["purchaseMerge"] = False
             return {**r, "alreadyTracked": True}
-        if not self.record_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):
+        if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")

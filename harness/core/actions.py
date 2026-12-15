@@ -42,6 +42,13 @@ class Ctx:
                    strict_preview=bool(d.get("strictPreview")), visible_only=bool(d.get("visibleOnly")))
 
 
+def purchase_space(own, kind):
+    """A purchase needs a free slot in its own row, even when it would merge."""
+    row, capacity = ("temp", TEMP) if kind == "item" else ("hand", HAND)
+    slots = own.get(row) or []
+    return len(slots) < capacity or any(not piece for piece in slots[:capacity])
+
+
 def owned(own) -> list:
     out = [None] * OWNED
     hand, temp, board = own.get("hand") or [], own.get("temp") or [], own.get("board") or []

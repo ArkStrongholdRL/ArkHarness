@@ -19,7 +19,7 @@ import numpy as np
 from ...catalog import GameData
 
 from ...core.actions import (ACT, BANDS, BOARD, CARDS, Ctx, ENEMIES, HAND, MATES, NUM_ACTIONS, OWNED,
-                       PERSONAL, REWARDS, SHOP, TEMP, action_name, owned)
+                       PERSONAL, REWARDS, SHOP, TEMP, action_name, owned, purchase_space)
 
 CARD_BUCKETS, STAGE_BUCKETS, KIND_BUCKETS = 1024, 64, 16
 MAX_PREP_ACTIONS = 40
@@ -375,11 +375,10 @@ class Encoder:
             mask[ACT["LEVEL"]] = 1
         if not ctx.freezes and any(sl and not sl.get("sold") for sl in slots):
             mask[ACT["FREEZE"]] = 1
-        if hand_free > 0:
-            for i in range(min(SHOP, len(slots))):
-                sl = slots[i]
-                if sl and not sl.get("sold") and (sl.get("price") or 0) <= funds and not blocked(sl.get("id")):
-                    mask[ACT["BUY"] + i] = 1
+        for i, sl in enumerate(slots[:SHOP]):
+            if (sl and not sl.get("sold") and purchase_space(own, sl.get("kind"))
+                    and (sl.get("price") or 0) <= funds and not blocked(sl.get("id"))):
+                mask[ACT["BUY"] + i] = 1
         for i, p in enumerate(owned):
             if p and p.get("kind") == "chess":
                 mask[ACT["SELL"] + i] = 1

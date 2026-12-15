@@ -86,28 +86,64 @@ class Roster(TestCase):
         self.assertEqual(self.track.hand[3].id, ELITE)
         self.assertTrue(live._shop_open)
 
-    def test_ordinary_purchase_keeps_shop_open(self):
+    def test_ordinary_purchases_skip_inventory_and_duplicate_confirmation(self):
         live = self.live
         self.track.board.clear()
-        live.state.holdings_round, live.state.band_id = 2, "band_random"
-        live.a, live.log, live.save = SimpleNamespace(start="current"), Mock(), Mock()
-        live._shop_open, live._fresh_opening, live._collapsed, live.facts = True, False, None, {}
-        live.board_calibration = Mock(return_value={"stageId": "m11"})
-        live.record_gain(ACT["BUY"], {}, BASE)
-        live.observed = {"match": {"round": 2, "stageId": "m11"}, "self": {
-            "funds": 3, "shop": {"slots": [{}]}, "deployCount": 0, "deployCap": 8}}
-        live.reader.preparation_frame = (live.observed, IMAGE)
-        rows = [dict(slot=i, p_empty=1) for i in range(HAND)]
-        rows[9] = dict(cell(6, "UP"), slot=9)
-        self.model.recognize_bench.return_value = rows
-        with patch("harness.screen.holdings.recognizer", return_value=self.model), \
-             patch("harness.screen.hand.recognizer", return_value=self.model), \
-             patch("harness.screen.holdings.set_shop_open", side_effect=AssertionError("shop changed")):
-            live.io_dirty()
-        self.model.recognize.assert_not_called()
-        self.model.recognize_bench.assert_called_once()
-        self.assertTrue(live.facts["expanded"])
-        self.assertEqual(self.track.hand[9].id, BASE)
+        live.facts = dict(acting=False, command="g.ready", upper=False, confirm=False)
+        live.io_commander = live.io_watch = live.io_observe_only = live.io_lp = Mock()
+        live.io_dirty = Mock(side_effect=AssertionError("unexpected inventory scan"))
+        live.io_decide = Mock()
+        offer = dict(kind="chess", id=BASE, price=2)
+        live.observed = {"match": {"round": 2}, "self": {
+            "funds": 5, "shop": {"slots": [offer, offer]}, "deployCount": 0, "deployCap": 8}}
+        with patch("harness.screen.shop.buy_slot", side_effect=[
+                dict(fundsBefore=5), dict(fundsBefore=5, pendingConfirmation=True), dict(fundsBefore=3)]):
+            for n, slot in enumerate((0, 0, 1)):
+                live.state.actions = n
+                receipt = live._buy(ACT["BUY"] + slot, live.observed)
+                self.assertEqual(bool(receipt.get("alreadyTracked")), n == 1)
+                live.note_track_gifts()
+                self.assertEqual(dispatch(live, "Prep.State", live.facts), "Live.Yield")
+        self.assertEqual(live.io_decide.call_count, 3)
+        self.assertEqual([i for i, p in enumerate(self.track.hand) if p], [8, 9])
+        self.assertEqual([p.id for p in self.track.hand if p], [BASE, BASE])
+
+    def test_hand_merge_uses_freed_slots_without_inventory(self):
+        self.track.board.clear()
+        for index in (7, 9):
+            self.track.hand[index] = self.track._new("chess", BASE)
+        state = {"self": {"shop": {"slots": [dict(kind="chess", id=BASE)]}}}
+        self.assertTrue(self.live.record_gain(ACT["BUY"], state, BASE))
+        self.assertEqual([(i, p.id) for i, p in enumerate(self.track.hand) if p], [(9, ELITE)])
+        self.assertFalse(self.live.state.dirty_areas)
+
+    def test_purchase_capacity_is_per_row_even_for_merge(self):
+        from harness.adapters.local.encoder import Encoder
+        from harness.adapters.mcp import choices
+        from harness.core.actions import Ctx, TEMP
+
+        item = "chess_item_3_12_e_a"
+        offers = [dict(kind="chess", id=BASE, price=2), dict(kind="item", id=item, price=2)]
+        encoder = Encoder(self.gd)
+        for hand_full, rack_full in ((False, False), (True, False), (False, True), (True, True)):
+            self.track.hand = [self.track._new("chess", ELITE) if hand_full else None for _ in range(HAND)]
+            self.track.temp = [self.track._new("item", item) if rack_full else None for _ in range(TEMP)]
+            state = self.track.to_screen()
+            state["match"] = {"round": 2}
+            state["self"].update(funds=5, shop=dict(slots=offers, level=1))
+            expected = [not hand_full, not rack_full]
+            legal = dict(choices(state, "prep", None))
+            self.assertEqual([ACT["BUY"] + i in legal for i in range(2)], expected)
+            _, mask = encoder.encode(state, Ctx())
+            self.assertEqual([bool(mask[ACT["BUY"] + i]) for i in range(2)], expected)
+
+    def test_full_hand_does_not_predict_a_purchase_slot(self):
+        self.track.board.clear()
+        self.track.hand = [self.track._new("chess", ELITE) for _ in range(HAND)]
+        before = snapshot_holdings(self.track)
+        self.live.record_gain(ACT["BUY"], {}, BASE)
+        self.assertEqual(snapshot_holdings(self.track), before)
+        self.assertIn("hand", self.live.state.dirty_areas)
 
     def test_submission_does_not_create_elite(self):
         self.live.record_gain(ACT["BUY"], {}, BASE)
