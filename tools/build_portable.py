@@ -23,6 +23,8 @@ WIN32_DLL = Path("Lib/site-packages/maa/bin/MaaWin32ControlUnit.dll")
 STOCK_SHA = "17ea2e0b854a3845e7072b1fa1dcb8346edc29f2cbc55c703b8e29dc73ca0b27"
 PATCHED_SHA = "fe7e7ba0d7fa11ed0ede4d19f8d1e1b6fa10b7b83584f43ea153193f5ef7132f"
 ENGINE = Path("engines/newsim-lifted")
+STRONG = Path("engines/hyouv-strong-v070")
+STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
 POLICIES = ("fuzou-multi", "fuzou-latest")
 DEFAULT_POLICY = f"models/adapter/models/{POLICIES[0]}.onnx"
 
@@ -41,12 +43,12 @@ def files(src, dest, *patterns):
                 copy(path, dest / path.relative_to(src))
 
 
-def runtime(out):
+def runtime(out, full, patched):
     base = Path(sys.base_prefix)
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
     subprocess.run(
-        ["uv", "sync", "--locked", "--no-dev", "--no-group", "torch",
+        ["uv", "sync", "--locked", "--no-dev", *([] if full else ["--no-group", "torch"]),
          "--link-mode", "copy", "--python", sys.executable],
         cwd=ROOT,
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)},
@@ -68,7 +70,6 @@ def runtime(out):
         ),
     )
     # uv sync installs the stock wheel. Only overlay the verified Win32 build.
-    patched = Path(sys.prefix) / WIN32_DLL
     if sha256(dest / WIN32_DLL) != STOCK_SHA or sha256(patched) != PATCHED_SHA:
         raise SystemExit(f"Unexpected MaaFW build. Check the stock wheel and patched {patched}")
     copy(patched, dest / WIN32_DLL)
@@ -114,8 +115,8 @@ def build_launcher(out):
     )
 
 
-def assemble(out, engine):
-    runtime(out)
+def assemble(out, engine, strong, patched):
+    runtime(out, strong is not None, patched)
     files(
         ROOT,
         out,
@@ -199,6 +200,24 @@ def assemble(out, engine):
         "tools/versions/*.mjs",
         "schemas/*.json",
     )
+    if strong is not None:
+        copy(ROOT / STRONG_WEIGHT, out / STRONG_WEIGHT)
+        files(
+            strong,
+            out / STRONG,
+            "LICENSE",
+            "NOTICE",
+            "stronghold_rl/**/*.py",
+            "stronghold_sim/**/*.py",
+            "config/regulation.json",
+            "simulator/js/*.mjs",
+            "simulator/engine/LICENSE",
+            "simulator/engine/*NOTICE*",
+            "simulator/engine/package.json",
+            "simulator/engine/server/**/*.js",
+            "simulator/engine/shared/**/*.js",
+            "simulator/engine/data/versions/act3autochess-v3_1/*.json",
+        )
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
         "engine": ENGINE.as_posix(),
@@ -260,7 +279,7 @@ def patch(out, manifest):
     print(archive, archive.stat().st_size, len(manifest["files"]), "files", "base", manifest["base"], flush=True)
 
 
-def check(out):
+def check(out, variant):
     if sha256(out / "runtime" / WIN32_DLL) != PATCHED_SHA:
         raise SystemExit("Missing patched MaaWin32ControlUnit.dll")
     env = dict(os.environ)
@@ -269,7 +288,7 @@ def check(out):
         [str(out / "runtime"), os.environ["WINDIR"] + "/System32", os.environ["WINDIR"]]
     )
     subprocess.run(
-        [out / "runtime/python.exe", "-B", "-X", "utf8", "packaging/smoke.py"],
+        [out / "runtime/python.exe", "-B", "-X", "utf8", "packaging/smoke.py", variant],
         cwd=out,
         env=env,
         check=True,
@@ -277,7 +296,7 @@ def check(out):
     )
 
 
-def archive(stage, target, seven_zip=None, *, release=False):
+def archive(stage, target, seven_zip=None, *, release=False, variant):
     root = stage.parent
     pending = root / target.name
     members = [
@@ -303,7 +322,7 @@ def archive(stage, target, seven_zip=None, *, release=False):
         else:
             with zipfile.ZipFile(pending) as bundle:
                 bundle.extractall(destination)
-        check(destination / "ArkHarness")
+        check(destination / "ArkHarness", variant)
     pending.replace(target)
     with target.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -317,6 +336,9 @@ def main():
         "--launcher-only", action="store_true", help="Build ArkHarness.exe in the checkout using .venv"
     )
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
+    parser.add_argument("--variant", choices=["portable", "full"], default="portable")
+    parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
+    parser.add_argument("--win32-dll", type=Path, default=Path(sys.prefix) / WIN32_DLL)
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
@@ -329,19 +351,19 @@ def main():
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["project"]["version"]
-    target = DIST / f"ArkHarness-v{version}-windows-x64-portable.zip"
+    target = DIST / f"ArkHarness-v{version}-windows-x64-{args.variant}.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.engine)
+        assemble(stage, args.engine, args.strong if args.variant == "full" else None, args.win32_dll)
         manifest = write_manifest(stage, version)
-        check(stage)
+        check(stage, args.variant)
         if args.update_from and json.loads(args.update_from.read_bytes())["base"] != manifest["base"]:
             raise SystemExit("Runtime changed. Build without --update-from and distribute the full ZIP.")
-        archive(stage, target, release=args.release)
+        archive(stage, target, release=args.release, variant=args.variant)
         if args.update_from:
             patch(stage, manifest)
         if args.seven_zip:
-            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release)
+            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release, variant=args.variant)
 
 
 if __name__ == "__main__":

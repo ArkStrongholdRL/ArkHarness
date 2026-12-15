@@ -86,9 +86,12 @@ finally:
     agent_engine.close()
 print("OK Agent + guide index + default engine", flush=True)
 gd = load(NEWSIM_CATALOG)
-assert find_spec("torch") is None and not list(paths.models.rglob("*.pt"))
+full = sys.argv[1] == "full"
+assert bool(find_spec("torch")) == full
+assert len(list(paths.models.rglob("*.pt"))) == int(full)
+assert (root / "engines/hyouv-strong-v070").exists() == full
 profiles = installed_profiles(root)
-assert set(profiles) == {"复奏", "复奏β"}, profiles
+assert set(profiles) == ({"复奏", "复奏β", "Strong"} if full else {"复奏", "复奏β"}), profiles
 assert paths.fallback_policy.resolve() == root / profiles["复奏"].path
 for profile in profiles.values():
     backend = checkpoint_backend(root / profile.path)
@@ -96,11 +99,16 @@ for profile in profiles.values():
     live = Live.__new__(Live)
     live.backend = backend
     assert all(live.supports_mode(mode) for mode in MULTI_MODES)
-    policy = backend.policy
-    assert policy.session is not None
-    mask = np.zeros((1, policy.actions), dtype=bool)
-    mask[0, 0] = True
-    assert policy.act(np.zeros((1, policy.dim)), mask).tolist() == [0]
+    if profile.label == "Strong":
+        subprocess.run(["node", "--input-type=module", "-e",
+                        "import {actionsFor} from './engines/hyouv-strong-v070/simulator/js/candidates.mjs'"],
+                       check=True)
+    else:
+        policy = backend.policy
+        assert policy.session is not None
+        mask = np.zeros((1, policy.actions), dtype=bool)
+        mask[0, 0] = True
+        assert policy.act(np.zeros((1, policy.dim)), mask).tolist() == [0]
     backend.configure(gd)
     backend.check_width()
     sc = Sidecar(str(paths.newsim_engine), version=NEWSIM_VERSION, **backend.engine_options)

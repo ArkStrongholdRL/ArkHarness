@@ -33,7 +33,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 ### 2. 配置设备和模型
 
-便携包的「对局」页可选择复奏、复奏β 或 MCP。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提供 Strong 和 PyTorch。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -244,7 +244,7 @@ doctor:
 
 ### Windows 便携包
 
-玩家下载文件名以 `-windows-x64-portable.zip` 结尾的压缩包即可。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含 Win32 补丁和商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
 本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。准备好 OCR、指挥官和商店模板、integrations/field-recognition/、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
 
@@ -252,12 +252,25 @@ doctor:
 uv sync --locked
 # 同步后确认 .venv 中的 MaaWin32ControlUnit.dll 已替换为项目补丁版
 .\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --release
+# Full 还需准备 models/strong/distill_run02_abyss_best.pt 和 Strong v0.7.0
+.\.venv\Scripts\python.exe tools/build_portable.py --variant full --release --strong ..\ArkHarness-engine\hyouv-strong-v070
 ```
 
 脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。同一运行环境的小版本可加 `--update-from 上一版的version.json`，仅在基础文件指纹一致时生成热更新包。
 
 构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
-`python tools/build_release.py` 从已提交的源码生成 `-source.zip`。推送与项目版本匹配的 `vX.Y.Z` 标签后，[发布工作流](../.github/workflows/release.yml) 会创建包含源码包的 GitHub Release 草稿。公开发布前需另行上传同版本的便携包和对应的校验文件。
+### GitHub Actions 自动打包
+
+[Release 工作流](../.github/workflows/release.yml) 分别生成 Source、Portable 和 Full 三个 ZIP 及其 SHA256。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，三个任务都通过才创建 GitHub Release 草稿，不自动公开。
+
+首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
+
+- `RELEASE_FULL_URL` 指向已验证的 Full ZIP，后续可以用已发布版本的 GitHub Release 附件直链。
+- `RELEASE_FULL_SHA256` 填写本地同名 .sha256 文件中的 64 位哈希值。
+
+也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、识别和决策模型及补丁 DLL。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。模型、引擎、目录数据或补丁变更时，先在本地重建 Full，再同时更新地址和哈希。
+
+源码包可单独运行 `python tools/build_release.py` 从已提交的源码生成。干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../resource/image/) · [MaaFW Pipeline](../resource/pipeline/)

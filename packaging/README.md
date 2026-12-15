@@ -1,7 +1,8 @@
 # ArkHarness · Windows x64
 
 请先完整解压到可写的短路径，例如 D:\ArkHarness。双击 ArkHarness.exe。
-内含 复奏、复奏β（ONNX）、MCP、Python 和 Node.js。首次启动默认选择 MuMu。使用其他模拟器时请先切换连接方式。
+内含复奏、复奏β（ONNX）、MCP、Python 和 Node.js。Portable 和 Full 均包含商店、棋盘、手牌和装备栏识别模型。Full 另含 Strong v0.7.0 和 PyTorch，Strong 的许可见 engines/hyouv-strong-v070 下的 NOTICE 和 LICENSE。
+首次启动默认选择 MuMu。使用其他模拟器时请先切换连接方式。
 
 1. 打开模拟器，将分辨率设为 1280 × 720，进入「卫戍协议」活动入口。
 2. 在「设备」页选择 ModAVD Extras、MuMu 或 ADB。ModAVD Extras 和 ADB 会自动搜索设备，多开时请核对实例。点击「检查连接」，检查不会点击游戏。
