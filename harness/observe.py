@@ -46,8 +46,9 @@ class Observer:
         self.events, self.stop_event = events, stop_event
         self.gd = load(NEWSIM_CATALOG)
         self.catalog_dir = paths.newsim_engine / NEWSIM_DATA_DIR
-        self.stage = self.round = None
+        self.stage = self.round = self.band = None
         self.notes = ()
+        self.board_pieces, self.hand_pieces = [], []
         self.tasker, self.reader = self._connect()
         self.reader.report_recognition = self.publish
 
@@ -79,14 +80,18 @@ class Observer:
         match = seen.state["match"]
         if match.get("round") is not None:
             if self.round is not None and match["round"] < self.round:
-                self.stage = None  # A new match; its map is read again on the open board.
+                self.stage = self.band = None  # A new match; its map and commander are read again.
             self.round = match["round"]
         if match.get("stageId"):
             self.stage = match["stageId"]
         if seen.scene == "preparation":
             self.publish("phase", phase="preparation")
+            if self.band is None:
+                from .screen.command import identify_commander
+                self.band = identify_commander(self.tasker)
             self.read_holdings(seen.image)
-            self.note([] if self.stage else ["地图未识别：棋子挡住了地形标记", "从开局第 1 回合开始观战即可识别"])
+            lines = [] if self.stage else ["地图未识别：棋子挡住了地形标记", "从开局第 1 回合开始观战即可识别"]
+            self.note(lines + self.guide_lines())
         elif seen.scene in ("battle", "result", "lobby"):
             self.publish("phase", phase=seen.scene)
 
@@ -103,14 +108,47 @@ class Observer:
         model = recognizer()
         if model is None:
             raise Stop("Observe mode needs the field model in integrations/field-recognition")
-        report_bench(self.reader, model.recognize_bench(image[:, :, ::-1], include_empty=True), style="box")
+        bench = model.recognize_bench(image[:, :, ::-1], include_empty=True)
+        report_bench(self.reader, bench, style="box")
+        self.hand_pieces = [piece for row in bench if row["occupied"] and (piece := self.piece(row))]
         board = self.board()
+        self.board_pieces = []
         if board is None:
             return
         field = board.get("deployField", "normal")
         points = board_points(board, deployment_tiles(self.reader.stages[self.stage], field))
         rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field)
         report_field(self.reader, rows, self.stage, points, FIELD_PARAMS, board=board, style="box")
+        occupied = [row for row in rows if 1 - row.get("p_empty", 0) >= FIELD_PARAMS["occupancy"]]
+        self.board_pieces = [dict(piece, row=row["row"], col=row["col"], dir=row.get("dir"))
+                             for row in occupied if (piece := self.piece(row))]
+
+    def piece(self, row):
+        """The catalog chess for a top-1 read, preferring the variant whose tier and gold match the read."""
+        from .screen.read import clean
+        name = row.get("operator") or next((name for name, _ in row.get("top") or ()), None)
+        entries = [(key, data) for kind, key, data in self.reader.shop_names.get(clean(name or ""), ()) if kind == "chess"]
+        exact = [key for key, data in entries
+                 if data.get("tier") == row.get("tier") and bool(data.get("isGolden")) == row.get("gold")]
+        key = next(iter(exact or [key for key, _ in entries]), None)
+        return {"kind": "chess", "id": key, "items": []} if key else None
+
+    def guide_lines(self):
+        from .adapters.guides import recommendations
+        from .core.bond_derive import derive_bonds
+        if self.round is None or not (self.board_pieces or self.hand_pieces or self.band):
+            return []
+        own = {"board": self.board_pieces, "hand": self.hand_pieces, "temp": [], "bandId": self.band,
+               "bonds": derive_bonds(self.board_pieces, self.gd, self.hand_pieces)}
+        lines = []
+        for guide in recommendations({"self": own, "match": {"round": self.round, "disabledBonds": []}}, self.gd):
+            lines.append(f"攻略  {guide['title']}")
+            detail = [f"盟约 {'、'.join(guide['matchedBonds'])}"] if guide["matchedBonds"] else []
+            if guide["missing"]:
+                detail.append(f"缺 {'、'.join(guide['missing'][:6])}")
+            if detail:
+                lines.append("    " + "  ·  ".join(detail))
+        return lines
 
     def board(self):
         from .screen.deploy import read_board

@@ -75,5 +75,15 @@ class ObserverTicks(TestCase):
         self.assertEqual(tasks, ["ReadScreen"])
 
 
+    def test_top1_read_maps_to_the_matching_variant(self):
+        item, _ = self.observer([])
+        variants = [("chess", "plain", {"tier": 3, "isGolden": False}), ("chess", "gold", {"tier": 3, "isGolden": True}),
+                    ("item", "other", {})]
+        item.reader = SimpleNamespace(shop_names={"A": variants})
+        self.assertEqual(item.piece(dict(operator=None, top=[["A", .4]], tier=3, gold=True))["id"], "gold")
+        self.assertEqual(item.piece(dict(operator="A", tier=5, gold=False))["id"], "plain", "no exact tier: first variant")
+        self.assertIsNone(item.piece(dict(operator=None, top=[])))
+
+
 if __name__ == "__main__":
     main()
