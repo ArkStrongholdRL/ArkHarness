@@ -35,7 +35,7 @@ class Trace:
 
     def check(self, entry, path, **facts):
         self.calls.clear()
-        terminal = dispatch(self, entry, dict(acting=True, multi=False, jointOpening=False,
+        terminal = dispatch(self, entry, dict(multi=False, jointOpening=False,
                                               noBand=False, phaseNode=None, soloDraft=False,
                                               squadKnown=True, squadGroups=True) | facts)
         if terminal != "Live.Yield" or self.calls != path.split():
@@ -54,7 +54,7 @@ def opening(tasker):
         (False, "Entry.SavedMatch", "stop"),
     ]:
         trace.calls.clear()
-        facts = dict(start="resume", acting=True, screen="entrance", multi=False, hasCheckpoint=saved,
+        facts = dict(start="resume", screen="entrance", multi=False, hasCheckpoint=saved,
                      phaseNode=entrance, preview=0, group=0, jointOpening=False, noBand=False, soloDraft=False)
         dispatch(trace, "Live.Resume", facts)
         if trace.calls != ["Entry.ResumeEntrance", *path.split()]:
@@ -70,7 +70,7 @@ def opening(tasker):
 
         trace.calls.clear()
         trace.io_interrupt = interrupt
-        facts = dict(start="restart", acting=True, multi=False, screen=screen, preview=0, group=0,
+        facts = dict(start="restart", multi=False, screen=screen, preview=0, group=0,
                      phaseNode=None, noBand=False, jointOpening=False, soloDraft=False)
         assert dispatch(trace, "Live.Restart", facts) == "Live.Yield"
         assert trace.calls == ("snapshot " + route + "interrupt snapshot begin Entry.EnterBriefing "
@@ -198,7 +198,7 @@ def draft_routes(tasker):
             port = SimpleNamespace(tasker=tasker, io_draft_encode=lambda kind: None,
                                    io_supply_encode=lambda: None, io_supply_submit=calls.append,
                                    io_draft_submit=lambda kind, node: calls.append(node))
-            facts = dict(acting=True, multi=multi, screen="specialSelection")
+            facts = dict(multi=multi, screen="specialSelection")
             terminal = dispatch(port, entry, facts)
             if terminal != "Draft.Next" or calls != [target]:
                 raise ValueError((entry, multi, terminal, calls))
@@ -211,7 +211,7 @@ def scene_routes(tasker):
 
     for multi in (False, True):
         port = Trace(tasker)
-        facts = dict(acting=True, multi=multi, previous="Draft.Next", phaseNode=None)
+        facts = dict(multi=multi, previous="Draft.Next", phaseNode=None)
 
         def draft(entry):
             port.calls.append(entry)
@@ -236,7 +236,7 @@ def scene_routes(tasker):
 
     for pending, current in [(True, True), (True, False), (False, False)]:
         port = Trace(tasker)
-        facts = dict(acting=True, collected=False, levelPreview=True, upgradePending=pending, upgradeCurrent=current)
+        facts = dict(collected=False, levelPreview=True, upgradePending=pending, upgradeCurrent=current)
         terminal = dispatch(port, "Prep.Read", facts)
         expected = ("Live.Yield", ["read", "upgrade"]) if pending and current else ("Prep.InvalidUpgrade", ["read", "stop"])
         if (terminal, port.calls) != expected:
@@ -247,7 +247,7 @@ def decision_route(tasker, controller):
     """The folded panel click must reach the device, not the data router."""
     live = Live.__new__(Live)
     live.tasker = tasker
-    live.facts = dict(start="current", acting=True, multi=False, opening=False, jointOpening=False,
+    live.facts = dict(start="current", multi=False, opening=False, jointOpening=False,
                       noMode=False, loop=False, previous=None, rewardKind=None, hasCheckpoint=False,
                       reconnecting=False, screen="decisionCollapsed")
     live.io_snapshot = lambda: None
@@ -259,7 +259,7 @@ def decision_route(tasker, controller):
 def cutoff_routes(tasker):
     for cutoff in (SceneBoundary("changed"), PrepCutoff("expired")):
         live = Live.__new__(Live)
-        live.tasker, live.mode, live.resume_doc = tasker, "observe", None
+        live.tasker, live.mode, live.resume_doc = tasker, "auto", None
         live.a = SimpleNamespace(start="current", multi=False, loop=False, save_battle_layout=False)
         live.state = GameState(round=7, clock_round=8, prep_round=7, end_round=7)
         calls = []
@@ -269,10 +269,12 @@ def cutoff_routes(tasker):
                 raise cutoff
             assert live.facts["previous"] == "Live.Yield"
             live.facts.update(screen="matchEnded", opening=False, jointOpening=False, noMode=False,
-                              reconnecting=False, counted=True)
+                              reconnecting=False, counted=False)
 
         live.io_snapshot = snapshot
         live.io_battle = lambda: calls.append("battle")
+        live.io_result = lambda: live.facts.update(limit=True, counted=True)  # The one requested match is over.
+        live.io_phase_entry = lambda entry: live.facts.update(phaseNode=entry)  # Leaving the result is not routed here.
         live.save = lambda: calls.append("save")
         live.log = lambda row: calls.append(row["decision"])
         assert live.run(1) == 0
@@ -284,15 +286,14 @@ def transition_route(tasker):
     """Route waits through the data controller and recognize changes on the device."""
     live = Live.__new__(Live)
     live.tasker, live.state, live.stop_event = tasker, GameState(round=9), Event()
-    for route, acting, screen, observed, rnd, stopped, expired in [
-        ("Live.Transient", True, "transition", "battle", 9, False, False),
-        ("Live.Transient", False, "transition", "battle", 9, False, False),
-        ("Live.Watch", False, "battle", "battle", 10, False, False),
-        ("Live.Watch", False, "battle", "battle", 9, False, True),
-        ("Live.Watch", False, "battle", "unknown", None, False, True),
-        ("Prep.UnresolvedMulti", True, "preparation", "battle", 9, True, False),
+    for route, screen, observed, rnd, stopped, expired in [
+        ("Live.Transient", "transition", "battle", 9, False, False),
+        ("Prep.UnresolvedMulti", "preparation", "preparation", 10, False, False),
+        ("Prep.UnresolvedMulti", "preparation", "preparation", 9, False, True),
+        ("Prep.UnresolvedMulti", "preparation", "unknown", None, False, True),
+        ("Prep.UnresolvedMulti", "preparation", "battle", 9, True, False),
     ]:
-        live.facts = dict(screen=screen, acting=acting, multi=True)
+        live.facts = dict(screen=screen, multi=True)
         if stopped:
             live.stop_event.set()
         entries = []
@@ -350,12 +351,12 @@ def preview_routes(tasker):
         live.state = GameState(round=rnd)
         live.gd = SimpleNamespace(boss_round=15, hidden_round=16)
         live.track = SimpleNamespace(active_bounties=lambda current: bounties)
-        live.facts = dict(previewed=False, acting=False, command="buy", expanded=True)
+        live.facts = dict(previewed=False, command="g.ready", confirm=False, expanded=True)
         calls = []
         live.io_preview_panel = lambda scroll: calls.append(scroll)
         live.io_preview_encode = lambda: calls.append("encode")
         live.io_plan = lambda: calls.append("plan")
-        live.io_watch = live.io_decide = live.io_observe_only = lambda *args: None
+        live.io_ready = live.io_battle = live.io_decide = lambda *args: None
         terminal = dispatch(live, "Prep.Preview", live.facts)
         if terminal != "Live.Yield" or calls != [expected, "encode", "plan"]:
             raise ValueError((rnd, calls, terminal))
@@ -378,7 +379,7 @@ def resume_holdings(tasker, *, interrupted=False):
     live._collapsed = None
     live.log = live.board_calibration = lambda *_: None
     live.save = lambda: None
-    live.facts.update(start="resume", acting=True, fullScan=False, mimic=False, rewardVisible=False,
+    live.facts.update(start="resume", fullScan=False, mimic=False, rewardVisible=False,
                       equipmentReward=False, rewardPending=False)
     if interrupted:
         live.state.layout_before = dict(round=10, stageId="test", holdings=snapshot_holdings(live.track))

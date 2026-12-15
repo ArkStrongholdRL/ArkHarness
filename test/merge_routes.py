@@ -91,8 +91,8 @@ class Roster(TestCase):
     def test_ordinary_purchases_skip_inventory_and_duplicate_confirmation(self):
         live = self.live
         self.track.board.clear()
-        live.facts = dict(acting=False, command="g.ready", upper=False, confirm=False)
-        live.io_commander = live.io_watch = live.io_observe_only = live.io_lp = Mock()
+        live.facts = dict(command="g.ready", upper=False, confirm=False)
+        live.io_commander = live.io_ready = live.io_battle = live.io_lp = Mock()
         live.io_dirty = Mock(side_effect=AssertionError("unexpected inventory scan"))
         live.io_decide = Mock()
         offer = dict(kind="chess", id=BASE, price=2)
@@ -290,8 +290,8 @@ class Roster(TestCase):
     def test_count_conflict_enters_inventory_once_before_decision(self):
         live = self.live
         live.observed = {"match": {"round": 2}, "self": {"deployCount": 1}}
-        live.facts = dict(acting=False, command="g.ready", upper=False, confirm=False)
-        live.io_lp = live.io_commander = live.io_watch = live.io_observe_only = Mock()
+        live.facts = dict(command="g.ready", upper=False, confirm=False)
+        live.io_lp = live.io_commander = live.io_ready = live.io_battle = Mock()
         order = []
 
         def inventory():

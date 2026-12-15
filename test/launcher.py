@@ -458,7 +458,7 @@ def main():
     stop.set()
     args = SimpleNamespace(start="new", loop=False, multi=False)
     tasker = SimpleNamespace(add_context_sink=lambda sink: None, post_stop=lambda: None)
-    live = SimpleNamespace(a=args, acting=lambda: True, mode="auto", resume_doc=None, tasker=tasker)
+    live = SimpleNamespace(a=args, mode="auto", resume_doc=None, tasker=tasker)
     assert Live.run(live, 1, stop_event=stop) == 0
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)

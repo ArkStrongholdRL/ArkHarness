@@ -20,7 +20,7 @@ class BossClips:
         elif event.kind == "boss_timing" and phase == "end":
             self.close()
         elif (event.kind == "boss_timing" and phase == "start"
-              or phase == "battle" and data.get("acting") and data.get("observed") and data.get("leader")):
+              or phase == "battle" and data.get("observed") and data.get("leader")):
             key = event.game, event.round
             if self.key == key:
                 return

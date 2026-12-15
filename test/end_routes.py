@@ -17,7 +17,7 @@ def exercise(tasker, pending):
     live.mode = "auto"
     live.state = SimpleNamespace(end_round=None, pending_equipment_reward=None, pending_mimic_recruit=None,
                                  dirty_areas=set())
-    live.facts = dict(command="end", acting=True)
+    live.facts = dict(command="end")
     live.model_state = dict(match=dict(round=6, stageId="map"))
     live.row = {}
     live.save = Mock()

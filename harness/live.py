@@ -234,7 +234,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         row = {"t": time.time(), "mode": self.mode, **row}
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-        if "commandId" in row and "result" in row and self.acting():
+        if "commandId" in row and "result" in row:
             self.events.emit("receipt", self.state.game, row.get("round", self.state.round), row["commandId"],
                              action=row.get("actionId"), result=row["result"])
         else:
@@ -372,9 +372,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.flow import execute
         tasker = self.tasker if screen_tasks is None else screen_tasks
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
-
-    def acting(self) -> bool:
-        return self.mode in ("confirm", "auto")
 
     def configure_encoder(self):
         self.backend.configure(self.gd)
@@ -579,7 +576,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         view = self.backend.model_view(st, self.state)
         prediction = self.backend.decide(
             view, kind, ctx=self._ctx(kind), preview=self.state.preview, sc=self.sc, state=self.state,
-            acting=self.acting(), save=self.save, telemetry=telemetry,
+            save=self.save, telemetry=telemetry,
             overrides=bool(getattr(self.a, "overrides", False)),
             preferred_fn=self.preferred_prep_action, only=only, selected_uid=selected_uid,
         )
@@ -589,7 +586,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.model_state = view
         row["commandId"] = command_id
         caps = self.backend.capabilities
-        if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions") and self.acting():
+        if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions"):
             original = action
             action, source = self.choice_source.choose(st, telemetry, original)
             self.command = self.backend.card_command(action)
@@ -608,7 +605,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             return
         if self._prep_timer is None or self._prep_timer[0] != key:
             self._prep_timer = (key, entered_at)
-        if self.acting() and self.state.mode_id in MULTI_MODES:
+        if self.state.mode_id in MULTI_MODES:
             seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
             previous = self.state.prep_expires_at
             observed_end = entered_at + remaining if remaining is not None else None
@@ -674,7 +671,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         rnd = self.state.round
         st = self.backend.model_view(self.screen_state(self.observed), self.state)
         self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
-                                 sc=self.sc, state=self.state, acting=self.acting(), save=self.save)
+                                 sc=self.sc, state=self.state, save=self.save)
         self.state.bot_self = None if not self.backend.capabilities.self_plan else self.sc.request("selfPlan", st)["botSelf"]
         self.facts["expanded"] = self._shop_open
         self.state.prep_round = rnd
@@ -731,26 +728,18 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         uid = self.command["itemUid"]
         self.log({**self.row, "itemUid": uid, "result": "selected"})
         self.state.actions += 1
-        try:
-            action, self.row = self.decide(self.model_state, "target", selected_uid=uid)
-        finally:
-            if not self.acting():
-                self.state.actions -= 1
+        action, self.row = self.decide(self.model_state, "target", selected_uid=uid)
         self.facts.update(cancel=self.command["name"] == "cancel", command=self.command["name"])
 
     def io_cancel(self):
         self._receipt("cancelled")
 
-    def io_observe_only(self):
-        self.log({**self.row, "result": "observe: not executed"})
-
     def io_confirm(self):
         input(f"round {self.state.round}: {self.command}. Enter to continue: ")
 
     def _receipt(self, result):
-        if self.acting():
-            self.state.actions += 1
-            self.save()
+        self.state.actions += 1
+        self.save()
         self.log({**self.row, "result": result})
 
     def io_ready(self):
@@ -860,7 +849,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = self.facts["screen"]
         rnd = self._observation.get("round") or self.state.round
         self.state.round = rnd
-        self.publish("phase", phase=screen, observed=True, acting=self.acting(),
+        self.publish("phase", phase=screen, observed=True,
                      leader=rnd is not None and rnd in (self.gd.boss_round, self.gd.hidden_round))
 
     def io_battle(self):
@@ -904,7 +893,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._games, self._completed = games, 0
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
                           loop=self.a.loop, multi=self.a.multi,
-                          confirm=self.mode == "confirm", acting=self.acting(),
+                          confirm=self.mode == "confirm",
                           limit=False, previous=None, collected=False, fullScan=False)
         try:
             while self.facts["previous"] != "Live.Done":
@@ -1025,7 +1014,7 @@ def main(live_type=None, *, launch=None, stop_event=None):
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
         from .plugins import attach
-        routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
+        routes = getattr(live.backend, "primary_routes", ())
         hooks = SimpleNamespace(publish=live.publish, add_node_sink=live.tasker.add_context_sink,
                                 reader=live.reader, board_on_screen=live.overlay_board)
         live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
