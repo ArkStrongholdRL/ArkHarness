@@ -54,7 +54,7 @@ PROBES = (
     "Screen.BondDetailName", "Screen.BondDetailLayers", "Screen.BondMembers",
     "Commander.GridPlain", "Commander.GridWithDetail", "Commander.Portrait",
     "Commander.SelectedName", "Commander.SelectedBadge",
-    "Board.FacingCancelIcon", "Board.CarriedName", "Board.SellText", "Board.FacingMarker",
+    "Board.FacingCancelIcon", "Board.CarriedName", "Board.SellText",
     "Screen.EnemyPanel", "Screen.EnemyPreviewButton", "Screen.EnemyNames", "Lifecycle.Title",
     "Screen.MatchInfoButton", "Screen.MatchInfoCross", "Screen.EnabledBond",
     "Round.Number", "Screen.Mode", "Screen.Life", "Screen.Funds",

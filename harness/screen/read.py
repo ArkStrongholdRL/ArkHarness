@@ -284,6 +284,7 @@ class Reader:
     stage_hint: str | None = None
     shop_level_hint: int | None = None
     shop_state = None
+    preparation_frame = (None, None)
     deploy_cap_floor: int = 0
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
@@ -964,6 +965,7 @@ class ScreenRecognition(CustomRecognition):
 
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None,
                 entry: str = "ReadScreen") -> dict:
+    reader.preparation_frame = (None, None)
     recognition = ScreenRecognition(reader, shop_update=shop_update)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, entry)
@@ -971,32 +973,7 @@ def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict
     if not job.succeeded or result is None or result.get("state") is None:
         raise RuntimeError((result or {}).get("error") or "MaaFramework ReadScreen did not return a ScreenState")
     recognition.publish(result)
+    if entry == "Screen.ReadPreparation" and recognition.shop_frame is not None:
+        # Bind the frame to this observation only. Pixels never enter ScreenState or checkpoints.
+        reader.preparation_frame = (result["state"], recognition.shop_frame.copy())
     return result["state"]
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--png", type=Path, help="Read a saved screenshot without connecting to MuMu")
-    source.add_argument("--live", action="store_true", help="Read one screenshot from MuMu in memory")
-    add_session_args(parser, catalog=CATALOG)
-    args = parser.parse_args()
-    try:
-        controller = None
-        if not args.live:
-            with Image.open(args.png) as image:
-                if image.size != (1280, 720):
-                    raise ValueError(f"Expected 1280×720 PNG, got {image.width}×{image.height}")
-                frame = np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
-            controller = OfflineController(frame)
-            if not controller.set_screenshot_use_raw_size(True) or not controller.post_connection().wait().succeeded:
-                raise RuntimeError("Could not initialize offline screenshot controller")
-        screen_session = session(args.adb, args.address, args.ocr_resource, controller=controller, catalog=args.catalog)
-        tasker, reader = screen_session.tasker, screen_session.reader
-        print(json.dumps(read_screen(tasker, reader), ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

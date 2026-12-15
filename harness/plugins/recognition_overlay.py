@@ -24,8 +24,6 @@ def labels(data):
             name, price = cell.get("name"), cell.get("price")
             text = (name or "未识别") + (f"  {price}金" if price is not None else "")
             yield x, y, text, not name
-        elif source == "markers":
-            yield x, y, arrow, arrow == "?"
         else:
             limits = data["thresholds"]
             name, confidence = cell.get("operator"), cell["confidence"]

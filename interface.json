@@ -329,14 +329,6 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/DEPLOY.json"
     },
     {
-      "name": "Board.FacingMarker",
-      "entry": "Board.FacingMarker",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/DEPLOY.json"
-    },
-    {
       "name": "Screen.EnemyPanel",
       "entry": "Screen.EnemyPanel",
       "group": [

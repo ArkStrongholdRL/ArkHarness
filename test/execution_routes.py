@@ -41,9 +41,16 @@ def holdings(tasker):
                                         ({"board"}, None, "close board open")]:
             calls.clear()
             start = None if expanded is None else dict(hud, expanded=expanded)
-            scan_holdings(tasker, None, dict(stageId="map"), areas=areas, known_layout={}, shop_view=start)
+            scan_holdings(tasker, None, dict(stageId="map"), areas=areas, shop_view=start)
             if calls != wanted.split():
                 raise ValueError((areas, calls))
+        calls.clear()
+        with patch("harness.screen.holdings.recognizer"), \
+             patch("harness.screen.holdings.bench_matches", return_value=[]) as bench:
+            scan_holdings(tasker, None, dict(stageId="map"), areas={"hand"}, shop_view=dict(hud, expanded=True),
+                          shop_frame=np.zeros((1, 1, 3)), deployed=3, deploy_cap=8)
+            bench.assert_called_once()
+            assert calls == ["close", "hand", "open"], calls
         calls.clear()
         with patch("harness.screen.holdings.read_hand", side_effect=RuntimeError("lost entry")):
             try:

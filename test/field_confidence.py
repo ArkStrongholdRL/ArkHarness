@@ -1,5 +1,6 @@
 """Offline checks for field diagnostics and selective detail inspection."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -39,10 +40,35 @@ class FieldConfidence(TestCase):
         model = Mock()
         model.recognize.return_value = [self.row, dict(self.row, col=8, confidence=0.5722)]
         reader = SimpleNamespace(shop_names={"杰克": [("chess", "jack", {})]})
-        markers, pieces = field_observation(
+        facings, pieces = field_observation(
             model, reader, np.zeros((1, 1, 3)), "stage", {(9, 9): (), (9, 8): ()},
-            None, {}, 2, {"direction": 0.8, "identity": 0.8})
-        self.assertEqual(set(markers) - pieces.keys(), {(9, 8)})
+            {}, 2, {"direction": 0.8, "identity": 0.8})
+        self.assertEqual(set(facings) - pieces.keys(), {(9, 8)})
+
+    def test_m05_weak_facing_keeps_eight_positions(self):
+        params = json.loads(Path("resource/pipeline/BOARD_READ.json").read_bytes())["BoardRead.Anchor"]["custom_recognition_param"]
+        tiles = [(9, 5), (9, 7), (10, 5), (10, 7), (11, 6), (11, 7), (12, 6), (12, 7)]
+        model = Mock()
+        model.is_validated.return_value = True
+        model.recognize.return_value = [dict(self.row, row=r, col=c) for r, c in tiles]
+        model.recognize.return_value[3].update(dir="UP", dir_confidence=0.7946, operator=None, confidence=0.2887)
+        model.recognize.return_value[6].update(confidence=0.5557)
+        reader = SimpleNamespace(shop_names={"杰克": [("chess", "jack", {})]})
+        args = (model, reader, np.zeros((1, 1, 3)), "act3autochess_m05", dict.fromkeys(tiles), {}, 8, params)
+        facings, pieces = field_observation(*args, {(10, 7): "UP"})
+        self.assertEqual(set(facings), set(tiles))
+        self.assertEqual(facings.keys() - pieces.keys(), {(10, 7), (12, 6)})
+        self.assertIsNone(field_observation(*args, {(10, 7): "DOWN"}))
+
+    def test_right_leader_uses_own_board_coordinates(self):
+        model = Mock()
+        model.recognize.return_value = [self.row]
+        reader = SimpleNamespace(shop_names={"杰克": [("chess", "jack", {})]})
+        facings, pieces = field_observation(model, reader, np.zeros((1, 1, 3)), "stage",
+                                            {(9, 9): (214, 440)}, {}, 1, dict(direction=0.8, identity=0.8),
+                                            field="bossRight")
+        self.assertEqual(facings, {(9, 9): "RIGHT"})
+        self.assertEqual(pieces[9, 9]["facing"], "RIGHT")
 
     def test_m03_changed_positions(self):
         model = Mock()
@@ -51,15 +77,13 @@ class FieldConfidence(TestCase):
             dict(self.row, row=9, col=9, p_empty=0.0001, confidence=0.93),
             dict(self.row, row=12, col=7, p_empty=0.36, operator=None, confidence=0.06),
         ]
-        layout = {(10, 5): ("杰克", "UP"), (12, 5): ("赫拉格", "UP")}
-        reader = SimpleNamespace(tokens={}, shop_names={"杰克": [("chess", "jack", {})]})
-        params = dict(occupancy=0.8, direction=0.8, identity=0.8)
-        for known in (layout, None):
-            result = field_observation(model, reader, np.zeros((1, 1, 3)), "act3autochess_m03",
-                                       {(9, 9): (), (12, 7): ()}, known,
-                                       {(10, 5): "jack", (12, 5): "hellagur"}, 1, params)
-            if model.recognize.call_args.kwargs["cells"] is not None or result != ({(9, 9): ("LEFT",)}, {}):
-                raise ValueError(result)
+        reader = SimpleNamespace(shop_names={"杰克": [("chess", "jack", {})]})
+        params = dict(occupancy=0.8, direction=0.8, identity=0.8, assistStages=["act3autochess_m03"])
+        result = field_observation(model, reader, np.zeros((1, 1, 3)), "act3autochess_m03",
+                                   {(9, 9): (), (12, 7): ()},
+                                   {(10, 5): "jack", (12, 5): "hellagur"}, 1, params)
+        self.assertIsNone(model.recognize.call_args.kwargs["cells"])
+        self.assertEqual(result, ({(9, 9): "LEFT"}, {}))
 
     def test_debug_files_for_confident_conflict(self):
         live = Mock()

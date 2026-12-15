@@ -1,5 +1,6 @@
-"""Translate a normal preparation frame into board observations."""
+"""Translate a preparation frame into board observations in its original view."""
 import importlib.util
+from copy import copy
 from functools import lru_cache
 
 from ..read import ROOT, clean
@@ -82,11 +83,21 @@ def field_identity(reader, row):
     return dict(name=name, id=exact, candidateIds=[exact], confidence=row["confidence"])
 
 
-def field_observation(model, reader, image, stage, points, layout, saved_ids, expected, params, saved_facings=None):
-    if layout and any(name in reader.tokens for name, _ in layout.values()):
-        return None
+def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
+                      *, view="normal", field="normal"):
     # MaaFW supplies BGR, the model takes RGB.
-    rows = model.recognize(image[:, :, ::-1], stage, cells=None)
+    rgb = image[:, :, ::-1]
+    if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
+        rows = model.recognize(rgb, stage, cells=None, view=view)
+    else:
+        # Leader boards and maps without model geometry use the calibrated
+        # feet of every legal tile. Never mutate the shared model's geometry.
+        from ..deploy import field_facing
+        calibrated = copy(model)
+        calibrated.gc = points
+        rows = calibrated.recognize(rgb, None, cells=list(points))
+        for row in rows:
+            row["dir"] = field_facing(field, row["dir"])
     if report := getattr(reader, "report_recognition", None):
         report("recognition", source="field", stage=stage, expected=expected, thresholds=params,
                cells=[dict(row, point=points[(row["row"], row["col"])])
@@ -96,20 +107,20 @@ def field_observation(model, reader, image, stage, points, layout, saved_ids, ex
     if len(rows) != expected:
         return None
     assist = not model.is_validated(stage)
-    markers, pieces = {}, {}
+    facings, pieces = {}, {}
     for row in rows:
         tile = row["row"], row["col"]
-        if tile not in points or tile in markers or row["dir"] not in ("RIGHT", "LEFT", "UP", "DOWN"):
+        if tile not in points or tile in facings or row["dir"] not in ("RIGHT", "LEFT", "UP", "DOWN"):
             return None
         # A new position on an assist map needs explicit occupancy evidence.
         # Its identity is obtained from the detail panel, never from a displaced UID.
         if assist and tile not in saved_ids and "p_empty" not in row:
             return None
         if row["dir_confidence"] < params["direction"]:
-            if (not assist or row["dir_confidence"] < params["corroboratedDirection"]
+            if (row["dir_confidence"] < params.get("corroboratedDirection", params["direction"])
                     or (saved_facings or {}).get(tile) != row["dir"]):
                 return None
-        markers[tile] = (row["dir"],)
+        facings[tile] = row["dir"]
         if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
             continue
         identity = field_identity(reader, row)
@@ -121,4 +132,4 @@ def field_observation(model, reader, image, stage, points, layout, saved_ids, ex
             continue
         pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"],
                             dirConfidence=row["dir_confidence"], **identity)
-    return markers, pieces
+    return facings, pieces

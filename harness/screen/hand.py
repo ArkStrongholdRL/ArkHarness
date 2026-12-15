@@ -18,13 +18,13 @@ from .recognition.slot_scan import empty_slot_row, empty_slots
 from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity, recognizer
 
 
-def bench_matches(reader, image):
+def bench_matches(reader, image, *, view="normal"):
     """Read all visible slots, including new cards and newly empty slots."""
     model = recognizer()
-    if not getattr(model, "hand", None) or not hasattr(model, "recognize_bench"):
+    if model is None:
         return []
     matches = []
-    for row in model.recognize_bench(image[:, :, ::-1], include_empty=True):
+    for row in model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view):
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:
             matches.append(empty_slot_row(slot))

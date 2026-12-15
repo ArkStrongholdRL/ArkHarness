@@ -9,12 +9,12 @@ from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 
 from ..core.track import AREAS, HAND, TEMP, Track
+from .board.field import field_observation, recognizer
 from .board_read import read_board_tiles
-from .capture import add_session_args, session
-from .deploy import read_board
+from .deploy import deployment_tiles, tile_point
 from .equipment_read import read_equipment_slots
-from .hand import read_hand
-from .read import CATALOG, Reader
+from .hand import bench_matches, read_hand
+from .read import Reader
 from .live_bridge import dispatch
 from .shop import set_shop_open
 
@@ -22,22 +22,56 @@ from .shop import set_shop_open
 class HoldingsRead:
     """One observation request. HOLDINGS owns the order and view changes."""
 
-    def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open,
-                 saved_ids=None, saved_facings=None, board_summons=None):
+    def __init__(self, tasker, reader, board, areas, rack_slots, summons, view, keep_open,
+                 saved_ids=None, saved_facings=None, board_summons=None, shop_frame=None, deployed=None, deploy_cap=None):
         self.tasker, self.reader, self.board = tasker, reader, board
         self.saved_ids = saved_ids
         self.bare = None
         self.saved_facings = saved_facings
         self.board_summons = board_summons
-        self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
+        self.rack_slots, self.summons = rack_slots, summons
         self.view = view
+        self.shop_frame, self.deployed, self.deploy_cap = shop_frame, deployed, deploy_cap
         self.phases = [view] if view else []
         self.hand = self.field = self.temp = None
         self.facts = {area: area in areas for area in AREAS}
         self.facts.update(boardView=bool(areas & {"board", "hand"}),
+                          shopFrame=shop_frame is not None, normalField=board.get("deployField", "normal") == "normal",
+                          summons=bool(("hand" in areas and summons) or ("board" in areas and board_summons)),
                           collapsed=bool(view and not view["expanded"]),
                           expanded=bool(view and view["expanded"]),
                           restore=bool(keep_open or (view and view["expanded"])))
+
+    def io_shop_frame(self, view, params):
+        """Decode both areas on the same immutable preparation image, without device input."""
+        self.facts["frameComplete"] = False
+        model = recognizer()
+        if model is None or type(self.deployed) is not int or type(self.deploy_cap) is not int:
+            return
+        stage = self.board["stageId"]
+        hud = dict(round=self.view["round"], funds=self.view["funds"], stageId=stage,
+                   remaining=self.deploy_cap - self.deployed)
+        field = hand = None
+        if self.facts["board"]:
+            geometry = self.board["views"].get(view)
+            if not geometry or not (model.is_validated(stage) or stage in params["assistStages"]):
+                return
+            tiles = deployment_tiles(self.reader.stages[stage], "normal")
+            points = {(r, c): tile_point(self.board, r, c, view_name=view)
+                      for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
+            result = field_observation(model, self.reader, self.shop_frame, stage, points,
+                                       self.saved_ids or {}, self.deployed, params, self.saved_facings, view=view)
+            if result is None or len(result[1]) != self.deployed:
+                return
+            pieces = list(result[1].values())
+            field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+        if self.facts["hand"]:
+            slots = bench_matches(self.reader, self.shop_frame, view=view)
+            if sorted(row["screenSlot"] for row in slots) != list(range(HAND)):
+                return
+            hand = dict(hud, slots=slots)
+        self.field, self.hand = field, hand
+        self.facts["frameComplete"] = True
 
     def io_view(self, expanded):
         transition = set_shop_open(self.tasker, expanded)
@@ -52,7 +86,7 @@ class HoldingsRead:
         self.phases.append(self.hand)
 
     def io_board(self):
-        self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout,
+        self.field = read_board_tiles(self.tasker, self.reader, self.board,
                                       saved_ids=self.saved_ids, saved_facings=self.saved_facings,
                                       board_summons=self.board_summons, include_hand=self.facts["hand"])
         self.bare = self.field.get("bare")
@@ -69,16 +103,16 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   saved_facings: dict[tuple[int, int], str] | None = None,
                   board_summons: dict[tuple[int, int], str | None] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
-                  known_layout: dict[tuple[int, int], tuple[str, str | None]] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False) -> dict:
+                  keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
-    request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
-                           shop_view, keep_shop_open, saved_ids, saved_facings, board_summons)
+    request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_summons,
+                           shop_view, keep_shop_open, saved_ids, saved_facings, board_summons,
+                           shop_frame, deployed, deploy_cap)
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases

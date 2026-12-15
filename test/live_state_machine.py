@@ -234,7 +234,7 @@ def resume_holdings(tasker, *, interrupted=False):
     board = [dict(row=9, col=3, facing="RIGHT", id="chess_char_1_09_a", candidateIds=[])]
     scan = dict(round=10, funds=4, hand=hand, board=board, remaining=2, totalMs=100,
                 temp=[dict(screenSlot=i, status="empty") for i in range(TEMP)],
-                boardSource="scan", facingSource="markers", unreadTiles=[])
+                boardSource="scan", facingSource="field", unreadTiles=[])
     def until_ledger(router, entry):
         return run(router, entry, {"Prep.State": {"next": ["Live.Yield"]}})
 
@@ -243,7 +243,6 @@ def resume_holdings(tasker, *, interrupted=False):
         entry = "Prep.Layout" if interrupted else "Prep.Pending"
         assert dispatch(live, entry, live.facts) == "Live.Yield"
         assert live.state.layout_step is None and live.state.layout_before is None
-        assert read.call_args.kwargs.get("known_layout") is None
         assert read.call_args.kwargs["areas"] == {"hand", "board", "temp"}
         assert live.track.hand[5].id == cid and live.track.hand[2] is None
         assert set(live.track.board) == {"9,3"}

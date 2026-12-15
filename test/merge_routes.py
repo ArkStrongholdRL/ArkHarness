@@ -49,16 +49,65 @@ class Roster(TestCase):
     def observe(self, *cells):
         self.model.recognize.return_value = cells
         layout = {(9, 6): ("Meteorite", "RIGHT"), (9, 7): ("Meteorite", "LEFT")}
-        markers, pieces = field_observation(
-            self.model, self.live.reader, IMAGE, "m11", {(9, c): () for c in (5, 6, 7)}, layout,
+        facings, pieces = field_observation(
+            self.model, self.live.reader, IMAGE, "m11", {(9, c): () for c in (5, 6, 7)},
             dict.fromkeys(layout, BASE), len(cells), PARAMS, {k: v[1] for k, v in layout.items()})
         self.assertIsNone(self.model.recognize.call_args.kwargs["cells"])
-        self.assertEqual(len(markers), len(cells))
+        self.assertEqual(len(facings), len(cells))
         return list(pieces.values())
 
     def apply(self, pieces, count):
         scan = dict(board=pieces, hand=None, temp=None, unreadTiles=[], remaining=8-count)
         return reconcile_holdings(self.track, scan, deploy_cap=8)["applied"]
+
+    def test_expanded_shop_shares_one_preparation_image(self):
+        live = self.live
+        live.reader.stages = {"m11": {"deployTiles": {"normal": {"melee": [(9, 6), (9, 7)]}}}}
+        board = {"stageId": "m11", "views": {"shopExpanded": {
+            "groundCenters": [[9, 6, 1, 2], [9, 7, 3, 4]], "heightCorrection": []}}}
+        state = {"match": {"round": 2}, "self": {
+            "funds": 5, "shop": {"slots": [{}]}, "deployCount": 2, "deployCap": 8}}
+        live.reader.preparation_frame = (state, IMAGE)
+        live._shop_open, live._fresh_opening, live.facts = True, False, {}
+        live.state.dirty_areas = ["board", "hand"]
+        self.model.recognize.return_value = [cell(6, "RIGHT"), cell(7, "LEFT")]
+        rows = [dict(slot=i, p_empty=1) for i in range(HAND)]
+        rows[3] = dict(cell(6, "UP", gold=True), slot=3)
+        self.model.recognize_bench.return_value = rows
+        with patch("harness.screen.holdings.recognizer", return_value=self.model), \
+             patch("harness.screen.hand.recognizer", return_value=self.model), \
+             patch("harness.screen.holdings.set_shop_open", side_effect=AssertionError("shop changed")):
+            live.refresh_holdings(state, board, read_plan=(2, {}, 0))
+        for method in (self.model.recognize, self.model.recognize_bench):
+            method.assert_called_once()
+            self.assertEqual(method.call_args.kwargs["view"], "shopExpanded")
+            self.assertTrue(np.shares_memory(method.call_args.args[0], IMAGE))
+        self.assertEqual(live.reader.preparation_frame, (None, None))
+        self.assertEqual(self.track.hand[3].id, ELITE)
+        self.assertTrue(live._shop_open)
+
+    def test_ordinary_purchase_keeps_shop_open(self):
+        live = self.live
+        self.track.board.clear()
+        live.state.holdings_round, live.state.band_id = 2, "band_random"
+        live.a, live.log, live.save = SimpleNamespace(start="current"), Mock(), Mock()
+        live._shop_open, live._fresh_opening, live._collapsed, live.facts = True, False, None, {}
+        live.board_calibration = Mock(return_value={"stageId": "m11"})
+        live.record_gain(ACT["BUY"], {}, BASE)
+        live.observed = {"match": {"round": 2, "stageId": "m11"}, "self": {
+            "funds": 3, "shop": {"slots": [{}]}, "deployCount": 0, "deployCap": 8}}
+        live.reader.preparation_frame = (live.observed, IMAGE)
+        rows = [dict(slot=i, p_empty=1) for i in range(HAND)]
+        rows[9] = dict(cell(6, "UP"), slot=9)
+        self.model.recognize_bench.return_value = rows
+        with patch("harness.screen.holdings.recognizer", return_value=self.model), \
+             patch("harness.screen.hand.recognizer", return_value=self.model), \
+             patch("harness.screen.holdings.set_shop_open", side_effect=AssertionError("shop changed")):
+            live.io_dirty()
+        self.model.recognize.assert_not_called()
+        self.model.recognize_bench.assert_called_once()
+        self.assertTrue(live.facts["expanded"])
+        self.assertEqual(self.track.hand[9].id, BASE)
 
     def test_submission_does_not_create_elite(self):
         self.live.record_gain(ACT["BUY"], {}, BASE)

@@ -59,13 +59,16 @@ class LiveLedgerMixin:
                 self.state.dirty_rack_slot = slot
 
     def chess_gain_areas(self, chess_id):
-        areas = {"hand", "board"}
+        areas = {"hand"}
         chess = self.gd.chess(chess_id) or {}
         effects = [self.gd.garrison(gid) or {} for gid in chess.get("garrisonIds") or []]
         if any(e.get("eventType") == "SERVER_GAIN"
                and (e.get("effectKey") or e.get("effectType")) in ITEM_GRANTS for e in effects):
             areas.add("temp")
-        if any(loc["piece"].items for loc in self.track.merge_chess_sources(chess_id)):
+        sources = self.track.merge_chess_sources(chess_id)
+        if any(loc["area"] == "board" for loc in sources):
+            areas.add("board")
+        if any(loc["piece"].items for loc in sources):
             areas.add("temp")
         return tuple(sorted(areas))
 
@@ -174,7 +177,10 @@ class LiveLedgerMixin:
         rnd = s["match"]["round"]
         funds = s["self"]["funds"]
         shop = s["self"]["shop"]
-        if (shop_view is None and self._shop_open and type(funds) is int
+        observation, image = getattr(self.reader, "preparation_frame", (None, None))
+        self.reader.preparation_frame = (None, None)
+        frame = image if observation is s and shop_view is None else None
+        if (shop_view is None and (self._shop_open or frame is not None) and type(funds) is int
                 and (shop.get("slots") or shop.get("rewardPending"))):
             shop_view = {"round": rnd, "funds": funds, "expanded": True}
         previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s, force=force)
@@ -206,7 +212,9 @@ class LiveLedgerMixin:
                                  board_summons={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
                                                 if p.kind == "token"},
                                  known_summons=known_summons,
-                                 shop_view=shop_view, keep_shop_open=shop_view is not None)
+                                 shop_view=shop_view, keep_shop_open=shop_view is not None,
+                                 shop_frame=frame, deployed=s["self"].get("deployCount"),
+                                 deploy_cap=s["self"].get("deployCap"))
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):

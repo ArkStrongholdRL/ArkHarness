@@ -101,12 +101,5 @@
     "recognition": "OCR",
     "roi": [1113, 626, 151, 49],
     "expected": "拖拽至此售出"
-  },
-  "Board.FacingMarker": {
-    "recognition": "ColorMatch",
-    "method": 40,
-    "lower": [16, 235, 235],
-    "upper": [20, 255, 255],
-    "count": 20
   }
 }
