@@ -969,7 +969,7 @@ def main(live_type=None, *, launch=None, stop_event=None):
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)
-    if a.mode == "observe" and launch.start != "probe":
+    if launch.start == "observe" or (a.mode == "observe" and launch.start != "probe"):
         # A person plays; the harness only reads the screen. Nothing below (engine, policy, live loop) runs.
         require_online(settings("device"))
         from .observe import run

@@ -160,7 +160,7 @@ def warm_worker():
             return
         request.extend(byte)
     flag, window, *agent = json.loads(request)
-    if flag not in ("--new", "--resume"):
+    if flag not in ("--new", "--resume", "--observe"):
         raise ValueError("Invalid launcher request")
     if window:
         from harness.screen.device.win32 import TARGET
@@ -430,6 +430,9 @@ def run_gui(*, prewarm=True):
             line((12, 5), (5, 18), (19, 18), (12, 5))
             for x, y in ((12, 5), (5, 18), (19, 18)):
                 draw.ellipse((4 * x - 11, 4 * y - 11, 4 * x + 11, 4 * y + 11), fill=color)
+        elif name == "eye":
+            draw.ellipse((6, 24, 90, 72), outline=color, width=7)
+            draw.ellipse((35, 35, 61, 61), fill=color)
         elif name == "signal":
             for i in range(4):
                 line((4 + i * 5, 20), (4 + i * 5, 16 - i * 4))
@@ -1282,6 +1285,7 @@ def run_gui(*, prewarm=True):
     hotkey = None
     hotkey_events = queue.Queue()
     forced = False
+    watching = False
 
     def arm_hotkey():
         nonlocal hotkey
@@ -1498,10 +1502,11 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle, agent_error, messages, forced
+        nonlocal proc, probe_timer, idle, agent_error, messages, forced, watching
         if proc:
             return
         forced = False
+        watching = flag == "--observe"
         if not elevated_for_win32():
             return
         agent_error = None
@@ -1537,9 +1542,10 @@ def run_gui(*, prewarm=True):
                     show(devices)
                     show_manual(True)
                     raise ValueError("请指定含 extras/modavd_extras.dll 的 ModAVD 安装目录。")
-            use_agent = flag != "--probe" and model.get() == "MCP"
+            playing = flag in ("--new", "--resume")  # Observing reads the screen only: no model or Agent.
+            use_agent = playing and model.get() == "MCP"
             device, live = save(flag)
-            if flag != "--probe" and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
+            if playing and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
             agent_url = agent_bridge().start() if use_agent else None
             if flag != "--probe" and idle is not None:
@@ -1572,10 +1578,12 @@ def run_gui(*, prewarm=True):
             reset_status()
             compact_banner(True)
         stop_button.configure(state="normal", text="取消检查" if flag == "--probe" else "停止")
-        status.configure(text="检查连接中" if flag == "--probe" else "运行中", fg=JADE, bg=JADE_BG)
+        status.configure(text={"--probe": "检查连接中", "--observe": "观战中"}.get(flag, "运行中"), fg=JADE, bg=JADE_BG)
         destination = "Win32" if TARGET in env else device["address"]
         if flag == "--probe":
             log(f"正在检查连接  ·  {destination}")
+        elif flag == "--observe":
+            log(f"正在观战  ·  {destination}  ·  只截图识别，不会操作游戏", "accent")
         else:
             action = "正在开始新局" if flag == "--new" else "正在继续对局"
             log(f"{action}  ·  {model.get()}  ·  {mode.get()}  ·  {destination}", "accent")
@@ -1601,7 +1609,7 @@ def run_gui(*, prewarm=True):
                 pass
             status.configure(text="正在停止")
             stop_button.configure(state="disabled", text="正在停止")
-            log("等待当前任务结束，请勿手动移动干员。")
+            log("正在停止观战。" if watching else "等待当前任务结束，请勿手动移动干员。")
 
     def close():
         nonlocal closing
@@ -1650,7 +1658,9 @@ def run_gui(*, prewarm=True):
     tk.Frame(connection, bg=LINE, height=1).pack(fill="x", pady=(0, px(14)))
     probe = text_link(connection, "检查连接", lambda: start("--probe"), symbol="signal")
     probe.pack(side="right")
-    controls.append(probe)
+    watch = text_link(connection, "观战", lambda: start("--observe"), symbol="eye")
+    watch.pack(side="right", padx=(0, px(12)))
+    controls.extend((probe, watch))
     summary = label(connection, "", INK, 14, "bold")
     summary.pack(fill="x")
     destination = label(connection, "", MUTED, 13)

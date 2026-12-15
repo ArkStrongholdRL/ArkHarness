@@ -169,5 +169,22 @@ class ObservationFiles(TestCase):
         self.assertLessEqual(modules, {"base64", "json", "time"})
 
 
+class ObserveLaunch(TestCase):
+    def test_the_observe_flag_hands_the_session_to_the_observer(self):
+        import sys
+        from harness import live
+        from harness.launch import parse_launch
+        with patch.object(sys, "argv", ["live", "--observe"]):
+            launch = parse_launch(live=True)
+        self.assertEqual(launch.start, "observe")
+        launch.backend = launch.commander = launch.bond = None
+        with patch("harness.live.require_online") as online, \
+                patch("harness.observe.run", return_value=0) as observe, \
+                patch("harness.live.Live", side_effect=AssertionError("the live loop must not start")):
+            self.assertEqual(live.main(launch=launch), 0)
+        online.assert_called_once()
+        observe.assert_called_once_with(None)
+
+
 if __name__ == "__main__":
     main()

@@ -14,6 +14,8 @@ def parse_launch(*, live=False):
                            help="start a new match from the event entrance")
         modes.add_argument("--resume", dest="start", action="store_const", const="resume",
                            help="resume the latest saved match or start fresh at an empty entrance")
+        modes.add_argument("--observe", dest="start", action="store_const", const="observe",
+                           help="watch a person play: read the screen and show guidance, with no device input")
         modes.add_argument("--probe", dest="start", action="store_const", const="probe",
                            help="inspect the current screen and model without device input, then exit")
         modes.add_argument("--entrance-only", dest="start", action="store_const", const="entrance",
