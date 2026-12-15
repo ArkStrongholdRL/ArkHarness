@@ -9,10 +9,6 @@
     "enemyPreview": {"center": [913, 29], "roi": [884, 16, 58, 26]},
     "upgrade": {"center": [474, 623], "roi": [424, 540, 101, 169]}
   },
-  "commander": {
-    "gridPlain": {"columns": [646, 772, 898, 1024, 1150], "rows": [222, 348, 474, 600]},
-    "portrait": {"radius": 36, "badge": 27, "search": 36, "thumbX": [1226, 955]}
-  },
   "shop": {
     "classifierROI": [-34, 555, 97, 94],
     "rewardOffsetY": 7,

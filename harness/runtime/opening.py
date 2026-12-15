@@ -101,7 +101,7 @@ class LiveOpeningMixin:
     def io_solo_commander(self):
         from ..screen.commander import select
         opening = self.state.pending_opening
-        choice = select(self.tasker, self.slots["commander"], opening["name"], catalog=self.catalog_dir,
+        choice = select(self.tasker, opening["name"],
                         fallback_names=self.opening_commander_fallbacks(opening["passive"]))
         selected = choice["commander"]
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
@@ -193,8 +193,7 @@ class LiveOpeningMixin:
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
-        choice = select(self.tasker, self.slots["commander"], self.gd.band(band)["name"],
-                        fallback_names=tuple(options), catalog=self.catalog_dir, multiplayer=True)
+        choice = select(self.tasker, self.gd.band(band)["name"], fallback_names=tuple(options), multiplayer=True)
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None

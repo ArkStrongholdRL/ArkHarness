@@ -124,33 +124,6 @@
       "description": "需要 ArkNavigation；会点击。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/ENTRY.json"
     },
     {
-      "name": "Commander.Observe",
-      "label": "指挥官：读选择页",
-      "entry": "Commander.Observe",
-      "group": [
-        "flow"
-      ],
-      "description": "需要 ArkCommander。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.Preview",
-      "label": "指挥官：预览某格",
-      "entry": "Commander.Preview",
-      "group": [
-        "flow"
-      ],
-      "description": "需要 ArkCommander（参数：行列）；会点击。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.Confirm",
-      "label": "指挥官：确认",
-      "entry": "Commander.Confirm",
-      "group": [
-        "flow"
-      ],
-      "description": "需要 ArkCommander（参数：名字）；会点击。自定义识别只在 harness 的 Python 进程里注册，调试器里单独运行会在该节点失败；用于查看前面节点的识别框。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
       "name": "Shop.Buy",
       "label": "商店：购买一格",
       "entry": "Shop.Buy",
@@ -265,24 +238,16 @@
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/BOND.json"
     },
     {
-      "name": "Commander.GridPlain",
-      "entry": "Commander.GridPlain",
+      "name": "Commander.Thumb",
+      "entry": "Commander.Thumb",
       "group": [
         "probe"
       ],
       "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
     },
     {
-      "name": "Commander.GridWithDetail",
-      "entry": "Commander.GridWithDetail",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.Portrait",
-      "entry": "Commander.Portrait",
+      "name": "Commander.ListEnd",
+      "entry": "Commander.ListEnd",
       "group": [
         "probe"
       ],
@@ -291,14 +256,6 @@
     {
       "name": "Commander.SelectedName",
       "entry": "Commander.SelectedName",
-      "group": [
-        "probe"
-      ],
-      "description": "纯识别节点（不点击），可在调试器里对当前画面单独运行。来源：resource/pipeline/COMMANDER.json"
-    },
-    {
-      "name": "Commander.SelectedBadge",
-      "entry": "Commander.SelectedBadge",
       "group": [
         "probe"
       ],

@@ -159,7 +159,7 @@ def layout_routes(tasker):
             patch("harness.screen.flow.choose_bond_group", side_effect=lambda *a, **kw:
                   calls.append("group") or {"bondChoice": {"picked": a[2]}, "steps": ["Briefing.Confirm"]}), \
             patch("harness.screen.flow.select_commander", side_effect=lambda *a, **kw:
-                  calls.append("commander") or {"commander": a[2]}):
+                  calls.append("commander") or {"commander": a[1]}):
         for options, outcomes, expected in cases:
             calls.clear()
             receipts = iter(outcomes)

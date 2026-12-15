@@ -8,6 +8,7 @@
 !resource/image/addon/*.png
 !resource/image/entry/*.png
 !/resource_pc/image/**/*.png
+/resource_pc/image/commander-card/
 !/public/hero.png
 !/public/hero-compact.png
 !/public/arkharness.png

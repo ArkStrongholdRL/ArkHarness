@@ -139,6 +139,9 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
     # Full-screen OCR is faster with DirectML. device.ocr_provider: default lets MaaFramework choose.
     if _device.ocr_provider == "cpu" and not resource.use_cpu():
         raise RuntimeError("Could not select the CPU inference provider")
+    if resource_path.resolve() == OCR_RESOURCE.resolve():
+        from .commander import build_card_templates
+        build_card_templates()
     if not resource.post_bundle(resource_path).wait().succeeded:
         raise RuntimeError(f"MaaFramework 资源包加载失败（{resource_path}），请查看 maafw.log 中的首条 ERR，"
                            "或运行 python tools/check_pipeline.py 检查节点引用")

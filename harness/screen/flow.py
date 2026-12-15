@@ -13,7 +13,6 @@ from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .navigation.boss_timing import BossTiming
 from .navigation.briefing import (choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster,
                                   read_multi_bonds)
-from .capture import OCR_RESOURCE
 from .commander import select as select_commander
 from .live_bridge import dispatch
 from .native import MIN_NAME_SCORE, Frame, recognition_data
@@ -308,7 +307,7 @@ def observe_snapshot(tasker: Tasker) -> dict:
 
 
 def enter_layout(tasker: Tasker, slots: dict, catalog: Path, timeout_ms: int, *,
-                 commander: str | None, resource_path: Path, stop_at: str | None,
+                 commander: str | None, stop_at: str | None,
                  bond_group: int | None, commander_fallbacks: tuple[str, ...] = (),
                  expected_groups: list[list[str]] | None = None, launch: bool = False,
                  restart: bool = False, confirm_interrupt: bool = False) -> dict:
@@ -359,8 +358,7 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, timeout_ms: int, *,
     def choose_commander():
         if not commander:
             raise RuntimeError("At commander selection; pass --commander with the displayed name to continue")
-        result["commander"] = select_commander(tasker, slots["commander"], commander, resource_path=resource_path,
-                                               fallback_names=commander_fallbacks, catalog=catalog)
+        result["commander"] = select_commander(tasker, commander, fallback_names=commander_fallbacks)
 
     port = SimpleNamespace(tasker=tasker, io_before=observe_before, io_interrupt=interrupt, io_navigate=navigate,
                            io_choose_group=choose_group, io_choose_commander=choose_commander)
@@ -389,7 +387,7 @@ def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
 
 
 def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str | None,
-            timeout_ms: int, *, commander: str | None = None, resource_path: Path = OCR_RESOURCE,
+            timeout_ms: int, *, commander: str | None = None,
             slot: int | None = None, bond_group: int | None = None, stop_at: str | None = None,
             battle_round: int | None = None, confirm_interrupt: bool = False,
             expected_round: int | None = None, scroll_preview: bool = False, expected_id: str | None = None,
@@ -408,7 +406,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         return wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing)
     if action in {"enter-layout", "restart-match"}:
         return enter_layout(tasker, slots, catalog, timeout_ms, commander=commander,
-                            resource_path=resource_path, stop_at=stop_at, bond_group=bond_group,
+                            stop_at=stop_at, bond_group=bond_group,
                             commander_fallbacks=commander_fallbacks, expected_groups=expected_groups,
                             launch=launch, restart=action == "restart-match", confirm_interrupt=confirm_interrupt)
     if action in DRAFT_ACTIONS and draft_card is not None and type(expected_round) is int and expected_round > 0:

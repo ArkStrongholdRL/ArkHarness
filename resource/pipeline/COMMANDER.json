@@ -1,115 +1,49 @@
 {
-  "Commander.Observe": {
-    "next": ["Commander.ReadPage"],
-    "timeout": 3000
-  },
   "Commander.Pick": {"next": ["Commander.GridEntry"], "timeout": 2500, "post_delay": 0},
-  "Commander.GridEntry": {"recognition": "And", "all_of": ["Lifecycle.Strategy"], "post_delay": 400, "next": ["Commander.PickCurrent", "Commander.PickCard", "Commander.Page2"], "timeout": 300},
-  "Commander.PickCurrent": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "current", "next": ["Commander.Submit"], "post_delay": 0},
-  "Commander.PickCard": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "card", "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"]},
+  "Commander.GridEntry": {"recognition": "And", "all_of": ["Lifecycle.Strategy"], "post_delay": 400, "next": ["Commander.PickCurrent", "Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page2"], "timeout": 300},
+  "Commander.PickCurrent": {"recognition": "And", "all_of": ["Commander.ConfirmText", "Commander.ExpectedName"], "next": ["Commander.Submit"], "post_delay": 0},
+  "Commander.Portrait.0": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
+  "Commander.TakenLabel.0": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.0", "roi_offset": [-19, 66, 38, -33]},
+  "Commander.Taken.0": {"recognition": "And", "all_of": ["Commander.Portrait.0", "Commander.TakenLabel.0"], "enabled": false},
+  "Commander.Card.0": {"recognition": "And", "all_of": ["Commander.Portrait.0"], "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"], "enabled": false},
+  "Commander.Portrait.1": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
+  "Commander.TakenLabel.1": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.1", "roi_offset": [-19, 66, 38, -33]},
+  "Commander.Taken.1": {"recognition": "And", "all_of": ["Commander.Portrait.1", "Commander.TakenLabel.1"], "enabled": false},
+  "Commander.Card.1": {"recognition": "And", "all_of": ["Commander.Portrait.1"], "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"], "enabled": false},
+  "Commander.Portrait.2": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
+  "Commander.TakenLabel.2": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.2", "roi_offset": [-19, 66, 38, -33]},
+  "Commander.Taken.2": {"recognition": "And", "all_of": ["Commander.Portrait.2", "Commander.TakenLabel.2"], "enabled": false},
+  "Commander.Card.2": {"recognition": "And", "all_of": ["Commander.Portrait.2"], "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"], "enabled": false},
+  "Commander.Portrait.3": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
+  "Commander.TakenLabel.3": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.3", "roi_offset": [-19, 66, 38, -33]},
+  "Commander.Taken.3": {"recognition": "And", "all_of": ["Commander.Portrait.3", "Commander.TakenLabel.3"], "enabled": false},
+  "Commander.Card.3": {"recognition": "And", "all_of": ["Commander.Portrait.3"], "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"], "enabled": false},
+  "Commander.Portrait.4": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
+  "Commander.TakenLabel.4": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.4", "roi_offset": [-19, 66, 38, -33]},
+  "Commander.Taken.4": {"recognition": "And", "all_of": ["Commander.Portrait.4", "Commander.TakenLabel.4"], "enabled": false},
+  "Commander.Card.4": {"recognition": "And", "all_of": ["Commander.Portrait.4"], "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"], "enabled": false},
+  "Commander.Portrait.5": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
+  "Commander.TakenLabel.5": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.5", "roi_offset": [-19, 66, 38, -33]},
+  "Commander.Taken.5": {"recognition": "And", "all_of": ["Commander.Portrait.5", "Commander.TakenLabel.5"], "enabled": false},
+  "Commander.Card.5": {"recognition": "And", "all_of": ["Commander.Portrait.5"], "action": "Click", "pre_delay": 0, "post_delay": 350, "next": ["Commander.Submit"], "enabled": false},
   "Commander.Submit": {"action": "Click", "target": [1110, 660], "pre_delay": 0, "post_delay": 400},
-  "Commander.Page2": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page3"], "timeout": 300},
-  "Commander.Page3": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page4"], "timeout": 300},
-  "Commander.Page4": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page5"], "timeout": 300},
-  "Commander.Page5": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page6"], "timeout": 300},
-  "Commander.Page6": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page7"], "timeout": 300},
-  "Commander.Page7": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page8"], "timeout": 300},
-  "Commander.Page8": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard", "Commander.Page9"], "timeout": 300},
-  "Commander.Page9": {"recognition": "Custom", "custom_recognition": "ArkCommander", "custom_recognition_param": "thumb", "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "next": ["Commander.PickCard"], "timeout": 300},
-  "Commander.Preview": {
-    "next": ["Commander.ClickSlot"],
-    "timeout": 3200
-  },
-  "Commander.Confirm": {
-    "next": ["Commander.ConfirmExpected"],
-    "timeout": 3200
-  },
-  "Commander.ReadPage": {
-    "recognition": "And",
-    "all_of": ["Lifecycle.Strategy", "Commander.Snapshot"]
-  },
-  "Commander.ClickSlot": {
-    "recognition": "And",
-    "all_of": [
-      "Lifecycle.Strategy",
-      "Commander.Slot"
-    ],
-    "box_index": 1,
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "Commander.PreviewOpened"
-    ],
-    "timeout": 4000
-  },
-  "Commander.PreviewOpened": {
-    "recognition": "And",
-    "all_of": ["Commander.ConfirmText", "Commander.Snapshot"]
-  },
-  "Commander.ConfirmExpected": {
-    "recognition": "And",
-    "all_of": [
-      "Lifecycle.Strategy",
-      "Commander.ConfirmText",
-      "Commander.ExpectedName"
-    ],
-    "box_index": 1,
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "timeout": 1800
-  },
-  "Commander.GridPlain": {
-    "recognition": "OCR",
-    "roi": [677, 111, 236, 76],
-    "expected": "泛用型策略"
-  },
-  "Commander.GridWithDetail": {
-    "recognition": "OCR",
-    "roi": [414, 111, 237, 76],
-    "expected": "泛用型策略"
-  },
-  "Commander.Portrait": {
-    "recognition": "TemplateMatch",
-    "template": "commander-masked",
-    "green_mask": true,
-    "threshold": 0.88,
-    "order_by": "Score"
-  },
-  "Commander.SelectedName": {
-    "recognition": "OCR",
-    "roi": [980, 359, 261, 42],
-    "only_rec": true
-  },
-  "Commander.ExpectedName": {
-    "recognition": "OCR",
-    "roi": [980, 359, 261, 42],
-    "only_rec": true,
-    "expected": "^$"
-  },
-  "Commander.ConfirmText": {
-    "recognition": "OCR",
-    "roi": [1024, 620, 241, 79],
-    "expected": "确认选择"
-  },
-  "Commander.SelectedBadge": {
-    "recognition": "OCR",
-    "expected": "^SELECTED$"
-  },
-  "Commander.Taken": {
-    "recognition": "OCR", "expected": "已被选择"
-  },
-  "Commander.Slot": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkCommander",
-    "custom_recognition_param": "slot"
-  },
-  "Commander.Snapshot": {
-    "recognition": "Custom",
-    "custom_recognition": "ArkCommander",
-    "custom_recognition_param": "snapshot"
-  }
+  "Commander.ThumbPlain": {"recognition": "ColorMatch", "roi": [1218, 96, 3, 605], "method": 4, "lower": [116, 116, 116], "upper": [255, 255, 255], "count": 105},
+  "Commander.ThumbDetail": {"recognition": "And", "all_of": ["Commander.ConfirmText", {"recognition": "ColorMatch", "roi": [954, 96, 3, 605], "method": 4, "lower": [116, 116, 116], "upper": [255, 255, 255], "count": 105}], "box_index": 1},
+  "Commander.Thumb": {"recognition": "Or", "any_of": ["Commander.ThumbDetail", "Commander.ThumbPlain"]},
+  "Commander.EndPlain": {"recognition": "ColorMatch", "roi": [1218, 652, 3, 49], "method": 4, "lower": [116, 116, 116], "upper": [255, 255, 255], "count": 105},
+  "Commander.ListEnd": {"recognition": "Or", "any_of": [{"recognition": "And", "all_of": ["Commander.ConfirmText", {"recognition": "ColorMatch", "roi": [954, 652, 3, 49], "method": 4, "lower": [116, 116, 116], "upper": [255, 255, 255], "count": 105}]}, "Commander.EndPlain"]},
+  "Commander.Page2": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page3"]},
+  "Commander.Page3": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page4"]},
+  "Commander.Page4": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page5"]},
+  "Commander.Page5": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page6"]},
+  "Commander.Page6": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page7"]},
+  "Commander.Page7": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page8"]},
+  "Commander.Page8": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page9"]},
+  "Commander.Page9": {"recognition": "And", "all_of": ["Commander.Thumb"], "action": "Swipe", "begin": true, "end": true, "end_offset": [0, 90, 0, 0], "duration": 350, "pre_delay": 0, "post_delay": 350, "timeout": 300, "next": ["Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd"]},
+  "Commander.Rewind": {"next": ["Commander.TopDetail", "Commander.TopPlain"], "timeout": 1000, "post_delay": 0},
+  "Commander.TopDetail": {"recognition": "And", "all_of": ["Commander.ThumbDetail"], "action": "Swipe", "begin": true, "end": [955, 100, 1, 1], "duration": 350, "pre_delay": 0, "post_delay": 350},
+  "Commander.TopPlain": {"recognition": "And", "all_of": ["Commander.ThumbPlain"], "action": "Swipe", "begin": true, "end": [1219, 100, 1, 1], "duration": 350, "pre_delay": 0, "post_delay": 350},
+  "Commander.ConfirmText": {"recognition": "OCR", "roi": [1024, 620, 241, 79], "expected": "确认选择"},
+  "Commander.SelectedName": {"recognition": "OCR", "roi": [980, 359, 261, 42], "only_rec": true},
+  "Commander.ExpectedName": {"recognition": "OCR", "roi": [980, 359, 261, 42], "only_rec": true, "expected": "^$"}
 }
