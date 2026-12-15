@@ -1,4 +1,18 @@
 {
+  "Scene.LaunchReady": {
+    "recognition": "Or", "any_of": ["Lifecycle.Title", "Entry.DailySupply", "Entry.Calendar",
+      "Entry.Announcement", "Entry.ProtocolCard", "Entry.OpenTerminal", "Scene.OpeningAccess"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Destination"]
+  },
+  "Scene.EventAccess": {
+    "recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Landing"]
+  },
+  "Scene.OpeningAccess": {
+    "recognition": "Or", "any_of": ["Scene.EventAccess", "Lifecycle.Difficulty", "Lifecycle.Briefing",
+      "Lifecycle.Strategy", "Lifecycle.Squad", "Screen.PrepHud"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Landing"]
+  },
   "Scene.Home": {
     "recognition": "Or", "any_of": ["Lifecycle.Entrance", "Lifecycle.MultiEntrance", "Lifecycle.GameHome"],
     "pre_delay": 0, "post_delay": 0

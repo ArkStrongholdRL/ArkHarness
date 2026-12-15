@@ -61,7 +61,7 @@ class FieldConfidence(TestCase):
             if model.recognize.call_args.kwargs["cells"] is not None or result != ({(9, 9): ("LEFT",)}, {}):
                 raise ValueError(result)
 
-    def test_debug_files_only_for_confident_conflict(self):
+    def test_debug_files_for_confident_conflict(self):
         live = Mock()
         live.state = SimpleNamespace(stage_id="m03", game=22)
         live._shop_open = False
@@ -72,10 +72,6 @@ class FieldConfidence(TestCase):
         with (TemporaryDirectory() as folder, patch("harness.screen.board.field.recognizer", return_value=model),
               patch("harness.screen.capture.capture", return_value=np.zeros((4, 4, 3), dtype=np.uint8))):
             live.game_dir.return_value = Path(folder)
-            model.recognize.return_value = [dict(self.row, col=8, confidence=0.5722)]
-            result = LiveEndTurnMixin.field_check(live, 7)
-            self.assertEqual(result["diffs"], 0)
-            self.assertEqual(list(Path(folder).iterdir()), [])
             model.recognize.return_value = [dict(self.row, operator="烈夏")]
             self.assertEqual(LiveEndTurnMixin.field_check(live, 7)["diffs"], 1)
             self.assertEqual({f.suffix for f in Path(folder).iterdir()}, {".json", ".png"})

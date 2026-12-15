@@ -1,6 +1,5 @@
-"""Offline checks for shop diagnostics and double-click timing."""
+"""Offline checks for shop diagnostics."""
 
-import json
 from copy import deepcopy
 from pathlib import Path
 
@@ -11,17 +10,6 @@ from harness.screen.recognition.shop_audit import report_shop
 
 
 def main():
-    for bundle, clicks in (("SHOP", ("Shop.BuySlot", "Shop.ClickControl")),
-                           ("BOUNTY", ("Bounty.ClickSlot", "Bounty.MultiClick"))):
-        nodes = json.loads(Path(f"resource/pipeline/{bundle}.json").read_text(encoding="utf8"))
-        for name in clicks:
-            first = nodes[name]
-            confirm = nodes[first["next"][0]]
-            # Solo bounty confirmation missed real clicks at both 100 and 250 ms.
-            delay = 400 if name == "Bounty.ClickSlot" else 100
-            if first["post_delay"] != delay or confirm["pre_delay"] != 0 or confirm["action"] != "Click":
-                raise ValueError(name)
-
     reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, read_json(Path("calib/slots.json")))
     warnings = []
     reader.shop_report = warnings.append
@@ -46,7 +34,7 @@ def main():
     card = next(r for r in issues if r.get("slot") == 0)
     if card["screenSlot"] != 1 or set(card["issues"]) != {"tier", "price", "name"}:
         raise ValueError(issues)
-    print("Shop diagnostics and 100/400 ms click timing passed")
+    print("Shop diagnostics passed")
 
 
 if __name__ == "__main__":

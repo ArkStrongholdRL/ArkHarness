@@ -215,7 +215,7 @@ def preview_routes(tasker):
             raise ValueError((rnd, calls, terminal))
 
 
-def resume_holdings(tasker):
+def resume_holdings(tasker, *, interrupted=False):
     live = Live.__new__(Live)
     live.tasker, live.reader, live.facts = tasker, SimpleNamespace(), {}
     live.a = SimpleNamespace(start="resume")
@@ -234,6 +234,11 @@ def resume_holdings(tasker):
     live.save = lambda: None
     live.facts.update(start="resume", acting=True, fullScan=False, mimic=False, rewardVisible=False,
                       equipmentReward=False, rewardPending=False, merges=False)
+    if interrupted:
+        live.state.layout_before = dict(round=10, stageId="test", holdings=snapshot_holdings(live.track))
+        live.state.layout_step = dict(round=10, stageId="test", uid=live.track.hand[2].uid,
+                                      id=live.track.hand[2].id, source=None, target=[9, 8], handSlot=2)
+        live.facts["layout"] = True
     hand = [dict(screenSlot=i, status="empty") for i in range(HAND)]
     hand[5].update(status="occupied", id=cid, candidateIds=[cid])
     board = [dict(row=9, col=3, facing="RIGHT", id="chess_char_1_09_a", candidateIds=[])]
@@ -245,7 +250,9 @@ def resume_holdings(tasker):
 
     with patch("harness.screen.holdings.scan_holdings", return_value=scan) as read, \
             patch("harness.screen.live_bridge.run", until_ledger):
-        assert dispatch(live, "Prep.Pending", live.facts) == "Live.Yield"
+        entry = "Prep.Layout" if interrupted else "Prep.Pending"
+        assert dispatch(live, entry, live.facts) == "Live.Yield"
+        assert live.state.layout_step is None and live.state.layout_before is None
         assert read.call_args.kwargs["known_layout"] is None
         assert read.call_args.kwargs["areas"] == {"hand", "board", "temp"}
         assert live.track.hand[5].id == cid and live.track.hand[2] is None
@@ -274,6 +281,7 @@ if __name__ == "__main__":
     screen = session(controller=controller, log_dir=Path("debug/live-state-machine").resolve())
     preview_routes(screen.tasker)
     resume_holdings(screen.tasker)
+    resume_holdings(screen.tasker, interrupted=True)
     opening(screen.tasker)
     draft_routes(screen.tasker)
     scene_routes(screen.tasker)

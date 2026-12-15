@@ -198,6 +198,8 @@ class BuyRecognition(CustomRecognition):
         }
         if quote:
             return receipt({**purchase, "affordable": funds >= card["price"]})
+        if pending:
+            purchase["pendingConfirmation"] = True
         return self.AnalyzeResult(box, {"purchase": purchase, "position": position})
 
     def confirm(self, frame: Frame, current_round: int, level: int, funds: int):

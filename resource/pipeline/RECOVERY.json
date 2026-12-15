@@ -23,7 +23,7 @@
   "Recovery.Wake": {
     "recognition": "And",
     "all_of": [
-      "Lifecycle.Title",
+      "Lifecycle.Wake",
       {"recognition": "OCR", "roi": [548, 461, 184, 91], "expected": "^开始唤醒$"}
     ],
     "action": "Click", "target": [640, 511]

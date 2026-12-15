@@ -1,37 +1,28 @@
 {
   "Entry.LaunchSoloEntrance": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.RouteSoloEntrance"}, "next": ["Entry.StartGame"]
+    "anchor": {"Entry.Destination": "Entry.NavigateSoloEntrance"}, "next": ["Entry.StartGame"]
   },
   "Entry.LaunchSoloBriefing": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.BeginBriefing", "Entry.ActiveRoute": "Entry.RouteBriefing"},
-    "next": ["Entry.StartGame"]
+    "anchor": {"Entry.Destination": "Entry.EnterBriefing"}, "next": ["Entry.StartGame"]
   },
   "Entry.LaunchMultiEntrance": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.RouteMultiEntrance"}, "next": ["Entry.StartGame"]
+    "anchor": {"Entry.Destination": "Entry.NavigateMultiEntrance"}, "next": ["Entry.StartGame"]
   },
   "Entry.NavigateSoloEntrance": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.RouteSoloEntrance"}, "next": ["Entry.RouteSoloEntrance"]
+    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.SoloLanding"}, "next": ["Entry.Navigate"]
   },
   "Entry.NavigateMultiEntrance": {
-    "anchor": {"Entry.RequestedEntrance": "Entry.RouteMultiEntrance"}, "next": ["Entry.RouteMultiEntrance"]
+    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.MultiLanding"}, "next": ["Entry.Navigate"]
   },
   "Entry.StartGame": {
     "action": "StartApp", "package": "com.hypergryph.arknights",
-    "post_delay": 1000, "next": ["[Anchor]Entry.RequestedEntrance"]
+    "post_delay": 1000, "next": ["Scene.LaunchReady"], "timeout": 45000, "rate_limit": 350
   },
-  "Entry.RouteSoloEntrance": {
-    "anchor": {"Entry.Landing": "Entry.SoloLanding"},
+  "Entry.Navigate": {
+    "pre_delay": 0, "post_delay": 0,
     "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
-      "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
-      "Lifecycle.Entrance", "Entry.SwitchToSolo"],
-    "timeout": 45000, "rate_limit": 350
-  },
-  "Entry.RouteMultiEntrance": {
-    "anchor": {"Entry.Landing": "Entry.MultiLanding"},
-    "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
-      "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
-      "Lifecycle.MultiEntrance", "Entry.SwitchToMulti"],
-    "timeout": 45000, "rate_limit": 350
+      "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal", "[Anchor]Entry.Access"],
+    "timeout": 1500, "rate_limit": 250, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.StartScreen": {
     "recognition": "TemplateMatch", "template": "entry/start.png", "threshold": 0.80,
@@ -40,8 +31,8 @@
     "next": ["Entry.WakeForEntrance"], "timeout": 45000, "rate_limit": 350
   },
   "Entry.WakeForEntrance": {
-    "recognition": "And", "all_of": ["Lifecycle.Title"],
-    "action": "Click", "target": [640, 511], "max_hit": 1, "post_delay": 450,
+    "recognition": "And", "all_of": ["Lifecycle.Wake"],
+    "action": "Click", "target": [640, 511], "post_delay": 450,
     "next": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal"],
     "timeout": 45000, "rate_limit": 350
   },
@@ -186,27 +177,23 @@
     "next": ["Entry.SquadCheckpoint", "Rest.ReturnedRest"], "timeout": 6000
   },
   "Entry.EnterLayout": {
-    "anchor": {"Entry.ActiveRoute": "Entry.Route", "Entry.AfterStart": "Entry.StartToLayout"},
-    "next": ["Entry.Route"]
+    "anchor": {"Entry.Access": "Scene.OpeningAccess", "Entry.Landing": "Entry.Route",
+               "Entry.ActiveRoute": "Entry.Route", "Entry.AfterStart": "Entry.StartToLayout"},
+    "next": ["Entry.Navigate"]
   },
   "Entry.EnterBriefing": {
-    "anchor": {"Entry.ActiveRoute": "Entry.RouteBriefing"},
-    "next": ["Entry.BeginBriefing"]
-  },
-  "Entry.BeginBriefing": {
-    "anchor": {"Entry.Landing": "Entry.RouteBriefing", "Entry.AfterStart": "Entry.StartToBriefing"},
-    "next": ["Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
-      "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.OpenTerminal",
-      "Entry.BriefingCheckpoint", "Entry.CommanderRequired", "Entry.SquadCheckpoint", "Rest.ReturnedRest",
-      "Entry.SwitchToSoloBriefing", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart"],
-    "rate_limit": 350, "timeout": 45000
+    "anchor": {"Entry.Access": "Scene.OpeningAccess", "Entry.Landing": "Entry.RouteBriefing",
+               "Entry.ActiveRoute": "Entry.RouteBriefing",
+               "Entry.AfterStart": "Entry.StartToBriefing"},
+    "next": ["Entry.Navigate"]
   },
   "Entry.EnterSquad": {
-    "anchor": {"Entry.ActiveRoute": "Entry.RouteSquad", "Entry.AfterStart": "Entry.StartToSquad"},
-    "next": ["Entry.RouteSquad"]
+    "anchor": {"Entry.Access": "Scene.OpeningAccess", "Entry.Landing": "Entry.RouteSquad",
+               "Entry.ActiveRoute": "Entry.RouteSquad", "Entry.AfterStart": "Entry.StartToSquad"},
+    "next": ["Entry.Navigate"]
   },
   "Entry.Route": {
-    "next": ["Rest.ReturnedRest", "Entry.ClickEvent", "Entry.ClickSolo", "Entry.ClickStart",
+    "next": ["Rest.ReturnedRest", "Entry.ClickSolo", "Entry.ClickStart",
       "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.ClickSquadReady"],
     "rate_limit": 350,
     "timeout": 45000
@@ -219,29 +206,14 @@
     "timeout": 45000
   },
   "Entry.RouteSquad": {
-    "next": ["Rest.ReturnedRest", "Entry.ClickEvent", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
+    "next": ["Rest.ReturnedRest", "Entry.SavedMatch", "Entry.ClickNewSolo", "Entry.ClickStart",
       "Entry.ClickBriefingReady", "Entry.CommanderRequired", "Entry.SquadCheckpoint"],
     "rate_limit": 350,
     "timeout": 45000
   },
   "Entry.OpenEvent": {
-    "anchor": {"Entry.Landing": "Entry.EventEntrance"},
-    "next": ["Entry.EventEntrance", "Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
-      "Entry.OpenRequestedEvent", "Entry.OpenTerminal"], "timeout": 6000
-  },
-  "Entry.ClickEvent": {
-    "recognition": "And",
-    "all_of": [
-      "Entry.EventFromHome"
-    ],
-    "action": "Click",
-    "pre_delay": 200,
-    "post_delay": 200,
-    "max_hit": 1,
-    "next": [
-      "[Anchor]Entry.ActiveRoute"
-    ],
-    "timeout": 20000
+    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.EventEntrance"},
+    "next": ["Entry.Navigate"]
   },
   "Entry.EventFromHome": {
     "recognition": "And", "all_of": ["Lifecycle.GameHome", "Entry.EventBanner"], "box_index": 1
@@ -258,10 +230,9 @@
     "replace": [["^卫成协议$", "卫戍协议"]]
   },
   "Entry.ResumeEntrance": {
-    "anchor": {"Entry.Landing": "Entry.ResumeLanding", "Entry.ActiveRoute": "Entry.ResumeSoloOptions"},
-    "next": ["Entry.SavedMatch", "Entry.NoSavedMatch", "Entry.ResumeMulti", "Entry.SwitchToSoloBriefing",
-             "Entry.WakeForEntrance", "Entry.OpenRequestedEvent", "Entry.OpenTerminal"],
-    "timeout": 1500
+    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.ResumeLanding",
+               "Entry.ActiveRoute": "Entry.ResumeSoloOptions"},
+    "next": ["Entry.Navigate"]
   },
   "Entry.ResumeLanding": {
     "next": ["Entry.SavedMatch", "Entry.NoSavedMatch", "Entry.ResumeMulti", "Entry.SwitchToSoloBriefing"],
@@ -402,6 +373,9 @@
     "expected": "准备就绪"
   },
   "Lifecycle.Title": {
+    "recognition": "Or", "any_of": ["Entry.StartScreen", "Lifecycle.Wake"]
+  },
+  "Lifecycle.Wake": {
     "recognition": "TemplateMatch", "template": "entry/wake.png", "threshold": 0.86,
     "roi": [550, 466, 180, 90]
   },

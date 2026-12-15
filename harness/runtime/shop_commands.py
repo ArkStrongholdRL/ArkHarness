@@ -8,6 +8,8 @@ from ..core.errors import Stop, Unsupported
 
 
 class ShopCommands:
+    _last_purchase = None
+
     def io_shop(self, expanded):
         self.state.check_prep_time("shop")
         from ..screen.shop import set_shop_open
@@ -126,6 +128,13 @@ class ShopCommands:
         self.facts["purchaseMerge"] = merge
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd, merge=merge)
+        # A pending confirmation can complete the purchase already credited on the previous action.
+        key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
+        previous = self._last_purchase
+        self._last_purchase = (self.state.actions + 1, key)
+        if r.get("pendingConfirmation") and previous == (self.state.actions, key):
+            self.facts["purchaseMerge"] = False
+            return {**r, "merge": False, "alreadyTracked": True}
         if not self.apply_confirmed_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:

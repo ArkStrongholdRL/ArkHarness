@@ -106,6 +106,57 @@ def navigation_cases(tasker, controller):
     print(f"{len(cases)} shared navigation cases passed")
 
 
+def title_cases(tasker, controller):
+    overrides = {
+        "Replay.Title": {"next": ["Lifecycle.Title", "Replay.Miss"]},
+        "Lifecycle.Title": {"next": ["Entry.ResumeEntrance"]},
+        "Entry.StartScreen": {"next": []},
+        "Entry.WakeForEntrance": {"next": []},
+    }
+    for template, target in (("start", (640, 680)), ("wake", (640, 511)), (None, None)):
+        controller.visible, controller.clicks = set(), []
+        controller.image.fill(0)
+        if template:
+            with Image.open(f"resource/image/entry/{template}.png") as image:
+                x, y = target[0] - image.width // 2, target[1] - image.height // 2
+                controller.image[y:y+image.height, x:x+image.width] = np.asarray(image.convert("RGB"))[:, :, ::-1]
+        job = tasker.post_task("Replay.Title", overrides).wait()
+        assert job.succeeded and controller.clicks == ([target] if target else []), (template, controller.clicks)
+
+
+def entrance_cases(tasker, controller):
+    solo, multi = "Lifecycle.Entrance", "Lifecycle.MultiEntrance"
+    saved, fresh = "Entry.SavedMatch", "Entry.NoSavedMatch"
+    cases = [
+        ("Entry.LaunchSoloEntrance", {solo}, solo),
+        ("Entry.LaunchMultiEntrance", {multi}, multi),
+        ("Entry.LaunchSoloBriefing", {solo, saved, "Entry.ClickNewSolo"}, saved),
+        ("Entry.ResumeEntrance", {solo, saved, fresh}, saved),
+        ("Entry.ResumeEntrance", {solo, fresh}, fresh),
+        ("Entry.ResumeEntrance", {multi, "Entry.ResumeMulti"}, "Entry.ResumeMulti"),
+        ("Entry.EnterBriefing", {"Lifecycle.Briefing"}, "Entry.BriefingCheckpoint"),
+        ("Entry.EnterSquad", {"Lifecycle.Squad"}, "Entry.SquadCheckpoint"),
+        ("Entry.EnterLayout", {"Screen.PrepHud", "Rest.ReturnedRest"}, "Rest.ReturnedRest"),
+        ("Entry.OpenEvent", {solo}, "Entry.EventEntrance"),
+        ("Entry.ResumeEntrance", set(), "Observe.UnexpectedScreen"),
+    ]
+    overrides = {"Entry.StartGame": {"action": "DoNothing", "post_delay": 0, "timeout": 300},
+                 "Entry.Navigate": {"timeout": 200}, "Observe.UnexpectedScreen": {"recognition": "DirectHit"}}
+    for name in (solo, multi, saved, fresh, "Entry.ResumeMulti", "Entry.ClickNewSolo", "Entry.ClickSolo",
+                 "Entry.ClickStart", "Entry.ClickBriefingReady", "Entry.SwitchToSoloBriefing", "Lifecycle.Squad",
+                 "Lifecycle.Difficulty", "Lifecycle.Briefing", "Lifecycle.Strategy", "Rest.ReturnedRest",
+                 "Entry.OpenRequestedEvent", "Entry.OpenTerminal", "Entry.DailySupply", "Entry.Announcement",
+                 "Entry.Calendar", "Entry.ProtocolCard"):
+        overrides[name] = dict(recognition="Custom", custom_recognition="Signals", custom_recognition_param=name)
+    for entry, visible, expected in cases:
+        controller.visible, controller.clicks = visible, []
+        controller.image.fill(0)
+        job = tasker.post_task(entry, overrides).wait()
+        names = [step.name for step in job.get().nodes]
+        assert names.count("Entry.Navigate") == 1 and names[-1] == expected and not controller.clicks, names
+    print(f"{len(cases)} entrance cases passed")
+
+
 def main():
     cases = json.loads(Path(__file__).with_name("battle_cases.json").read_text())
     nodes = {}
@@ -174,6 +225,8 @@ def main():
     print(f"{len(cases)} battle node cases passed")
     preview_cases(tasker, controller)
     navigation_cases(tasker, controller)
+    title_cases(tasker, controller)
+    entrance_cases(tasker, controller)
     for sample in ("normal", "shopExpanded", "drag", "drag2"):
         with Image.open(f"samples/boss-right/{sample}.png") as image:
             controller.image = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
@@ -185,7 +238,7 @@ def main():
     controller.image.fill(0)
     job = tasker.post_task("Replay.Probe").wait()
     assert job.succeeded and job.get().nodes[-1].name == "Replay.Miss"
-    print("5 template cases passed")
+    print("8 template cases passed")
 
 
 if __name__ == "__main__":

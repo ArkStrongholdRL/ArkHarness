@@ -18,7 +18,7 @@
     "recognition": "OCR", "roi": [988, 85, 142, 440], "expected": "^卫戍协议$",
     "replace": [["^卫成协议$", "卫戍协议"]]
   },
-  "Lifecycle.Title": {
+  "Lifecycle.Wake": {
     "recognition": "OCR", "roi": [550, 470, 180, 55], "expected": "^开始唤醒$"
   }
 }
