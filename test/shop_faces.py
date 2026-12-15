@@ -12,6 +12,7 @@ from harness.catalog import NEWSIM_DATA_DIR
 from harness.config import settings
 from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
+from harness.screen.recognition.shop_portraits import card_identity
 from harness.screen.capture import session
 from harness.screen.native import Frame, OfflineController
 from harness.screen.session import run, task_recognition
@@ -53,6 +54,11 @@ def pc_faces(context):
 def replay(context):
     pc_faces(context)
     image = np.zeros((720, 1280, 3), np.uint8)
+    # A blank PC card must reach the name branch when no portrait templates are bound.
+    label = Frame(context, image).data("Shop.Face")["recognition"]["param"]["labels"][1]
+    for faces in ({}, {label: ["key"]}):
+        assert card_identity(Frame(context, image), {}, {}, [420, 600, 120, 23], ["杰克"],
+                             face_roi=[490, 540, 108, 104], faces=faces) == (None, "", None)
 
     def classify_portrait(image, roi):
         result = Frame(context, image).node("Shop.Face", enabled=True, roi=roi)

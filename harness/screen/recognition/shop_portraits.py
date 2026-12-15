@@ -28,15 +28,19 @@ def card_identity(frame, rois, cards, name_roi, expected, *, face_roi, faces):
     if allowed:
         nodes["Shop.Face"] = {"enabled": True, "roi": face_roi, "expected": allowed}
     nodes["Screen.ShopCardName"] = {"roi": name_roi, "expected": expected}
+    # Or can evaluate a disabled placeholder as DirectHit. Only submit bound candidates.
+    order = frame.data("Shop.CardIdentity")["recognition"]["param"]["any_of"]
+    nodes["Shop.CardIdentity"] = {"any_of": [name for name in order if name in nodes]}
     result = frame.context.run_recognition("Shop.CardIdentity", frame.image, nodes)
     if result and isinstance(result.best_result, OrRecognitionResult):
         for child in result.best_result.sub_results:
-            if child.name == "Shop.Face" and child.hit:
+            if child.name == "Shop.Face" and child.hit and child.best_result is not None:
                 prediction = child.best_result
                 return faces[prediction.label][0], "", prediction.score
-            if child.name == "Shop.CardPortrait" and child.hit:
-                hit = next(item for item in child.best_result.sub_results if item.hit)
-                return hit.name.removeprefix("Shop.Portrait."), "", None
+            if child.name == "Shop.CardPortrait" and child.hit and isinstance(child.best_result, OrRecognitionResult):
+                for hit in child.best_result.sub_results:
+                    if hit.hit and hit.name in nodes and hit.name.startswith("Shop.Portrait."):
+                        return hit.name.removeprefix("Shop.Portrait."), "", None
             if child.name == "Screen.ShopCardName":
                 rows = child.filtered_results or child.all_results
                 if rows and isinstance(rows[0], OCRResult) and rows[0].score >= MIN_NAME_SCORE:
