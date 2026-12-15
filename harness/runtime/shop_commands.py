@@ -72,10 +72,7 @@ class ShopCommands:
         if r.equipped:
             self.mark_holdings_dirty("temp")
         if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
-            self.state.pending_sale_grant = r.rnd
-            self.state.tracked_deploy_count_round = None
-        elif r.loc["area"] == "board":
-            self.state.tracked_deploy_count_round = r.rnd
+            self.mark_holdings_dirty("hand", "board", "temp")
 
     def _submit_shop(self, send):
         action, state = self.action, self.model_state
@@ -127,15 +124,15 @@ class ShopCommands:
                  and self.track._completes_chess_merge(sl["id"]))
         self.facts["purchaseMerge"] = merge
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
-                          expected_round=rnd, merge=merge)
+                          expected_round=rnd)
         # A pending confirmation can complete the purchase already credited on the previous action.
         key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
         previous = self._last_purchase
         self._last_purchase = (self.state.actions + 1, key)
-        if r.get("pendingConfirmation") and previous == (self.state.actions, key):
+        if sl["kind"] == "item" and r.get("pendingConfirmation") and previous == (self.state.actions, key):
             self.facts["purchaseMerge"] = False
-            return {**r, "merge": False, "alreadyTracked": True}
-        if not self.apply_confirmed_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):
+            return {**r, "alreadyTracked": True}
+        if not self.record_gain(a, st, sl["id"] if sl["kind"] == "chess" else None):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")

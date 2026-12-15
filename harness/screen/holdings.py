@@ -23,10 +23,10 @@ class HoldingsRead:
     """One observation request. HOLDINGS owns the order and view changes."""
 
     def __init__(self, tasker, reader, board, areas, rack_slots, layout, summons, view, keep_open,
-                 saved_ids=None, saved_facings=None, saved_hand=None, board_summons=None):
+                 saved_ids=None, saved_facings=None, board_summons=None):
         self.tasker, self.reader, self.board = tasker, reader, board
         self.saved_ids = saved_ids
-        self.saved_hand = saved_hand
+        self.bare = None
         self.saved_facings = saved_facings
         self.board_summons = board_summons
         self.rack_slots, self.layout, self.summons = rack_slots, layout, summons
@@ -48,13 +48,14 @@ class HoldingsRead:
 
     def io_hand(self):
         self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons,
-                              saved_hand=self.saved_hand)
+                              bare=self.bare)
         self.phases.append(self.hand)
 
     def io_board(self):
         self.field = read_board_tiles(self.tasker, self.reader, self.board, known_layout=self.layout,
                                       saved_ids=self.saved_ids, saved_facings=self.saved_facings,
-                                      board_summons=self.board_summons)
+                                      board_summons=self.board_summons, include_hand=self.facts["hand"])
+        self.bare = self.field.get("bare")
         self.phases.append(self.field)
 
     def io_items(self):
@@ -64,7 +65,6 @@ class HoldingsRead:
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
-                  saved_hand: dict[int, str] | None = None,
                   saved_ids: dict[tuple[int, int], str] | None = None,
                   saved_facings: dict[tuple[int, int], str] | None = None,
                   board_summons: dict[tuple[int, int], str | None] | None = None,
@@ -78,7 +78,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         raise ValueError("Select at least one valid holdings area")
     start = perf_counter()
     request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_layout, known_summons,
-                           shop_view, keep_shop_open, saved_ids, saved_facings, saved_hand, board_summons)
+                           shop_view, keep_shop_open, saved_ids, saved_facings, board_summons)
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases

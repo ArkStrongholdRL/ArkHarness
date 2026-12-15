@@ -16,7 +16,7 @@ def exercise(tasker, pending):
     live.gd = SimpleNamespace(boss_round=15, hidden_round=16)
     live.mode = "auto"
     live.state = SimpleNamespace(end_round=None, pending_equipment_reward=None, pending_mimic_recruit=None,
-                                 pending_sale_grant=None, dirty_areas=set())
+                                 dirty_areas=set())
     live.facts = dict(command="end", acting=True)
     live.model_state = dict(match=dict(round=6, stageId="map"))
     live.row = {}

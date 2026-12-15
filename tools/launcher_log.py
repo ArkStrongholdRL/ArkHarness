@@ -109,6 +109,8 @@ def describe(row):
     if decision == "prep":
         op = action.rstrip("0123456789")
         if op == "buy":
+            if r.get("submitted"):
+                return f"已提交购买 {purchase(r)}"
             merge = " · 触发合成" if r.get("merge") else ""
             return f"购买 {purchase(r)}{funds(r)}{merge}"
         if op == "sell":

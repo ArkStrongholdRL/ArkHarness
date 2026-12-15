@@ -42,21 +42,18 @@ class GameState:
     boss_timing: dict | None = None
     pending_equipment_reward: dict | None = None
     pending_mimic_recruit: dict | None = None
-    pending_sale_grant: int | None = None
     tactic_free_refreshes: int = 0
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
     shop_level: int | None = None
     shop_level_uncertain: bool = False
     pending_upgrade_round: int | None = None
     shop_level_round: int | None = None  # the round the current shop level was reached (shop_derive.upgrade_price)
-    pending_board_merges: list[dict] = field(default_factory=list)
     pending_action: PendingAction | None = None
     end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
     layout_rng: dict | None = None
     holdings_round: int | None = None
-    tracked_deploy_count_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
     dirty_rack_slot: int | None = None
     reconnecting: bool = False

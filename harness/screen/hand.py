@@ -13,30 +13,30 @@ from .capture import add_session_args, session
 from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
-from .read import CATALOG, Reader, chess_identity, clean, screen_integer
+from .read import CATALOG, Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
-from .board.field import FIELD_CONFIDENCE, confident_operator, recognizer
+from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity, recognizer
 
 
-def bench_matches(reader, image, saved):
-    """Confirm the checkpoint on one RGB frame. The classifier alone cannot resolve variants."""
-    if saved is None:
-        return []
+def bench_matches(reader, image):
+    """Read all visible slots, including new cards and newly empty slots."""
     model = recognizer()
     if not getattr(model, "hand", None) or not hasattr(model, "recognize_bench"):
         return []
     matches = []
     for row in model.recognize_bench(image[:, :, ::-1], include_empty=True):
         slot = row["slot"]
-        if row["p_empty"] >= FIELD_CONFIDENCE and slot not in saved:
+        if row["p_empty"] >= FIELD_CONFIDENCE:
             matches.append(empty_slot_row(slot))
         elif confident_operator(row):
-            name = clean(row["operator"])
-            ids = [key for kind, key, _ in reader.shop_names.get(name, ()) if kind == "chess"]
-            if saved.get(slot) in ids:
-                matches.append(dict(screenSlot=slot, status="occupied", name=name, id=None,
-                                    candidateIds=ids, confidence=row["confidence"], source="bench"))
+            if identity := field_identity(reader, row):
+                matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
     return matches
+
+
+def bare_hand(reader, image, hud):
+    centers = reader.slots["hand"]["centersByView"]["normal"]
+    return {"hud": hud, "empty": empty_slots(image, "hand", centers), "bench": bench_matches(reader, image)}
 
 
 class HandRecognition(CustomRecognition):
@@ -46,7 +46,6 @@ class HandRecognition(CustomRecognition):
         self.center = None
         self.anchor = None
         self.bare_slot = None
-        self.saved_hand = None
         self.centers = reader.slots["hand"]["centersByView"]["normal"]
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -88,8 +87,7 @@ class HandRecognition(CustomRecognition):
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
         if kind == "bare":
-            return self.AnalyzeResult(hit, {"hud": hud, "empty": empty_slots(argv.image, "hand", self.centers),
-                                           "bench": bench_matches(self.reader, argv.image, self.saved_hand)})
+            return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud))
         if kind == "bareSlot":
             return self.AnalyzeResult(hit, {"hud": hud, "row": empty_slot_row(self.bare_slot)})
         if kind == "pick":
@@ -102,18 +100,25 @@ class HandSlotUnread(RuntimeError):
 
 
 class HandRead:
-    def __init__(self, tasker, reader, selected, skip_bare, summons):
+    def __init__(self, tasker, reader, selected, skip_bare, summons, bare=None):
         self.tasker, self.selected, self.summons = tasker, selected, summons
         self.recognition = HandRecognition(reader)
-        self.facts = dict(skipBare=skip_bare, multiple=len(selected) > 1, slots=True)
+        self.facts = dict(skipBare=skip_bare, multiple=len(selected) > 1, slots=True, fieldHand=bare is not None)
         self.anchor = None
         self.observations = []
+        self.bare = bare
 
     def io_bare(self):
         job = run_task(self.tasker, "Hand.ScanBare")
         scan = completed_data(job.nodes, "Hand.BareSlots")
         if not job.succeeded or scan is None:
             raise HandSlotUnread("Hand row entry unavailable")
+        self.consume_hand(scan)
+
+    def io_field_hand(self):
+        self.consume_hand(self.bare)
+
+    def consume_hand(self, scan):
         self.anchor = scan["hud"]
         clear = set(scan["empty"]).difference(self.summons)
         known = {slot: empty_slot_row(slot) for slot in clear}
@@ -150,7 +155,7 @@ class HandRead:
 
 def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
               skip_bare: bool = False, known_summons: tuple[int, ...] = (),
-              saved_hand: dict[int, str] | None = None) -> dict:
+              bare: dict | None = None) -> dict:
     """Return hand slots from one preparation round and restore its anchor.
 
     skip_bare: clear slots are recognized on one settled, collapsed-shop frame, including an entirely empty bench.
@@ -163,8 +168,7 @@ def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, 
     if len(set(selected)) != len(selected):
         raise ValueError("Hand slots must be unique")
 
-    request = HandRead(tasker, reader, selected, skip_bare, known_summons)
-    request.recognition.saved_hand = saved_hand
+    request = HandRead(tasker, reader, selected, skip_bare, known_summons, bare)
     with task_recognition(tasker, "ArkHand", request.recognition):
         dispatch(request, "Bench.Read", request.facts)
     return {**request.anchor, "slots": sorted(request.observations, key=lambda row: row["screenSlot"])}

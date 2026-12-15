@@ -216,7 +216,7 @@ class LiveEndTurnMixin:
     def end_pending(self):
         state = self.state
         self.facts.update(endPending=bool(state.pending_equipment_reward or state.pending_mimic_recruit
-                                          or state.pending_sale_grant is not None or state.dirty_areas))
+                                          or state.dirty_areas))
 
     def io_end_room(self):
         e = self.end

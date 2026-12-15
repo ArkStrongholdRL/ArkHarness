@@ -36,7 +36,7 @@ def holdings(tasker):
     with patch.multiple("harness.screen.holdings", set_shop_open=view, read_hand=read("hand", slots=[]),
                         read_board_tiles=read("board", pieces=[], facingSource="track", unreadTiles=[]),
                         read_equipment_slots=read("rack", slots=[])):
-        for areas, expanded, wanted in [({"hand", "board", "temp"}, True, "close hand board open rack"),
+        for areas, expanded, wanted in [({"hand", "board", "temp"}, True, "close board hand open rack"),
                                         ({"temp"}, True, "rack"), ({"hand"}, False, "hand"),
                                         ({"board"}, None, "close board open")]:
             calls.clear()

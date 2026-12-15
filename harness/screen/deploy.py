@@ -217,28 +217,6 @@ def completed_facing_swipes(nodes) -> int:
     return sum(node.name == "Board.ChooseFacing" and node.action is not None and node.action.success for node in nodes)
 
 
-def resolve_drag_source(tasker: Tasker, board: dict, candidates: tuple[tuple[int, int], tuple[int, int]],
-                        tier: int, *, facings: tuple[str | None, str | None]) -> tuple[int, int] | None:
-    """Return the unique tile, or None when both recorded tiles match."""
-    templates = [f"board/board-operator-tier-{tier}.png", f"shop/shop-card-tier-{tier}.png"]
-    override = {}
-    for branch, tile, facing in zip(("First", "Second"), candidates, facings, strict=True):
-        x, y = tile_point(board, *tile, view_name="normal")
-        override[f"Board.DragSource{branch}Tier"] = {
-            "roi": [x - 55, y - 115, 47, 57],
-            "template": templates,
-        }
-        if facing in FACING_MARKERS:
-            override[f"Board.DragSource{branch}Facing"] = {"roi": facing_marker_roi((x, y), facing)}
-    job = run_task(tasker, "Board.ResolveDragSource", override)
-    if job.finished("Board.DragSourceAmbiguous"):
-        return None
-    for branch, tile in zip(("First", "Second"), candidates):
-        if job.finished(f"Board.DragSource{branch}"):
-            return tile
-    raise RuntimeError(f"MaaFW found no drag source at {candidates}")
-
-
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
                    expected_round: int | None = None, stage_confirmed: bool = False, summon: bool = False,

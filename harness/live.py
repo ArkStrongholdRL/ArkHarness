@@ -249,6 +249,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             saved.setdefault("pending_equipment_reward", {**pager, "kind": "chess", "effect": "use_equip_spe_goods_first_bond"})
         if stage := getattr(self.a, "stage", None):
             saved["stage_id"] = stage
+        saved.pop("tracked_deploy_count_round", None)
+        pending_pairs = saved.pop("pending_board_merges", None)
+        # A legacy checkpoint may contain a speculative elite. Keep the last
+        # observed UIDs and equipment as hints until the roster is rebuilt.
+        if pending_pairs and len(pending_pairs) == 1 and pending_pairs[0].get("before"):
+            doc = {**doc, "track": pending_pairs[0]["before"]}
+        if saved.pop("pending_sale_grant", None) is not None or pending_pairs:
+            saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
+            saved["dirty_rack_slot"] = None
         self.state = GameState(**saved)
         self.reader.stage_hint = self.state.stage_id
         self.reader.deploy_cap_floor = self.state.deploy_cap_floor
@@ -313,13 +322,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.shop_level = self.reader.shop_level_hint = level
             self.state.shop_level_uncertain = False
             self.state.pending_upgrade_round = None
-        if (self.state.tracked_deploy_count_round is not None
-                and self.state.tracked_deploy_count_round == state["match"]["round"]
-                and not self.state.pending_board_merges
-                and "board" not in self.state.dirty_areas and own["deployCount"] is not None):
-            remaining = own["deployCap"] - own["deployCount"]
-            own["deployCount"] = self.track.deployed_chess_count()
-            own["deployCap"] = own["deployCount"] + remaining
         return state
 
     def flow(self, action, *, screen_tasks=None, **kw):
@@ -583,16 +585,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(
             levelPreview=bool(shop.get("levelPreview")), upgradePending=self.state.shop_level_uncertain,
             upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
-            sale=self.state.pending_sale_grant is not None, layout=bool(self.state.layout_step or self.state.layout_before),
+            layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
-            merges=bool(self.state.pending_board_merges),
         )
-
-    def io_sale(self):
-        self.finish_sale_grant(self.observed)
-
 
     def io_ledger(self):
         rnd = self.state.round
@@ -731,7 +728,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.command, self.state.round,
                                          board_open=not self._shop_open, on_placement=self.log_placement)
             self._shop_open = False
-            self.state.tracked_deploy_count_round = self.state.round
             self.state.move_history.append(self._move_request)
             del self.state.move_history[:-12]
         self._receipt(receipt)
@@ -890,7 +886,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     return 0
                 self.facts["previous"] = terminal
                 if not terminal.startswith("End.Next") and terminal not in {
-                    "Live.Yield", "Draft.Next", "Merge.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"
+                    "Live.Yield", "Draft.Next", "Prep.ShopNext", "Prep.BoardNext", "Prep.FrozenNext"
                 }:
                     raise Stop(f"Unexpected live terminal {terminal}")
         except (RuntimeError, ValueError) as error:

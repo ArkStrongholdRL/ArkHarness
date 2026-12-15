@@ -237,7 +237,7 @@ class LiveRewardMixin:
                 self.track.destroy_chess(pending["target"])
                 self.mark_holdings_dirty(*areas)
             elif (not pending and "board" in self.state.dirty_areas
-                    or not self.apply_confirmed_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
+                    or not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
                 self.mark_holdings_dirty(*gain_areas)
             if reward_kind == "item":
                 self.mark_holdings_dirty("temp")

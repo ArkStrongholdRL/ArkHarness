@@ -227,7 +227,7 @@ def quote_slot(tasker: Tasker, reader: Reader, slot: int) -> dict:
 
 
 def buy_slot(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str | None = None,
-             expected_price: int | None = None, expected_round: int | None = None, merge: bool = False) -> dict:
+             expected_price: int | None = None, expected_round: int | None = None) -> dict:
     if expected_id is not None and (not isinstance(expected_id, str) or not expected_id.strip()):
         raise ValueError("An expected card ID must be a nonempty string")
     if expected_price is not None and (type(expected_price) is not int or expected_price < 0):
@@ -235,12 +235,12 @@ def buy_slot(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str | No
     if expected_round is not None and (type(expected_round) is not int or expected_round < 1):
         raise ValueError("An expected round must be a positive integer")
     return run_purchase(tasker, reader, slot, entry="Shop.Buy", expected_id=expected_id,
-                        expected_price=expected_price, expected_round=expected_round, merge=merge)
+                        expected_price=expected_price, expected_round=expected_round)
 
 
 def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
                  expected_id: str | None = None, expected_price: int | None = None,
-                 expected_round: int | None = None, reward: bool = False, merge: bool = False,
+                 expected_round: int | None = None, reward: bool = False,
                  reward_kind: str | None = None) -> dict:
     if type(slot) is not int or not 0 <= slot < reader.slots["shop"]["capacity"]:
         raise ValueError("Slot must be a zero-based engine shop index")
@@ -257,10 +257,7 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *, entry: str,
         raise RuntimeError(f"No shop quote was read for engine slot {slot}")
     if job.finished("Shop.Submitted") and (prior := completed_data(nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
-        result = {**purchase, "fundsAfter": purchase["fundsBefore"] - purchase["price"]}
-        if reward:
-            return {**result, "rewardClaimed": True}
-        return {**result, "sold": True, "merge": merge}
+        return {**purchase, "submitted": True}
     raise RuntimeError(f"Shop purchase did not complete for engine slot {slot}")
 
 

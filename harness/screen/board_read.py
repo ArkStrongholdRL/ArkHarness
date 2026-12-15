@@ -42,6 +42,8 @@ class BoardReadRecognition(CustomRecognition):
         self.saved_ids = {}
         self.saved_facings = {}
         self.field_pieces = None
+        self.include_hand = False
+        self.bare = None
         self.scan_reason = "The preparation board was not visible"
 
     def directions(self, frame: Frame, tile: tuple[int, int]) -> tuple[str, ...]:
@@ -117,6 +119,10 @@ class BoardReadRecognition(CustomRecognition):
                 return None
             self.hud = hud
             self.markers, self.field_pieces = result
+            if self.include_hand:
+                from .hand import bare_hand
+                self.bare = bare_hand(self.reader, argv.image, dict(round=hud[0], funds=hud[1],
+                                                                   remaining=hud[2], stageId=self.stage))
             return hit
         if kind == "scan":
             if self.expected_remaining is not None and hud[2] != self.expected_remaining:
@@ -224,7 +230,7 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
 
 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
-                     saved_ids: dict[tuple[int, int], str] | None = None,
+                     include_hand: bool = False, saved_ids: dict[tuple[int, int], str] | None = None,
                      saved_facings: dict[tuple[int, int], str] | None = None,
                      board_summons: dict[tuple[int, int], str | None] | None = None,
                      inspect_tiles: set[tuple[int, int]] | None = None,
@@ -250,6 +256,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         raise ValueError("The saved layout must use calibrated board tiles")
     recognition = BoardReadRecognition(reader, stage, points, expected_facings, verified_up, expected_remaining,
                                        deploy_cap, known_layout, field)
+    recognition.include_hand = include_hand
     recognition.saved_ids = saved_ids or {}
     recognition.saved_facings = saved_facings or {}
     pieces = {}
@@ -314,7 +321,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     facing_source = "track" if known_layout is not None or any(p["facing"] is None for p in ordered) else "markers"
     return {"stageId": stage, "round": recognition.hud[0], "funds": recognition.hud[1],
             "remaining": recognition.hud[2], "pieces": ordered,
-            "fieldIdentities": len(recognition.field_pieces or {}),
+            "fieldIdentities": len(recognition.field_pieces or {}), "bare": recognition.bare,
             "facingSource": "field" if recognition.field_pieces is not None else facing_source,
             "markedTiles": [tile for tile, directions in scanned_markers.items() if directions],
             "facings": [{"row": row, "col": col, "facing": directions[0] if len(directions) == 1 else None}

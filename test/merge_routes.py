@@ -1,85 +1,125 @@
-"""Check source bounds and continuation through the installed MaaFW graph."""
+"""Offline roster regressions for merged, unmerged and relocated operators."""
 from types import SimpleNamespace
+from unittest import TestCase, main
 from unittest.mock import Mock, patch
 
-from harness.core.checkpoint import snapshot_holdings
-from harness.core.errors import Stop
-from harness.core.track import Piece, Track
+import numpy as np
+
+from harness.catalog import NEWSIM_CATALOG, load
+from harness.core.actions import ACT, HAND
+from harness.core.checkpoint import GameState, snapshot_holdings
+from harness.core.track import Track
 from harness.live import Live
+from harness.screen.board.field import field_observation
+from harness.screen.hand import bench_matches, read_hand
+from harness.screen.holdings import reconcile_holdings
 from harness.screen.live_bridge import dispatch
 from .execution_routes import offline
 
 
-def main():
-    live = Live.__new__(Live)
-    live.tasker = offline()
-    live._shop_open = True
-    live.io_shop_entry = lambda entry: live.facts.update(phaseNode="Scene.RackVisible")
-    live.save = live.log = Mock()
-    live.facts = dict(upper=False, confirm=False, command="g.ready", merges=True, screen="preparation")
-    live.observed = {"match": {"stageId": "map"}, "self": {"deployCount": 2}}
-    pair = {"id": "elite", "sources": {"10,7": "UP", "9,7": "DOWN"}}
-    single = {"id": "other", "sources": {"8,7": "LEFT"}}
-    live.state = SimpleNamespace(round=3, pending_board_merges=[single, pair])
-    live.board_calibration = lambda stage: {}
-    live.gd = SimpleNamespace(raw={}, tier_of=lambda cid: 2)
-    board = {"10,7": SimpleNamespace(uid=3, id="elite"), "8,7": SimpleNamespace(id="other")}
+BASE = "chess_char_1_17_a"
+ELITE = "chess_char_1_17_b"
+IMAGE = np.zeros((1, 1, 3), dtype=np.uint8)
+PARAMS = dict(identity=0.8, direction=0.8, corroboratedIdentity=0.7)
 
-    def move(uid, tile, direction):
-        if (uid, tile, direction) != (3, (9, 7), "DOWN"):
-            raise ValueError((uid, tile, direction))
-        board["9,7"] = board.pop("10,7")
 
-    live.track = SimpleNamespace(board=board, move=move, deployed_chess_count=lambda: len(board))
-    live.io_ledger = lambda: live.facts.update(ending=False, started=True, boardDirty=False, deployDelta=False,
-                                               noBand=False, noLp=False, dirty=False, acting=False)
-    live.io_watch = live.io_lp = live.io_decide = live.io_observe_only = Mock()
-    with patch("harness.screen.deploy.resolve_drag_source", return_value=(9, 7)) as resolve:
-        first = dispatch(live, "Prep.Merge", live.facts)
-        if first != "Merge.Next" or resolve.called:
-            raise ValueError(first)
-        live.facts.update(previous=first)
-        last = dispatch(live, "Live.Step", live.facts)
-        if last != "Live.Yield" or live.state.pending_board_merges or "9,7" not in board:
-            raise ValueError((last, board))
-        if resolve.call_count != 1 or resolve.call_args.args[2] != ((10, 7), (9, 7)):
-            raise ValueError(resolve.call_args)
-        live.facts.update(merges=True)
-        live.state.pending_board_merges = [dict(pair, sources={**pair["sources"], "8,7": "UP"})]
-        try:
-            dispatch(live, "Prep.Merge", live.facts)
-        except Stop as error:
-            if "one or two" not in str(error) or resolve.call_count != 1:
-                raise
-        else:
-            raise ValueError("Unexpected third candidate accepted")
-    live.track = Track(live.gd)
-    live.track.board = {"10,7": Piece(1, "chess", "base", dir="UP"),
-                        "9,7": Piece(2, "chess", "base", dir="DOWN")}
-    live.track._uid = 2
-    before = snapshot_holdings(live.track)
-    saved = dict(pair, before=before)
-    live.track.board = {"10,7": Piece(3, "chess", "elite")}
-    live.track._uid = 3
-    predicted = snapshot_holdings(live.track)
-    with patch("harness.screen.deploy.resolve_drag_source", return_value=None):
-        for count, queue in [(1, [saved]), (None, [saved]), (2, [pair]), (2, [saved, single])]:
-            live.observed["self"]["deployCount"] = count
-            live.state.pending_board_merges = queue.copy()
-            try:
-                dispatch(live, "Prep.Merge", live.facts)
-            except Stop as error:
-                if "Both merge tiles" not in str(error):
-                    raise
-            else:
-                raise ValueError("Ambiguous pair accepted without matching deployment data")
-            if snapshot_holdings(live.track) != predicted or live.state.pending_board_merges != queue:
-                raise ValueError("Ambiguous pair mutated the ledger")
-        live.state.pending_board_merges = [saved]
-        last = dispatch(live, "Prep.Merge", live.facts)
-        if last != "Live.Yield" or live.state.pending_board_merges or snapshot_holdings(live.track) != before:
-            raise ValueError((last, live.track.board))
-    print("Single, paired, unmerged and ambiguous merge routes passed")
+def cell(col, facing, *, gold=False, score=0.97):
+    return dict(row=9, col=col, operator="Meteorite", p_empty=0.001, confidence=score,
+                dir=facing, dir_confidence=1, tier=1, gold=gold, tier_confidence=1)
+
+
+class Roster(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.gd = load(NEWSIM_CATALOG).for_mode("mode_single_20")
+        cls.tasker = offline()
+
+    def setUp(self):
+        self.live = live = Live.__new__(Live)
+        live.tasker, live.gd, live.state = self.tasker, self.gd, GameState(round=2, prep_round=2)
+        live.track = self.track = Track(self.gd)
+        self.track.board = {"9,6": self.track._new("chess", BASE, dir="RIGHT"),
+                            "9,7": self.track._new("chess", BASE, dir="LEFT")}
+        live.reader = SimpleNamespace(tokens={}, shop_names={"Meteorite": [
+            ("chess", key, self.gd.chess(key)) for key in (BASE, ELITE)]})
+        self.model = Mock()
+        self.model.is_validated.return_value = True
+        self.before = snapshot_holdings(self.track)
+
+    def observe(self, *cells):
+        self.model.recognize.return_value = cells
+        layout = {(9, 6): ("Meteorite", "RIGHT"), (9, 7): ("Meteorite", "LEFT")}
+        markers, pieces = field_observation(
+            self.model, self.live.reader, IMAGE, "m11", {(9, c): () for c in (5, 6, 7)}, layout,
+            dict.fromkeys(layout, BASE), len(cells), PARAMS, {k: v[1] for k, v in layout.items()})
+        self.assertIsNone(self.model.recognize.call_args.kwargs["cells"])
+        self.assertEqual(len(markers), len(cells))
+        return list(pieces.values())
+
+    def apply(self, pieces, count):
+        scan = dict(board=pieces, hand=None, temp=None, unreadTiles=[], remaining=8-count)
+        return reconcile_holdings(self.track, scan, deploy_cap=8)["applied"]
+
+    def test_submission_does_not_create_elite(self):
+        self.live.record_gain(ACT["BUY"], {}, BASE)
+        self.assertEqual(snapshot_holdings(self.track), self.before)
+        self.assertTrue({"hand", "board"} <= set(self.live.state.dirty_areas))
+        self.assertTrue(self.apply(self.observe(cell(6, "RIGHT"), cell(7, "LEFT", score=0.7546)), 2))
+        self.assertEqual(snapshot_holdings(self.track), self.before)
+
+    def test_elite_can_be_outside_the_old_pair(self):
+        self.assertTrue(self.apply(self.observe(cell(5, "UP", gold=True)), 1))
+        self.assertEqual(list(self.track.board), ["9,5"])
+        self.assertEqual(self.track.board["9,5"].id, ELITE)
+
+    def test_uncertain_variant_or_direction_cannot_replace_roster(self):
+        for row in (cell(7, "LEFT", gold=True, score=0.75), cell(7, "UP", score=0.75),
+                    dict(cell(6, "RIGHT"), tier_confidence=0.5)):
+            self.assertFalse(self.apply(self.observe(row), 1))
+            self.assertEqual(snapshot_holdings(self.track), self.before)
+
+    def test_bench_can_add_and_remove_without_saved_identity(self):
+        rows = [dict(slot=i, p_empty=1) for i in range(HAND)]
+        rows[3] = dict(cell(6, "UP", gold=True), slot=3)
+        self.model.recognize_bench.return_value = rows
+        with patch("harness.screen.hand.recognizer", return_value=self.model):
+            bench = bench_matches(self.live.reader, IMAGE)
+        self.live.reader.slots = {"hand": {"centersByView": {"normal": list(range(HAND))}}}
+        hud = dict(round=2, funds=5, remaining=6, stageId="m11")
+        with patch("harness.screen.hand.run_task", side_effect=AssertionError("duplicate hand scan")):
+            hand = read_hand(self.tasker, self.live.reader, skip_bare=True,
+                             bare=dict(hud=hud, empty=[], bench=bench))["slots"]
+        self.track.hand[2] = self.track._new("chess", BASE)
+        result = reconcile_holdings(self.track, dict(hand=hand, board=None, temp=None, unreadTiles=[]), deploy_cap=8)
+        self.assertTrue(result["applied"])
+        self.assertIsNone(self.track.hand[2])
+        self.assertEqual(self.track.hand[3].id, ELITE)
+
+    def test_old_merge_checkpoint_requires_roster(self):
+        live = self.live
+        live.a = SimpleNamespace()
+        live.resume({"state": dict(round=2, tracked_deploy_count_round=2,
+                                   pending_board_merges=[{"before": self.before}]),
+                     "track": snapshot_holdings(Track(self.gd))})
+        self.assertEqual(snapshot_holdings(self.track), self.before)
+        self.assertEqual(set(live.state.dirty_areas), {"board", "hand", "temp"})
+
+    def test_count_conflict_enters_inventory_once_before_decision(self):
+        live = self.live
+        live.observed = {"match": {"round": 2}, "self": {"deployCount": 1}}
+        live.facts = dict(acting=False, command="g.ready", upper=False, confirm=False)
+        live.io_lp = live.io_commander = live.io_watch = live.io_observe_only = Mock()
+        order = []
+
+        def inventory():
+            order.append("inventory")
+            live.facts.update(holdingsApplied=True, expanded=True)
+
+        live.io_dirty = inventory
+        live.io_decide = lambda: order.append("decision")
+        self.assertEqual(dispatch(live, "Prep.State", live.facts), "Live.Yield")
+        self.assertEqual(order, ["inventory", "decision"])
+        self.assertEqual(live.state.dirty_areas, ["board", "hand"])
 
 
 if __name__ == "__main__":

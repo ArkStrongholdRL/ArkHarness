@@ -63,12 +63,30 @@ def recognizer():
     return module.FieldRecognizer(str(weights), str(geometry))
 
 
+def field_identity(reader, row):
+    """Resolve visible variants by name, tier and golden status, never by position."""
+    name = clean(row["operator"])
+    entries = [(key, data) for kind, key, data in reader.shop_names.get(name, ()) if kind == "chess"]
+    if len(entries) > 1:
+        if (type(row.get("gold")) is not bool or not row.get("tier")
+                or row.get("tier_confidence", 1) < FIELD_CONFIDENCE):
+            return None
+        entries = [(key, data) for key, data in entries
+                   if data.get("tier") == row["tier"] and bool(data.get("isGolden")) == row["gold"]]
+    if len(entries) != 1:
+        return None
+    exact, data = entries[0]
+    if ("gold" in row and "isGolden" in data and row["gold"] != data["isGolden"]
+            or "tier" in row and "tier" in data and row["tier"] != data["tier"]):
+        return None
+    return dict(name=name, id=exact, candidateIds=[exact], confidence=row["confidence"])
+
+
 def field_observation(model, reader, image, stage, points, layout, saved_ids, expected, params, saved_facings=None):
-    cells = sorted(layout) if layout is not None and len(layout) == expected else None
-    if cells == [] or (layout and any(name in reader.tokens for name, _ in layout.values())):
+    if layout and any(name in reader.tokens for name, _ in layout.values()):
         return None
     # MaaFW supplies BGR, the model takes RGB.
-    rows = model.recognize(image[:, :, ::-1], stage, cells=cells)
+    rows = model.recognize(image[:, :, ::-1], stage, cells=None)
     if report := getattr(reader, "report_recognition", None):
         report("recognition", source="field", stage=stage, expected=expected, thresholds=params,
                cells=[dict(row, point=points[(row["row"], row["col"])])
@@ -92,16 +110,15 @@ def field_observation(model, reader, image, stage, points, layout, saved_ids, ex
                     or (saved_facings or {}).get(tile) != row["dir"]):
                 return None
         markers[tile] = (row["dir"],)
-        if not confident_operator(row, params["identity"]):
+        if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
             continue
-        name = clean(row["operator"])
-        if layout is not None and (tile not in layout or name != clean(layout[tile][0])):
+        identity = field_identity(reader, row)
+        if not identity or assist and saved_ids.get(tile) != identity["id"]:
             continue
-        ids = [key for kind, key, _ in reader.shop_names.get(name, ()) if kind == "chess"]
-        if assist and saved_ids.get(tile) not in ids:
+        if row["confidence"] < params["identity"] and (
+                assist or saved_ids.get(tile) != identity["id"] or (saved_facings or {}).get(tile) != row["dir"]
+                or row.get("tier_confidence", 0) < params["identity"]):
             continue
-        exact = ids[0] if len(ids) == 1 else saved_ids.get(tile)
-        if exact in ids:
-            pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"], name=name, id=exact,
-                                candidateIds=ids, confidence=row["confidence"], dirConfidence=row["dir_confidence"])
+        pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"],
+                            dirConfidence=row["dir_confidence"], **identity)
     return markers, pieces

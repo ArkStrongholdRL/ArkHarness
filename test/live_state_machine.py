@@ -114,22 +114,12 @@ def scene_routes(tasker):
         if terminal != "Live.Yield" or port.calls != expected:
             raise ValueError((terminal, port.calls))
 
-    for entry, remaining, expected in [
-        ("Prep.OpenForCommand", False, ["Shop.EnterExpanded"]),
-        ("Prep.Merge", True, ["merge", "merge_source", "merge_record"]),
-        ("Prep.Merge", False, ["merge", "merge_source", "merge_record", "Shop.EnterExpanded"]),
-    ]:
-        port = Trace(tasker)
-        facts = dict(previous="Prep.BoardNext", command="buy", merges=True, sourceCount=2, bothSources=False, expanded=False)
-
-        def record(source):
-            port.calls.append("merge_record")
-            facts["merges"] = remaining
-
-        port.io_merge_record, port.io_shop_entry = record, shop
-        terminal = dispatch(port, entry, facts)
-        if terminal != ("Merge.Next" if remaining else "Live.Yield") or port.calls != expected:
-            raise ValueError((entry, terminal, port.calls))
+    port = Trace(tasker)
+    facts = dict(previous="Prep.BoardNext", command="buy", expanded=False)
+    port.io_shop_entry = shop
+    terminal = dispatch(port, "Prep.OpenForCommand", facts)
+    if terminal != "Live.Yield" or port.calls != ["Shop.EnterExpanded"]:
+        raise ValueError((terminal, port.calls))
 
     for pending, current in [(True, True), (True, False), (False, False)]:
         port = Trace(tasker)
@@ -233,7 +223,7 @@ def resume_holdings(tasker, *, interrupted=False):
     live.log = live.board_calibration = lambda *_: None
     live.save = lambda: None
     live.facts.update(start="resume", acting=True, fullScan=False, mimic=False, rewardVisible=False,
-                      equipmentReward=False, rewardPending=False, merges=False)
+                      equipmentReward=False, rewardPending=False)
     if interrupted:
         live.state.layout_before = dict(round=10, stageId="test", holdings=snapshot_holdings(live.track))
         live.state.layout_step = dict(round=10, stageId="test", uid=live.track.hand[2].uid,
@@ -253,7 +243,7 @@ def resume_holdings(tasker, *, interrupted=False):
         entry = "Prep.Layout" if interrupted else "Prep.Pending"
         assert dispatch(live, entry, live.facts) == "Live.Yield"
         assert live.state.layout_step is None and live.state.layout_before is None
-        assert read.call_args.kwargs["known_layout"] is None
+        assert read.call_args.kwargs.get("known_layout") is None
         assert read.call_args.kwargs["areas"] == {"hand", "board", "temp"}
         assert live.track.hand[5].id == cid and live.track.hand[2] is None
         assert set(live.track.board) == {"9,3"}

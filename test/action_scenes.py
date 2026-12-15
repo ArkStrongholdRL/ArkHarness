@@ -8,7 +8,6 @@ import numpy as np
 from harness.core.checkpoint import GameState
 from harness.core.execution import SceneBoundary, device_action
 from harness.screen.capture import session
-from harness.screen.deploy import resolve_drag_source
 from harness.screen.equip import EquipRecognition
 from harness.screen.equipment_read import EquipmentReadRecognition
 from harness.screen.flow import NavigationRecognition, execute, run_navigation
@@ -130,17 +129,6 @@ def main():
                     if len(pad.clicks) == len(images) - 1:
                         continue
                 raise ValueError((action, pad.clicks))
-    # Two known tiles, with a scripted marker on one of them. No shop click until ledger persistence.
-    calibration = {"views": {"normal": {"groundCenters": [(9, 4, 460, 320), (9, 6, 650, 320)],
-                                         "heightCorrection": []}}}
-    for x, expected in [(460, (9, 4)), (650, (9, 6))]:
-        marked = board.copy()
-        marked[200:360, 390:700] = 0
-        marked[305:321, x-8:x+8] = (0, 153, 255)
-        pad.load(shop, marked)
-        tile = resolve_drag_source(tasker, calibration, ((9, 4), (9, 6)), 3, facings=("UP", "UP"))
-        if tile != expected or len(pad.clicks) != 1:
-            raise ValueError((tile, expected, pad.clicks))
     for entry, count in (("Shop.RequestRefresh", 1), ("Shop.RequestUpgrade.0", 2),
                          ("Shop.RequestUpgrade.1", 2), ("Shop.RequestUpgrade.2", 2)):
         pad.load(shop)
@@ -210,7 +198,7 @@ def main():
     if args.battle:
         state = GameState(round=9, layout_step={"uid": 7})
         for entry in ("Board.DeployKnown", "Withdraw.BoardKnown", "HandSale.Run", "Board.Sell", "Equip.Board",
-                      "Shop.RequestRefresh", "Shop.RequestUpgrade.0", "Board.ResolveDragSource"):
+                      "Shop.RequestRefresh", "Shop.RequestUpgrade.0"):
             pad.load(frame(args.battle))
             try:
                 with device_action(state, lambda: None, "layout"):
