@@ -121,6 +121,54 @@ class Roster(TestCase):
         self.assertEqual(list(self.track.board), ["9,5"])
         self.assertEqual(self.track.board["9,5"].id, ELITE)
 
+    def test_merge_returns_equipment_to_observed_rack_slot(self):
+        item = self.track._new("item", "chess_item_3_12_e_a")
+        self.track.board["9,6"].items.append(item)
+        rack = [dict(screenSlot=3, status="occupied", id=item.id, candidateIds=[item.id])]
+        scan = dict(board=self.observe(cell(5, "UP", gold=True)), hand=None, temp=rack,
+                    rackSlots=[3], unreadTiles=[], remaining=7, round=2)
+        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8)["applied"])
+        self.assertIs(self.track.temp[3], item)
+        self.assertEqual(self.track.board["9,5"].items, [])
+
+    def test_board_review_expires_on_move_and_round_change(self):
+        pieces = self.observe(cell(6, "RIGHT"), cell(7, "LEFT"))
+        pieces[0]["source"] = "details"
+        scan = dict(board=pieces, hand=None, temp=None, unreadTiles=[], remaining=6, round=2)
+        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8)["applied"])
+        self.assertEqual(self.track.reviewed_slots(2), {"board:9,6": BASE})
+        self.assertEqual(snapshot_holdings(self.track), self.before)
+        self.model.recognize.return_value = [cell(6, "RIGHT", score=0.43), cell(7, "LEFT", score=0.43)]
+
+        def resolved(rnd):
+            return field_observation(self.model, self.live.reader, IMAGE, "m11", {(9, 6): (), (9, 7): ()},
+                                     {}, 2, PARAMS, reviewed=self.track.reviewed_slots(rnd))[1]
+
+        self.assertEqual(set(resolved(2)), {(9, 6)})
+        self.assertEqual(resolved(3), {})
+        scan["round"] = 3
+        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8)["applied"])
+        self.assertTrue(self.track.move(self.track.board["9,6"].uid, (9, 7)))
+        self.assertEqual(self.track.reviewed_slots(3), {})
+
+    def test_hand_review_cannot_override_empty_or_changed_variant(self):
+        hand = [dict(screenSlot=i, status="empty") for i in range(HAND)]
+        hand[4] = dict(screenSlot=4, status="occupied", source="details", id=BASE, candidateIds=[BASE])
+        scan = dict(round=2, board=None, hand=hand, temp=None, unreadTiles=[])
+        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8)["applied"])
+        row = dict(cell(6, "UP", score=0.35), slot=4, operator=None, top=[("Meteorite", 0.35)])
+        self.model.recognize_bench.return_value = [row]
+        with patch("harness.screen.hand.recognizer", return_value=self.model):
+            def bench():
+                return bench_matches(self.live.reader, IMAGE, view="shopExpanded", reviewed=self.track.reviewed_slots(2))
+            self.assertEqual(bench()[0]["id"], BASE)
+            row.update(gold=True)
+            self.assertEqual(bench(), [])
+            row.update(confidence=0.98, operator="Meteorite")
+            self.assertEqual(bench()[0]["id"], ELITE)
+            row.update(p_empty=0.99)
+            self.assertEqual(bench()[0]["status"], "empty")
+
     def test_uncertain_variant_or_direction_cannot_replace_roster(self):
         for row in (cell(7, "LEFT", gold=True, score=0.75), cell(7, "UP", score=0.75),
                     dict(cell(6, "RIGHT"), tier_confidence=0.5)):

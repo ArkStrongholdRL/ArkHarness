@@ -83,8 +83,25 @@ def field_identity(reader, row):
     return dict(name=name, id=exact, candidateIds=[exact], confidence=row["confidence"])
 
 
+def reviewed_identity(reader, row, reviewed, key):
+    """Reuse an exact detail read only on an occupied, compatible position."""
+    exact = (reviewed or {}).get(key)
+    if not exact or 1 - row.get("p_empty", 1) < FIELD_CONFIDENCE:
+        return None
+    names = [row["operator"]] if row.get("operator") else [name for name, _ in row.get("top", ())]
+    for name in names:
+        for kind, cid, data in reader.shop_names.get(clean(name), ()):
+            if kind != "chess" or cid != exact:
+                continue
+            if (("tier" in row and row["tier"] != data.get("tier"))
+                    or ("gold" in row and row["gold"] != bool(data.get("isGolden")))):
+                return None
+            return dict(name=clean(name), id=exact, candidateIds=[exact], source="review")
+    return None
+
+
 def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
-                      *, view="normal", field="normal", summons=frozenset()):
+                      *, view="normal", field="normal", summons=frozenset(), reviewed=None):
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
     if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
@@ -124,6 +141,12 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
                     or (saved_facings or {}).get(tile) != row["dir"]):
                 return None
         facings[tile] = row["dir"]
+        if not confident_operator(row, params["identity"]):
+            cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}")
+            if cached:
+                pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"],
+                                    dirConfidence=row["dir_confidence"], **cached)
+                continue
         if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
             continue
         identity = field_identity(reader, row)

@@ -102,7 +102,10 @@ class LiveLedgerMixin:
             upgraded = self.tactic_chess_purchase(chess_id) if ACT["BUY"] <= action < ACT["SELL"] else None
             if upgraded:
                 self.state.tactic_upgrades["chess"] -= 1
-            self.mark_holdings_dirty(*self.chess_gain_areas(upgraded or chess_id))
+            gained = upgraded or chess_id
+            for loc in self.track.merge_chess_sources(gained):
+                self.track.reviews.pop(loc["piece"], None)
+            self.mark_holdings_dirty(*self.chess_gain_areas(gained))
             return True
         return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
 
@@ -202,11 +205,14 @@ class LiveLedgerMixin:
                 scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
                 if scheduled is not None:
                     rack_slots = [scheduled[0]]
-            known_summons = () if force else tuple(
+            if force:
+                self.track.reviews.clear()
+            known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
+                                 reviewed=self.track.reviewed_slots(rnd),
                                  saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
-                                            if p.kind == "chess"},
+                                            if p.kind == "chess" and previous == rnd and not force},
                                  saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
                                                 if p.kind == "chess" and p.dir},
                                  board_summons={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()

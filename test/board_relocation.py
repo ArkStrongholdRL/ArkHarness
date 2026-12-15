@@ -62,6 +62,20 @@ class BoardRelocation(TestCase):
             detail = None
             self.assertEqual([p["id"] for p in read()["pieces"]], [owner.id])
 
+    def test_summon_stack_rebinds_to_observed_elite_without_duplication(self):
+        track = Track(load(NEWSIM_CATALOG))
+        owner = track.board["10,5"] = track._new("chess", "chess_char_3_21_a")
+        token = track.hand[9] = track._new("token", "token_10041_cathy_catsld", owner=owner.uid, count=2)
+        elite = track.gd.golden_id_of(owner.id)
+        scan = dict(board=[dict(row=10, col=5, facing="UP", id=elite, candidateIds=[elite])],
+                    hand=None, temp=None, unreadTiles=[], remaining=7, round=11)
+        result = reconcile_holdings(track, scan, deploy_cap=8)
+        self.assertTrue(result["applied"], result)
+        self.assertIs(track.hand[9], token)
+        self.assertEqual(token.owner, track.board["10,5"].uid)
+        self.assertNotEqual(token.owner, owner.uid)
+        self.assertEqual(token.count, 2)
+
     def test_plan_includes_hand_on_new_round_only(self):
         track = SimpleNamespace(board={"10,5": SimpleNamespace(kind="chess")}, hand=[], temp=[], gd=Mock())
         track.gd.band.return_value = {"buffs": []}

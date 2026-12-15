@@ -21,6 +21,7 @@ class HoldingsRead:
     def __init__(self, tasker, reader, board, areas, rack_slots, summons, view, keep_open,
                  saved_ids=None, saved_facings=None, board_summons=None, shop_frame=None, deployed=None, deploy_cap=None):
         self.tasker, self.reader, self.board = tasker, reader, board
+        self.reviewed = None
         self.saved_ids = saved_ids
         self.bare = None
         self.saved_facings = saved_facings
@@ -56,13 +57,14 @@ class HoldingsRead:
             points = {(r, c): tile_point(self.board, r, c, view_name=view)
                       for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
             result = field_observation(model, self.reader, self.shop_frame, stage, points,
-                                       self.saved_ids or {}, self.deployed, params, self.saved_facings, view=view)
+                                       self.saved_ids or {}, self.deployed, params, self.saved_facings,
+                                       view=view, reviewed=self.reviewed)
             if result is None or len(result[1]) != self.deployed:
                 return
             pieces = list(result[1].values())
             field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
         if self.facts["hand"]:
-            slots = bench_matches(self.reader, self.shop_frame, view=view)
+            slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
             if sorted(row["screenSlot"] for row in slots) != list(range(HAND)):
                 return
             hand = dict(hud, slots=slots)
@@ -78,12 +80,12 @@ class HoldingsRead:
 
     def io_hand(self):
         self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons,
-                              bare=self.bare)
+                              bare=self.bare, reviewed=self.reviewed)
         self.phases.append(self.hand)
 
     def io_board(self):
         self.field = read_board_tiles(self.tasker, self.reader, self.board,
-                                      saved_ids=self.saved_ids, saved_facings=self.saved_facings,
+                                      saved_ids=self.saved_ids, saved_facings=self.saved_facings, reviewed=self.reviewed,
                                       board_summons=self.board_summons, include_hand=self.facts["hand"])
         self.bare = self.field.get("bare")
         self.phases.append(self.field)
@@ -95,7 +97,7 @@ class HoldingsRead:
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
-                  saved_ids: dict[tuple[int, int], str] | None = None,
+                  reviewed: dict[str, str] | None = None, saved_ids: dict[tuple[int, int], str] | None = None,
                   saved_facings: dict[tuple[int, int], str] | None = None,
                   board_summons: dict[tuple[int, int], str | None] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
@@ -109,6 +111,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_summons,
                            shop_view, keep_shop_open, saved_ids, saved_facings, board_summons,
                            shop_frame, deployed, deploy_cap)
+    request.reviewed = reviewed
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
@@ -169,10 +172,13 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         identities.update({f"temp:{i}": (piece.kind, piece.id, None)
                            for i, piece in enumerate(track.temp[:TEMP]) if piece and i not in scan["rackSlots"]})
     inferred = []
+    rnd = scan.get("round")
+    reviewed = track.reviewed_slots(rnd) if rnd is not None else {}
     for key, (kind, row) in rows.items():
         candidates = set(row["candidateIds"])
         exact = row["id"]
-        if exact is None and key in old and old[key].kind == kind and old[key].id in candidates:
+        if (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
+                and (kind != "chess" or reviewed.get(key) == old[key].id)):
             exact = old[key].id
             inferred.append(key)
         lookup = {"chess": track.gd.chess, "item": track.gd.item, "token": track.gd.token}[kind]
@@ -195,13 +201,26 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         if len(matching) == len(destinations) == 1:
             assigned[key] = matching[0]
             unmatched.remove(matching[0])
+    # Match equipment returned to the rack by its observed ID. A new golden
+    # operator never inherits items just because a normal copy disappeared.
+    returned = [item for piece in unmatched if piece.kind == "chess" for item in piece.items]
+    for key, (kind, exact, _) in identities.items():
+        if kind == "item" and key not in assigned:
+            matches = [item for item in returned if item.id == exact]
+            if len(matches) == 1 and not any(p.kind == "item" and p.id == exact for p in unmatched):
+                assigned[key] = matches[0]
+                returned.remove(matches[0])
+
     token_owners = {}
     for key, (kind, exact, _) in identities.items():
-        if kind != "token" or key in assigned:
+        if kind != "token":
             continue
         owner_ids = (track.gd.token(exact) or {}).get("owners") or []
         owners = [owner for owner, (other_kind, other_id, _) in identities.items()
                   if other_kind == "chess" and other_id in owner_ids]
+        if key in assigned and any(owner in assigned and assigned[owner].uid == assigned[key].owner
+                                   for owner in owners):
+            continue
         if len(owners) != 1:
             return {"applied": False, "issues": [f"{key}: summoned unit owner unresolved"],
                     "reusedIdentityAt": inferred}
@@ -212,11 +231,19 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
             assigned[key] = track._new(kind, exact)
             created.append(key)
     for key, owner in token_owners.items():
-        assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
-        created.append(key)
+        if key in assigned:
+            assigned[key].owner = assigned[owner].uid
+        else:
+            assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
+            created.append(key)
     for key, (_, _, facing) in identities.items():
         if facing is not None or scan.get("facingSource") == "track" and key.startswith("board:") and key in rows:
             assigned[key].dir = facing
+    if rnd is not None:
+        confirmed = {key for key, (kind, row) in rows.items()
+                     if kind == "chess" and row.get("source") == "details" and row.get("id")}
+        track.reviews = {piece: (key, piece.id) for key, piece in assigned.items()
+                         if key in confirmed or reviewed.get(key) == piece.id}
     track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]
     track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
     if scan["board"] is not None:

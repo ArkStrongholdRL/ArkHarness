@@ -30,6 +30,7 @@ class BoardReadRecognition(CustomRecognition):
         self.hud = None
         self.tile = None
         self.facings = {}
+        self.reviewed = None
         self.saved_ids = {}
         self.saved_facings = {}
         self.field_pieces = {}
@@ -96,7 +97,7 @@ class BoardReadRecognition(CustomRecognition):
             expected = self.deploy_cap - hud[2]
             result = field_observation(model, self.reader, argv.image, self.stage, self.points,
                                        self.saved_ids, expected, params, self.saved_facings, field=self.field,
-                                       summons=self.summons)
+                                       summons=self.summons, reviewed=self.reviewed)
             if result is None:
                 self.scan_reason = f"Field could not resolve positions and directions for {expected} operators on {self.stage}"
                 return None
@@ -104,7 +105,7 @@ class BoardReadRecognition(CustomRecognition):
             if self.include_hand:
                 from .hand import bare_hand
                 self.bare = bare_hand(self.reader, argv.image, dict(round=hud[0], funds=hud[1],
-                                                                   remaining=hud[2], stageId=self.stage))
+                                                                   remaining=hud[2], stageId=self.stage), reviewed=self.reviewed)
             return hit
         if kind == "empty":
             if self.allow_missing and self.tile is not None:
@@ -160,7 +161,8 @@ def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: 
 
 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
-                     include_hand: bool = False, saved_ids: dict[tuple[int, int], str] | None = None,
+                     include_hand: bool = False, reviewed: dict[str, str] | None = None,
+                     saved_ids: dict[tuple[int, int], str] | None = None,
                      saved_facings: dict[tuple[int, int], str] | None = None,
                      board_summons: dict[tuple[int, int], str | None] | None = None,
                      inspect_tiles: set[tuple[int, int]] | None = None) -> dict:
@@ -178,6 +180,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         reader.stages[stage]["options"]["characterLimit"], reader.deploy_cap_floor)
     recognition = BoardReadRecognition(reader, stage, points, deploy_cap=deploy_cap, field=field)
     recognition.include_hand = include_hand
+    recognition.reviewed = reviewed
     recognition.saved_ids = saved_ids or {}
     recognition.saved_facings = saved_facings or {}
     recognition.summons = frozenset(board_summons or ())
@@ -195,7 +198,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         row, col = tile
         if identity is None:
             raise RuntimeError(f"No operator identity at {tile}")
-        pieces[tile] = {"row": row, "col": col, "facing": recognition.facings[tile], **identity}
+        pieces[tile] = {"row": row, "col": col, "facing": recognition.facings[tile], "source": "details", **identity}
 
     with task_recognition(tasker, "ArkBoardRead", recognition):
         try:
