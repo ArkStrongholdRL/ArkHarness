@@ -287,8 +287,10 @@ def run(stop_event=None):
     from .plugins.recognition_overlay import RecognitionOverlay
     overlay = RecognitionOverlay(settings("device").controller, style="box")
     events.subscribe(overlay, "recognition", "view", "inspect", "notes", "phase", "match_result")
-    from .plugins.observe_log import ObservationLog
-    events.subscribe(ObservationLog(LOGS), "observed", capacity=256, shutdown_timeout=10)
+    if settings("live").observe_record:
+        from .plugins.observe_log import ObservationLog
+        events.subscribe(ObservationLog(LOGS), "observed", capacity=256, shutdown_timeout=10)
+        print(f"观战记录保存到 {LOGS}，可在设置中关闭。", file=sys.stderr, flush=True)
     observer = None
     try:
         observer = Observer(events, stop_event=stop_event)

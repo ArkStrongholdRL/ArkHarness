@@ -186,5 +186,20 @@ class ObserveLaunch(TestCase):
         observe.assert_called_once_with(None)
 
 
+class ObserveRecording(TestCase):
+    def test_the_switch_decides_whether_ticks_are_stored(self):
+        from harness import observe
+        for enabled in (True, False):
+            subscribed = []
+            options = SimpleNamespace(controller="win32", observe_record=enabled)
+            with patch("harness.observe.settings", return_value=options), \
+                    patch("harness.plugins.recognition_overlay.RecognitionOverlay"), \
+                    patch("harness.observe.Observer"), \
+                    patch("harness.observe.Events") as events:
+                events.return_value.subscribe.side_effect = lambda plugin, *kinds, **_: subscribed.append(kinds)
+                observe.run()
+            self.assertEqual(("observed",) in subscribed, enabled)
+
+
 if __name__ == "__main__":
     main()

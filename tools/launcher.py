@@ -280,7 +280,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
+                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
             ),
         ):
             for key in keys:
@@ -927,8 +927,17 @@ def run_gui(*, prewarm=True):
         var.trace_add("write", update_opening)
     update_opening(restore=True)
 
+    switches = tk.Frame(prefs, bg=prefs["bg"])
+    switches.pack(fill="x")
+    switches.columnconfigure((0, 1), weight=1, uniform="switch")
+    halves = [tk.Frame(switches, bg=prefs["bg"]) for _ in range(2)]
+    halves[0].grid(row=0, column=0, sticky="ew", padx=(0, px(6)))
+    halves[1].grid(row=0, column=1, sticky="ew", padx=(px(6), 0))
     overlay = options(
-        prefs, "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
+        halves[0], "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
+    )
+    record = options(
+        halves[1], "观战采集", "开启" if live.get("observe_record", True) else "关闭", ("关闭", "开启")
     )
     try:
         version = f"当前 {local_version()}"
@@ -1261,6 +1270,7 @@ def run_gui(*, prewarm=True):
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
             recognition_overlay=overlay.get() == "开启",
+            observe_record=record.get() == "开启",
             games=1,
             restart=flag == "--new" and mode.get() == "个人模拟",
             mode="auto",
