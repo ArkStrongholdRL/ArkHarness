@@ -36,12 +36,14 @@ TICK_SECONDS = 1.0
 class ObserveRecognition(CustomRecognition):
     """Bound to ArkReadScreen for one ReadScreen task: keeps the scene, HUD read and frame together."""
 
-    def __init__(self, reader, *, manual=False):
+    def __init__(self, reader, *, manual=False, leader_rounds=()):
         super().__init__()
         self.reader = reader
         self.manual = manual
+        self.leader_rounds = leader_rounds
         self.scene = self.state = self.image = None
         self.view = None
+        self.boss_right = False
 
     def analyze(self, context, argv):
         from .screen.native import Frame
@@ -58,6 +60,8 @@ class ObserveRecognition(CustomRecognition):
         if self.scene == "preparation" or self.manual:
             # Reader.read_shop already cached this recognition on the same frame.
             self.view = "shopExpanded" if frame.hit("Shop.Expanded") else "normal"
+            if ((self.state or {}).get("match") or {}).get("round") in self.leader_rounds:
+                self.boss_right = frame.hit("Screen.BossRight")  # Same test as live: which side the leader board is on.
         return self.AnalyzeResult((0, 0, 1, 1), {"state": None})
 
 
@@ -116,12 +120,13 @@ class Review:
         self.requests = SimpleQueue()
         self.manual = None
         self.clicks = SimpleQueue()  # (prompt, choice) for the stage prompt
-        self.edits = SimpleQueue()   # (source, position, kind, value) from a chip menu
+        self.edits = SimpleQueue()   # (source, position, kind, value, ref) from a chip menu; ref = (frame, episode)
         self.ask_all = ask_all       # A frozen manual board offers every chip for correction.
         self.occupants = Occupants()
         self.labels = {}             # position -> (episode, {"operator", "dir", "gold", "tier", "occupied"})
         self.annotations = []
         self.scope = None
+        self.frame = None
 
     def select_stage(self, game, stages):
         prompt = StagePrompt(game, stages)
@@ -136,13 +141,14 @@ class Review:
                 self.pending = None
                 return choice
 
-    def update(self, scope, rows, bench=(), tiles=None):
+    def update(self, scope, rows, bench=(), tiles=None, frame=None):
         """Track the occupants, drop lapsed labels, then apply the queued edits.
 
         tiles are the board positions read this tick; one missing from rows was dropped by the model as empty.
         """
         if scope != self.scope:
             self.scope, self.labels, self.occupants = scope, {}, Occupants()
+        self.frame = frame
         reads = {tile: None for tile in tiles or ()}
         reads.update({(r["row"], r["col"]): r for r in rows})
         reads.update({(r["slot"],): r for r in bench})
@@ -154,14 +160,14 @@ class Review:
         self.annotations = []
         while True:
             try:
-                source, position, kind, value = self.edits.get_nowait()
+                source, position, kind, value, ref = self.edits.get_nowait()
             except Empty:
                 break
             position = tuple(position)
-            self.annotations.append((source, position, kind, value))
+            self.annotations.append((source, position, kind, value, ref))
             episode = self.occupants.episode(position)
-            if episode is None or kind == "open":
-                continue
+            if episode is None or kind == "open" or (ref and ref[1] != episode):
+                continue  # A menu opened on an occupant that has since left: only its frame's sample takes the edit.
             label = dict(self.labels.get(position, (episode, {}))[1])
             if kind == "undo":
                 self.labels.pop(position, None)
@@ -205,7 +211,8 @@ class Review:
         if label.get("occupied") is False:
             return dict(row, occupied=False)
         ask = self.ask_all or bool(label) or self.weak(row)
-        row = dict(row, ask=True) if ask else row
+        if ask:  # The chip names the frame and occupant it shows; its edits carry them back.
+            row = dict(row, ask=True, ref=[self.frame, self.occupants.episode(position)])
         if label.get("operator"):
             row = dict(row, occupied=True, operator=label["operator"], playerName=label["operator"])
         if label.get("dir"):
@@ -218,6 +225,8 @@ class Review:
 
 class Observer:
     samples = None
+    boss_right = False
+    ticks = 0  # Frame id: each read gets its own, so a label names the frame it was made on.
     asking = 0  # Chips on screen that take corrections.
 
     def __init__(self, events, *, stop_event=None, review=None, samples=None):
@@ -259,7 +268,8 @@ class Observer:
     def read(self, *, manual=False):
         from .screen.session import run as run_task, task_recognition
         self.reader.stage_hint = self.stage
-        recognition = ObserveRecognition(self.reader, manual=manual)
+        recognition = ObserveRecognition(self.reader, manual=manual,
+                                         leader_rounds=(self.gd.boss_round, self.gd.hidden_round))
         with task_recognition(self.tasker, "ArkReadScreen", recognition):
             run_task(self.tasker, "ReadScreen")
         return recognition
@@ -286,6 +296,7 @@ class Observer:
                 print("未取得协防画面，请重新按 Ctrl+Alt+F9。", file=sys.stderr, flush=True)
                 return True
             self.review.manual = Review(ask_all=True)
+            self.boss_right = seen.boss_right  # The frozen board's own side decides its calibration.
             self.snapshot = ManualBoard(seen, self.review.manual, self.stage, self.round, FIELD_PARAMS)
             self.publish("phase", phase="manual")
             self.publish("notes", lines=[])
@@ -328,6 +339,7 @@ class Observer:
                 from .screen.command import identify_commander
                 self.band = identify_commander(self.tasker)
             self.own = seen.state["self"]
+            self.boss_right = seen.boss_right
             if not self.stage:
                 self.stage = self.review.select_stage(self.game, self.stage_choices())
                 if self.stage:
@@ -380,8 +392,11 @@ class Observer:
             reads = {("field", (r["row"], r["col"])): r for r in self.field_rows}
             reads.update({("hand", (r["slot"],)): r for r in self.bench_rows})
             episodes = {key: self.review.occupants.episode(key[1]) for key in reads}
-            self.samples.capture(self.publish, dict(game=self.game, round=self.round, stage=self.stage, kind="observe"),
-                                 seen.view, seen.image, reads, episodes, self.review.annotations)
+            field = (self.board() or {}).get("deployField", "normal")
+            context = dict(kind="observe", game=self.game, round=self.round, stage=self.stage,
+                           mirrored=field == "bossRight")
+            self.samples.capture(self.publish, context, seen.view, seen.image, reads, episodes,
+                                 self.review.annotations, frame=self.ticks)
         if not self.events.wants("observed"):
             return
         prep = seen.scene == "preparation"
@@ -437,7 +452,8 @@ class Observer:
             self.field_rows = field_rows(model, image, self.stage, points, FIELD_PARAMS, field=field, view=view,
                                          include_empty=True)
         from .screen.deploy import field_facing
-        self.review.update((self.game, self.stage, field), self.field_rows, bench, tiles=points)
+        self.ticks += 1
+        self.review.update((self.game, self.stage, field), self.field_rows, bench, tiles=points, frame=self.ticks)
         # A cell the player named stays a piece even when the model calls it unoccupied on this tick.
         candidates = [r for r in self.field_rows if r.get("occupied", True) or (r["row"], r["col"]) in self.review.names]
         occupied = [r for r in candidates if self.review.on_board(r)]
@@ -556,8 +572,8 @@ class Observer:
             return None
         leader = (self.round if rnd is None else rnd) in (self.gd.boss_round, self.gd.hidden_round)
         short = stage.rsplit("_", 1)[-1]
-        names = ([f"board.{short}.bossLeft.json", f"board.{short}.bossRight.json"] if leader
-                 else [f"board_{stage}.json", f"board.{short}.json", "board.json"])
+        side = "bossRight" if self.boss_right else "bossLeft"
+        names = [f"board.{short}.{side}.json"] if leader else [f"board_{stage}.json", f"board.{short}.json", "board.json"]
         for name in names:
             path = ROOT / "calib" / name
             if path.is_file() and (board := read_board(path)).get("stageId") == stage:

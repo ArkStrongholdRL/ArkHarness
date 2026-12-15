@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from harness.runtime.end_turn import LiveEndTurnMixin
-from harness.screen.board.field import field_differences, field_observation
+from harness.screen.board.field import field_differences, field_observation, field_rows
 from harness.screen.board_read import BoardReadRecognition
 from tools.launcher_log import describe
 
@@ -106,6 +106,13 @@ class FieldConfidence(TestCase):
                                             field="bossRight")
         self.assertEqual(facings, {(9, 9): "RIGHT"})
         self.assertEqual(pieces[9, 9]["facing"], "RIGHT")
+
+    def test_calibrated_boards_return_empty_tiles_without_facing(self):
+        model = Mock()
+        model.recognize.return_value = [dict(self.row), dict(row=9, col=8, occupied=False, p_empty=.97)]
+        rows = field_rows(model, np.zeros((1, 1, 3)), "stage", {(9, 9): (214, 440), (9, 8): (150, 440)},
+                          {}, field="bossRight", include_empty=True)
+        self.assertEqual([r.get("dir") for r in rows], ["RIGHT", None])
 
     def test_m03_changed_positions(self):
         model = Mock()

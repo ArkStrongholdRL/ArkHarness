@@ -74,7 +74,10 @@ def labels(data, view=NORMAL, style="label"):
 
 
 def targets(data):
-    """Yield (points per view, source, position, top names) for each cell the player may correct."""
+    """Yield (points per view, source, position, top names, ref) for each cell the player may correct.
+
+    ref names the frame and occupant the chip shows; the chip's edits carry it back to the observer.
+    """
     source = data["source"]
     if source not in BOXES:
         return
@@ -83,7 +86,8 @@ def targets(data):
             points = tuple(sorted((name, tuple(point)) for name, point in
                                   (cell.get("points") or {NORMAL: cell["point"]}).items()))
             position = (cell["row"], cell["col"]) if source == "field" else (cell["slot"],)
-            yield points, source, position, tuple((name, score) for name, score in (cell.get("top") or ())[:3])
+            yield (points, source, position, tuple((name, score) for name, score in (cell.get("top") or ())[:3]),
+                   tuple(cell.get("ref") or ()))
 
 
 def hit_rect(source, x, y):
@@ -343,7 +347,7 @@ def hit_image(spots, w, h, geometry, menu=None):
     left, top, scale = geometry
     image = Image.new("RGBA", (w, h))
     draw = ImageDraw.Draw(image)
-    for x, y, source, position, _ in spots:
+    for x, y, source, position, _, _ in spots:
         l, t, r, b = hit_rect(source, x, y)
         box = (left + l*scale, top + t*scale, left + r*scale, top + b*scale)
         draw.rectangle(box, fill=(0, 0, 0, 1))
@@ -399,6 +403,7 @@ class CellMenu:
     position: tuple
     names: tuple  # ((name, score), ...)
     at: tuple  # The chip's read point, in 1280x720 game coordinates.
+    ref: tuple = ()  # The frame and occupant the chip showed when the menu opened.
     chosen: tuple = ()  # (kind, value) picked while this menu is open
 
     @property
@@ -532,8 +537,8 @@ class RecognitionOverlay:
             return
         self.latest = () if self.inspecting else visible(self.layers, self.view) + self.card()
         self.clickable = () if self.inspecting else tuple(sorted(
-            (*dict(points)[self.view], source, position, names) for spots in self.spots.values()
-            for points, source, position, names in spots if self.view in dict(points)))
+            (*dict(points)[self.view], source, position, names, ref) for spots in self.spots.values()
+            for points, source, position, names, ref in spots if self.view in dict(points)))
 
     def card(self):
         """The left panel: structured when the observer sends structure, plain lines otherwise."""
@@ -594,7 +599,7 @@ class RecognitionOverlay:
             if card:
                 items = arrange(items, collapsed, markers)
             spots = (self.clickable if markers else ()) + (tuple(
-                (*at, "button", key, ()) for key, at in CARD_BUTTONS.items()) if card and wheel else ())
+                (*at, "button", key, (), ()) for key, at in CARD_BUTTONS.items()) if card and wheel else ())
             geometry = viewport(client.width, client.height, margins) if client else None
             if geometry and geometry[2] <= 0:
                 geometry = None
@@ -632,11 +637,11 @@ class RecognitionOverlay:
                         markers, menu = not markers, None
                     continue
                 if target[0] is hits:
-                    sx, sy, source, where, names = target[1]
+                    sx, sy, source, where, names, ref = target[1]
                     same = menu and (menu.source, menu.position) == (source, where)
-                    menu = None if same else CellMenu(source, where, names, (sx, sy))
+                    menu = None if same else CellMenu(source, where, names, (sx, sy), ref)
                     if menu:
-                        active.edits.put((source, where, "open", None))  # Pins the frame on screen now.
+                        active.edits.put((source, where, "open", None, ref))  # Pins the frame this chip shows.
                     continue
                 prompt, choice = target[1]
                 if choice is None:
@@ -644,7 +649,7 @@ class RecognitionOverlay:
                 if isinstance(prompt, CellMenu):
                     kind, value = choice
                     if kind != "close":
-                        active.edits.put((prompt.source, prompt.position, kind, value))
+                        active.edits.put((prompt.source, prompt.position, kind, value, prompt.ref))
                     if kind in ("close", "empty"):
                         menu = None
                     elif kind == "undo":

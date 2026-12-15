@@ -71,7 +71,7 @@ class ObserverTicks(TestCase):
 
     @staticmethod
     def seen(scene, round_number, stage=None, **state):
-        return SimpleNamespace(scene=scene, view="normal", image=None, state={"config": {"modeId": "mode_x"}, "self": {},
+        return SimpleNamespace(scene=scene, view="normal", image=None, boss_right=False, state={"config": {"modeId": "mode_x"}, "self": {},
                                                                "match": {"round": round_number, "stageId": stage}, **state})
 
     def test_stage_is_kept_until_a_new_match(self):
@@ -129,7 +129,7 @@ class ObserverTicks(TestCase):
                  dir_confidence=.4)
         review.update(scope, [a], tiles=tile)
         for name in ("X", "A"):  # Clicking through the names keeps the last one.
-            review.edits.put(("field", (9, 7), "operator", name))
+            review.edits.put(("field", (9, 7), "operator", name, None))
         review.update(scope, [a], tiles=tile)
         self.assertEqual(review.names, {(9, 7): "A"})
         review.update(scope, [dict(a, p_empty=.5)], tiles=tile)  # A wobbling read keeps it.
@@ -138,7 +138,7 @@ class ObserverTicks(TestCase):
         review.update(scope, [], tiles=tile)
         review.update(scope, [dict(a, operator="B", top=[["B", .5]])], tiles=tile)
         self.assertEqual(review.names, {})
-        review.edits.put(("field", (9, 7), "empty", None))
+        review.edits.put(("field", (9, 7), "empty", None, None))
         review.update(scope, [dict(a, p_empty=.4)], tiles=tile)
         self.assertEqual(review.empty, {(9, 7)})
         review.update(scope, [dict(a, p_empty=.01)], tiles=tile)  # A piece is clearly there now.
@@ -231,7 +231,7 @@ class ObserverTicks(TestCase):
             item.tick()
             item.tick()
             review = item.review.manual
-            review.edits.put(("field", (9, 8), "operator", "B"))
+            review.edits.put(("field", (9, 8), "operator", "B", None))
             item.tick()
             model.recognize.assert_called_once()
             model.recognize_bench.assert_not_called()

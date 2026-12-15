@@ -43,14 +43,15 @@ class ManualBoard:
             self.rows = field_rows(model, self.image, self.stage, self.points, self.limits,
                                    field=self.field, view=self.view)
         rows = [r for r in self.rows if r.get("occupied", True) and (r["row"], r["col"]) in self.points]
-        self.review.update((self.stamp, self.round, self.stage, self.field), rows)
+        self.review.update((self.stamp, self.round, self.stage, self.field), rows, frame=self.stamp)
         if observer.samples:
             # The assist board shares the sample format; its frozen frame is the frame every label is made on.
             reads = {("field", (r["row"], r["col"])): r for r in rows}
             episodes = {key: self.review.occupants.episode(key[1]) for key in reads}
-            context = dict(kind="assist", stamp=self.stamp, game=observer.game, round=self.round, stage=self.stage)
+            context = dict(kind="assist", stamp=self.stamp, game=observer.game, round=self.round, stage=self.stage,
+                           mirrored=self.field == "bossRight")
             observer.samples.capture(observer.publish, context, self.view, self.image, reads, episodes,
-                                     self.review.annotations)
+                                     self.review.annotations, frame=self.stamp)
         cells, pieces, labels, truth = [], [], [], []
         for raw in rows:
             pos = raw["row"], raw["col"]

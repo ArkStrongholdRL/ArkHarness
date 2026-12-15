@@ -127,7 +127,8 @@ def field_rows(model, image, stage, points, params, *, view="normal", field="nor
     calibrated.gc = points
     rows = calibrated.recognize(rgb, None, include_empty=include_empty, cells=list(points))
     for row in rows:
-        row["dir"] = field_facing(field, row["dir"])
+        if "dir" in row:  # Empty tiles, returned with include_empty, have no facing.
+            row["dir"] = field_facing(field, row["dir"])
     return rows
 
 
