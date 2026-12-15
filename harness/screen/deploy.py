@@ -1,25 +1,22 @@
 """Place a named operator from the hand or another calibrated board tile."""
 
-import argparse
 import json
 from pathlib import Path
 
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
-from maa.define import MaaAdbInputMethodEnum
 from maa.tasker import Tasker
 import numpy as np
 
-from .capture import add_session_args, session
 from .native import Frame, completed_data
-from .read import CATALOG, ROOT, clean, integer, read_json
-from .device.hud import PC, load_slots
+from .read import clean, integer, read_json
+from .device.hud import PC
 from .session import run as run_task, task_recognition
 
 
 # The down swipe must extend past the bottom of the picker outline.
 FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 235 if PC else 205), "LEFT": (-182, 0)}
-FACING_MARKERS = {"UP": (0, -19), "RIGHT": (34, 4), "DOWN": (0, 25), "LEFT": (-34, 4)}
+
 
 
 def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] | None:
@@ -108,18 +105,16 @@ def deployment_tiles(stage: dict, field: str, *, include_changed: bool = True) -
 
 class DeployRecognition(CustomRecognition):
     def __init__(self, stage: str, source: tuple[int, int], name: str, target: tuple[int, int],
-                 normal_target: tuple[int, int], facing: str, *, from_board: bool = False,
-                 expected_round: int | None = None, stage_confirmed: bool = False, summon: bool = False):
+                 facing: str, *, from_board: bool = False,
+                 expected_round: int | None = None, summon: bool = False):
         super().__init__()
         self.stage = stage
         self.source = source
         self.name = name
         self.target = target
-        self.normal_target = normal_target
         self.facing = facing
         self.from_board = from_board
         self.expected_round = expected_round
-        self.stage_confirmed = stage_confirmed
         self.summon = summon
         self.picker_center = None
         self.reason = "The calibrated preparation view was not recognized"
@@ -132,8 +127,6 @@ class DeployRecognition(CustomRecognition):
         kind = json.loads(argv.custom_recognition_param)
         if kind == "resumeFacing":
             if self.picker_center is None or not frame.hit("Scene.DirectionPicker"):
-                return None
-            if integer(frame.text("Round.Number"), r"回合([0-9]+)") != self.expected_round:
                 return None
         if kind in ("facing", "resumeFacing"):
             anchor = self.facing_anchor(frame)
@@ -165,21 +158,12 @@ class DeployRecognition(CustomRecognition):
         return (cx, cy) if 0 <= cx < 1280 and 0 <= cy < 720 else None
 
     def preparation(self, frame: Frame, kind: str) -> CustomRecognition.AnalyzeResult | tuple | None:
-        # Moving a unit can cover a stage landmark. The map was verified before the drag.
-        if not self.stage_confirmed and frame.stage_id() != self.stage:
-            self.reason = "The calibration did not match the current preparation view"
-            return None
-        current_round = self.expected_round
-        if not self.stage_confirmed or current_round is None:
-            current_round = integer(frame.text("Round.Number"), r"回合([0-9]+)")
-            if current_round is None or self.expected_round is not None and current_round != self.expected_round:
-                self.reason = f"Expected preparation round {self.expected_round}, read {current_round}"
-                return None
         if kind != "pick":
             return None
-        if not self.stage_confirmed and has_facing_marker(frame, self.normal_target):
-            self.reason = "The destination tile is already occupied"
-            return None
+        # The round only fills the receipt; the scene anchor already gates the drag.
+        current_round = self.expected_round
+        if current_round is None:
+            current_round = integer(frame.text("Round.Number"), r"回合([0-9]+)")
         x, y = self.source
         return self.AnalyzeResult((x, y, 1, 1), {"round": current_round})
 
@@ -196,48 +180,27 @@ def facing_override(facing: str) -> dict:
     return {"begin": True, "end": True, "end_offset": [dx, dy, 0, 0]}
 
 
-def facing_marker_roi(target: tuple[int, int], facing: str) -> list[int]:
-    x, y = target
-    dx, dy = FACING_MARKERS[facing]
-    return [x + dx - 9, y + dy - 11, 18, 22]
-
-
-def matches_facing(frame: Frame, target: tuple[int, int], facing: str) -> bool:
-    if frame.hit("Board.FacingMarker", roi=facing_marker_roi(target, facing)):
-        return True
-    if facing != "UP":
-        return False
-    # A front sprite can hide the middle of the arrow on the far side of the tile.
-    x, y = target
-    return (frame.hit("Board.FacingMarker", roi=[x - 18, y - 21, 10, 10], count=3)
-            and frame.hit("Board.FacingMarker", roi=[x + 12, y - 22, 14, 12], count=4))
-
-
 def completed_facing_swipes(nodes) -> int:
     return sum(node.name == "Board.ChooseFacing" and node.action is not None and node.action.success for node in nodes)
 
 
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
-                   expected_round: int | None = None, stage_confirmed: bool = False, summon: bool = False,
+                   expected_round: int | None = None, summon: bool = False,
                    board_open: bool = False) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     field = board.get("deployField", "normal")
-    if field != "normal" and (not stage_confirmed or expected_round is None):
-        raise ValueError("A leader move requires a verified stage and round")
     if (row, col) not in deployment_tiles(stages[stage], field, include_changed=False):
         raise ValueError(f"Tile ({row}, {col}) is outside the {field} deployable area of {stage}")
     x, y = tile_point(board, row, col)
     physical = field_facing(field, facing)
     direction = facing_override(physical)
-    normal_target = tile_point(board, row, col, view_name="normal")
     source_x, source_y = source
-    recognition = DeployRecognition(stage, source, name, (x, y), normal_target, facing,
-                                    from_board=from_board, expected_round=expected_round,
-                                    stage_confirmed=stage_confirmed, summon=summon)
+    recognition = DeployRecognition(stage, source, name, (x, y), facing,
+                                    from_board=from_board, expected_round=expected_round, summon=summon)
     direction["next"] = []
     with task_recognition(tasker, "ArkDeploy", recognition):
         override = {
@@ -261,7 +224,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     no_facing = summon and job.finished("Board.PlacementWithoutSwipe")
     guard = {"round": expected_round} if board_open else completed_data(job.nodes, "Board.DeployGuard")
     if (faced or no_facing) and guard is not None:
-        if faced and expected_round is not None:
+        if faced:
             tasker.screen_recognizers.pending_facing = (recognition, direction)
         return {"name": name, "stageId": stage, "row": row, "col": col, **guard,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
@@ -274,62 +237,10 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
 
 def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: int,
            name: str, row: int, col: int, facing: str, *, expected_round: int | None = None,
-           stage_confirmed: bool = False, summon: bool = False, board_open: bool = False) -> dict:
+           summon: bool = False, board_open: bool = False) -> dict:
     if type(hand_slot) is not int or not 0 <= hand_slot < slots["hand"]["capacity"]:
         raise ValueError("A valid zero-based screen hand slot is required")
     source = tuple(slots["hand"]["centersByView"]["normal"][hand_slot])
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
-        stage_confirmed=stage_confirmed, summon=summon, board_open=board_open)}
-
-
-def move_board(tasker: Tasker, board: dict, stages: dict, name: str,
-               from_row: int, from_col: int, row: int, col: int, facing: str, *,
-               expected_round: int | None = None, stage_confirmed: bool = False, board_open: bool = False) -> dict:
-    if (from_row, from_col) == (row, col):
-        raise ValueError("The source and destination board tiles must differ")
-    source = tile_point(board, from_row, from_col, view_name="normal")
-    result = place_operator(tasker, board, stages, source, name, row, col, facing,
-                            from_board=True, expected_round=expected_round, stage_confirmed=stage_confirmed,
-                            board_open=board_open)
-    return {"fromRow": from_row, "fromCol": from_col, **result}
-
-
-def has_facing_marker(frame: Frame, point: tuple[int, int]) -> bool:
-    return any(matches_facing(frame, point, direction) for direction in FACING_MARKERS)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--hand-slot", type=int, help="Zero-based screen slot from left to right")
-    source.add_argument("--from-row", type=int, help="Engine row of an existing board operator")
-    parser.add_argument("--from-col", type=int, help="Engine column of an existing board operator")
-    parser.add_argument("--name", required=True, help="Exact displayed operator name")
-    parser.add_argument("--row", required=True, type=int, help="Engine tile row")
-    parser.add_argument("--col", required=True, type=int, help="Engine tile column")
-    parser.add_argument("--facing", required=True, choices=FACING_OFFSETS)
-    add_session_args(parser, catalog=CATALOG)
-    parser.add_argument("--board", type=Path, default=ROOT / "calib/board.json",
-                        help="Calibration file for the current map")
-    args = parser.parse_args()
-    if (args.from_row is None) != (args.from_col is None):
-        parser.error("Use --from-row and --from-col together")
-    try:
-        tasker = session(args.adb, args.address, args.ocr_resource,
-                                 input_methods=MaaAdbInputMethodEnum.Maatouch).tasker
-        board = read_board(args.board)
-        stages = read_json(args.catalog / "stages.json")
-        if args.hand_slot is not None:
-            result = deploy(tasker, load_slots(), board, stages, args.hand_slot,
-                            args.name, args.row, args.col, args.facing)
-        else:
-            result = move_board(tasker, board, stages, args.name, args.from_row, args.from_col,
-                                args.row, args.col, args.facing)
-        print(json.dumps(result, ensure_ascii=False))
-    except (OSError, RuntimeError, ValueError) as error:
-        parser.exit(1, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()
+        summon=summon, board_open=board_open)}

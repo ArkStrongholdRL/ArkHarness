@@ -62,7 +62,7 @@ class ShopCommands:
         row, col = map(int, r.loc["key"].split(","))
         self._shop_open = False
         r.receipt = sell_board(r.tasker, self.slots, self.board_calibration(r.stage), r.name, row, col,
-                               expected_round=r.rnd, stage_confirmed=True, by_balance=True)
+                               expected_round=r.rnd)
 
     def io_sold(self):
         r = self._removal

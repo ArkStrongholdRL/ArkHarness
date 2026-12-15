@@ -27,7 +27,7 @@ class Motion:
         if not self.loc:
             raise Unsupported(f"No visible move source for UID {uid}")
         self.name = name or self.display_name(self.loc["piece"])
-        self.options = dict(expected_round=rnd, board_open=board_open, stage_confirmed=True,
+        self.options = dict(expected_round=rnd, board_open=board_open,
                             summon=self.loc["piece"].kind == "token")
         self.hand_swap = hand_swap
         self.placed = False
@@ -56,7 +56,8 @@ class Motion:
 
     def io_withdraw(self):
         self.receipt = withdraw_board(self.tasker, self.reader.slots, self.board, self.name,
-                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid), **self.options)
+                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid),
+                                      board_open=self.options["board_open"])
         self.placed = self.track.bench(self.uid)
         self.op = "bench"
 

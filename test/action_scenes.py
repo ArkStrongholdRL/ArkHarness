@@ -162,7 +162,7 @@ def main():
         raise ValueError((job.names, pad.clicks))
     for entry, node, key, reader, frames in [
         ("Board.Sell", "Board.OpenSellDetails", "ArkSell",
-         SellRecognition("sample", (400, 300), {}, "sample", None, stage_confirmed=True), (shop, board)),
+         SellRecognition("sample", (400, 300), {}, "sample", None), (shop, board)),
         ("HandSale.Run", "HandSale.Open", "ArkHandSale",
          HandSaleRecognition((300, 540), "sample", None), (board,)),
         ("Equip.Board", "Equip.Pick", "ArkEquip", EquipRecognition(None), (shop,)),
@@ -183,7 +183,7 @@ def main():
                                       ("拉普兰德", 2, "Scene.CloseOperator")]:
             pad.load(frame(args.sale), frame(args.details))
             reader = SellRecognition("sample", (640, 430), load_slots()["sale"], name, price,
-                                     expected_round=6, stage_confirmed=True)
+                                     expected_round=6)
             with task_recognition(tasker, "ArkSell", reader):
                 job = run(tasker, "Board.Sell", {"Board.OpenSellDetails": {"timeout": 1000}})
             if job.last != expected or len(pad.clicks) != 2 or job.names.count("Board.ClickSell") != int(price == 1 and name == "拉普兰德"):

@@ -7,18 +7,15 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
-from .capture import add_session_args, session
-from .deploy import has_facing_marker, read_board, tile_point
+from .deploy import tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import ROOT, clean, integer, screen_integer
-from .device.hud import load_slots
+from .read import clean, integer, screen_integer
 
 
 class SellRecognition(CustomRecognition):
     def __init__(self, stage: str, source: tuple[int, int], layout: dict, name: str,
-                 expected_price: int | None = None, *, expected_round: int | None = None,
-                 stage_confirmed: bool = False):
+                 expected_price: int | None = None, *, expected_round: int | None = None):
         super().__init__()
         self.stage = stage
         self.source = source
@@ -26,7 +23,6 @@ class SellRecognition(CustomRecognition):
         self.name = name
         self.expected_price = expected_price
         self.expected_round = expected_round
-        self.stage_confirmed = stage_confirmed
         self.reason = "The original preparation board was not recognized"
         self.identity_mismatch = False
 
@@ -45,26 +41,14 @@ class SellRecognition(CustomRecognition):
             return self.quote(frame, picked["before"])
         if kind == "quote" and (frame.scene() != "preparation" or frame.hit("Shop.Expanded")):
             return None
-        if not self.stage_confirmed and frame.stage_id() != self.stage:
-            self.reason = f"Could not verify the terrain for {self.stage}"
-            return None
+        # Round and balance only fill the receipt; neither one gates the sale.
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
-        funds = screen_integer(frame, "Screen.Funds")
-        if current_round is None or funds is None:
-            self.reason = "The round or balance was unreadable"
-            return None
-        if self.expected_round is not None and current_round != self.expected_round:
-            self.reason = f"Expected sale in round {self.expected_round}, read {current_round}"
-            return None
-        state = {"round": current_round, "funds": funds}
+        state = {"round": self.expected_round if current_round is None else current_round,
+                 "funds": screen_integer(frame, "Screen.Funds")}
         if kind == "quote":
             return self.quote(frame, state)
         if kind == "pick":
-            marked = not self.stage_confirmed and has_facing_marker(frame, self.source)
-            if not self.stage_confirmed and not marked:
-                self.reason = "The source tile did not have a verified operator marker"
-                return None
-            return self.AnalyzeResult((*self.source, 1, 1), {"before": state, "sourceMarked": marked})
+            return self.AnalyzeResult((*self.source, 1, 1), {"before": state})
         return None
 
     def quote(self, frame: Frame, state: dict) -> CustomRecognition.AnalyzeResult | None:
@@ -94,15 +78,15 @@ class SellRecognition(CustomRecognition):
 
 
 def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, col: int, *,
-               inspect: bool = False, expected_price: int | None = None, expected_round: int | None = None,
-               stage_confirmed: bool = False, by_balance: bool = False) -> dict:
+               inspect: bool = False, expected_price: int | None = None,
+               expected_round: int | None = None) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
     recognition = SellRecognition(stage, source, slots["sale"], name, expected_price,
-                                  expected_round=expected_round, stage_confirmed=stage_confirmed)
+                                  expected_round=expected_round)
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
         override = {"Board.OpenSellDetails": {"next": ["Board.ReadSaleQuote"]}} if inspect else {}
@@ -112,7 +96,8 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
     result = completed_data(job.nodes, terminal)
     if job.finished(terminal) and result is not None:
         if not inspect:
-            result["after"] = {**result["before"], "funds": result["before"]["funds"] + result["price"]}
+            funds = result["before"]["funds"]
+            result["after"] = {**result["before"], "funds": funds + result["price"] if type(funds) is int else None}
         return {**target, **result}
     if "Board.ClickSell" in job.names:
         raise RuntimeError(f"Sale input did not complete: {recognition.reason}")

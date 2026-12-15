@@ -505,8 +505,6 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:
-            if before["round"] not in (None, expected_round):
-                raise RuntimeError("The card draft round differs from the live match")
             before = {**before, "round": expected_round}
         reader = inspection_reader or Reader(catalog, slots)
         if draft_card is not None:

@@ -29,13 +29,10 @@ class HandSaleRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         if kind == "open":
+            # Scene.BoardVisible anchors this node; round and balance only fill the receipt.
             state = self.balance(frame)
-            if state is None:
-                self.reason = "The preparation round or balance was unreadable"
-                return None
-            if self.expected_round is not None and state["round"] != self.expected_round:
-                self.reason = f"Expected round {self.expected_round}, read {state['round']}"
-                return None
+            if state["round"] is None:
+                state["round"] = self.expected_round
             return self.AnalyzeResult(self.source, state)
         if not frame.hit("Rest.Text"):
             return None
@@ -63,14 +60,13 @@ class HandSaleRecognition(CustomRecognition):
         return None
 
     @staticmethod
-    def balance(frame: Frame) -> dict | None:
+    def balance(frame: Frame) -> dict:
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         if current_round is None and frame.hit("Screen.PrepHud"):
             # Operator art can obscure the label while the round digits remain visible.
             current_round = integer(frame.text("Round.Number", roi=[479, 23, 35, 20],
                                                expected="^[0-9]+$", replace=[], min_score=0.90))
-        funds = screen_integer(frame, "Screen.Funds")
-        return None if current_round is None or funds is None else {"round": current_round, "funds": funds}
+        return {"round": current_round, "funds": screen_integer(frame, "Screen.Funds")}
 
     def sell_button(self, frame: Frame, buttons: list) -> tuple | None:
         if len(buttons) != 1:
@@ -132,7 +128,8 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     before = completed_data(nodes, "HandSale.Open")
     if job.finished(terminal) and before is not None and result is not None and result["price"] is not None:
         price = result["price"]
-        after = {**before, "funds": before["funds"] + (0 if inspect else price)}
+        funds = before["funds"]
+        after = {**before, "funds": funds + (0 if inspect else price) if type(funds) is int else None}
         return {"handSlot": hand_slot, "name": name, "price": price, "before": before, "after": after}
     if any(node.name == "HandSale.Click" and node.action is not None for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")

@@ -17,14 +17,10 @@ class WithdrawNotSent(RuntimeError):
 
 
 class WithdrawRecognition(CustomRecognition):
-    def __init__(self, stage: str, source: tuple[int, int], name: str,
-                 expected_round: int | None, stage_confirmed: bool):
+    def __init__(self, source: tuple[int, int], name: str):
         super().__init__()
-        self.stage = stage
         self.source = source
         self.name = name
-        self.expected_round = expected_round
-        self.stage_confirmed = stage_confirmed
         self.reason = "The preparation board was not verified"
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -35,9 +31,6 @@ class WithdrawRecognition(CustomRecognition):
         if kind == "withdraw":
             return self.button(frame)
         if kind == "pick":
-            if not self.stage_confirmed and frame.stage_id() != self.stage:
-                self.reason = "The requested source tile is not verified on this map"
-                return None
             return (*self.source, 1, 1)
         return None
 
@@ -54,15 +47,14 @@ class WithdrawRecognition(CustomRecognition):
 
 
 def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, col: int,
-                   hand_slot: int, *, expected_round: int | None = None, stage_confirmed: bool = False,
-                   summon: bool = False, board_open: bool = False) -> dict:
+                   hand_slot: int, *, board_open: bool = False) -> dict:
     name = clean(name)
     hand_centers = slots["hand"]["centersByView"]["normal"]
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(hand_centers):
         raise ValueError("An exact displayed name and a valid expected hand slot are required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
-    recognition = WithdrawRecognition(stage, source, name, expected_round, stage_confirmed)
+    recognition = WithdrawRecognition(source, name)
     with task_recognition(tasker, "ArkWithdraw", recognition):
         if board_open:
             job = run_task(tasker, "Withdraw.BoardKnown", {"Withdraw.PickKnown": {"target": list(source)}})

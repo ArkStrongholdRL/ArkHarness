@@ -66,15 +66,15 @@ def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict,
     return result.get("state") if finished else None
 
 
-def shop_status(frame: Frame, known_level: int | None = None) -> tuple[int, int, int] | None:
+def shop_status(frame: Frame, known_level: int | None = None) -> tuple[int | None, int, int | None] | None:
+    """Return (round, level, funds). Only the level gates the shop; round and funds fill receipts."""
     if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
         return None
-    current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
     level = known_level if known_level is not None else expanded_shop_level(frame)
-    funds = screen_integer(frame, "Screen.Funds")
-    if current_round is None or level is None or funds is None:
+    if level is None:
         return None
-    return current_round, level, funds
+    return (screen_integer(frame, "Round.Number", r"回合([0-9]+)"), level,
+            screen_integer(frame, "Screen.Funds"))
 
 
 class ShopViewRecognition(CustomRecognition):
@@ -144,8 +144,8 @@ class BuyRecognition(CustomRecognition):
             return None
         if frame.hit("Shop.ConfirmLevelText"):
             return reject("A shop upgrade is awaiting confirmation")
-        if self.expected_round is not None and status[0] != self.expected_round:
-            return reject(f"Expected preparation round {self.expected_round}, read {status[0]}")
+        if status[0] is None:
+            status = (self.expected_round, *status[1:])
         if kind in {"target", "quote"}:
             return self.target(frame, *status, quote=kind == "quote")
         if kind == "confirm":
@@ -192,7 +192,7 @@ class BuyRecognition(CustomRecognition):
             "price": card["price"], "fundsBefore": funds,
         }
         if quote:
-            return receipt({**purchase, "affordable": funds >= card["price"]})
+            return receipt({**purchase, "affordable": funds >= card["price"] if type(funds) is int else None})
         if pending:
             purchase["pendingConfirmation"] = True
         return self.AnalyzeResult(box, {"purchase": purchase, "position": position})
@@ -350,7 +350,9 @@ def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | N
     if job.finished("Shop.Submitted") and (
             prior := completed_data(nodes, *CONTROL_CLICKS)):
         before, price = prior["before"], prior["price"]
-        after = {**before, "funds": before["funds"] - price, "level": before["level"] + (action == "level")}
+        funds = before["funds"]
+        after = {**before, "funds": funds - price if type(funds) is int else None,
+                 "level": before["level"] + (action == "level")}
         if action == "freeze":
             after["frozen"] = frozen
         return {"action": action, "before": before, "after": after, "clicked": True}

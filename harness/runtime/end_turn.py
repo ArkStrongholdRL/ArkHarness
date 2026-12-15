@@ -467,7 +467,7 @@ class LiveEndTurnMixin:
                                       "source": None, "target": tile, "handSlot": slot}
             self.save()
             receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
-                             *tile, target["dir"], expected_round=e.rnd, stage_confirmed=True, summon=True)
+                             *tile, target["dir"], expected_round=e.rnd, summon=True)
             placed = self.track.move(summon.uid, tile, receipt["facing"])
             self.state.layout_step = None
             self._shop_open = False
