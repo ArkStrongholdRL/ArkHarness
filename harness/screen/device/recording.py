@@ -11,7 +11,7 @@ LOG = logging.getLogger(__name__)
 
 def start_clip(path: Path):
     """Expose only completion of this clip to consumers."""
-    from ..config import settings
+    from ...config import settings
 
     device = settings("device")
     return ScreenRecording(device.adb, device.address, path).finish

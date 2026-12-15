@@ -7,11 +7,11 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..core.modes import MODE_BY_LABEL
-from .names import match_name
-from .native import MIN_NAME_SCORE, Frame, completed_data
-from .session import run as run_task, task_recognition
-from .read import Reader, clean
+from ...core.modes import MODE_BY_LABEL
+from ..recognition.names import match_name
+from ..native import MIN_NAME_SCORE, Frame, completed_data
+from ..session import run as run_task, task_recognition
+from ..read import Reader, clean
 
 
 GROUP_REGIONS = ([22, 130, 423, 447], [445, 130, 444, 447])

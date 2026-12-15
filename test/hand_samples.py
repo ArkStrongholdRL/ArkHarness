@@ -12,8 +12,8 @@ from harness.catalog import NEWSIM_CATALOG, load
 from harness.core.checkpoint import GameState
 from harness.core.track import Track
 from harness.live import Live
-from harness.screen.layout import Motion
-from harness.screen.slot_scan import PATCHES
+from harness.screen.board.layout import Motion
+from harness.screen.recognition.slot_scan import PATCHES
 
 
 class HandSamples(unittest.TestCase):
@@ -47,8 +47,8 @@ class HandSamples(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch("harness.screen.capture.capture") as capture:
             live.log_dir = Path(folder)
             capture.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
-            with patch("harness.screen.layout.withdraw_board", return_value=receipt), \
-                    patch("harness.screen.layout.dispatch", side_effect=lambda *args: motion.io_withdraw()):
+            with patch("harness.screen.board.layout.withdraw_board", return_value=receipt), \
+                    patch("harness.screen.board.layout.dispatch", side_effect=lambda *args: motion.io_withdraw()):
                 motion.send(live.log_placement)
             image = live.game_dir() / rows[-1]["screenshot"]
             self.assertTrue(image.is_file())

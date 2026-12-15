@@ -706,7 +706,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._receipt(self.apply_equipment(operation, board, self.state.round))
 
     def io_move(self):
-        from .screen.layout import execute_model_move
+        from .screen.board.layout import execute_model_move
         board = self.board_calibration(self.model_state["match"]["stageId"])
         with device_action(self.state, self.save, "layout", ("hand", "board")):
             receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.command, self.state.round,
@@ -834,7 +834,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.live_bridge import dispatch
         self.stop_event = stop_event
         if stop_event is not None:
-            from .screen.stopper import stop_on
+            from .screen.device.stopper import stop_on
             # Stop inside the running step instead of waiting for it to end; a drag in progress finishes first.
             self._stopper = stop_on(self.tasker, stop_event)
         if self.resume_doc is not None:

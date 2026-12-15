@@ -14,7 +14,7 @@ from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
 from .read import CATALOG, Reader, chess_identity, screen_integer
-from .slot_scan import empty_slot_row, empty_slots
+from .recognition.slot_scan import empty_slot_row, empty_slots
 
 
 class HandRecognition(CustomRecognition):

@@ -6,9 +6,9 @@ import re
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from .native import Frame, completed_data
-from .read import clean, integer
-from .session import run as run_task, task_recognition
+from ..native import Frame, completed_data
+from ..read import clean, integer
+from ..session import run as run_task, task_recognition
 
 REPLACEMENT_COLUMNS = (
     ([824, 301, 142, 42], [748, 575, 218, 41]),
@@ -97,7 +97,7 @@ COMMAND_HEADINGS = ("更换指令", "选择指令", "指令选择")
 
 
 def command_options(tasker, catalog, rnd):
-    from .command import command_choice_names
+    from ..command import command_choice_names
     recognition = EquipmentChoice(COMMAND_HEADINGS, command_choice_names(catalog), rnd)
     with task_recognition(tasker, "ArkEquipChoice", recognition):
         job = run_task(tasker, "EquipChoice.ReadCommands")

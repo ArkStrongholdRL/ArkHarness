@@ -10,7 +10,7 @@ import numpy as np
 from maa.define import OCRResult, OrRecognitionResult
 from PIL import Image
 
-from .native import MIN_NAME_SCORE
+from ..native import MIN_NAME_SCORE
 
 
 def classifier_roi(rois):

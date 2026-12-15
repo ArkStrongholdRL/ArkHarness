@@ -21,7 +21,7 @@ from maa.define import MaaWin32InputMethodEnum as Input, MaaWin32ScreencapMethod
 from maa.pipeline import JOCR
 
 from harness.screen.capture import OCR_RESOURCE, load_ocr, recognize
-from harness.screen.win32 import near_widescreen, normalize_frame, user, windows
+from harness.screen.device.win32 import near_widescreen, normalize_frame, user, windows
 
 ROOT = Path(__file__).resolve().parents[1]
 # Background-capable methods first; Seize last because it moves the real cursor.

@@ -13,7 +13,7 @@ from .deploy import read_board, tile_point
 from .native import Frame
 from .session import run as run_task, task_recognition
 from .read import ROOT, clean
-from .hud import load_slots
+from .device.hud import load_slots
 
 
 class WithdrawNotSent(RuntimeError):

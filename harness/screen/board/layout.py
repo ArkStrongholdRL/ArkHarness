@@ -6,14 +6,14 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
-from ..planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
-from ..core.errors import Unsupported
-from ..core.track import Track
-from .deploy import deploy
-from .read import Reader
-from .live_bridge import dispatch
-from .session import run_sequence
-from .withdraw import WithdrawNotSent, withdraw_board
+from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
+from ...core.errors import Unsupported
+from ...core.track import Track
+from ..deploy import deploy
+from ..read import Reader
+from ..live_bridge import dispatch
+from ..session import run_sequence
+from ..withdraw import WithdrawNotSent, withdraw_board
 
 
 class Motion:
@@ -68,7 +68,7 @@ class Motion:
         self.op = "deploy"
 
     def io_shift(self):
-        from .deploy import place_operator, tile_point
+        from ..deploy import place_operator, tile_point
 
         tile = self.to["row"], self.to["col"]
         row, col = as_tile(self.loc["key"])

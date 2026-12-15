@@ -18,10 +18,10 @@ from PIL import Image, ImageDraw
 
 from .capture import OCR_RESOURCE, add_session_args, session
 from .native import MIN_NAME_SCORE, Frame, completed_data
-from .names import match_name
+from .recognition.names import match_name
 from .session import run as run_task, task_recognition
 from .read import CATALOG, ROOT, clean, index_names, read_json
-from .hud import load_slots
+from .device.hud import load_slots
 
 
 ENTRIES = {

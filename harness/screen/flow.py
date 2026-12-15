@@ -10,15 +10,15 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.wave import match_preview
-from .bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
-from .boss_timing import BossTiming
-from .briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster, read_multi_bonds
+from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
+from .navigation.boss_timing import BossTiming
+from .navigation.briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster, read_multi_bonds
 from .capture import OCR_RESOURCE, add_session_args, session
 from .commander import select as select_commander
 from .native import MIN_NAME_SCORE, Frame, recognition_data
-from .names import match_name
+from .recognition.names import match_name
 from .read import CATALOG, Reader, clean, integer, read_screen
-from .hud import load_slots
+from .device.hud import load_slots
 from .session import run as run_task, task_recognition
 from .state import (
     BATTLE_ACTIONS, BRIEFING_ACTIONS, DRAFT_SCREENS, INSPECTIONS, RESULT_SCREENS,

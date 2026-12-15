@@ -13,7 +13,7 @@ from harness.screen.equip import EquipRecognition
 from harness.screen.equipment_read import EquipmentReadRecognition
 from harness.screen.flow import NavigationRecognition, execute, run_navigation
 from harness.screen.hand_sale import HandSaleRecognition
-from harness.screen.hud import load_slots
+from harness.screen.device.hud import load_slots
 from harness.screen.live_bridge import dispatch
 from harness.screen.native import completed_data
 from harness.screen.sell import SellRecognition

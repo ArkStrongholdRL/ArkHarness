@@ -13,7 +13,7 @@ from .capture import add_session_args, session
 from .native import CHECK_NUMBER_BELOW, Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import clean, integer, screen_integer
-from .hud import load_slots
+from .device.hud import load_slots
 
 
 class HandSaleRecognition(CustomRecognition):

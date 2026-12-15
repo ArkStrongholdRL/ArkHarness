@@ -7,7 +7,7 @@ from pathlib import Path
 from harness.catalog import NEWSIM_DATA_DIR
 from harness.config import settings
 from harness.screen.read import Reader, read_json
-from harness.screen.shop_audit import report_shop
+from harness.screen.recognition.shop_audit import report_shop
 
 
 def main():

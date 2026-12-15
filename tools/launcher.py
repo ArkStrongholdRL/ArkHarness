@@ -165,7 +165,7 @@ def warm_worker():
     if flag not in ("--new", "--resume"):
         raise ValueError("Invalid launcher request")
     if window:
-        from harness.screen.win32 import TARGET
+        from harness.screen.device.win32 import TARGET
 
         os.environ[TARGET] = window
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
@@ -306,7 +306,7 @@ def run_gui(*, prewarm=True):
 
     from PIL import Image, ImageTk
 
-    from harness.screen.win32 import TARGET, windows
+    from harness.screen.device.win32 import TARGET, windows
 
     ctypes.windll.user32.SetProcessDPIAware()
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ArkStrongholdRL.ArkHarness")

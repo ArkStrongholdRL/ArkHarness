@@ -3,7 +3,7 @@ import ctypes as C
 from ctypes import wintypes as W
 from dataclasses import dataclass
 
-from ..screen.win32 import selected_window, window_pid
+from ..screen.device.win32 import selected_window, window_pid
 
 
 @dataclass(frozen=True)

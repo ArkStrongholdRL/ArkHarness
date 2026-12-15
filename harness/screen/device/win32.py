@@ -71,7 +71,7 @@ def connect_window(input_method):
     from maa.controller import Win32Controller
     from maa.define import MaaWin32InputMethodEnum, MaaWin32ScreencapMethodEnum
 
-    from .capture import capture
+    from ..capture import capture
 
     user.SetProcessDPIAware()
     handle, pid = selected_window()

@@ -18,7 +18,7 @@ from maa.controller import Win32Controller
 from maa.define import MaaWin32InputMethodEnum as Input, MaaWin32ScreencapMethodEnum as Screencap
 from PIL import Image
 
-from harness.screen.win32 import normalize_frame, user, windows
+from harness.screen.device.win32 import normalize_frame, user, windows
 
 ROOT = Path(__file__).resolve().parents[1]
 

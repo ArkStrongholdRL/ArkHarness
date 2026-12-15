@@ -14,7 +14,7 @@ from .deploy import has_facing_marker, read_board, tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import ROOT, clean, integer, screen_integer
-from .hud import load_slots
+from .device.hud import load_slots
 
 
 class SellRecognition(CustomRecognition):

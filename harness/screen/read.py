@@ -15,16 +15,16 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 from PIL import Image
 
-from .bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
+from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
 from ..catalog import NEWSIM_VERSION
 from ..config import settings
 from ..core.shop_derive import known_upgrade_price
 from .capture import add_session_args, save_board_sample, session
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, OfflineController, completed_data
-from .names import match_name
-from .shop_audit import report_shop
+from .recognition.names import match_name
+from .recognition.shop_audit import report_shop
 from .session import run as run_task, task_recognition
-from .shop_portraits import card_identity, encode_portrait, save_portraits
+from .recognition.shop_portraits import card_identity, encode_portrait, save_portraits
 
 
 ROOT = Path(__file__).resolve().parents[2]

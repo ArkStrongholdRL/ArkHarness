@@ -8,9 +8,9 @@ objects merge key by key, every other value (lists included) is replaced.
 import json
 from pathlib import Path
 
-from ..config import settings
+from ...config import settings
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 PC = settings("device").controller == "win32"
 
 

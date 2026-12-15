@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from harness.catalog import NEWSIM_DATA_DIR
 from harness.config import settings
 from harness.core.checkpoint import GameState
-from harness.screen.hud import load_slots
+from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
 
 

@@ -2,7 +2,7 @@
 import importlib.util
 from functools import lru_cache
 
-from .read import ROOT, clean
+from ..read import ROOT, clean
 
 
 FIELD_CONFIDENCE = 0.8

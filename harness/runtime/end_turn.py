@@ -17,7 +17,7 @@ class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
 
     def boss_clock(self, rnd):
-        from ..screen.boss_timing import BossTiming
+        from ..screen.navigation.boss_timing import BossTiming
 
         if rnd is None or rnd not in (self.gd.boss_round, self.gd.hidden_round):
             return None
@@ -101,7 +101,7 @@ class LiveEndTurnMixin:
         """Debug: compare the field model against the final layout; keep the frame only when they disagree."""
         from PIL import Image
         from ..screen.capture import capture
-        from ..screen.field import field_differences, recognizer
+        from ..screen.board.field import field_differences, recognizer
 
         stage = self.state.stage_id
         if not stage:
@@ -354,7 +354,7 @@ class LiveEndTurnMixin:
 
     def execute_end_layout(self, st, board, final, state, layout, receipts):
         """Submit preparation operations and persist each completed placement."""
-        from ..screen.layout import execute_layout
+        from ..screen.board.layout import execute_layout
 
         rnd = st["match"]["round"]
 

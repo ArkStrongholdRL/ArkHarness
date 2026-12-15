@@ -2,8 +2,8 @@
 
 import time
 
-from .native import Frame
-from .read import screen_integer
+from ..native import Frame
+from ..read import screen_integer
 
 
 class BossTiming:

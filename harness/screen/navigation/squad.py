@@ -1,10 +1,10 @@
 """Read a solo squad entrance once, then submit the chosen positions as one sequence."""
 from maa.custom_recognition import CustomRecognition
 
-from ..core.errors import Stop
-from .native import Frame, MIN_NAME_SCORE, completed_data
-from .read import clean
-from .session import run, task_recognition
+from ...core.errors import Stop
+from ..native import Frame, MIN_NAME_SCORE, completed_data
+from ..read import clean
+from ..session import run, task_recognition
 
 
 def center(row):

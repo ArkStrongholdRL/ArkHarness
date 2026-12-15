@@ -21,7 +21,7 @@ import yaml
 
 from harness.adb import check_endpoint, require_online
 from harness.live import Live
-from harness.screen import win32
+from harness.screen.device import win32
 from tools import launcher
 from tools.launcher_log import display_line, status_update
 

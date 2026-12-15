@@ -15,7 +15,7 @@ from ..planning.layout import MONSTR_PROSTHESIS
 from .capture import add_session_args, session
 from .deploy import FACING_MARKERS, deployment_tiles, field_facing, matches_facing, read_board, tile_point
 from .native import Frame, completed_data
-from .field import field_observation, recognizer
+from .board.field import field_observation, recognizer
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import CATALOG, ROOT, Reader, chess_identity, screen_integer
 

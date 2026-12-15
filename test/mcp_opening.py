@@ -100,7 +100,7 @@ def main():
             return [SimpleNamespace(text=n, score=1, box=(970 + i * 150, 280, 40, 20))
                     for i, n in enumerate(catalog)]
         with patch("harness.runtime.opening.squad_catalog", return_value=catalog), patch(
-            "harness.screen.squad.Frame"
+            "harness.screen.navigation.squad.Frame"
         ) as frame:
             frame.return_value.hit.return_value = True
             frame.return_value.rows.side_effect = rows

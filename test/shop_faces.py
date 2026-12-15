@@ -8,9 +8,9 @@ from PIL import Image
 
 from harness.catalog import NEWSIM_DATA_DIR
 from harness.config import settings
-from harness.screen.hud import load_slots
+from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
-from harness.screen.shop_portraits import classifier_roi
+from harness.screen.recognition.shop_portraits import classifier_roi
 from harness.screen.capture import session
 from harness.screen.native import Frame, OfflineController
 from harness.screen.session import run, task_recognition

@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from harness.runtime.end_turn import LiveEndTurnMixin
-from harness.screen.field import field_differences, field_observation
+from harness.screen.board.field import field_differences, field_observation
 from tools.launcher_log import describe
 
 
@@ -69,7 +69,7 @@ class FieldConfidence(TestCase):
         live.name = str
         model = Mock(stages={"m03": {}})
         model._stage.return_value = "m03"
-        with (TemporaryDirectory() as folder, patch("harness.screen.field.recognizer", return_value=model),
+        with (TemporaryDirectory() as folder, patch("harness.screen.board.field.recognizer", return_value=model),
               patch("harness.screen.capture.capture", return_value=np.zeros((4, 4, 3), dtype=np.uint8))):
             live.game_dir.return_value = Path(folder)
             model.recognize.return_value = [dict(self.row, col=8, confidence=0.5722)]
@@ -92,8 +92,8 @@ class FieldConfidence(TestCase):
         model.recognize.return_value = [self.row]
         with (patch("harness.runtime.end_turn.device_action"),
               patch("harness.runtime.end_turn.snapshot_holdings"),
-              patch("harness.screen.layout.execute_layout") as layout,
-              patch("harness.screen.field.recognizer", return_value=model),
+              patch("harness.screen.board.layout.execute_layout") as layout,
+              patch("harness.screen.board.field.recognizer", return_value=model),
               patch("harness.screen.capture.capture", return_value=np.zeros((4, 4, 3), dtype=np.uint8)) as capture):
             for actions in ([], [{"op": "move"}]):
                 layout.return_value = {"actions": actions}

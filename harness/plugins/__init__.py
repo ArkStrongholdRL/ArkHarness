@@ -20,7 +20,7 @@ def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=Fa
             LOG.exception("Recognition overlay unavailable")
     if settings("recording").enabled:
         try:
-            from ..screen.recording import start_clip
+            from ..screen.device.recording import start_clip
             from .recording import BossClips
             events.subscribe(BossClips(log_dir, start_clip), "phase", "boss_timing", "match_result",
                              shutdown_timeout=50)

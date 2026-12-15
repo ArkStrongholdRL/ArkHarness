@@ -11,7 +11,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from harness.screen.deploy import read_board, tile_point
-from harness.screen.occupancy import tile_crop
+from harness.screen.board.occupancy import tile_crop
 
 
 def load_tiles(manifest: Path):

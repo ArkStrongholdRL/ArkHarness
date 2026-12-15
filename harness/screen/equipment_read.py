@@ -16,7 +16,7 @@ from .native import Frame, completed_data
 from .read import CATALOG, Reader, catalog_identity, screen_integer
 from .session import run as run_task, run_sequence, task_recognition
 from .shop import set_shop_open
-from .slot_scan import empty_slot_row, empty_slots
+from .recognition.slot_scan import empty_slot_row, empty_slots
 
 
 def hud_status(frame: Frame) -> tuple[int, int] | None:

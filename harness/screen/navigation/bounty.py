@@ -3,7 +3,7 @@
 import re
 from unicodedata import normalize
 
-from .native import Frame
+from ..native import Frame
 
 
 SLOTS = ("Left", "Center", "Right")

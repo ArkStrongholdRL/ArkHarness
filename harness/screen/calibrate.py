@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 from .capture import MUMU_PATH, SAMPLES, add_session_args, capture, save_sample, session
 from .deploy import deployment_tiles, read_board, tile_point
 from .read import CATALOG, ROOT, read_json, read_screen
-from .hud import load_slots
+from .device.hud import load_slots
 
 
 def project(matrix: np.ndarray, grid: np.ndarray) -> np.ndarray:

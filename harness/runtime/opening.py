@@ -35,7 +35,7 @@ class LiveOpeningMixin:
         self.facts["screen"] = "briefing"
 
     def io_read_briefing(self):
-        from ..screen.briefing import inspect_solo_briefing
+        from ..screen.navigation.briefing import inspect_solo_briefing
         self._briefing = inspect_solo_briefing(self.tasker, self.reader)
 
     def io_encode_opening(self):
@@ -96,7 +96,7 @@ class LiveOpeningMixin:
         return {**group, "bond": target}, (band, {}, weights)
 
     def io_resume_briefing(self):
-        from ..screen.briefing import choose_bond_group
+        from ..screen.navigation.briefing import choose_bond_group
         opening = self.state.pending_opening
         choose_bond_group(self.tasker, self.reader, opening["group"], expected_groups=opening["groups"])
 
@@ -135,7 +135,7 @@ class LiveOpeningMixin:
         self.io_phase_entry("Entry.LiveSquad", override)
 
     def draft_squad(self, pending, off):
-        from ..screen.squad import read_candidates, submit_squad
+        from ..screen.navigation.squad import read_candidates, submit_squad
 
         catalog = squad_catalog(self.catalog_dir)
         eligible = {name: op for name, op in catalog.items() if not self.rules.plan.excluded(op, off)}
@@ -166,7 +166,7 @@ class LiveOpeningMixin:
         self.state.boss_id = opening["bossId"]
 
     def io_multi_briefing(self):
-        from ..screen.briefing import confirm_multi_briefing
+        from ..screen.navigation.briefing import confirm_multi_briefing
         self.facts.update(start="current", noMode=False, jointOpening=True, noBand=True)
         briefing = confirm_multi_briefing(self.tasker, self.reader)
         self.use_mode(briefing["modeId"])

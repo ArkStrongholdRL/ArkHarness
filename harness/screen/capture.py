@@ -68,14 +68,14 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
     reader = None
     if catalog is not None:
-        from .hud import load_slots
+        from .device.hud import load_slots
         from .read import Reader
 
         if slots is None:
             slots = load_slots()
         reader = Reader(catalog, slots)
     if controller is None and _device.controller == "win32":
-        from .win32 import connect_window
+        from .device.win32 import connect_window
 
         controller = connect_window(_device.win32_input)
     if controller is None:
@@ -115,7 +115,7 @@ def capture(controller: Controller) -> ndarray:
         raise RuntimeError("MaaFramework screenshot failed")
     image = job.get()
     if _device.controller == "win32":
-        from .win32 import normalize_frame
+        from .device.win32 import normalize_frame
         return normalize_frame(image)
     if image.shape != (720, 1280, 3):
         raise RuntimeError(f"截图缩放后为 {image.shape[1]} × {image.shape[0]}，请将模拟器设为 16:9 横屏。")
@@ -146,7 +146,7 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
         raise RuntimeError("Could not bind MaaFramework resources and controller")
     normalize = None
     if _device.controller == "win32":
-        from .win32 import normalize_frame
+        from .device.win32 import normalize_frame
         normalize = normalize_frame
     tasker.screen_recognizers = SessionRecognizers(resource, normalize)
     return tasker

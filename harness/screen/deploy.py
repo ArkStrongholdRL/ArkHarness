@@ -13,7 +13,7 @@ import numpy as np
 from .capture import add_session_args, session
 from .native import Frame, completed_data
 from .read import CATALOG, ROOT, clean, integer, read_json
-from .hud import load_slots
+from .device.hud import load_slots
 from .session import run as run_task, task_recognition
 
 

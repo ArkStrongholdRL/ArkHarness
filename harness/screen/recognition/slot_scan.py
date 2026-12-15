@@ -5,7 +5,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from .capture import OCR_RESOURCE
+from ..capture import OCR_RESOURCE
 
 
 PATCHES = {"hand": (-24, -86, 24, 38), "rack": (-22, -22, 22, 22)}
