@@ -182,12 +182,12 @@ def main():
             raise ValueError((job.names, pad.clicks))
     if args.sale and args.details:
         for name, price, expected in [("拉普兰德", 1, "Board.ClickSell"), ("风丸", 1, "Scene.CloseOperator"),
-                                      ("拉普兰德", 2, "Scene.CloseOperator")]:
+                                      ("拉普兰德", 2, "Board.ClickSell")]:
             pad.load(frame(args.sale), frame(args.details))
             reader = SellRecognition(load_slots()["sale"], name, price, expected_round=6)
             with task_recognition(tasker, "ArkSell", reader):
                 job = run(tasker, "Board.Sell", {"Board.OpenSellDetails": {"timeout": 1000, "target": [640, 430]}})
-            if job.last != expected or len(pad.clicks) != 2 or job.names.count("Board.ClickSell") != int(price == 1 and name == "拉普兰德"):
+            if job.last != expected or len(pad.clicks) != 2 or job.names.count("Board.ClickSell") != int(name == "拉普兰德"):
                 raise ValueError((job.names, pad.clicks))
     if args.rack_hud:
         pad.load(board, shop)

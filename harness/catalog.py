@@ -106,6 +106,34 @@ class GameData:
         t = c.get("tier") if c else None
         return t if isinstance(t, int) and not isinstance(t, bool) else 1
 
+    def sell_price(self, i) -> int | None:
+        """Return a static payout, or None when the current piece needs a live quote."""
+        chess = self.chess(i)
+        if not chess:
+            return None
+        fixed = None
+        for key in chess.get("garrisonIds") or ():
+            effect = self.garrison(key) or {}
+            kind = effect.get("effectKey") or effect.get("effectType")
+            if kind == "SERVER_SELF_SELL_PRICE_DELTA":
+                return None
+            if kind == "SERVER_SELF_SELL_PRICE_FIXED":
+                fixed = (effect.get("bb") or {}).get("price")
+        if type(fixed) is int and fixed >= 0:
+            return fixed
+        tier = str(self.tier_of(i))
+        kind = "golden" if chess.get("isGolden") else "normal"
+
+        def price(table):
+            rows = (table.get("economy") or {}).get("chessSell") or {}
+            row = rows.get(tier)
+            return row.get(kind) if isinstance(row, dict) else row
+
+        for value in (price(self.mode), chess.get("sellPrice"), price(self.raw.get("config") or {})):
+            if type(value) is int and value >= 0:
+                return value
+        return None
+
     def merge_count(self, i):
         c = self.chess(i)
         if not c or c.get("isGolden"):
