@@ -241,7 +241,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                              action=row.get("actionId"), result=row["result"])
         else:
             self.publish("diagnostic", row=row)
-        print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error", "fieldCheck")},
+        print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error", "fieldCheck", "screenshot")},
                          ensure_ascii=False, default=str), flush=True)
 
     def save(self):
@@ -299,28 +299,37 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             return None
 
     def stop_frame(self):
-        """The frame MaaFW saw when the step failed. Never takes a new screenshot.
-
-        A device task failure is already saved by MaaFW (save_on_error) as maa/on_error/<time>_<node>.png.
-        A stop raised inside an ArkLive action fails on the routing tasker, whose saved frame is a 4×4
-        placeholder; then keep the device controller's last cached frame instead.
-        """
+        """Prefer a device failure frame, otherwise retain the last cached device image in on_error."""
         try:
+            from datetime import datetime
             from PIL import Image
             since = getattr(self, "_step_started", None)  # before the first step, older files belong to past runs
             folder = self.log_dir / "maa" / "on_error"
-            recent = ([path for path in folder.glob("*.png") if path.stat().st_mtime >= since]
-                      if since is not None and folder.is_dir() else [])
-            for path in sorted(recent, key=lambda path: path.stat().st_mtime, reverse=True):
-                with Image.open(path) as image:
-                    if image.size != (4, 4):
-                        return path.relative_to(self.log_dir).as_posix()
+            recent = []
+            if since is not None:
+                for path in folder.glob("*.png"):
+                    try:
+                        modified = path.stat().st_mtime
+                    except OSError:
+                        continue
+                    if modified >= since:
+                        recent.append((modified, path))
+            for _, path in sorted(recent, reverse=True):
+                try:
+                    with Image.open(path) as image:
+                        if image.size == (4, 4):  # ArkLive's data-only routing controller
+                            continue
+                        image.verify()
+                    return path.relative_to(self.log_dir).as_posix()
+                except (OSError, SyntaxError):
+                    continue
             image = self.controller.cached_image
             if image is None or image.size == 0 or image.shape[:2] == (4, 4):
                 return None
-            path = self.game_dir() / f"stop-{time.time_ns()}.png"
-            Image.fromarray(image[:, :, ::-1]).save(path)
-            return path.name
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"{datetime.now():%Y.%m.%d-%H.%M.%S.%f}_DeviceCache.png"
+            Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
+            return path.relative_to(self.log_dir).as_posix()
         except Exception as e:  # noqa: BLE001 — a missing frame must not hide the stop reason
             print(f"stop frame unavailable: {e}", flush=True)
             return None
@@ -1028,8 +1037,11 @@ def main(live_type=None, *, launch=None, stop_event=None):
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except Exception as error:
-        if live.events.wants("incident") and not (stop_event and stop_event.is_set()):
-            live.report_incident(error, live.stop_frame())
+        if not (stop_event and stop_event.is_set()):
+            screenshot = live.stop_frame()
+            if screenshot:
+                print(f"停机现场 {live.log_dir / screenshot}", file=sys.stderr, flush=True)
+            live.report_incident(error, screenshot)
         if not isinstance(error, Stop):
             raise
         print(f"STOP: {error}", file=sys.stderr)
