@@ -1,0 +1,151 @@
+"""AlphaArk v0.3.0 attention economy on the simulator shadow match."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from ..config import ROOT, settings
+from ..core.actions import ACT, action_name, owned
+from ..core.errors import Stop
+from ..core.opening import group_options
+from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
+from .alpha_assets import DIGESTS, alpha_source
+from .profiles import BAND
+
+SOURCE = alpha_source(ROOT)
+MOVE, EQUIP = 200, 201
+
+
+class AlphaPolicy:
+    def __init__(self, checkpoint):
+        self.checkpoint = Path(checkpoint).resolve()
+        if not (SOURCE / "training/econ/full/attn/attn.mjs").is_file():
+            raise Stop("AlphaArk source missing. Run python tools/install_alpha_ark.py")
+        for file, digest in DIGESTS.items():
+            path = self.checkpoint.with_name(file)
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise Stop(f"Missing or invalid AlphaArk weight: {path}")
+
+    def predict(self, sc, st, phase, **kwargs):
+        return sc.request("alphaArk", st, path=str(self.checkpoint), phase=phase, **kwargs)
+
+
+def decode(choice, own):
+    kind = choice["kind"]
+    if kind in ("field", "bench"):
+        return MOVE, dict(name="move", uid=choice["uid"], to=choice["to"], dir="RIGHT")
+    if kind == "equip":
+        return EQUIP, dict(name=kind, itemUid=choice["item"], targetUid=choice["target"])
+    if kind == "sell":
+        i = next(i for i, piece in enumerate(owned(own)) if piece and piece["uid"] == choice["uid"])
+        return ACT["SELL"] + i, dict(name=kind, uid=choice["uid"])
+    if kind in ("offer", "buy", "card"):
+        name = "reward" if kind == "offer" else kind
+        return ACT[name.upper()] + choice["idx"], dict(name=name, slot=choice["idx"])
+    if kind == "freeze":
+        return ACT["FREEZE"], dict(name=kind, frozen=True)
+    if kind in ("end", "refresh", "level"):
+        return ACT[kind.upper()], dict(name=kind)
+    raise Stop(f"Unsupported AlphaArk action {choice}")
+
+
+class AlphaBackend(DecisionBackend):
+    newsim = True
+    log_subdir = "alpha-ark"
+    capabilities = Capabilities(
+        "alpha-ark", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
+        SHOP_COMMANDS + ("move", "equip", "end"), commander="fixed", bond_group="model",
+        reward_slots=6, supply="model", self_plan=False, regulation=(20, 20),
+        squad_picks=("赤刃明霄陈", "莫菲丝"))
+
+    def __init__(self, policy):
+        self.policy = policy
+        self.turn = None
+        self.worker = None
+
+    def bind_engine(self, sc):
+        self.sc = sc
+
+    def plan_end(self, sc, st, **options):
+        board = [p for p in st["self"]["board"] if p and p["kind"] == "chess"]
+        if not board:
+            return dict(board=[], ops=[], adapterLayout=dict(source="alpha-ark", candidates=0))
+        state = sc.request("alphaLayout", st)["state"]
+        if self.worker is None:
+            env = dict(os.environ, SP_REPO=str(settings("paths").newsim_engine.resolve()),
+                       ECON_VERSION="act3autochess@V3_1_1", SH_TABLES=str(SOURCE / "engine/tables_v3_1_1.json"))
+            self.worker = subprocess.Popen(
+                [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).with_name("alpha_layout.py")),
+                 str(SOURCE), str(self.policy.checkpoint.parent)], env=env, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, text=True, encoding="utf8")
+        self.worker.stdin.write(json.dumps(state) + "\n")
+        self.worker.stdin.flush()
+        line = self.worker.stdout.readline()
+        if not line:
+            raise Stop("AlphaArk placement worker exited")
+        result = json.loads(line)
+        if "error" in result:
+            raise Stop(f"AlphaArk placement failed: {result['error']}")
+        targets = {uid: (*map(int, tile.split(",")), direction) for uid, tile, direction in result.pop("plan")}
+        placements = []
+        for piece in board:
+            row, col, direction = targets[piece["uid"]]
+            placements.append(dict(piece, row=row, col=col, dir=direction))
+        return dict(board=placements, ops=[], adapterLayout=dict(source="alpha-ark", **result))
+
+    def close(self):
+        if self.worker is not None:
+            self.worker.stdin.close()
+            self.worker.terminate()
+            self.worker.wait()
+            self.worker.stdout.close()
+            self.worker = None
+
+    def checkpoint_ref(self):
+        return self.policy.checkpoint
+
+    def probe_info(self):
+        return {"backend": "Archettto/alpha-ark-v0.3.0", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}
+
+    def action_name(self, action):
+        return {MOVE: "move", EQUIP: "equip"}.get(action) or action_name(action)
+
+    def opening_bond_choice(self, state, highlighted, rules):
+        _, options = group_options(state["match"])
+
+        def value(option):
+            match = {**state["match"], "disabledBonds": option["disabledBonds"],
+                     "bondChoice": {**state["match"]["bondChoice"], "picked": option["group"]}}
+            view = {**state, "match": match}
+            return self.policy.predict(self.sc, view, "diy", stats=dict(steps=0, buys=0, sells=0, refreshes=0))["value"]
+
+        return {**max(options, key=value), "bond": None}
+
+    def commander_options(self, state, game, rules, seed, rng):
+        return BAND, {self.gd.band(BAND)["name"]: BAND}, {"source": "alpha-ark"}
+
+    def decide(self, st, kind, *, ctx, sc, state, telemetry=None, **kwargs):
+        started = time.perf_counter()
+        rnd, own = st["match"]["round"], st["self"]
+        if self.turn != (state.game, rnd):
+            self.turn = state.game, rnd
+            self.counts = dict(buys=0, sells=0, refreshes=0)
+            self.fielded, self.benched = set(), set()
+        phase = {"prep": "econ", "card": "card", "reward": "offer"}[kind]
+        result = self.policy.predict(sc, st, phase, stats=dict(self.counts, steps=ctx.actions),
+                                     frozen=bool(ctx.freezes), fielded=sorted(self.fielded), benched=sorted(self.benched))
+        choice = result["action"]
+        action, command = decode(choice, own)
+        op = choice["kind"]
+        if op in ("field", "bench"):
+            (self.fielded if op == "field" else self.benched).add(choice["uid"])
+        elif op in ("buy", "sell", "refresh"):
+            self.counts[{"buy": "buys", "sell": "sells", "refresh": "refreshes"}[op]] += 1
+        if telemetry is not None:
+            telemetry["selectedProbability"] = result["probability"]
+        row = dict(screen=kind, round=rnd, decision=kind, actionId=action, action=self.action_name(action),
+                   state=st, alphaArk=result, inferMs=round((time.perf_counter() - started) * 1000, 1))
+        return Prediction(action, row, command)

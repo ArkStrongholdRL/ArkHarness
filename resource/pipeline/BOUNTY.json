@@ -71,8 +71,8 @@
   "Bounty.MultiDescription5": {"recognition":"OCR","roi":[864,499,276,94]},
   "Bounty.MultiTaken5": {"recognition":"ColorMatch","method":40,"roi":[965,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
   "Bounty.Select": {
-    "next": ["Bounty.ConfirmSlot", "Bounty.ClickSlot"],
-    "timeout": 600
+    "next": ["Bounty.ConfirmSlot", "[JumpBack]Scene.EnterBountyConfirmation"],
+    "timeout": 3500, "rate_limit": 200, "on_error": ["Bounty.ConfirmationUnavailable"]
   },
   "Bounty.MultiSelect": {
     "next": ["Bounty.MultiResumeConfirm", "Bounty.MultiClick"], "timeout": 600
@@ -92,14 +92,7 @@
     "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
     "next": ["Draft.Submitted"]
   },
-  "Bounty.ClickSlot": {
-    "recognition": "And",
-    "all_of": ["Bounty.Screen", "Bounty.ExpectedOffer"],
-    "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 325,
-    "max_hit": 1,
-    "next": ["Bounty.ConfirmSlot"], "timeout": 3500
-  },
+  "Bounty.ConfirmationUnavailable": {"action": "StopTask"},
   "Bounty.ConfirmSlot": {
     "recognition": "And",
     "all_of": ["Bounty.Screen", "Bounty.ExpectedConfirmation"],

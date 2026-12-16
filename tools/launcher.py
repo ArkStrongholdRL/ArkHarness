@@ -111,6 +111,8 @@ def worker(agent_url=None):
         from tools.agent_bridge import decision_client
 
         launch.mcp_handler = decision_client(agent_url)
+        if not launch.mcp_handler({"waitForAgent": True}).get("started"):
+            return
     if launch.start == "probe":
         from harness.adb import require_online
         from harness.config import settings
@@ -159,15 +161,17 @@ def warm_worker():
         if not byte:
             return
         request.extend(byte)
-    flag, window, *agent = json.loads(request)
-    if flag not in ("--new", "--resume", "--observe"):
+    flag, window, *options = json.loads(request)
+    if flag not in ("--new", "--attach", "--resume", "--observe"):
         raise ValueError("Invalid launcher request")
     if window:
         from harness.screen.device.win32 import TARGET
 
         os.environ[TARGET] = window
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
-    worker(*agent)
+    if flag == "--attach" and len(options) > 1:
+        sys.argv.extend(["--attach-stage", options[1]])
+    worker(options[0] if options else None)
 
 
 def monitor_worker(child, output, dev, probe):
@@ -746,7 +750,7 @@ def run_gui(*, prewarm=True):
     show(game)
 
     def options(parent, title, value, choices, *, rows=1, tiles=False):
-        columns = len(choices) // rows
+        columns = (len(choices) + rows - 1) // rows
         label(parent, title, INK, 15, "bold").pack(fill="x")
         group = tk.Frame(parent, bg=CARD, height=px(74 if tiles else 46 * rows))
         group.pack(fill="x", pady=(px(7), px(12 if parent is game else 17)))
@@ -858,7 +862,9 @@ def run_gui(*, prewarm=True):
     local_model = next((key for key, p in profiles.items() if Path(p.path).name == Path(live["policy"] or "").name),
                        next(iter(profiles), "MCP"))
     model = options(
-        game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"), tiles=True
+        game, "决策方式（推荐 AlphaArk）" if "AlphaArk" in profiles else "决策方式",
+        "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"),
+        rows=2 if len(profiles) >= 5 else 1, tiles=len(profiles) < 5
     )
 
     def update_service_tab(*_):
@@ -1552,16 +1558,17 @@ def run_gui(*, prewarm=True):
                     show(devices)
                     show_manual(True)
                     raise ValueError("请指定含 extras/modavd_extras.dll 的 ModAVD 安装目录。")
-            playing = flag in ("--new", "--resume")  # Observing reads the screen only: no model or Agent.
+            playing = flag in ("--new", "--attach", "--resume")  # Observing reads the screen only: no model or Agent.
             use_agent = playing and model.get() == "MCP"
             device, live = save(flag)
             if playing and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
             agent_url = agent_bridge().start() if use_agent else None
+            stage = [attach_stage.get()] if flag == "--attach" and attach_stage.current() > 0 else []
             if flag != "--probe" and idle is not None:
                 if idle.poll() is None:
                     try:
-                        idle.stdin.write(json.dumps([flag, env.get(TARGET), agent_url]) + "\n")
+                        idle.stdin.write(json.dumps([flag, env.get(TARGET), agent_url, *stage]) + "\n")
                         idle.stdin.flush()
                         proc, idle = idle, None
                     except OSError:
@@ -1571,7 +1578,8 @@ def run_gui(*, prewarm=True):
             if proc is None:
                 if agent_url:
                     env["ARK_HARNESS_AGENT_WORKER"] = agent_url
-                proc = spawn_worker(["--worker", "--config", SETTINGS, flag], env)
+                extra = ["--attach-stage", *stage] if stage else []
+                proc = spawn_worker(["--worker", "--config", SETTINGS, flag, *extra], env)
         except (ValueError, OSError) as exc:
             if bridge and bridge.worker_path:
                 bridge.end()
@@ -1581,6 +1589,9 @@ def run_gui(*, prewarm=True):
             widget.configure(state="disabled")
         launch.grid_remove()
         resume.grid_remove()
+        attach.grid_remove()
+        attach_stage.grid_remove()
+        attach_stage.current(0)
         stop_button.grid()
         if flag == "--probe":
             probe_timer = app.after(PROBE_TIMEOUT_MS, cancel_probe, True)
@@ -1595,7 +1606,7 @@ def run_gui(*, prewarm=True):
         elif flag == "--observe":
             log(f"正在观战  ·  {destination}  ·  只截图识别，不会操作游戏", "accent")
         else:
-            action = "正在开始新局" if flag == "--new" else "正在继续对局"
+            action = {"--new": "正在开始新局", "--attach": "正在接管当前局"}.get(flag, "正在继续对局")
             log(f"{action}  ·  {model.get()}  ·  {mode.get()}  ·  {destination}", "accent")
             if use_agent and not bridge.connected:
                 show(service)
@@ -1636,7 +1647,11 @@ def run_gui(*, prewarm=True):
     actions.columnconfigure(1, weight=3, uniform="actions")
     launch = button(actions, "开始新局", lambda: start("--new"), symbol="play")
     resume = button(actions, "继续对局", lambda: start("--resume"), symbol="resume")
-    controls.extend((resume, launch))
+    attach = button(actions, "接管当前局", lambda: start("--attach"))
+    maps = sorted(key.split("_")[-1].upper() for key in gd.raw["stages"] if key.startswith("act3autochess_m"))
+    attach_stage = ttk.Combobox(actions, state="readonly", font=font(13), width=1, values=["自动识图", *maps])
+    attach_stage.current(0)
+    controls.extend((resume, launch, attach, attach_stage))
     stop_button = button(actions, "停止", stop, symbol="stop")
     stop_button.grid(row=0, column=0, columnspan=2, sticky="ew")
     stop_button.grid_remove()
@@ -1649,6 +1664,8 @@ def run_gui(*, prewarm=True):
             saved = saved_match(profiles.get(model.get()), mode.get() == "联合模拟")
         except (OSError, ValueError, KeyError):
             saved = True
+        attach_stage.grid(row=1, column=0, sticky="ew", padx=(0, px(9)), pady=(px(6), 0))
+        attach.grid(row=1, column=1, sticky="ew", pady=(px(6), 0))
         emphasize(launch, not saved)
         emphasize(resume, saved)
         if saved:

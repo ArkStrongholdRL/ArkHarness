@@ -184,6 +184,13 @@ class Frame:
                 confirmed = self.text("Screen.BondLayersConfirm", roi=box, min_score=MIN_NUMBER_SCORE)
                 if tight and tight == confirmed:
                     return tight
+                # A wide crop and a centered crop can corroborate each other
+                # when their respective partners fell below the score cutoff.
+                primary = layers if rows and rows[0].score >= MIN_NUMBER_SCORE else ""
+                wide = {primary, checked} - {""}
+                centered = {tight, confirmed} - {""}
+                if len(wide) == 1 and wide == centered:
+                    return tight or confirmed
             if checked != layers:
                 LOG.warning("Unverified bond layers: name=%r x=%d first=%r second=%r",
                             name, box[0] + self.attach("Screen.BondRing")["centerOffset"], layers, checked)

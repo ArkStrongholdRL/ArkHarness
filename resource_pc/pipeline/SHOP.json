@@ -1,7 +1,10 @@
 {
+  "InScene.PurchaseConfirmation": {"roi_offset": [-50, 87, 99, 3]},
+  "InScene.PurchaseClosed": {"roi_offset": [-50, 87, 99, 3]},
+  "__ScenePrivate.Shop.OpenSlot": {"action": "LongPress", "duration": 100, "target": "Scene.ReopenPurchase"},
   "Shop.BuySlot": {"action": "LongPress", "duration": 100, "post_delay": 500},
-  "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0]},
-  "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100},
+  "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0], "post_delay": 600},
+  "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100, "post_delay": 600},
   "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^[展屏]开$"},
   "Scene.OpenRack": {"target": [1200, 675]},
   "Scene.FoldShop": {"target": [1200, 675]},

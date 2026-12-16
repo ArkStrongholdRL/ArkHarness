@@ -12,7 +12,7 @@
   "Screen.BondDetailLayers": {"roi": [896, 153, 76, 25]},
   "Screen.BondMembers": {"roi": [383, 180, 95, 22]},
   "Screen.BondPanel": {"template": "pc/bond/bond-members-icon.png", "roi": [355, 173, 38, 37]},
-  "Screen.BondLayersCheck": {"roi_offset": [11, 30, 18, -21]},
-  "Screen.BondLayersTight": {"roi_offset": [16, 32, 4, -26]},
-  "Screen.BondLayersConfirm": {"roi_offset": [14, 32, 8, -27]}
+  "Screen.BondLayersCheck": {"roi_offset": [11, 30, 18, -21], "color_filter": "OCR.BondLayerText"},
+  "Screen.BondLayersTight": {"roi_offset": [12, 28, 10, -22]},
+  "Screen.BondLayersConfirm": {"roi_offset": [11, 28, 12, -22]}
 }

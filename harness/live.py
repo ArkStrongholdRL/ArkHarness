@@ -116,6 +116,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.gd = load(NEWSIM_CATALOG) if self.newsim else load()
         self.rng = random.Random(self.SEED)
         self.state = GameState()
+        if a.start == "attach":
+            self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         print("正在初始化对局引擎…", file=sys.stderr, flush=True)
         self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
@@ -135,6 +137,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.rules = Rules(self.gd)
             self.track = Track(self.gd, legacy_equip_snapshot=False)
             self.backend.bind_engine(self.sc)
+            if hasattr(self.backend, "on_transcript"):
+                self.backend.on_transcript = self.write_transcript
             print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
             self._connect()
             print("设备已连接，正在识别当前界面…", file=sys.stderr, flush=True)
@@ -213,6 +217,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def write_transcript(self, record):
+        with open(self.game_dir() / "transcript.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
     def publish(self, kind, command_id=None, **data):
         self.events.emit(kind, self.state.game, self.state.round, command_id, **data)
 
@@ -256,6 +264,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def resume(self, doc):
         saved = dict(doc["state"])
+        # A previous agent's end command is not authorization for a new MCP session.
+        # Preserve the interrupted layout for reconciliation before the next decision.
+        if isinstance(getattr(self, "backend", None), McpDecisionBackend):
+            saved.pop("end_round", None)
         for key in ("blocked_level_offer", "blocked_board_sales", "blocked_hand_sales"):
             saved.pop(key, None)
         if pager := saved.pop("pending_pager", None):
@@ -459,6 +471,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             M["drawnDisabledBonds"] = drawn
             M["disabledBonds"] = sorted(static.union(drawn or []))
         else:
+            if self.state.incomplete_bonds is not None:
+                M["disabledBonds"] = self.state.incomplete_bonds
             if self.state.bond_choice:
                 M["bondChoice"] = self.state.bond_choice
             derived_disabled = disabled_bonds_from_choice(M.get("bondChoice"))
@@ -643,6 +657,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
+            untracked=self.state.holdings_round is None and not self._fresh_opening,
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
         )
@@ -703,16 +718,21 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
-    def io_decide(self):
-        self.state.check_prep_time("decide")
-        self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
+    def preparation_view(self, *, holdings_changed=False):
+        st = self.screen_state(self.observed, preparation=True, holdings_changed=holdings_changed)
         if "deployTiles" in self.backend.capabilities.inputs:
             from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
             stage = st["match"]["stageId"]
             board = self.board_calibration(stage)
-            tiles = layout_tiles(self.stages[stage], board.get("deployField", "normal"))
+            st["self"]["deployField"] = board.get("deployField", "normal")
+            tiles = layout_tiles(self.stages[stage], st["self"]["deployField"])
             calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
             st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
+        return st
+
+    def io_decide(self):
+        self.state.check_prep_time("decide")
+        self.model_state = st = self.preparation_view(holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
         name = self.command["name"]
@@ -784,7 +804,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.begin_end(self.model_state, self.row)
 
     def io_end_resume(self):
-        self.begin_end(self.backend.model_view(self.screen_state(self.observed, preparation=True), self.state),
+        self.begin_end(self.backend.model_view(self.preparation_view(), self.state),
                       {"screen": "prep", "round": self.state.round, "decision": "end recovery"})
 
     def command_band(self):
@@ -809,6 +829,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._shop_open = False
         entered_at = time.perf_counter()
         screen = self.observe()
+        self._snapshot_at = entered_at
         if screen == "preparation":
             self.start_prep_timer(self._observation.get("round"), entered_at, self._observation.get("prepSeconds"))
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
@@ -886,9 +907,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(limit=self._games is not None and self._completed >= self._games, start="current")
         self.publish("match_result", result=outcome)
 
-    def io_watch(self, entry):
+    def io_watch(self, entry, message=None):
         from .screen.live_bridge import wait_for_entry
-        wait_for_entry(self.tasker, entry, self.facts["screen"], self.state.round)
+        if message:
+            print(message, flush=True)
+        wait_for_entry(self.tasker, entry, self.facts["screen"], self.state.round or self._observation.get("round"))
+
+    def _can_checkpoint(self):
+        return self.facts["start"] != "attach" and (
+            self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round
+        )
 
     def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
@@ -933,13 +961,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         except (RuntimeError, ValueError) as error:
             if stop_event is not None and stop_event.is_set():
                 # The step failed because the user stopped it, not because of the game.
-                if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+                if self._can_checkpoint():
                     self.save()
                 print("已停止", flush=True)
                 return 0
             screenshot = self.stop_frame()
             # A failed entrance probe has no match state to checkpoint.
-            if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+            if self._can_checkpoint():
                 self.save()
             self.log({"screen": self.facts["screen"], "decision": "stop", "error": str(error),
                       "screenshot": screenshot})
@@ -954,8 +982,8 @@ def validate_live_settings(options):
         error = "games must be positive"
     elif getattr(options, "loop", False) and options.mode == "confirm":
         error = "loop requires auto mode"
-    elif options.start in {"new", "restart"} and options.mode == "observe":
-        error = "new and restart require confirm or auto mode"
+    elif options.start in {"new", "restart", "attach"} and options.mode == "observe":
+        error = "new, restart and attach require confirm or auto mode"
     if error:
         raise SystemExit(f"{CONFIG}: live: {error}")
 
@@ -977,6 +1005,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
     if launch.start == "probe":
         a.mode, a.loop, a.start = "observe", False, "current"
+    elif launch.start == "attach":
+        a.loop, a.games = False, 1
+        a.attach_stage = getattr(launch, "attach_stage", None)
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)

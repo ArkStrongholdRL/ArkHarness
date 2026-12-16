@@ -14,6 +14,10 @@ def parse_launch(*, live=False):
                            help="start a new match from the event entrance")
         modes.add_argument("--resume", dest="start", action="store_const", const="resume",
                            help="resume the latest saved match or start fresh at an empty entrance")
+        modes.add_argument("--attach", dest="start", action="store_const", const="attach",
+                           help="take over the current match from preparation without loading a checkpoint")
+        parser.add_argument("--attach-stage", metavar="M02", type=str.lower,
+                            help="supply the battlefield ID for --attach when terrain markers are covered")
         modes.add_argument("--observe", dest="start", action="store_const", const="observe",
                            help="watch a person play: read the screen and show guidance, with no device input")
         modes.add_argument("--probe", dest="start", action="store_const", const="probe",
@@ -28,6 +32,8 @@ def parse_launch(*, live=False):
                             help="override live.bond: keep this bond in the briefing group choice, e.g. ursusShip")
         parser.set_defaults(start="current")
     args = parser.parse_args()
+    if live and args.attach_stage and args.start != "attach":
+        parser.error("--attach-stage requires --attach")
     if args.config is not None:
         os.environ["ARK_HARNESS_CONFIG"] = str(args.config.expanduser().resolve())
     return args

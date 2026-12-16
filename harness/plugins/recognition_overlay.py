@@ -103,19 +103,20 @@ def hit_rect(source, x, y):
 
 def _text_labels(source, data, cell):
     """(text, weak) for the label style used while the harness plays."""
+    gold = GOLD_MARK if cell.get("gold") else ""
     if source == "shop":
         if not cell.get("sold"):
             name, price = cell.get("name"), cell.get("price")
             yield (name or "未识别") + (f"  {price}金币" if price is not None else ""), not name
     elif source == "hand":
         name, confidence = cell.get("operator"), cell["confidence"]
-        yield f"{name or '未知'}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
+        yield f"{name or '未知'}{gold}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
     else:
         limits = data["thresholds"]
         arrow = ARROWS.get(cell.get("dir"), "?")
         name, confidence = cell.get("operator"), cell["confidence"]
         weak = not name or confidence < limits["identity"] or cell["dir_confidence"] < limits["direction"]
-        yield f"{name or '未知'} {arrow}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
+        yield f"{name or '未知'} {arrow}{gold}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
 
 
 def visible(layers, view):

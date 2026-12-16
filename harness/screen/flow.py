@@ -62,6 +62,7 @@ ERRORS = {
     "Entry.BriefingPassed": "The opening has already passed briefing",
     "Entry.SquadPassed": "The opening has already passed squad selection",
     "Battle.WaitExpired": "The requested battle or post-battle phase was not verified",
+    "Bounty.ConfirmationUnavailable": "Bounty selection interrupted before confirmation: no confirmation button recognized for the chosen card",
 }
 ENTRY_CHECKPOINTS = ("briefing", "squadSelection")
 
@@ -265,6 +266,9 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
     if entry == "Bounty.MultiSelect":
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
+    if entry == "Bounty.Select":
+        # The raised card no longer has its top edge in this strip (ADB and PC).
+        override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
     if recognition.action == "select-equipment":
         override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
     if recognition.boss_timing is not None:

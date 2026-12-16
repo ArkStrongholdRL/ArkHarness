@@ -67,7 +67,7 @@ def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict,
 
 
 def shop_status(frame: Frame, known_level: int | None = None) -> tuple[int | None, int, int | None] | None:
-    """Return (round, level, funds). Only the level gates the shop; round and funds fill receipts."""
+    """Return (round, level, funds). The level gates the shop. A known balance also bounds paid purchases."""
     if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
         return None
     level = known_level if known_level is not None else expanded_shop_level(frame)
@@ -148,17 +148,24 @@ class BuyRecognition(CustomRecognition):
             status = (self.expected_round, *status[1:])
         if kind == "target":
             return self.target(frame, *status)
+        if kind == "sold":
+            return self.target(frame, *status, sold=True)
         if kind == "confirm":
             return self.confirm(frame, *status)
         return None
 
     def target(self, frame: Frame, current_round: int, level: int, funds: int, *,
-               pending: bool = False) -> CustomRecognition.AnalyzeResult | None:
+               pending: bool = False, sold: bool = False) -> CustomRecognition.AnalyzeResult | None:
         mode = self.reader.read_mode(frame)
         positions = self.reader.shop_positions(mode, level)
         position = next((row for row in positions if row["engineIndex"] == self.slot), None)
         if position is None:
             return reject(f"Engine slot {self.slot} has no calibrated position for this shop")
+        if sold:
+            roi = position.get("soldROI")
+            if roi and frame.hit("Screen.ShopSold", roi=roi):
+                return self.AnalyzeResult(tuple(roi), {"slot": self.slot, "fundsBefore": funds})
+            return None
         if pending:
             box = shop_confirm_box(frame, position)
             if box is None:
@@ -186,6 +193,8 @@ class BuyRecognition(CustomRecognition):
             return reject(f"Engine slot {self.slot} has {card['id']}, expected {self.expected_id}")
         if self.expected_price is not None and card["price"] != self.expected_price:
             return reject(f"Engine slot {self.slot} costs {card['price']}, expected {self.expected_price}")
+        if self.reward_kind is None and funds is not None and card["price"] > funds:
+            return reject(f"Engine slot {self.slot} costs {card['price']}, only {funds} available")
         purchase = {
             "slot": self.slot, "screenSlot": position["screenIndex"], "round": current_round,
             "shopLevel": level, "kind": card["kind"], "id": card["id"],
@@ -235,12 +244,20 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
     recognizer = RewardRecognition if reward else BuyRecognition
     recognition = recognizer(reader, slot, expected_id, expected_price, expected_round,
                              reward_kind=reward_kind)
+    override = {
+        "Shop.SlotSold": {"enabled": not reward and expected_id is not None},
+        "Scene.ReopenPurchase": {"enabled": expected_id is not None and expected_price is not None},
+    }
     with task_recognition(tasker, "ArkShopBuy", recognition):
-        job = run_task(tasker, "Shop.Buy")
+        job = run_task(tasker, "Shop.Buy", override)
+    if job.finished("Shop.SlotSold") and (sold := completed_data(job.nodes, "Shop.SlotSold")):
+        return {**sold, "submitted": False, "reason": "sold"}
     if job.finished("Shop.Submitted") and (prior := completed_data(job.nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
         return {**purchase, "submitted": True}
-    raise RuntimeError(f"Shop purchase did not complete for engine slot {slot}")
+    if "Shop.ConfirmationUnavailable" in job.names:
+        raise RuntimeError(f"Purchase confirmation did not open for engine slot {slot}; no confirmation sent")
+    raise RuntimeError(f"Shop purchase did not complete for engine slot {slot} (last node: {job.last})")
 
 
 class ShopControlRecognition(CustomRecognition):

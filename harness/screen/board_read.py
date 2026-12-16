@@ -36,6 +36,7 @@ class BoardReadRecognition(CustomRecognition):
         self.saved_facings = {}
         self.field_pieces = {}
         self.summons = frozenset()
+        self.uncertain_tiles = set()
         self.board = None
         self.include_hand = False
         self.bare = None
@@ -102,11 +103,13 @@ class BoardReadRecognition(CustomRecognition):
                     self.scan_reason = f"Uncertain deployment count and invalid HUD remaining {remaining} on {self.stage}"
                     return None
                 expected = self.deploy_cap - remaining
+            self.uncertain_tiles.clear()
             result = field_observation(model, self.reader, argv.image, self.stage, self.points,
                                        self.saved_ids, expected, params, self.saved_facings, field=self.field,
-                                       summons=self.summons, reviewed=self.reviewed, board=self.board, rows=rows)
+                                       summons=self.summons, reviewed=self.reviewed, board=self.board, rows=rows,
+                                       uncertain_tiles=self.uncertain_tiles)
             if result is None:
-                self.scan_reason = f"Field could not resolve positions and directions for {expected} operators on {self.stage}"
+                self.scan_reason = f"Field could not reconcile positions for {expected} operators on {self.stage}"
                 return None
             self.facings, self.field_pieces = result
             self.hud = (*hud, self.deploy_cap - expected)
@@ -204,7 +207,7 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
 
     def inspect(screen_tasks, tile):
         recognition.tile = tile
-        recognition.allow_missing = tile in summon_tiles
+        recognition.allow_missing = tile in summon_tiles or tile in recognition.uncertain_tiles
         job = require_terminal(screen_tasks, "BoardRead.Inspect", "BoardRead.ReadDetails",
                                allow_empty=recognition.allow_missing)
         identity = completed_data(job.nodes, job.last)
@@ -230,6 +233,11 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
         run_sequence(tasker, [partial(inspect, tile=tile) for tile in recognition.facings if tile not in pieces],
                      name="BoardRead.InspectCandidates")
     remaining = recognition.hud[2]
+    if recognition.uncertain_tiles:
+        observed = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
+        if observed != deploy_cap - remaining:
+            raise RuntimeError(f"Expected {deploy_cap - remaining} operators, found {observed} after inspecting "
+                               f"uncertain tiles {sorted(recognition.uncertain_tiles)}")
     if recognition.inferred_remaining:
         # Detail reads can identify an untracked token or a replacement on a former summon tile.
         remaining = deploy_cap - sum(p.get("kind", "chess") == "chess" for p in pieces.values())

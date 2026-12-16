@@ -1,6 +1,8 @@
 """Compact, catalog-backed display for MCP clients. IDs always come from this decision."""
 from collections import Counter
 
+from ..core.actions import HAND
+
 PROFESSIONS = {
     "SNIPER": "狙击", "CASTER": "术师", "TANK": "重装", "PIONEER": "先锋",
     "WARRIOR": "近卫", "MEDIC": "医疗", "SUPPORT": "辅助", "SPECIAL": "特种",
@@ -15,6 +17,11 @@ def _bond_line(gd, key, progress=None):
         for field, label in (("count", "计数"), ("tier", "档位"), ("layers", "层数")):
             value = progress.get(field)
             fields.append(label + (str(value) if value is not None else "未知"))
+    desc = " ".join((bond.get("desc") or "").splitlines())
+    if key == "soloShip":
+        fields.append("场上的【独行】干员按名字去重。同名干员同时享受加成，例如两张拉普兰德都生效，无需为激活独行卖掉其中一张。")
+        fields.append(desc.replace("在场1名", "在场1种").replace("在场2名及以上", "在场2种及以上"))
+        return " ".join(fields).strip()
     thresholds = bond.get("thresholds") or [bond.get("activeCount")]
     rule = {"BOARD_AND_DECK": "场上及手牌去重", "BOARD_ALL_CHESS": "场上全部精锐"}.get(
         bond.get("countMode"), "场上去重")
@@ -22,7 +29,7 @@ def _bond_line(gd, key, progress=None):
         rule = "场上仅限"
     if thresholds[0] is not None:
         fields.append(rule + "/".join(map(str, thresholds)) + "人")
-    fields.append(" ".join((bond.get("desc") or "").splitlines()))
+    fields.append(desc)
     return " ".join(fields).strip()
 
 
@@ -50,6 +57,55 @@ def _combat(chess):
     return " ".join(parts)
 
 
+def _objective(state, gd):
+    config, match = state.get("config") or {}, state["match"]
+    rnd = match["round"]
+    boss_round = config.get("bossRound") or gd.boss_round
+    hidden_round = config.get("hiddenRound", gd.hidden_round)
+    hidden = hidden_round and rnd == hidden_round and rnd != boss_round
+    key = match.get("hiddenBossId" if hidden else "bossId")
+    name = (gd.boss(key) or {}).get("name") if key else None
+    target = f"「{name}」" if name else ""
+    if hidden:
+        return f"额外目标 ｜ R{rnd} 隐藏战，击败隐藏首领{target}。"
+    if rnd == boss_round:
+        return f"通关目标 ｜ 本轮击败首领{target}，优先本战能生效的提升。"
+    if boss_round and rnd < boss_round:
+        return f"通关目标 ｜ 保住生命，击败 R{boss_round} 首领{target}。距首领战还有 {boss_round - rnd} 回合。"
+    return "通关目标 ｜ 保住生命并击败首领。"
+
+
+def _merge_opportunities(gd, counts, shop, legal, funds, free):
+    buys = {a["command"]["slot"]: a["id"] for a in legal if a["command"]["name"] == "buy"}
+    offers = {}
+    for slot, offer in enumerate(shop.get("slots") or ()):
+        if not offer or offer.get("sold") or type(offer.get("price")) is not int:
+            continue
+        key = offer.get("id")
+        if gd.chess(key) and not gd.is_golden(key) and gd.golden_id_of(key):
+            offers.setdefault(gd.base_id_of(key), []).append((offer["price"], slot))
+    for key, copies in offers.items():
+        need, have = gd.merge_count(key), counts[key]
+        missing = need - have
+        if need <= 1 or not 1 <= missing <= len(copies):
+            continue
+        picks = sorted(copies)[:missing]
+        cost = sum(price for price, _ in picks)
+        labels = "、".join(f"#{buys[i]}" if i in buys else f"商店槽{i}（暂不可买）" for _, i in picks)
+        limits = []
+        if type(funds) is not int:
+            limits.append("余额未知")
+        elif funds < cost:
+            limits.append(f"差{cost - funds}费")
+        if free < missing:
+            limits.append(f"需再腾{missing - free}个手牌格")
+        if limits or any(i not in buys for _, i in picks):
+            status = "，".join(limits) or "暂不可买"
+        else:
+            status = f"★可合金，买完余{funds - cost}费"
+        yield f"{gd.chess(key)['name']} 持有{have}/{need}，补{missing}张 {labels} 共{cost}费，{status}"
+
+
 def decision_brief(state, gd, legal, previous_lp=None):
     me, match = state["self"], state["match"]
     shop = me.get("shop") or {}
@@ -61,7 +117,8 @@ def decision_brief(state, gd, legal, previous_lp=None):
                 if b and b.get("bondId") and b["bondId"] not in disabled}
     relevant = dict.fromkeys(progress)
     operators = {}
-    counts = Counter()
+    counts = Counter(gd.base_id_of(p["id"]) for area in ("board", "hand", "temp")
+                     for p in me.get(area) or () if p and gd.chess(p.get("id")) and not gd.is_golden(p["id"]))
     lines = []
     actions = {a["name"]: a["id"] for a in legal}
     sales = {a["command"]["uid"]: a["id"] for a in legal if a["command"]["name"] == "sell"}
@@ -92,14 +149,37 @@ def decision_brief(state, gd, legal, previous_lp=None):
 
     funds = me.get("funds")
     balance = f"资金{funds}" if funds is not None else "资金未知"
-    if band_id in (economy.get("leftoverFundsKeptByBands") or []):
+    keeps_funds = band_id in (economy.get("leftoverFundsKeptByBands") or [])
+    clears_funds = band_id and economy.get("leftoverFundsLost") and not keeps_funds
+    if keeps_funds:
         balance += "（可留存）"
-    elif band_id and economy.get("leftoverFundsLost"):
+    elif clears_funds:
         balance += "（回合结束清零）"
     lines.append(f"R{match['round']} 生命{me.get('lp', '?')} {balance} 商店Lv.{shop.get('level', '?')} "
                  f"部署{me.get('deployCount', '?')}/{me.get('deployCap', '?')}")
+    lines.append(_objective(state, gd))
+    if "end" in actions:
+        free = HAND - sum(bool(p) for p in me.get("hand") or ())
+        budget = [f"手牌空位{free}"]
+        if "refresh" in actions and type(shop.get("refreshPrice")) is int:
+            budget.append(f"刷新{shop['refreshPrice']}费")
+        if shop.get("upgradePrice") is not None and shop.get("level") != shop.get("maxLevel"):
+            budget.append(f"升店{shop['upgradePrice']}费")
+        lines.append(" ｜ ".join(budget))
+        lines.extend(_merge_opportunities(gd, counts, shop, legal, funds, free))
+        pairs = [gd.chess(k)["name"] for k, n in counts.items()
+                 if n >= 2 and gd.golden_id_of(k) and n + 1 == gd.merge_count(k)]
+        if pairs:
+            lines.append("差一张合金 " + "、".join(pairs))
+        if progress:
+            active = [bond_name(k) for k, b in progress.items() if b.get("active") is True]
+            lines.append(f"当前已确认激活{len(active)}种盟约 " + "、".join(active))
     if previous_lp is not None and me.get("lp") is not None:
         lines.append(f"较上回合准备阶段生命变化 {previous_lp} → {me['lp']}（{me['lp'] - previous_lp:+}）")
+        loss = previous_lp - me["lp"]
+        if "end" in actions and loss > 0:
+            risk = "再损失同样生命就会出局。" if loss >= me["lp"] else ""
+            lines.append(f"{risk}先比较本轮能减少漏怪的方案，再考虑升级。")
     if "deployTiles" in me:
         lines.append("可部署格（行,列） " + (" | ".join(me["deployTiles"]) or "无"))
     if band:
@@ -129,8 +209,6 @@ def decision_brief(state, gd, legal, previous_lp=None):
             if not piece:
                 continue
             key, uid = piece.get("id"), piece.get("uid")
-            if gd.chess(key) and not gd.is_golden(key):
-                counts[gd.base_id_of(key)] += 1
             sale = f" 售出#{sales[uid]}" if uid in sales else ""
             roster.append(f"{describe(piece)} uid={uid}{sale}")
         if roster:
@@ -178,6 +256,8 @@ def decision_brief(state, gd, legal, previous_lp=None):
             other.append(f"#{actions[name]} {label}")
     if other:
         lines.append(" ｜ ".join(other))
+    if "end" in actions and type(funds) is int and funds > 0 and clears_funds:
+        lines.append(f"现在开战将清零 {funds} 资金。满员仍可追金、换人和补装备，比较刷新或升店后再结束。")
     if operators:
         lines.append("干员基础面板（未计装备和盟约）")
     for key, name in operators.items():
@@ -194,12 +274,11 @@ def decision_brief(state, gd, legal, previous_lp=None):
 def opening_brief(state, gd, legal):
     match = state["match"]
     choice = match["bondChoice"]
-    boss = (gd.boss(match.get("bossId")) or {}).get("name") or match.get("bossId") or "未知"
 
     def names(keys):
         return "、".join((gd.bond(k) or {}).get("name", k) for k in keys) or "无"
 
-    lines = [f"R0 单人开局 ｜ 首领 {boss}", "禁用盟约 " + names(match["disabledBonds"])]
+    lines = ["R0 单人开局", _objective(state, gd), "禁用盟约 " + names(match["disabledBonds"])]
     relevant = {}
     if choice["picked"] is not None:
         group = choice["groups"][choice["picked"]]

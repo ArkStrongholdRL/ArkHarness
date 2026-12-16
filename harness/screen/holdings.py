@@ -161,9 +161,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         issues.append("board: observed occupants disagree with the deployment count")
     for piece in scan["board"] or []:
         key = f"board:{piece['row']},{piece['col']}"
-        # Non-directional summons (e.g. 樱桃三号) have no facing even on a field scan.
-        unknown = piece["facing"] is None and (scan.get("facingSource") == "track" or piece.get("kind") == "token")
-        if key in rows or not unknown and piece["facing"] not in {"UP", "RIGHT", "DOWN", "LEFT"}:
+        if key in rows or piece["facing"] not in {None, "UP", "RIGHT", "DOWN", "LEFT"}:
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)
 
@@ -238,7 +236,8 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
             assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
             created.append(key)
     for key, (_, _, facing) in identities.items():
-        if facing is not None or scan.get("facingSource") == "track" and key.startswith("board:") and key in rows:
+        # An observed unknown must clear the old direction so layout cannot skip that tile.
+        if key.startswith("board:") and key in rows:
             assigned[key].dir = facing
     if rnd is not None:
         confirmed = {key for key, (kind, row) in rows.items()

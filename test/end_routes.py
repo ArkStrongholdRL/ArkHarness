@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from harness.adapters.contract import DecisionBackend
 from harness.live import Live
 from harness.live_overrides import LiveOverrides
 from harness.screen.live_bridge import dispatch
@@ -24,6 +25,7 @@ def exercise(tasker, pending):
     live.log = Mock()
     live.rules = SimpleNamespace(command_end=lambda st: None, resolve_temp=lambda st: [("destroy", 4)])
     live.board_calibration = lambda stage: {"views": {v: {"groundCenters": []} for v in ("normal", "drag")}}
+    live.backend = DecisionBackend()
     live.sc = Mock()
     live.sc.request.side_effect = [
         dict(ops=[dict(op="sell", uid=1)]),

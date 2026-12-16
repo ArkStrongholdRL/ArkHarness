@@ -40,7 +40,7 @@
   },
   "Live.Snapshot": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
-    "pre_delay":0,"post_delay":0,"next":["Live.MultiLaunch","Live.MultiNavigate","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Live.Transient","Live.Decision","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.Takeover","Live.MultiLaunch","Live.MultiNavigate","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Attach.Preparation","Live.Transient","Live.Decision","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
   },
   "Live.MultiLaunch": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"start":"new","screen":"unknown"},
@@ -70,10 +70,33 @@
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"opening":true,"screen":["briefing","squadSelection","strategySelection","preparation"],"jointOpening":false},
     "pre_delay":0,"post_delay":0,"next":["Solo.ResumeBriefing","Solo.ResumeCommander","Opening.InPrep","Opening.Squad"],"timeout":300
   },
+  "Live.Takeover": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"attach"},
+    "pre_delay":0,"post_delay":0,"next":["Attach.Preparation","Attach.Wait","Attach.WaitChoice","Live.Transient","Live.ClosePanel","Live.OperatorDetails","Attach.Unsupported"],"timeout":300
+  },
+  "Attach.Wait": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["battle","settlement","readyWaiting"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.Wait"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Attach.WaitChoice": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["specialSelection","tacticSelection","equipmentSelection","decisionCollapsed"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.Wait","请先手动完成当前选牌，进入准备阶段后自动接管。"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Attach.Unsupported": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Open the preparation screen to take over this match"],
+    "pre_delay":0,"post_delay":0
+  },
   "Live.Attach": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"noMode":true,"screen":["squadSelection","strategySelection","preparation"]},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_attach"],
-    "pre_delay":0,"post_delay":0,"next":["Opening.InPrep","Joint.Enter","Joint.Wait"],"timeout":300
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"noMode":true,"screen":["squadSelection","strategySelection"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["attach"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.Enter","Joint.Wait"],"timeout":300
+  },
+  "Attach.Preparation": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"noMode":true,"screen":"preparation"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["attach"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Roster"],"timeout":300
   },
   "Live.Transient": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"transition"},
@@ -346,14 +369,60 @@
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"squadSelection"},
     "pre_delay":0,"post_delay":0,"next":["Opening.Squad"],"timeout":300
   },
-  "Joint.Roster": {
+  "Attach.Roster": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"noMode":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_roster","Screen.ReadRoster"],
-    "pre_delay":0,"post_delay":0,"next":["Joint.Info","Joint.InvalidAttach"],"timeout":300
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["attach_roster","Screen.ReadRoster"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Solo","Attach.Joint","Attach.Invalid"],"timeout":300
   },
-  "Joint.InvalidAttach": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Joint attach requires a joint match in round 1"],
+  "Attach.Solo": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false,"observedMulti":false,"knownRound":true},
+    "pre_delay":0,"post_delay":0,"next":["Attach.State","Attach.UnknownStage"],"timeout":300
+  },
+  "Attach.Joint": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"observedMulti":true,"knownRound":true},
+    "pre_delay":0,"post_delay":0,"next":["Attach.State","Attach.UnknownStage"],"timeout":300
+  },
+  "Attach.Invalid": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Cannot attach: unreadable round or mode mismatch"],
     "pre_delay":0,"post_delay":0
+  },
+  "Attach.UnknownStage": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","地图未识别或不属于当前模式，请在接管当前局旁手选地图"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Attach.State": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"knownStage":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["attach_state"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Info"],"timeout":300
+  },
+  "Attach.Info": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["attach_info"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.JointInfo","Attach.SoloInfo"],"timeout":300
+  },
+  "Attach.JointInfo": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_info"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Band"],"timeout":300
+  },
+  "Attach.SoloInfo": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_info"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Band"],"timeout":300
+  },
+  "Attach.Band": {
+    "pre_delay":0,"post_delay":0,"next":["Attach.Portrait","Attach.Life"],"timeout":300
+  },
+  "Attach.Portrait": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"noBand":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["commander"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Life"],"timeout":300
+  },
+  "Attach.Life": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["lp"],
+    "pre_delay":0,"post_delay":0,"next":["Attach.Finish"],"timeout":300
+  },
+  "Attach.Finish": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["attach_finish"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Restart.Home": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchCompleted"},
@@ -441,16 +510,11 @@
     "pre_delay":0,"post_delay":0,"next":["Opening.Roster"],"timeout":300
   },
   "Opening.Roster": {
-    "pre_delay":0,"post_delay":0,"next":["Solo.Roster","Joint.Roster","Opening.Band"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Solo.Roster","Attach.Roster","Opening.Band"],"timeout":300
   },
   "Solo.Roster": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"jointOpening":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_roster"],
-    "pre_delay":0,"post_delay":0,"next":["Opening.Band"],"timeout":300
-  },
-  "Joint.Info": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"jointMode":true,"openingRound":1},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_info"],
     "pre_delay":0,"post_delay":0,"next":["Opening.Band"],"timeout":300
   },
   "Opening.Band": {

@@ -55,7 +55,7 @@ def references(node):
     yield from node.get("anchor", {}).values()
     args = node.get("custom_action_param")
     if (node.get("custom_action") == "ArkLive" and isinstance(args, list) and len(args) >= 2
-            and args[0] in ("navigate", "enter_briefing", "draft_candidates", "fixed_squad", "joint_roster")):
+            and args[0] in ("navigate", "enter_briefing", "draft_candidates", "fixed_squad", "attach_roster")):
         yield args[1]
     for key in ("next", "on_error"):
         for item in node.get(key) or []:
@@ -99,6 +99,47 @@ def valid_retry(nodes, parent, guard):
             and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
 
 
+BOUNTY_ENTRY = "Scene.EnterBountyConfirmation"
+BOUNTY_PICK = "__ScenePrivate.Bounty.SelectSlot"
+SHOP_REOPEN = "Scene.ReopenPurchase"
+SHOP_OPEN_SLOT = "__ScenePrivate.Shop.OpenSlot"
+
+
+def valid_shop_reopen(nodes):
+    initial = nodes.get("Shop.BuySlot", {})
+    gate = nodes.get(SHOP_REOPEN, {})
+    tap = nodes.get(SHOP_OPEN_SLOT, {})
+    confirm = nodes.get("Shop.BuyPopup", {})
+    return (initial.get("next") == ["Shop.BuyPopup", "[JumpBack]" + SHOP_REOPEN]
+            and initial.get("all_of") == ["Shop.ExpectedOffer"] and initial.get("post_delay", 0) >= 400
+            and all(nodes.get(key, {}).get("recognition") == "ColorMatch"
+                    and nodes[key].get("roi") == "Shop.BuySlot" and not nodes[key].get("inverse")
+                    for key in ("InScene.PurchaseClosed", "InScene.PurchaseConfirmation"))
+            and gate.get("enabled") is False and gate.get("max_hit") == 2
+            and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
+            and gate.get("all_of") == ["InScene.PurchaseClosed", "Shop.ExpectedOffer"]
+            and gate.get("next") == [SHOP_OPEN_SLOT] and not gate.get("on_error")
+            and tap.get("action") in ("Click", "LongPress") and tap.get("target") == SHOP_REOPEN
+            and tap.get("post_delay", 0) >= 400 and not tap.get("next") and not tap.get("on_error")
+            and confirm.get("recognition") == "And" and not confirm.get("inverse")
+            and confirm.get("all_of") == ["InScene.PurchaseConfirmation", "Shop.Expanded"]
+            and confirm.get("next") == ["Shop.Submitted"] and not confirm.get("on_error"))
+
+
+def valid_bounty_navigation(nodes):
+    gate = nodes.get(BOUNTY_ENTRY, {})
+    pick = nodes.get(BOUNTY_PICK, {})
+    edge = nodes.get("InScene.BountyUnselected", {})
+    return (nodes["Bounty.Select"].get("next") == ["Bounty.ConfirmSlot", "[JumpBack]" + BOUNTY_ENTRY]
+            and edge.get("recognition") == "ColorMatch" and not edge.get("inverse")
+            and gate.get("recognition") == "And" and not gate.get("inverse")
+            and gate.get("all_of") == ["Bounty.Screen", "InScene.BountyUnselected", "Bounty.ExpectedOffer"]
+            and gate.get("box_index") == 2 and not gate.get("action") and "max_hit" in gate
+            and gate.get("next") == [BOUNTY_PICK] and not gate.get("on_error")
+            and pick.get("action") in ("Click", "LongPress") and pick.get("target") == BOUNTY_ENTRY
+            and pick.get("post_delay", 0) >= 400 and not pick.get("next") and not pick.get("on_error"))
+
+
 def check_structure(nodes):
     edges = {}
     errors = []
@@ -125,6 +166,16 @@ def check_structure(nodes):
                 errors.append(f"{name}: Scene.ShopChoice requires both shop branches")
         for ref in references(node):
             target = ATTRIBUTES.sub("", ref)
+            if target.startswith("__ScenePrivate.") and not name.startswith(("Scene.", "__ScenePrivate.")):
+                errors.append(f"{name}: use a public scene interface for {target}")
+            if target == BOUNTY_ENTRY and (name != "Bounty.Select" or ref != "[JumpBack]" + target):
+                errors.append(f"{name}: bounty selection requires JumpBack from Bounty.Select")
+            if target == BOUNTY_PICK and name != BOUNTY_ENTRY:
+                errors.append(f"{name}: bounty input requires {BOUNTY_ENTRY}")
+            if target == SHOP_OPEN_SLOT and name != SHOP_REOPEN:
+                errors.append(f"{name}: opening a shop slot again requires {SHOP_REOPEN}")
+            if target == SHOP_REOPEN and (name != "Shop.BuySlot" or ref != "[JumpBack]" + target):
+                errors.append(f"{name}: shop reopening requires JumpBack from Shop.BuySlot")
             if target in retry_owners and name != retry_owners[target]:
                 errors.append(f"{name}: {target} may only be reached through {retry_owners[target]}")
             if target in RETRY_GUARDS and ref != "[JumpBack]" + target:
@@ -139,7 +190,9 @@ def check_structure(nodes):
         limit = node.get("max_hit", 1)
         if name in LIFECYCLE_INPUTS and "max_hit" not in node:
             errors.append(f"{name}: lifecycle input requires explicit max_hit")
-        ceiling = 3 if name in LIFECYCLE_INPUTS else 2 if name in RETRY_GUARDS else 1
+        ceiling = 3 if name in LIFECYCLE_INPUTS or name == BOUNTY_ENTRY else 1
+        if name in RETRY_GUARDS or name == SHOP_REOPEN:
+            ceiling = 2
         if type(limit) is not int or not 1 <= limit <= ceiling:
             errors.append(f"{name}: max_hit must be in 1..{ceiling}")
         for key in ("next", "on_error"):
@@ -154,7 +207,13 @@ def check_structure(nodes):
                     if key != "next" or not index or not node.get("timeout") or not node.get("on_error"):
                         errors.append(f"{name}: JumpBack requires a prior target, timeout and on_error")
                     nav = nodes.get(target, {})
-                    if target in RETRY_GUARDS:
+                    if target == SHOP_REOPEN:
+                        if not valid_shop_reopen(nodes):
+                            errors.append(f"{name}: unsafe shop reopening")
+                    elif target == BOUNTY_ENTRY:
+                        if name != "Bounty.Select" or not valid_bounty_navigation(nodes):
+                            errors.append(f"{name}: unsafe bounty selection")
+                    elif target in RETRY_GUARDS:
                         if not valid_retry(nodes, name, target):
                             errors.append(f"{name}: unsafe lifecycle retry via {target}")
                     elif target not in LIFECYCLE_INPUTS and target not in PANEL_INPUTS:

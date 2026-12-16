@@ -104,10 +104,11 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 # 继续对局，入口明确显示没有进度时自动开新局
 & ./.venv/Scripts/python.exe -B -m harness.live --resume
 
-# 从当前界面接管
-& ./.venv/Scripts/python.exe -B -m harness.live
+# 在任意回合接管当前局，按 live.multi 选择个人或联合模拟
+& ./.venv/Scripts/python.exe -B -m harness.live --attach
 ```
 
+- **接管当前局**　选好模式和模型，在任意回合的准备界面点击「接管当前局」。战斗、等待就绪或结算时会等到准备阶段，期间遇到选牌请手动完成。地图被遮挡时，在按钮旁手选地图，命令行可加 `--attach-stage M02`（按实际地图替换）。接管会新建独立存档，只运行这一局。无法从画面还原的历史操作不会补记。
 - **继续对局**　启动器的「继续对局」和 `--resume` 共用入口。个人模拟显示「独立模拟」时自动开新局，显示「当前回合」但缺少本地存档时保留进度并停止。联合模拟沿用私人房流程，不会自动搜寻队友。
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。

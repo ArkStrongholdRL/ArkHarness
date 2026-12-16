@@ -51,8 +51,8 @@ jobs:
         if: matrix.variant != 'source'
         shell: pwsh
         env:
-          FULL_URL: ${{ inputs.full_url || vars.RELEASE_FULL_URL }}
-          FULL_SHA256: ${{ inputs.full_sha256 || vars.RELEASE_FULL_SHA256 }}
+          FULL_URL: ${{ inputs.full_url || vars.RELEASE_FULL_URL || 'https://github.com/ArkStrongholdRL/ArkHarness/releases/download/v0.3.0/ArkHarness-v0.3.0-windows-x64-full.zip' }}
+          FULL_SHA256: ${{ inputs.full_sha256 || vars.RELEASE_FULL_SHA256 || '1011cc590fcc50582f9e9104ae6201cdb75d588ca971e98d16f7ea968ad0abc4' }}
         run: |
           if ($env:FULL_URL -notmatch '^https://' -or $env:FULL_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
             throw 'Configure RELEASE_FULL_URL and RELEASE_FULL_SHA256 or provide both workflow inputs.'
@@ -63,6 +63,15 @@ jobs:
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
           python tools/restore_release_inputs.py $zip $env:FULL_SHA256 ${{ matrix.variant }}
+      - name: Export verified AlphaArk weights
+        if: matrix.variant != 'source'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv sync --locked --group ocr
+          if ($LASTEXITCODE) { throw 'Export environment failed' }
+          .venv/Scripts/python.exe -B -X utf8 tools/install_alpha_ark.py --engine build/engines/newsim-lifted
       - name: Package and smoke test extracted Windows ZIP
         if: matrix.variant != 'source'
         shell: pwsh

@@ -123,16 +123,18 @@ class ShopCommands:
                                  and self.track._item_fusion_partner(sl["id"]) is None)
         merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
                  and self.track._completes_chess_merge(sl["id"]))
-        self.facts["purchaseMerge"] = merge
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd)
+        self.facts["purchaseMerge"] = False
+        if r.get("submitted") is False:
+            return r
         # A pending confirmation can complete the purchase already credited on the previous action.
         key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
         previous = self._last_purchase
         self._last_purchase = (self.state.actions + 1, key)
         if r.get("pendingConfirmation") and previous == (self.state.actions, key):
-            self.facts["purchaseMerge"] = False
             return {**r, "alreadyTracked": True}
+        self.facts["purchaseMerge"] = merge
         if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:

@@ -25,8 +25,8 @@ PATCHED_SHA = "fe7e7ba0d7fa11ed0ede4d19f8d1e1b6fa10b7b83584f43ea153193f5ef7132f"
 ENGINE = Path("engines/newsim-lifted")
 STRONG = Path("engines/hyouv-strong-v070")
 STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
-POLICIES = ("fuzou-multi", "fuzou-latest")
-DEFAULT_POLICY = f"models/adapter/models/{POLICIES[0]}.onnx"
+POLICIES = ("fuzou-latest",)
+DEFAULT_POLICY = "models/alpha-ark/econ-v0.3.0"
 
 
 def copy(src, dest):
@@ -115,6 +115,30 @@ def build_launcher(out):
     )
 
 
+def bundle_alpha(out):
+    sys.path.insert(0, str(ROOT))
+    from harness.adapters.alpha_assets import DIGESTS, REVISION
+
+    src = ROOT / ".local/alpha-ark"
+    # Export only tracked upstream files from the pinned commit.
+    paths = subprocess.check_output(
+        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--",
+         "LICENSE", "NOTICE.md", "README.md", "training", "data/pool", "engine/tables_v3_1_1.json"],
+        text=True,
+    ).splitlines()
+    subprocess.run(["git", "-C", src, "diff", "--exit-code", REVISION, "--", *paths], check=True)
+    for name in paths:
+        if name == "LICENSE" or name.endswith((".md", ".mjs", ".py", ".json")):
+            copy(src / name, out / "engines/alpha-ark" / name)
+    for name, digest in DIGESTS.items():
+        weight = Path("models/alpha-ark") / name
+        if sha256(ROOT / weight) != digest:
+            raise ValueError(f"Invalid AlphaArk weight: {name}")
+        copy(ROOT / weight, out / weight)
+    helper = Path("training/train/gen/online_numpy.py")
+    copy(src / helper, out / "engines/alpha-ark" / helper)
+
+
 def assemble(out, engine, strong, patched):
     runtime(out, strong is not None, patched)
     files(
@@ -200,6 +224,7 @@ def assemble(out, engine, strong, patched):
         "tools/versions/*.mjs",
         "schemas/*.json",
     )
+    bundle_alpha(out)
     if strong is not None:
         copy(ROOT / STRONG_WEIGHT, out / STRONG_WEIGHT)
         files(
