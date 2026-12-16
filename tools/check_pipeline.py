@@ -203,8 +203,10 @@ def check_structure(nodes):
     if "Entry.HomeRoute" in nodes:
         home = nodes["Entry.HomeRoute"]
         routes = [f"[JumpBack]{name}" for name in home.get("any_of", [])]
-        if not routes or home.get("next") != ["[Anchor]Entry.Access", *routes]:
+        if not routes or home.get("next") != ["[Anchor]Entry.Access", "Entry.AnnouncementLoading", *routes]:
             errors.append("Entry.HomeRoute: recognition and JumpBack branches must agree")
+        if nodes.get("Entry.NetworkIdle", {}).get("next") != ["[Anchor]Entry.Access", *routes]:
+            errors.append("Entry.NetworkIdle: must resume the same home navigation branches")
         if "Entry.HomeRoute" not in nodes.get("Lifecycle.GameHome", {}).get("any_of", []):
             errors.append("Lifecycle.GameHome: missing initial home navigation recognition")
         for name in ("Recovery.Route", "Multi.Open"):
