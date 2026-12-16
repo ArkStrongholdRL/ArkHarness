@@ -48,7 +48,7 @@ def main():
     source.add_argument("--working-tree", action="store_true", help="Include local release inputs for a candidate build")
     args = parser.parse_args()
     commit = working_tree() if args.working_tree else git("rev-parse", "HEAD").decode().strip()
-    git("diff", "--exit-code", commit, "--", "pyproject.toml", "uv.lock")
+    git("diff", "--ignore-cr-at-eol", "--exit-code", commit, "--", "pyproject.toml", "uv.lock")
     subprocess.run(["uv", "lock", "--check"], cwd=ROOT, check=True)
     project = tomllib.loads(git("show", f"{commit}:pyproject.toml").decode())["project"]
     tag = "v" + project["version"]

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime as ort
 import torch
 
@@ -45,7 +46,27 @@ def export(module, inputs, path):
         expected = module(*args)
         torch.onnx.export(module, args, path, opset_version=18, dynamo=False,
                           input_names=list(inputs), dynamic_axes=axes)
+    if isinstance(module, PlacementStep):
+        # The legacy exporter captures the key/value sequence length of self-attention.
+        # Infer that axis from the projected tensors, as already done for queries.
+        model = onnx.load(path)
+        length = 1 + inputs["sid"].shape[1] + inputs["tiles"].shape[1]
+        for node in model.graph.node:
+            if node.op_type == "Constant" and "/self_attn/" in node.name:
+                tensor = node.attribute[0].t
+                if np.array_equal(onnx.numpy_helper.to_array(tensor), [length]):
+                    tensor.CopyFrom(onnx.numpy_helper.from_array(np.array([-1], np.int64)))
+        onnx.checker.check_model(model)
+        onnx.save(model, path)
     session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    if isinstance(module, PlacementStep):
+        # Exercise a second map width on every export, independent of the example used for tracing.
+        for name in ("tiles", "tcls"):
+            inputs[name] = inputs[name][:, :-2]
+        for name in ("geo", "xmask"):
+            inputs[name] = inputs[name][:, :, :-2]
+        with torch.no_grad():
+            expected = module(*inputs.values())
     actual = session.run(None, {key: value.numpy() for key, value in inputs.items()})
     for result, reference in zip(actual, expected, strict=True):
         np.testing.assert_allclose(result, reference.numpy(), rtol=2e-5, atol=3e-5)

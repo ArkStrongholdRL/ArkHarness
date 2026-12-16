@@ -12,7 +12,7 @@ UPSTREAM = {
 DIGESTS = {
     ALPHA_WEIGHT: UPSTREAM[ALPHA_WEIGHT],
     ALPHA_WEIGHT + ".json": UPSTREAM[ALPHA_WEIGHT + ".json"],
-    "placement.onnx": "64c7bd518eecbbf6b7daca24fe73371f8eea1c87bbb85e454443c0415bbdff61",
+    "placement.onnx": "2a8cbd5a327059b07c864c7ef94925bb5dc3fdd83dd8a3096151ce5ee5e6184e",
     "scorer.onnx": "b1d909bf976b12d7bd31765ad46097e35778e9d2510d5cb2f205a117e49f2723",
 }
 
