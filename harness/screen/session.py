@@ -1,6 +1,8 @@
 """Keep resource registration separate from one task's recognition context."""
 
 import json
+import os
+import re
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -10,6 +12,8 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 from maa.define import NodeDetail
 from maa.tasker import Tasker
+
+from ..config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN
 
 
 SEQUENCE_ACTION = "ArkRunScreenStep"
@@ -60,6 +64,16 @@ class _TaskAction(CustomAction):
         return action.run(context, argv) if action is not None else False
 
 
+class _AllianceKey(CustomAction):
+    """Type the alliance key from the environment, so it never enters a pipeline override or a log."""
+
+    def run(self, context, argv):
+        key = os.environ.get(ALLIANCE_KEY_ENV, "")
+        if not re.fullmatch(ALLIANCE_KEY_PATTERN, key):
+            return False
+        return context.tasker.controller.post_input_text(key).wait().succeeded
+
+
 class SessionRecognizers:
     def __init__(self, resource, normalize=None):
         self.resource = resource
@@ -79,6 +93,8 @@ class SessionRecognizers:
         self.sequence = _TaskAction()
         if not resource.register_custom_action(SEQUENCE_ACTION, self.sequence):
             raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")
+        if not resource.register_custom_action("ArkAllianceKey", _AllianceKey()):
+            raise RuntimeError("Could not register ArkAllianceKey")
 
     @contextmanager
     def bind(self, name, recognition):

@@ -4,6 +4,7 @@ import ctypes
 import json
 import mmap
 import os
+import re
 import secrets
 
 import zmq
@@ -48,7 +49,7 @@ def session(sock, monitor, controller, token, target, method, alive):
                     held.remove("mouse")
             elif op in ("key_down", "key_up") and method == "seize":
                 key = args["key"]
-                if key in (67, 68, 71, 83, 87):
+                if key in (8, 67, 68, 71, 83, 87):  # 8 clears a typed alliance key
                     if op == "key_down":
                         held.add(key)
                         ok = controller.post_key_down(key).wait().succeeded
@@ -56,6 +57,11 @@ def session(sock, monitor, controller, token, target, method, alive):
                         ok = controller.post_key_up(key).wait().succeeded
                         if ok:
                             held.remove(key)
+            elif op == "input_text" and method == "seize":
+                text = args["text"]
+                # Alliance keys only: lowercase letters and digits, never arbitrary text on an elevated path.
+                if isinstance(text, str) and re.fullmatch(r"[0-9a-z]{1,32}", text):
+                    ok = controller.post_input_text(text).wait().succeeded
             elif op == "inactive":
                 ok = controller.post_inactive().wait().succeeded if method == "anchored_touch" else True
             sock.send_json(dict(_ControlResponse=1, _resp_id=seq, ok=ok, result=result))

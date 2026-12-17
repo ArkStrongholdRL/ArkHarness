@@ -133,8 +133,6 @@ class DeployRecognition(CustomRecognition):
                     self.picker_center = center
                 return (*center, 1, 1)
             return None
-        if kind == "noFacing":
-            return (0, 0, 1, 1) if not self.facing_anchor(frame) and frame.hit("Rest.Text") else None
         return None
 
     def facing_anchor(self, frame: Frame) -> tuple[int, int] | None:
@@ -180,7 +178,7 @@ def drag_waypoints(source: tuple[int, int], target: tuple[int, int], *, from_boa
 
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
-                   expected_round: int | None = None, summon: bool = False) -> dict:
+                   expected_round: int | None = None, summon: bool = False, chained: bool = False, swap: bool = False) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
@@ -201,9 +199,13 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
             "Board.ChooseFacing": direction,
-            "Board.PlacementWithoutSwipe": {"enabled": summon},
+            "Board.PlacementWithoutSwipe": {"enabled": summon or swap},
         }
-        if summon:
+        if chained:
+            # The previous step of one layout sequence left the board open: try the pickup first and fall back
+            # to the full navigation (panel recovery included) only when the board is not ready.
+            override["Board.Deploy"] = {"next": ["Board.Begin", "Scene.Navigate"]}
+        if summon or swap:
             override["Board.ReleaseTarget"] = {
                 "post_delay": 350, "next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
             }
@@ -211,7 +213,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
     faced = job.finished("Board.ChooseFacing") and swipes
-    no_facing = summon and job.finished("Board.PlacementWithoutSwipe")
+    no_facing = (summon or swap) and job.finished("Board.PlacementWithoutSwipe")
     if faced or no_facing:
         if faced:
             tasker.screen_recognizers.pending_facing = (recognition, direction)
@@ -226,10 +228,10 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
 
 def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: int,
            name: str, row: int, col: int, facing: str, *, expected_round: int | None = None,
-           summon: bool = False) -> dict:
+           summon: bool = False, chained: bool = False) -> dict:
     if type(hand_slot) is not int or not 0 <= hand_slot < slots["hand"]["capacity"]:
         raise ValueError("A valid zero-based screen hand slot is required")
     source = tuple(slots["hand"]["centersByView"]["normal"][hand_slot])
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
-        summon=summon)}
+        summon=summon, chained=chained)}

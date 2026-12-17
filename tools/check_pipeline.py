@@ -25,7 +25,7 @@ PANEL_INPUTS = {
     "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
-    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing",
+    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
 }
 RETRY_GUARDS = {
     "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",

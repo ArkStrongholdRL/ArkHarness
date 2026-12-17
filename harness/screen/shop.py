@@ -255,6 +255,8 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
     if job.finished("Shop.Submitted") and (prior := completed_data(job.nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
         return {**purchase, "submitted": True}
+    if job.finished("Shop.RackFull"):
+        return {"slot": slot, "submitted": False, "reason": "rackFull"}
     if "Shop.ConfirmationUnavailable" in job.names:
         raise RuntimeError(f"Purchase confirmation did not open for engine slot {slot}; no confirmation sent")
     raise RuntimeError(f"Shop purchase did not complete for engine slot {slot} (last node: {job.last})")

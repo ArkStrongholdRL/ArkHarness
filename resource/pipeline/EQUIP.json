@@ -8,7 +8,7 @@
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickField": {
-    "next": ["Equip.PickRight", "Equip.Pick"], "pre_delay": 0, "post_delay": 0
+    "next": ["Equip.PickRight", "Equip.PickLeft", "Equip.Pick"], "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickRight": {
     "recognition": "And", "all_of": ["Screen.BossRight", "Scene.RackVisible", "Equip.Before"],
@@ -17,6 +17,15 @@
   },
   "Equip.LiftRight": {
     "action": "TouchMove", "target_offset": [-229, 0, 0, 0], "pre_delay": 0, "post_delay": 450, "max_hit": 1,
+    "next": ["Equip.Hover"], "timeout": 3000, "on_error": ["Board.CancelMove"]
+  },
+  "Equip.PickLeft": {
+    "recognition": "And", "all_of": ["Screen.BossLeft", "Scene.RackVisible", "Equip.Before"],
+    "action": "TouchDown", "target_offset": [39, 0, 0, 0], "pre_delay": 0, "post_delay": 300, "max_hit": 1,
+    "next": ["Equip.LiftLeft"], "on_error": ["Board.CancelMove"]
+  },
+  "Equip.LiftLeft": {
+    "action": "TouchMove", "target_offset": [39, 0, 0, 0], "pre_delay": 0, "post_delay": 450, "max_hit": 1,
     "next": ["Equip.Hover"], "timeout": 3000, "on_error": ["Board.CancelMove"]
   },
   "Equip.Pick": {

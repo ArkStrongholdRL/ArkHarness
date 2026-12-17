@@ -1,8 +1,8 @@
 {
   "Board.PickHand": {"post_delay": 120, "next": ["Board.NudgeHand"]},
-  "Board.LiftHand": {"post_delay": 180},
-  "Board.MoveToTile": {"post_delay": 240},
-  "Board.ChooseFacing": {"pre_delay": 180, "end_hold": [180], "post_delay": 400},
+  "Board.LiftHand": {"post_delay": 120},
+  "Board.MoveToTile": {"post_delay": 160},
+  "Board.ChooseFacing": {"pre_delay": 120, "end_hold": [180], "post_delay": 400},
   "Board.CarriedName": {"roi": [8, 194, 222, 31]},
   "Board.OperatorLevel": {"roi": [100, 229, 46, 30], "color_filter": "OCR.LightText"}
 }

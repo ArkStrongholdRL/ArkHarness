@@ -109,6 +109,7 @@ class LayoutStep:
     target: tuple[int, int] | None
     hand_slot: int | None
     direction: str | None
+    swap: bool = False
 
 
 def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
@@ -160,6 +161,19 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
         if withdrawable is not None:
             simulate(shadow, steps, withdrawable, None, None)
             continue
+        # Two board operators that exchange tiles need one drag: the game swaps them and keeps both facings.
+        # A facing-only change turns the operator in place, with no withdrawal.
+        local = next(((uid, partner) for uid in pending for partner in [swap_partner(shadow, targets, uid)]
+                      if partner is not None or in_place(shadow, targets, uid)), None)
+        if local is not None:
+            uid, partner = local
+            loc = shadow._loc_by_uid(uid)
+            if partner is None:
+                simulate(shadow, steps, uid, targets[uid][0], targets[uid][1])
+            else:
+                simulate(shadow, steps, uid, targets[uid][0],
+                         loc["piece"].dir if loc["piece"].dir in DIRECTIONS else "RIGHT", swap=True)
+            continue
         for uid in pending:
             target, direction = targets[uid]
             loc = shadow._loc_by_uid(uid)
@@ -197,6 +211,22 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                 raise ValueError("The layout needs a compatible empty board tile or a free hand slot")
 
 
+def in_place(shadow: Track, targets: dict, uid: int) -> bool:
+    loc = shadow._loc_by_uid(uid)
+    return loc["area"] == "board" and loc["key"] == tile_key(targets[uid][0])
+
+
+def swap_partner(shadow: Track, targets: dict, uid: int) -> int | None:
+    """The board operator that stands on this one's target tile and is bound for this one's tile."""
+    loc = shadow._loc_by_uid(uid)
+    if loc["area"] != "board":
+        return None
+    other = shadow.board.get(tile_key(targets[uid][0]))
+    if other is None or other.kind != "chess" or other.uid == uid or other.uid not in targets:
+        return None
+    return other.uid if tile_key(targets[other.uid][0]) == loc["key"] else None
+
+
 def as_tile(key: str) -> tuple[int, int]:
     row, col = key.split(",")
     return int(row), int(col)
@@ -230,7 +260,8 @@ def validate_ops(ops: list, profiles: dict, targets: dict) -> None:
             raise ValueError(f"Layout operations omit a changed position or facing for UID {uid}")
 
 
-def simulate(shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None) -> None:
+def simulate(shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None,
+             swap: bool = False) -> None:
     loc = shadow._loc_by_uid(uid)
     source = as_tile(loc["key"]) if loc["area"] == "board" else None
     hand_slot = loc.get("idx") if source is None else (shadow.withdraw_slot(uid) if target is None else None)
@@ -238,4 +269,4 @@ def simulate(shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | N
         shadow.bench(uid)
     else:
         shadow.move(uid, target, direction)
-    steps.append(LayoutStep(uid, source, target, hand_slot, direction))
+    steps.append(LayoutStep(uid, source, target, hand_slot, direction, swap))

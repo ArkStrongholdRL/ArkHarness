@@ -129,6 +129,8 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         "Equip.Lift": {"target": [sx + dx, sy + dy]},
         "Equip.PickRight": {"target": [sx, sy]},
         "Equip.LiftRight": {"target": [sx + dx, sy + dy]},
+        "Equip.PickLeft": {"target": [sx, sy]},
+        "Equip.LiftLeft": {"target": [sx + dx, sy + dy]},
         "Equip.Hover": {"target": [tx, ty]},
         "Equip.TargetHighlight": {"roi": highlight_roi},
         "Board.CancelMove": {"target": [35, 690]},
@@ -151,14 +153,14 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         override["Equip.Hover"]["next"] = ["Equip.DropTracked"]
         override["Equip.DropTracked"] = {"next": [terminal]}
     elif entry == "Equip.Destroy":
-        override["Equip.Lift"]["next"] = override["Equip.LiftRight"]["next"] = ["Equip.DestroyHover"]
+        override["Equip.Lift"]["next"] = override["Equip.LiftRight"]["next"] = override["Equip.LiftLeft"]["next"] = ["Equip.DestroyHover"]
         override["Equip.DestroyHover"] = {"target": [tx, ty]}
     if not tracked:
         override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
         recognition.item_slot, recognition.item_name = item_slot, name
         job = run_task(tasker, entry, override)
-    before = completed_data(job.nodes, "Equip.Pick", "Equip.PickRight")
+    before = completed_data(job.nodes, "Equip.Pick", "Equip.PickRight", "Equip.PickLeft")
     if recognition.samples is not None and recognition.sample is not None and before is not None:
         recognition.samples.save(recognition.sample)
     if not job.finished(terminal) or before is None:
@@ -171,7 +173,7 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
             detail += f", expanded hand target {expanded_hand_target}"
         if {"Equip.Drop", "Equip.DropExpandedHand", "Equip.DropTracked", "Equip.DestroyDrop"}.intersection(completed):
             raise RuntimeError(f"Equipment input sequence did not finish ({detail})")
-        if {"Equip.Pick", "Equip.PickRight"}.intersection(job.names) and "Board.CancelDrag" not in completed:
+        if {"Equip.Pick", "Equip.PickRight", "Equip.PickLeft"}.intersection(job.names) and "Board.CancelDrag" not in completed:
             raise EquipmentDragUncleared(f"Equipment drag cancellation failed ({detail})")
         raise RuntimeError(f"Equip did not reach a verified item and highlighted target ({detail})")
     after = None

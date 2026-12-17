@@ -15,12 +15,12 @@ class ShopCommands:
         from ..screen.shop import set_shop_open
         view = set_shop_open(self.tasker, expanded)
         self._collapsed = None if expanded else view["after"]
-        self._shop_open = expanded
+        self._shop_open = self.facts["expanded"] = expanded
 
     def io_shop_entry(self, entry):
         self.state.check_prep_time(entry)
         self.io_phase_entry(entry)
-        self._shop_open = self.facts["phaseNode"] in ("Scene.RackVisible", "Scene.OpenRack")
+        self._shop_open = self.facts["expanded"] = self.facts["phaseNode"] in ("Scene.RackVisible", "Scene.OpenRack")
 
     def io_upgrade(self):
         from ..screen.shop import change_shop
@@ -127,6 +127,11 @@ class ShopCommands:
                           expected_round=rnd)
         self.facts["purchaseMerge"] = False
         if r.get("submitted") is False:
+            if r.get("reason") == "rackFull":
+                # The game refused the purchase, so the tracked rack is short of items: read it again.
+                self.mark_holdings_dirty("temp")
+                # The toast is the truth even when the rack read disagrees, e.g. under a boss camera shift.
+                self._rack_full = (self.state.game, rnd)
             return r
         # A pending confirmation can complete the purchase already credited on the previous action.
         key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])

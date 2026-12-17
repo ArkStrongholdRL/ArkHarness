@@ -9,7 +9,7 @@ from maa.tasker import Tasker
 from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
 from ...core.errors import Unsupported
 from ...core.track import Track
-from ..deploy import deploy
+from ..deploy import FACING_OFFSETS, deploy
 from ..read import Reader
 from ..live_bridge import dispatch
 from ..session import run_sequence
@@ -20,7 +20,7 @@ class Motion:
     """Translate the selected pipeline operation to a calibrated device command."""
 
     def __init__(self, tasker, reader, board, track, uid, to, direction, rnd,
-                 *, name=None, hand_swap=True):
+                 *, name=None, hand_swap=True, chained=False):
         self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
         self.uid, self.to, self.direction = uid, to, direction
         self.loc = track._loc_by_uid(uid)
@@ -28,10 +28,14 @@ class Motion:
             raise Unsupported(f"No visible move source for UID {uid}")
         self.name = name or self.display_name(self.loc["piece"])
         self.options = dict(expected_round=rnd,
-                            summon=self.loc["piece"].kind == "token")
+                            summon=self.loc["piece"].kind == "token", chained=chained)
         self.hand_swap = hand_swap
         self.placed = False
-        occupant = track.hand[to["idx"]] if to["area"] == "hand" else None
+        if to["area"] == "hand":
+            occupant = track.hand[to["idx"]]
+        else:
+            tile = f"{to['row']},{to['col']}"
+            occupant = track.board.get(tile) if tile != self.loc.get("key") else None
         self.facts = dict(source=self.loc["area"], destination=to["area"],
                           occupied=bool(occupant and occupant.kind == "chess"))
 
@@ -67,14 +71,18 @@ class Motion:
         self.placed = self.track.move(self.uid, tile, self.direction, hand_swap=self.hand_swap)
         self.op = "deploy"
 
-    def io_shift(self):
+    def io_shift(self, release=None):
         from ..deploy import place_operator, tile_point
 
         tile = self.to["row"], self.to["col"]
         row, col = as_tile(self.loc["key"])
         source = tile_point(self.board, row, col, view_name="normal")
+        # The pipeline routes a drop on another operator here: both swap and keep their facings.
+        swap = release == "swap"
+        if swap:
+            self.direction = self.loc["piece"].dir if self.loc["piece"].dir in FACING_OFFSETS else self.direction
         self.receipt = place_operator(self.tasker, self.board, self.reader.stages, source, self.name,
-                                      *tile, self.direction, from_board=True, **self.options)
+                                      *tile, self.direction, from_board=True, swap=swap, **self.options)
         self.receipt.update(fromRow=row, fromCol=col)
         self.placed = self.track.move(self.uid, tile, self.direction)
         self.op = "move"
@@ -149,7 +157,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         to = (dict(area="hand", idx=step.hand_slot) if step.target is None else
               dict(area="board", row=step.target[0], col=step.target[1]))
         motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
-                        name=name, hand_swap=False)
+                        name=name, hand_swap=False, chained=bool(receipts))
         try:
             motion.send(on_placement)
         except WithdrawNotSent:

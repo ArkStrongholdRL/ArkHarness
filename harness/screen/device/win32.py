@@ -162,7 +162,7 @@ def window_input(inner, hwnd, method):
             super().__init__()
             self.inner, self.pressed = inner, 0.0
             self.held = set()
-            self.park_after = None
+            self.park_after = 0.0  # Park once on the first capture after start.
 
         def connect(self):
             return self.inner.post_connection().wait().succeeded

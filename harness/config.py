@@ -34,7 +34,7 @@ SCHEMA = {
         endpoint_url=str | None, endpoint_model=str | None, endpoint_key_env=str | None,
         games=int, policy=Path | None, overrides=bool,
         save_battle_layout=bool, field_check=bool, recognition_overlay=bool, observe_record=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
-        commander=str | None, bond=str | None,
+        commander=str | None, bond=str | None, room=("manual", "create", "join"),
     ),
     "recording": dict(enabled=bool),
     "doctor": dict(enabled=bool, agent=("local", "codex"), auto_fix=bool),
@@ -46,6 +46,9 @@ SCHEMA = {
         danmaku_wait_seconds=int,
     ),
 }
+
+ALLIANCE_KEY_ENV = "ARK_ALLIANCE_KEY"  # the launcher passes a joint-room key here, never through config or argv
+ALLIANCE_KEY_PATTERN = r"[0-9a-z]{6,32}"
 
 
 @cache
@@ -103,7 +106,7 @@ def settings(section):
                   "endpoint_format": "openai", "endpoint_url": None, "endpoint_model": None,
                   "endpoint_key_env": None,
                   "save_battle_layout": False, "recognition_overlay": False, "observe_record": False, "multi": False, "loop": False,
-                  "restart": False, "commander": None, "bond": None, "field_check": False, **values}
+                  "restart": False, "commander": None, "bond": None, "field_check": False, "room": "manual", **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
                   "danmaku_wait_seconds": 8, **values}
