@@ -27,6 +27,7 @@ STRONG = Path("engines/hyouv-strong-v070")
 STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
 POLICIES = ("fuzou-latest",)
 DEFAULT_POLICY = "models/alpha-ark/econ-v0.3.0"
+OCR_FILES = ("resource/model/ocr/keys.txt", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx")
 
 
 def copy(src, dest):
@@ -192,9 +193,8 @@ def assemble(out, engine, strong, patched):
     waves = json.loads(table.read_bytes())
     waves["source"].pop("engine", None)
     table.write_text(json.dumps(waves, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
-    for folder in ("resource/model/ocr", "resource/model/ocr/digits"):
-        for name in ("keys.txt", "det.onnx", "rec.onnx"):
-            copy(ROOT / folder / name, out / folder / name)
+    for path in (*OCR_FILES, "resource/model/ocr/digits/keys.txt", "resource/model/ocr/digits/rec.onnx"):
+        copy(ROOT / path, out / path)
     field = Path("integrations/field-recognition")
     for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
                  "equip_infer.py", "item_meta.json", "item_model.onnx"):
