@@ -10,6 +10,18 @@ from .opening import NEWSIM_TRAINING_COMMANDERS
 from .alpha_assets import ALPHA_WEIGHT, alpha_source
 
 BAND = "band_bonus"
+ALPHA_MULTI = "alpha-multi.zip"
+ALPHA_NAMES = (ALPHA_WEIGHT, ALPHA_MULTI)
+ALPHA_BANDS = {
+    'band_bonus': ('复奏', 'ada427681431824c859ba67b968232b29745b1d8f49114aec7ba2be34098b131', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_gain': ('铃兰', 'e3d36e734bba4c73a4555e138f732c929f3586a590d5833581166a02ab58ada4', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_mech': ('森蚺', '7c92fa2bb3324bcf09cb9d7f586ad4e87767dde346be343f428e86f670e89c4d', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_lmlee': ('老鲤', '9c54642b51e1275f8364f82a95e7e810c5024c2c9fecfb01838b6e41e3b93ea4', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_sarkazb': ('歌利亚', 'e42ef8bb068c93046b8aa17abd63eefd7fa54b3361e3bedcba3b44c408f5d967', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_cannot': ('坎诺特', '57b006cbf870b691357ad6f7406e78736a781b5d710f55c2a4b4929de6d4dbfa', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_pith': ('Pith', 'e1203793c05fb9d2d24d8d61b3d8a1d6aa2b43e3971fddbdcff22baaf20f050a', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+    'band_damaztic': ('变形者集群', '678e0ee561ed3a03b19abc8e3e695c75c936be2b168c7ad4322a69c82d77e827', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
+}
 ROUTES = ("ursusShip", "lethaniaShip", "yanShip", "victoriaShip", "kjeragShip", "siracusaShip")
 FUZOU_ROUTES = ("ursusShip", "lethaniaShip", "siracusaShip", "victoriaShip", "yanShip")
 FUZOU_HASHES = {
@@ -41,6 +53,8 @@ class Profile:
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
+    ALPHA_MULTI: Profile("AlphaArk 多指挥官", f"models/adapter/{ALPHA_MULTI}", "alpha-ark",
+                         {k: NATIONS for k in ALPHA_BANDS if k != "band_gain"}),
     LIFTED_WEIGHT: Profile("Lifted", f"models/lifted/{LIFTED_WEIGHT}", "lifted", {BAND: ROUTES}, primary=True),
     STRONG_WEIGHT: Profile("Strong", f"models/strong/{STRONG_WEIGHT}", "strong", None),
     R4_WEIGHT: Profile("R4", f"models/r4/{R4_WEIGHT}", "r4", dict.fromkeys(NEWSIM_TRAINING_COMMANDERS, NATIONS)),
@@ -65,9 +79,11 @@ def installed_profiles(root):
     installed = {}
     for name, profile in PROFILES.items():
         path = Path(profile.path)
-        if name == ALPHA_WEIGHT and not all((root / file).is_file() for file in (
-            alpha_source(root) / "training/econ/full/attn/attn.mjs", path.with_name(name + ".json"),
-            path.with_name("placement.onnx"), path.with_name("scorer.onnx"),
+        if name == ALPHA_WEIGHT and not (root / path.with_name(name + ".json")).is_file():
+            continue
+        if name in ALPHA_NAMES and not all((root / file).is_file() for file in (
+            alpha_source(root) / "training/econ/full/attn/attn.mjs",
+            Path("models/alpha-ark/placement.onnx"), Path("models/alpha-ark/scorer.onnx"),
             alpha_source(root) / "training/train/gen/online_numpy.py",
         )):
             continue

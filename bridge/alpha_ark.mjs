@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-let model;
+let model, modelPath;
 
 async function load(E, path) {
   const bundled = new URL('../engines/alpha-ark/', import.meta.url);
@@ -36,7 +36,11 @@ function destination(ps, uid, tiles) {
 }
 
 export async function predict(E, { m, ps }, req) {
-  const { C, A, V, net, tokenize, diy, scoreLineup } = model ??= await load(E, req.path);
+  if (modelPath !== req.path) {
+    model = await load(E, req.path);
+    modelPath = req.path;
+  }
+  const { C, A, V, net, tokenize, diy, scoreLineup } = model;
   const { phase, state, stats } = req;
   const { shop, deployTiles } = state.self;
   // Screen slots already include all discounts. Use the same final prices for
@@ -53,7 +57,7 @@ export async function predict(E, { m, ps }, req) {
   if (phase === 'offer') {
     ps.offers = [{ slots: shop.rewardOffer.slots.map(s => s ?? { sold: true }) }];
   }
-  if (phase === 'diy') ps.lp = m.gd.startLp('band_bonus');
+  if (phase === 'diy') ps.lp = m.gd.startLp(req.alphaBand ?? 'band_bonus');
   const ctx = C.context(m, ps);
   let candidates, score = null;
   if (phase === 'diy') {
