@@ -60,6 +60,9 @@ class EquipmentReadRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         kind = json.loads(argv.custom_recognition_param)
+        dx = 0
+        if isinstance(kind, dict):
+            kind, dx = kind["kind"], kind.get("dx", 0)  # The Pipeline branch states the camera shift.
         if kind == "bareSlot" and self.bare_slot is None:
             return None
         frame = Frame(context, argv.image)
@@ -72,7 +75,7 @@ class EquipmentReadRecognition(CustomRecognition):
         if kind in {"bare", "bareSlot"}:
             if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
                 return None
-            empty = empty_rack_slots(argv.image, self.centers)
+            empty = empty_rack_slots(argv.image, [[x + dx, y] for x, y in self.centers])
             if kind == "bare":
                 if samples := getattr(self.reader, "rack_samples", None):
                     self.sample = samples.capture(frame, *self.expected_hud, "scan")
@@ -112,7 +115,7 @@ class RackRead:
         recognition = EquipmentReadRecognition(self.reader, self.hud)
         with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
             job = run_task(self.tasker, "EquipmentRead.ScanBare")
-        scan = completed_data(job.nodes, "EquipmentRead.BareSlots")
+        scan = completed_data(job.nodes, "EquipmentRead.BareSlots", "EquipmentRead.BareSlotsRight")
         if not job.succeeded or scan is None:
             raise RuntimeError("Equipment rack entry unavailable")
         bare = set(self.selected).intersection(scan["empty"])
@@ -133,9 +136,12 @@ class RackRead:
             job = run_task(screen_tasks, "EquipmentRead.ScanSlot", {
                 "EquipmentRead.Pick": {"target": [x, y]},
                 "EquipmentRead.Lift": {"target": [x + dx, y + dy]},
+                "EquipmentRead.PickRight": {"target": [x, y]},
+                "EquipmentRead.LiftRight": {"target": [x + dx, y + dy]},
             })
-            result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.Held", "EquipmentRead.Empty")
-            if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.Release") or result is None:
+            result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight",
+                                    "EquipmentRead.Held", "EquipmentRead.Empty")
+            if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight", "EquipmentRead.Release") or result is None:
                 raise RuntimeError(f"Equipment slot {slot} could not be read")
             self.observations.append({"screenSlot": slot, **result})
 

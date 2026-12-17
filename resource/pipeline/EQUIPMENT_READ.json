@@ -37,8 +37,18 @@
     "recognition": "OCR", "expected": "^确认销毁$"
   },
   "EquipmentRead.ScanBare": {
-    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.BareSlots"},
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.BareField"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "EquipmentRead.BareField": {
+    "next": ["EquipmentRead.BareSlotsRight", "EquipmentRead.BareSlots"], "pre_delay": 0, "post_delay": 0
+  },
+  "EquipmentRead.BareSlotsRight": {
+    "recognition": "And",
+    "all_of": ["Scene.RackVisible", "Screen.BossRight",
+               {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
+                "custom_recognition_param": {"kind": "bare", "dx": -229}}],
+    "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlots": {
     "recognition": "And", "all_of": ["Scene.RackVisible",
@@ -51,11 +61,26 @@
   },
   "EquipmentRead.Visible": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
-    "next": ["EquipmentRead.BareSlot", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
+    "next": ["EquipmentRead.BareSlotRight", "EquipmentRead.BareSlot", "EquipmentRead.PickRight", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlot": {
     "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bareSlot",
     "pre_delay": 0, "post_delay": 0
+  },
+  "EquipmentRead.BareSlotRight": {
+    "recognition": "And",
+    "all_of": ["Screen.BossRight", {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
+                                    "custom_recognition_param": {"kind": "bareSlot", "dx": -229}}],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "EquipmentRead.PickRight": {
+    "recognition": "And", "all_of": ["Screen.BossRight", "Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],
+    "action": "TouchDown", "target_offset": [-229, 0, 0, 0], "pre_delay": 0, "post_delay": 300,
+    "next": ["EquipmentRead.LiftRight"], "on_error": ["EquipmentRead.Cancel"]
+  },
+  "EquipmentRead.LiftRight": {
+    "action": "TouchMove", "target_offset": [-229, 0, 0, 0], "pre_delay": 0, "post_delay": 450,
+    "next": ["EquipmentRead.Held", "EquipmentRead.Empty"], "timeout": 1500, "on_error": ["EquipmentRead.Cancel"]
   },
   "EquipmentRead.Pick": {
     "recognition": "And", "all_of": ["Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],
