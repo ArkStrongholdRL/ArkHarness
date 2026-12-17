@@ -162,12 +162,17 @@ def warm_worker():
             return
         request.extend(byte)
     flag, window, *options = json.loads(request)
+    secrets = options.pop() if options and isinstance(options[-1], dict) else {}
     if flag not in ("--new", "--attach", "--resume", "--observe"):
         raise ValueError("Invalid launcher request")
     if window:
         from harness.screen.device.win32 import TARGET
 
         os.environ[TARGET] = window
+    if secrets.get("alliance_key"):
+        from harness.config import ALLIANCE_KEY_ENV
+
+        os.environ[ALLIANCE_KEY_ENV] = secrets["alliance_key"]
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
     if flag == "--attach" and len(options) > 1:
         sys.argv.extend(["--attach-stage", options[1]])
@@ -284,7 +289,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
+                ("policy", "commander", "bond", "multi", "room", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
             ),
         ):
             for key in keys:
@@ -719,7 +724,33 @@ def run_gui(*, prewarm=True):
     nav.pack(fill="x")
     pages = tk.Frame(right, bg=CARD)
     pages.pack(fill="both", expand=True, pady=(px(24), 0))
-    game, devices, service, prefs = (tk.Frame(pages, bg=CARD) for _ in range(4))
+    devices, service, prefs = (tk.Frame(pages, bg=CARD) for _ in range(3))
+    # The match page grows with the room options. Scroll it instead of clipping the lower controls.
+    game_view = tk.Frame(pages, bg=CARD)
+    game_canvas = tk.Canvas(game_view, bg=CARD, highlightthickness=0, bd=0)
+    game_bar = ttk.Scrollbar(game_view, orient="vertical", command=game_canvas.yview)
+    game = tk.Frame(game_canvas, bg=CARD)
+    game_window = game_canvas.create_window((0, 0), window=game, anchor="nw")
+    game_canvas.configure(yscrollcommand=game_bar.set)
+    game_canvas.pack(side="left", fill="both", expand=True)
+
+    def fit_game(_=None):
+        width, height = game_canvas.winfo_width(), game.winfo_reqheight()
+        game_canvas.itemconfigure(game_window, width=width)
+        game_canvas.configure(scrollregion=(0, 0, width, height))
+        if height > game_canvas.winfo_height() > 1:
+            game_bar.pack(side="right", fill="y", padx=(px(6), 0))
+        elif game_bar.winfo_manager():
+            game_bar.pack_forget()
+            game_canvas.yview_moveto(0)
+
+    def wheel_game(event):
+        if game_bar.winfo_manager() and str(event.widget).startswith(str(game_view)):
+            game_canvas.yview_scroll(-int(event.delta / 120) * 2, "units")
+
+    game.bind("<Configure>", fit_game)
+    game_canvas.bind("<Configure>", fit_game)
+    app.bind_all("<MouseWheel>", wheel_game, add="+")
     tabs = {}
 
     def show(page):
@@ -728,8 +759,8 @@ def run_gui(*, prewarm=True):
             tab.configure(fg=JADE if selected else MUTED)
             decorate(tab, tab.symbol_name, JADE if selected else MUTED)
             underline.configure(bg=JADE if selected else LINE)
-            panel.pack_forget()
-        page.pack(fill="both", expand=True)
+            (game_view if panel is game else panel).pack_forget()
+        (game_view if page is game else page).pack(fill="both", expand=True)
 
     for i, (page, title, symbol) in enumerate(
         (
@@ -749,7 +780,7 @@ def run_gui(*, prewarm=True):
         tabs[page] = tab, underline
     show(game)
 
-    def options(parent, title, value, choices, *, rows=1, tiles=False):
+    def options(parent, title, value, choices, *, rows=1, tiles=False, wrap=False):
         columns = (len(choices) + rows - 1) // rows
         label(parent, title, INK, 15, "bold").pack(fill="x")
         group = tk.Frame(parent, bg=CARD, height=px(74 if tiles else 46 * rows))
@@ -763,11 +794,12 @@ def run_gui(*, prewarm=True):
             group.columnconfigure(i % columns, weight=1, uniform="choice")
             b = tk.Radiobutton(
                 group,
-                text=name,
+                text=name.replace(" ", "\n") if wrap and len(name) > 8 else name,
                 variable=var,
                 value=name,
                 indicatoron=False,
                 font=font(13),
+                justify="center",
                 fg=MUTED,
                 bg=FIELD,
                 selectcolor="#1a403e",
@@ -814,7 +846,7 @@ def run_gui(*, prewarm=True):
         var.buttons = items
         return var
 
-    def field(parent, title, value, browse=None, link=None):
+    def field(parent, title, value, browse=None, link=None, secret=False):
         if link:
             head_row = tk.Frame(parent, bg=parent["bg"])
             head_row.pack(fill="x", pady=(px(6), px(4)))
@@ -836,6 +868,7 @@ def run_gui(*, prewarm=True):
             fg=INK,
             insertbackground=INK,
             bd=0,
+            show="•" if secret else "",
             font=("Segoe UI", -px(13)),
             disabledbackground=FIELD,
             disabledforeground=MUTED,
@@ -864,7 +897,7 @@ def run_gui(*, prewarm=True):
     model = options(
         game, "决策方式（推荐 AlphaArk）" if "AlphaArk" in profiles else "决策方式",
         "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"),
-        rows=2 if len(profiles) >= 5 else 1, tiles=len(profiles) < 5
+        rows=2 if len(profiles) >= 5 else 1, tiles=len(profiles) < 5, wrap=True
     )
 
     def update_service_tab(*_):
@@ -881,6 +914,13 @@ def run_gui(*, prewarm=True):
     model.trace_add("write", update_service_tab)
     update_service_tab()
     mode = options(game, "模拟模式", "联合模拟" if live["multi"] else "个人模拟", ("个人模拟", "联合模拟"))
+    rooms = {"手动进房": "manual", "创建同盟": "create", "加入同盟": "join"}
+    room_slot = tk.Frame(game, bg=CARD)
+    room_slot.pack(fill="x")
+    room_box = tk.Frame(room_slot, bg=CARD)
+    room = options(room_box, "进入房间", next(k for k, v in rooms.items() if v == live.get("room", "manual")), tuple(rooms))
+    key_row = tk.Frame(room_box, bg=CARD)
+    alliance_key = field(key_row, "同盟密钥（每次启动输入，不会保存）", "", secret=True)
     opening_row = tk.Frame(game, bg=CARD)
     opening_row.pack(fill="x")
     opening = tk.Frame(opening_row, bg=CARD)
@@ -1000,6 +1040,18 @@ def run_gui(*, prewarm=True):
         device.get("controller"), "MuMu" if live["use_mumu"] else "ADB"
     )
     transport = options(devices, "连接方式", selected, ("MuMu", "ADB", mod, desktop), rows=2)
+
+    def update_room(*_):
+        # Room navigation is Win32-only for now; other transports keep the manual flow.
+        if mode.get() == "联合模拟" and transport.get() == desktop:
+            room_box.pack(fill="x")
+            key_row.pack(fill="x") if room.get() == "加入同盟" else key_row.pack_forget()
+        else:
+            room_box.pack_forget()
+
+    for var in (mode, room, transport):
+        var.trace_add("write", update_room)
+    update_room()
     panel = tk.Frame(devices, bg=CARD)
     panel.pack(fill="x")
     android = tk.Frame(panel, bg=CARD)
@@ -1274,6 +1326,7 @@ def run_gui(*, prewarm=True):
             commander=commanders.get(commander.get()),
             bond=bonds.get(bond.get()),
             multi=mode.get() == "联合模拟",
+            room=rooms[room.get()] if mode.get() == "联合模拟" and transport.get() == desktop else "manual",
             loop=loop.get() == "连续开局",
             recognition_overlay=overlay.get() == "开启",
             observe_record=record.get() == "开启",
@@ -1561,6 +1614,10 @@ def run_gui(*, prewarm=True):
             playing = flag in ("--new", "--attach", "--resume")  # Observing reads the screen only: no model or Agent.
             use_agent = playing and model.get() == "MCP"
             device, live = save(flag)
+            alliance = alliance_key.get().strip().lower() if playing and live["room"] == "join" else ""
+            if live["room"] == "join" and playing and not re.fullmatch(r"[0-9a-z]{6,32}", alliance):
+                show(game)
+                raise ValueError("请填写同盟密钥（小写字母和数字）。")
             if playing and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
             agent_url = agent_bridge().start() if use_agent else None
@@ -1568,7 +1625,8 @@ def run_gui(*, prewarm=True):
             if flag != "--probe" and idle is not None:
                 if idle.poll() is None:
                     try:
-                        idle.stdin.write(json.dumps([flag, env.get(TARGET), agent_url, *stage]) + "\n")
+                        idle.stdin.write(json.dumps([flag, env.get(TARGET), agent_url, *stage,
+                                                     *([{"alliance_key": alliance}] if alliance else [])]) + "\n")
                         idle.stdin.flush()
                         proc, idle = idle, None
                     except OSError:
@@ -1579,6 +1637,12 @@ def run_gui(*, prewarm=True):
                 if agent_url:
                     env["ARK_HARNESS_AGENT_WORKER"] = agent_url
                 extra = ["--attach-stage", *stage] if stage else []
+                from harness.config import ALLIANCE_KEY_ENV
+
+                if alliance:
+                    env[ALLIANCE_KEY_ENV] = alliance
+                else:
+                    env.pop(ALLIANCE_KEY_ENV, None)  # a key from an earlier run must not leak into this one
                 proc = spawn_worker(["--worker", "--config", SETTINGS, flag, *extra], env)
         except (ValueError, OSError) as exc:
             if bridge and bridge.worker_path:
