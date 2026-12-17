@@ -434,7 +434,7 @@ class Reader:
             match["spRound"] = True
             kind = "tactic" if scene == "tacticSelection" else "bounty"
             read_offer = self.tactic_offer if kind == "tactic" else self.bounties.offer
-            multi = kind == "bounty" and frame.hit("Bounty.MultiTurn")
+            multi = frame.hit("Bounty.MultiTurn")
             offers = [read_offer(frame, slot) for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))]
             if any(offers):
                 cards = [None] * len(offers)
@@ -454,8 +454,13 @@ class Reader:
         return state
 
     def tactic_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        suffix = BOUNTY_SLOTS[slot]
-        rows = sorted(frame.rows(f"Bounty.Name{suffix}"), key=lambda row: (row.box[1], row.box[0]))
+        multi = frame.hit("Bounty.MultiTurn")
+        if not multi and slot >= len(BOUNTY_SLOTS):
+            return None
+        rows = sorted(frame.rows(f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"),
+                      key=lambda row: (row.box[1], row.box[0]))
+        if not rows:
+            return None
         name = clean("".join(row.text for row in rows))
         candidates = self.tactics.get(name, [])
         if len(candidates) != 1:

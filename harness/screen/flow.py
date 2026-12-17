@@ -264,7 +264,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     override = {}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-    if entry == "Bounty.MultiSelect":
+    if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect"):
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
@@ -449,7 +449,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry == "Bounty.MultiSelect" else len(BOUNTY_SLOTS)
+        capacity = MULTI_SLOTS if draft_entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") else len(BOUNTY_SLOTS)
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

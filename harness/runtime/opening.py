@@ -41,6 +41,8 @@ class LiveOpeningMixin:
             self.use_mode(b["modeId"])
         self.backend.capabilities.validate_opening(self.target_id("band"), self.target_id("bond"))
         s = solo_view(self.gd, b)
+        if getattr(getattr(self.backend, "policy", None), "alpha_multi", False):
+            s["self"]["bandId"] = self.target_id("band") or "band_bonus"
         groups = s["match"]["bondChoice"]["groups"]
         vote = self.take_primary_vote()
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
@@ -325,7 +327,7 @@ class LiveOpeningMixin:
         turn = run(self.tasker, "Multi.WaitBountyTurn")
         if not turn.succeeded:
             raise Stop("Joint bounty turn not recognized")
-        self.facts["localTurn"] = turn.finished("Multi.BountyTurn")
+        self.facts["localTurn"] = turn.finished("Multi.BountyTurn") or turn.finished("Multi.TacticTurn")
 
     def draft_round(self, match, kind):
         """The last prepared round stays put across a submitted draft and its resume."""

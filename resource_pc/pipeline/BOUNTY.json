@@ -3,5 +3,17 @@
   "Bounty.NameLeft": {"roi": [314, 268, 160, 78]},
   "Bounty.NameCenter": {"roi": [622, 268, 160, 78]},
   "Bounty.NameRight": {"roi": [930, 268, 160, 78]},
+  "Bounty.MultiName0": {"roi": [314, 149, 160, 48]},
+  "Bounty.MultiDescription0": {"roi": [225, 216, 250, 70]},
+  "Bounty.MultiName1": {"roi": [621, 149, 160, 48]},
+  "Bounty.MultiDescription1": {"roi": [532, 216, 250, 70]},
+  "Bounty.MultiName2": {"roi": [929, 149, 160, 48]},
+  "Bounty.MultiDescription2": {"roi": [840, 216, 250, 70]},
+  "Bounty.MultiName3": {"roi": [314, 417, 160, 48]},
+  "Bounty.MultiDescription3": {"roi": [225, 484, 250, 70]},
+  "Bounty.MultiName4": {"roi": [621, 417, 160, 48]},
+  "Bounty.MultiDescription4": {"roi": [532, 484, 250, 70]},
+  "Bounty.MultiName5": {"roi": [929, 417, 160, 48]},
+  "Bounty.MultiDescription5": {"roi": [840, 484, 250, 70]},
   "Draft.ReadyEntry": {"template": "pc/preparation/draft-ready.png", "roi": [1120, 78, 155, 50]}
 }
