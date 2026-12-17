@@ -73,7 +73,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         explicit = checkpoint_backend(requested) if requested else None
         self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
         self.resume_doc = None
-        if backend_name == "mcp":
+        if backend_name in ("mcp", "endpoint"):
             self.log_dir = LOGS / McpDecisionBackend.log_subdir
             if a.start == "resume":
                 sources = [self.log_dir, *(LOGS / name for name in LOG_DIRS)]
@@ -108,6 +108,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 mcp_command=getattr(a, "mcp_command", None),
                 mcp_url=getattr(a, "mcp_url", None),
                 mcp_tool=getattr(a, "mcp_tool", "decide_action"),
+                endpoint_url=getattr(a, "endpoint_url", None),
+                endpoint_model=getattr(a, "endpoint_model", None),
+                endpoint_key_env=getattr(a, "endpoint_key_env", None),
+                endpoint_format=getattr(a, "endpoint_format", "openai"),
                 newsim=True,
             )
         self.newsim_engine = paths.newsim_engine if self.newsim else None
