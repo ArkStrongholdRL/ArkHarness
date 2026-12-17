@@ -3,16 +3,10 @@
     "recognition": "Or", "any_of": ["Multi.HostRoom", "Multi.GuestRoom"]
   },
   "Multi.HostRoom": {
-    "recognition": "And", "all_of": ["Multi.RoomLabel", "Multi.NoSearch"]
+    "recognition": "OCR", "roi": [826, 20, 99, 46], "expected": "^同盟密钥$"
   },
   "Multi.GuestRoom": {
     "recognition": "OCR", "roi": [87, 14, 230, 40], "expected": "同盟将自动销毁"
-  },
-  "Multi.RoomLabel": {
-    "recognition": "OCR", "roi": [826, 20, 99, 46], "expected": "^同盟密钥$"
-  },
-  "Multi.NoSearch": {
-    "recognition": "OCR", "roi": [590, 647, 140, 49], "expected": "^不搜寻队友$"
   },
   "Multi.PrivateOpen": {
     "next": ["Lifecycle.Briefing", "Multi.LaunchPrivate", "Multi.ReadyGuest"],
@@ -20,8 +14,28 @@
   },
   "Multi.LaunchPrivate": {
     "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"],
-    "box_index": 2, "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
-    "next": ["Lifecycle.Briefing"], "timeout": 45000
+    "action": "Click", "target": [1156, 667], "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Multi.AfterLaunch"]
+  },
+  "Multi.AfterLaunch": {
+    "next": ["Lifecycle.Briefing", "[JumpBack]Multi.LaunchStalled"],
+    "timeout": 45000, "rate_limit": 350, "on_error": ["Multi.LaunchTimedOut"]
+  },
+  "Multi.LaunchStalled": {
+    "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"],
+    "pre_delay": 0, "post_delay": 4000, "max_hit": 2,
+    "next": ["Multi.LaunchAgain", "Multi.LaunchLeft"], "timeout": 0
+  },
+  "Multi.LaunchAgain": {
+    "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"],
+    "action": "Click", "target": [1156, 667], "pre_delay": 0, "post_delay": 0
+  },
+  "Multi.LaunchLeft": {
+    "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Multi.LaunchTimedOut": {
+    "recognition": "DirectHit"
   },
   "Multi.PrivateEnabled": {
     "recognition": "ColorMatch", "roi": [978, 630, 100, 45], "method": 40,
@@ -37,6 +51,15 @@
   },
   "Multi.GuestReadyButton": {
     "recognition": "OCR", "roi": [1024, 628, 221, 56], "expected": "^准备就绪$"
+  },
+  "Multi.RoomOpen": {
+    "next": ["Lifecycle.PrivateRoom", "Lifecycle.Briefing", "Scene.CreateAlliance", "Scene.JoinAlliance",
+      "[JumpBack]Scene.OpenAlliance"],
+    "timeout": 8000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Multi.AwaitRoom": {
+    "next": ["Lifecycle.PrivateRoom", "Lifecycle.Briefing"],
+    "timeout": 10000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Multi.Open": {
     "next": ["Lifecycle.Briefing", "Multi.StartSearch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
@@ -120,10 +143,13 @@
     "recognition": "OCR", "roi": [927, 14, 175, 48], "expected": "^请选择策略$"
   },
   "Multi.WaitBountyTurn": {
-    "next": ["Multi.BountyTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
+    "next": ["Multi.BountyTurn", "Multi.TacticTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
     "timeout": 120000, "rate_limit": 300
   },
   "Multi.BountyTurn": {
     "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.TacticTurn": {
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"]
   }
 }

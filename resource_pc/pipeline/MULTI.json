@@ -1,3 +1,4 @@
 {
-  "Multi.OpenSearch": {"post_delay": 1000}
+  "Multi.OpenSearch": {"post_delay": 1000},
+  "Multi.HostRoom": {"roi": [826, 20, 128, 46]}
 }
