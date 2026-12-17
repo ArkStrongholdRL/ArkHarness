@@ -4,9 +4,9 @@
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.End": {
-    "next": ["Interrupt.NewEntrance", "Interrupt.WaitHome", "Interrupt.ConfirmAbandon",
+    "next": ["Interrupt.NewEntrance", "Scene.Home", "Interrupt.WaitHome", "Interrupt.ConfirmAbandon",
       "Interrupt.ContinueToAbandon", "Interrupt.ConfirmLeaveToAbandon",
-      "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave"],
+      "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave"],
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.OpenLeave": {
