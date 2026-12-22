@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import LIFTED_WEIGHT, R4_WEIGHT, STRONG_WEIGHT
 from .opening import NEWSIM_TRAINING_COMMANDERS
+from .alpha_assets import ALPHA_WEIGHT, alpha_source
 
 BAND = "band_bonus"
 ROUTES = ("ursusShip", "lethaniaShip", "yanShip", "victoriaShip", "kjeragShip", "siracusaShip")
@@ -39,6 +40,7 @@ class Profile:
 
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
+    ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
     LIFTED_WEIGHT: Profile("Lifted", f"models/lifted/{LIFTED_WEIGHT}", "lifted", {BAND: ROUTES}, primary=True),
     STRONG_WEIGHT: Profile("Strong", f"models/strong/{STRONG_WEIGHT}", "strong", None),
     R4_WEIGHT: Profile("R4", f"models/r4/{R4_WEIGHT}", "r4", dict.fromkeys(NEWSIM_TRAINING_COMMANDERS, NATIONS)),
@@ -63,6 +65,12 @@ def installed_profiles(root):
     installed = {}
     for name, profile in PROFILES.items():
         path = Path(profile.path)
+        if name == ALPHA_WEIGHT and not all((root / file).is_file() for file in (
+            alpha_source(root) / "training/econ/full/attn/attn.mjs", path.with_name(name + ".json"),
+            path.with_name("placement.onnx"), path.with_name("scorer.onnx"),
+            alpha_source(root) / "training/train/gen/online_numpy.py",
+        )):
+            continue
         if not (root / path).is_file() and name in (LIFTED_WEIGHT, *FUZOU_HASHES):
             path = path.with_suffix(".onnx")
             if not (root / path.with_suffix(".spec.json")).is_file():

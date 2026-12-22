@@ -111,6 +111,8 @@ def worker(agent_url=None):
         from tools.agent_bridge import decision_client
 
         launch.mcp_handler = decision_client(agent_url)
+        if not launch.mcp_handler({"waitForAgent": True}).get("started"):
+            return
     if launch.start == "probe":
         from harness.adb import require_online
         from harness.config import settings
@@ -159,15 +161,17 @@ def warm_worker():
         if not byte:
             return
         request.extend(byte)
-    flag, window, *agent = json.loads(request)
-    if flag not in ("--new", "--resume"):
+    flag, window, *options = json.loads(request)
+    if flag not in ("--new", "--attach", "--resume", "--observe"):
         raise ValueError("Invalid launcher request")
     if window:
         from harness.screen.device.win32 import TARGET
 
         os.environ[TARGET] = window
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
-    worker(*agent)
+    if flag == "--attach" and len(options) > 1:
+        sys.argv.extend(["--attach-stage", options[1]])
+    worker(options[0] if options else None)
 
 
 def monitor_worker(child, output, dev, probe):
@@ -280,7 +284,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay"),
+                ("policy", "commander", "bond", "multi", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
             ),
         ):
             for key in keys:
@@ -430,6 +434,9 @@ def run_gui(*, prewarm=True):
             line((12, 5), (5, 18), (19, 18), (12, 5))
             for x, y in ((12, 5), (5, 18), (19, 18)):
                 draw.ellipse((4 * x - 11, 4 * y - 11, 4 * x + 11, 4 * y + 11), fill=color)
+        elif name == "eye":
+            draw.ellipse((6, 24, 90, 72), outline=color, width=7)
+            draw.ellipse((35, 35, 61, 61), fill=color)
         elif name == "signal":
             for i in range(4):
                 line((4 + i * 5, 20), (4 + i * 5, 16 - i * 4))
@@ -743,7 +750,7 @@ def run_gui(*, prewarm=True):
     show(game)
 
     def options(parent, title, value, choices, *, rows=1, tiles=False):
-        columns = len(choices) // rows
+        columns = (len(choices) + rows - 1) // rows
         label(parent, title, INK, 15, "bold").pack(fill="x")
         group = tk.Frame(parent, bg=CARD, height=px(74 if tiles else 46 * rows))
         group.pack(fill="x", pady=(px(7), px(12 if parent is game else 17)))
@@ -855,7 +862,9 @@ def run_gui(*, prewarm=True):
     local_model = next((key for key, p in profiles.items() if Path(p.path).name == Path(live["policy"] or "").name),
                        next(iter(profiles), "MCP"))
     model = options(
-        game, "决策方式", "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"), tiles=True
+        game, "决策方式（推荐 AlphaArk）" if "AlphaArk" in profiles else "决策方式",
+        "MCP" if live.get("backend") == "mcp" else local_model, (*profiles, "MCP"),
+        rows=2 if len(profiles) >= 5 else 1, tiles=len(profiles) < 5
     )
 
     def update_service_tab(*_):
@@ -924,8 +933,17 @@ def run_gui(*, prewarm=True):
         var.trace_add("write", update_opening)
     update_opening(restore=True)
 
+    switches = tk.Frame(prefs, bg=prefs["bg"])
+    switches.pack(fill="x")
+    switches.columnconfigure((0, 1), weight=1, uniform="switch")
+    halves = [tk.Frame(switches, bg=prefs["bg"]) for _ in range(2)]
+    halves[0].grid(row=0, column=0, sticky="ew", padx=(0, px(6)))
+    halves[1].grid(row=0, column=1, sticky="ew", padx=(px(6), 0))
     overlay = options(
-        prefs, "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
+        halves[0], "识别叠层", "开启" if live.get("recognition_overlay", False) else "关闭", ("关闭", "开启")
+    )
+    record = options(
+        halves[1], "观战采集", "开启" if live.get("observe_record", False) else "关闭", ("关闭", "开启")
     )
     try:
         version = f"当前 {local_version()}"
@@ -1258,6 +1276,7 @@ def run_gui(*, prewarm=True):
             multi=mode.get() == "联合模拟",
             loop=loop.get() == "连续开局",
             recognition_overlay=overlay.get() == "开启",
+            observe_record=record.get() == "开启",
             games=1,
             restart=flag == "--new" and mode.get() == "个人模拟",
             mode="auto",
@@ -1282,6 +1301,7 @@ def run_gui(*, prewarm=True):
     hotkey = None
     hotkey_events = queue.Queue()
     forced = False
+    watching = False
 
     def arm_hotkey():
         nonlocal hotkey
@@ -1498,10 +1518,11 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle, agent_error, messages, forced
+        nonlocal proc, probe_timer, idle, agent_error, messages, forced, watching
         if proc:
             return
         forced = False
+        watching = flag == "--observe"
         if not elevated_for_win32():
             return
         agent_error = None
@@ -1537,15 +1558,17 @@ def run_gui(*, prewarm=True):
                     show(devices)
                     show_manual(True)
                     raise ValueError("请指定含 extras/modavd_extras.dll 的 ModAVD 安装目录。")
-            use_agent = flag != "--probe" and model.get() == "MCP"
+            playing = flag in ("--new", "--attach", "--resume")  # Observing reads the screen only: no model or Agent.
+            use_agent = playing and model.get() == "MCP"
             device, live = save(flag)
-            if flag != "--probe" and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
+            if playing and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
             agent_url = agent_bridge().start() if use_agent else None
+            stage = [attach_stage.get()] if flag == "--attach" and attach_stage.current() > 0 else []
             if flag != "--probe" and idle is not None:
                 if idle.poll() is None:
                     try:
-                        idle.stdin.write(json.dumps([flag, env.get(TARGET), agent_url]) + "\n")
+                        idle.stdin.write(json.dumps([flag, env.get(TARGET), agent_url, *stage]) + "\n")
                         idle.stdin.flush()
                         proc, idle = idle, None
                     except OSError:
@@ -1555,7 +1578,8 @@ def run_gui(*, prewarm=True):
             if proc is None:
                 if agent_url:
                     env["ARK_HARNESS_AGENT_WORKER"] = agent_url
-                proc = spawn_worker(["--worker", "--config", SETTINGS, flag], env)
+                extra = ["--attach-stage", *stage] if stage else []
+                proc = spawn_worker(["--worker", "--config", SETTINGS, flag, *extra], env)
         except (ValueError, OSError) as exc:
             if bridge and bridge.worker_path:
                 bridge.end()
@@ -1565,6 +1589,9 @@ def run_gui(*, prewarm=True):
             widget.configure(state="disabled")
         launch.grid_remove()
         resume.grid_remove()
+        attach.grid_remove()
+        attach_stage.grid_remove()
+        attach_stage.current(0)
         stop_button.grid()
         if flag == "--probe":
             probe_timer = app.after(PROBE_TIMEOUT_MS, cancel_probe, True)
@@ -1572,12 +1599,14 @@ def run_gui(*, prewarm=True):
             reset_status()
             compact_banner(True)
         stop_button.configure(state="normal", text="取消检查" if flag == "--probe" else "停止")
-        status.configure(text="检查连接中" if flag == "--probe" else "运行中", fg=JADE, bg=JADE_BG)
+        status.configure(text={"--probe": "检查连接中", "--observe": "观战中"}.get(flag, "运行中"), fg=JADE, bg=JADE_BG)
         destination = "Win32" if TARGET in env else device["address"]
         if flag == "--probe":
             log(f"正在检查连接  ·  {destination}")
+        elif flag == "--observe":
+            log(f"正在观战  ·  {destination}  ·  只截图识别，不会操作游戏", "accent")
         else:
-            action = "正在开始新局" if flag == "--new" else "正在继续对局"
+            action = {"--new": "正在开始新局", "--attach": "正在接管当前局"}.get(flag, "正在继续对局")
             log(f"{action}  ·  {model.get()}  ·  {mode.get()}  ·  {destination}", "accent")
             if use_agent and not bridge.connected:
                 show(service)
@@ -1601,7 +1630,7 @@ def run_gui(*, prewarm=True):
                 pass
             status.configure(text="正在停止")
             stop_button.configure(state="disabled", text="正在停止")
-            log("等待当前任务结束，请勿手动移动干员。")
+            log("正在停止观战。" if watching else "等待当前任务结束，请勿手动移动干员。")
 
     def close():
         nonlocal closing
@@ -1618,7 +1647,11 @@ def run_gui(*, prewarm=True):
     actions.columnconfigure(1, weight=3, uniform="actions")
     launch = button(actions, "开始新局", lambda: start("--new"), symbol="play")
     resume = button(actions, "继续对局", lambda: start("--resume"), symbol="resume")
-    controls.extend((resume, launch))
+    attach = button(actions, "接管当前局", lambda: start("--attach"))
+    maps = sorted(key.split("_")[-1].upper() for key in gd.raw["stages"] if key.startswith("act3autochess_m"))
+    attach_stage = ttk.Combobox(actions, state="readonly", font=font(13), width=1, values=["自动识图", *maps])
+    attach_stage.current(0)
+    controls.extend((resume, launch, attach, attach_stage))
     stop_button = button(actions, "停止", stop, symbol="stop")
     stop_button.grid(row=0, column=0, columnspan=2, sticky="ew")
     stop_button.grid_remove()
@@ -1631,6 +1664,8 @@ def run_gui(*, prewarm=True):
             saved = saved_match(profiles.get(model.get()), mode.get() == "联合模拟")
         except (OSError, ValueError, KeyError):
             saved = True
+        attach_stage.grid(row=1, column=0, sticky="ew", padx=(0, px(9)), pady=(px(6), 0))
+        attach.grid(row=1, column=1, sticky="ew", pady=(px(6), 0))
         emphasize(launch, not saved)
         emphasize(resume, saved)
         if saved:
@@ -1650,7 +1685,9 @@ def run_gui(*, prewarm=True):
     tk.Frame(connection, bg=LINE, height=1).pack(fill="x", pady=(0, px(14)))
     probe = text_link(connection, "检查连接", lambda: start("--probe"), symbol="signal")
     probe.pack(side="right")
-    controls.append(probe)
+    watch = text_link(connection, "观战", lambda: start("--observe"), symbol="eye")
+    watch.pack(side="right", padx=(0, px(12)))
+    controls.extend((probe, watch))
     summary = label(connection, "", INK, 14, "bold")
     summary.pack(fill="x")
     destination = label(connection, "", MUTED, 13)

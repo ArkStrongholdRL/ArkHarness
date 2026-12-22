@@ -12,5 +12,5 @@
     ]
   },
   "Screen.DeployExpanded": {"roi": [1250, 411, 25, 27]},
-  "Screen.DeployCollapsed": {"roi": [1250, 480, 26, 25]}
+  "Screen.DeployCollapsed": {"roi": [1252, 481, 22, 23]}
 }

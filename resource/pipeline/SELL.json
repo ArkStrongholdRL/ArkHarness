@@ -35,5 +35,5 @@
     "timeout": 2000
   },
   "Board.SellButtonText": {"recognition": "OCR", "expected": "^出售$"},
-  "Board.SellButtonPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[+＋]\\s*[0-9]+$"}
+  "Board.SellButtonPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[+＋]?\\s*[0-9]+$"}
 }

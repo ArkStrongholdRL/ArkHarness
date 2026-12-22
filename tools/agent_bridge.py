@@ -20,7 +20,9 @@ def decision_client(url):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def decide(payload):
-        if "lineupReply" not in payload:
+        if "waitForAgent" in payload:
+            print("等待 Agent 接入，尚未操作游戏…", flush=True)
+        elif "lineupReply" not in payload:
             print("等待 Agent 决策…", flush=True)
         request = urllib.request.Request(
             url, json.dumps(payload, ensure_ascii=False).encode(), {"Content-Type": "application/json"}
@@ -42,7 +44,7 @@ def agent_tools():
     yield from ANALYSIS_TOOLS
     yield {
         "name": "next_decision",
-        "description": "读取待决策局面，先看 brief 中的盟约进度、干员特质、资金、合金机会和动作编号。idle 表示等待用户在启动器操作。可用 wait=20 等待首个或下一个决策。",
+        "description": "读取待决策局面。先看 brief 的资金、整店合金机会、手牌空间和盟约进度，延续本轮运营计划。idle 表示等待用户在启动器操作。可用 wait=20 等待首个或下一个决策。",
         "inputSchema": {
             "type": "object",
             "properties": {"wait": {"type": "integer", "minimum": 0, "maximum": 20},
@@ -119,7 +121,7 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
 {PLAYBOOK}
 
 不熟悉的干员、盟约、敌人、装备可按中文名或目录 ID 调用 inspect_operator、inspect_bond、inspect_enemy、inspect_item。
-普通回合准备阶段，尤其连续掉血、满员换人或准备花大笔资金升级前，用 evaluate_lineup 对比当前阵容与一到三个买卖方案。传当前 decisionId 和 plans，每个方案是按顺序执行的买卖 actionId 数组。看预测扣血、漏怪和实际入选阵容，优先避免被淘汰。推演只供参考，不会提交动作。不可用时按当前局面判断。
+普通回合有敌情时，可用 evaluate_lineup 辅助判断换人或买卖组合。它只模拟当前一战，无法衡量刷新、升店、留对子或后续成型的价值。省略 plans 只评估现状，不能据此断言没有更好的方案。传 plans 时用当前 decisionId 和最多三组合法买卖 actionId。
 
 每次只提交一个动作，并附当前 decisionId。choose_action 的 actionId 必须来自本次 legalActions。未受限的 prep 阶段才可使用 move、equip、destroy、ready。提交成功后用 next_decision(wait=20, after=刚提交的decisionId) 等待下一步。决策失效时重新读取局面，不要重复提交。"""
 
@@ -130,6 +132,7 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
             self.failure = None
             self.first_decision = False
             self.first_delivered = False
+            self.last_contact = 0
             self.worker_path = "/worker/" + secrets.token_urlsafe(24)
             self.changed.notify_all()
             return self.base + self.worker_path
@@ -157,6 +160,9 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
         with self.changed:
             if path != self.worker_path:
                 return {"error": "Agent 对局已停止。"}
+            if payload.get("waitForAgent"):
+                self.changed.wait_for(lambda: self.worker_path != path or self.connected)
+                return {"started": self.worker_path == path}
             if "lineupReply" in payload:
                 if not self.lineup or self.lineup["id"] != payload["lineupReply"]:
                     return {"error": "推演请求已失效。"}
@@ -186,13 +192,16 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
 
     def invoke(self, name, args):
         if name == "next_decision":
-            self.last_contact = time.monotonic()
             with self.changed:
+                path = self.worker_path
+                self.last_contact = time.monotonic()
+                self.changed.notify_all()
+
                 def available():
                     return self.pending and not self.answer and self.pending["decisionId"] != args.get("after")
 
                 self.changed.wait_for(
-                    lambda: available() or self.closed or self.ended,
+                    lambda: available() or self.closed or self.ended or self.worker_path != path,
                     max(0, min(20, int(args.get("wait", 0)))),
                 )
                 if available():
@@ -239,6 +248,7 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
             except Stop as error:
                 raise ValueError(f"{error} 动作未提交，请保留当前 decisionId 改选。") from error
             self.answer = action
+            self.last_contact = time.monotonic()
             self.changed.notify_all()
             return {"accepted": True}
 

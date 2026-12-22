@@ -52,7 +52,7 @@ def main():
                      log_dir=Path("debug/scene-replay").resolve())
     live = ReplayLive.__new__(ReplayLive)
     live.tasker, live.reader, live.slots = screen.tasker, screen.reader, screen.reader.slots
-    live.facts = dict(multi=False, acting=True, previous="Draft.Next", collected=False)
+    live.facts = dict(multi=False, previous="Draft.Next", collected=False)
     live.state = GameState(round=3)
     live.save = lambda: None
     live.log = lambda row: None

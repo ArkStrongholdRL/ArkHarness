@@ -13,12 +13,13 @@ from .read import clean, integer, screen_integer
 
 
 class HandSaleRecognition(CustomRecognition):
-    def __init__(self, source: tuple[int, int], name: str, expected_price: int | None, *,
-                 expected_round: int | None = None):
+    def __init__(self, source: tuple[int, int], name: str, base_price: int | None, *,
+                 expected_round: int | None = None, inspect: bool = False):
         super().__init__()
         self.source = (*source, 1, 1)
         self.name = name
-        self.expected_price = expected_price
+        self.base_price = base_price
+        self.inspect = inspect
         self.expected_round = expected_round
         self.reason = "The collapsed preparation screen was not verified"
         self.identity_mismatch = False
@@ -39,25 +40,19 @@ class HandSaleRecognition(CustomRecognition):
         if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
             return None
         buttons = frame.rows("HandSale.Button")
-        details = bool(buttons) or frame.hit("Screen.OperatorDetails")
-        if kind in {"sell", "dismiss"}:
-            button = self.sell_button(frame, buttons)
-            if kind == "sell":
-                if button is None:
-                    return None
-                x, y, width, height = button
-                target = (x + width // 2, y + height // 2, 1, 1)
-            quote = self.quote(frame, button) if button is not None else None
-            if kind == "sell":
-                if quote is None:
-                    self.reason = f"无法读出{self.name}的出售价格，未点击出售"
-                    return None
-                if self.expected_price is not None and self.expected_price != quote:
-                    self.reason = f"Expected sale price {self.expected_price}, read {quote}"
-                    return None
-                return self.AnalyzeResult(target, {"price": quote})
-            return self.AnalyzeResult((0, 0, 1, 1), {"price": quote}) if details else None
-        return None
+        if kind == "dismiss":
+            if not buttons and not frame.hit("Screen.OperatorDetails"):
+                return None
+            button = self.sell_button(frame, buttons) if self.inspect else None
+            return self.AnalyzeResult((0, 0, 1, 1), {"price": self.quote(frame, button) if button else None})
+        if kind != "sell" or self.inspect:
+            return None
+        button = self.sell_button(frame, buttons)
+        if button is None:
+            return None
+        x, y, width, height = button
+        price = self.base_price if self.base_price is not None else self.quote(frame, button)
+        return self.AnalyzeResult((x + width // 2, y + height // 2, 1, 1), {"price": price})
 
     @staticmethod
     def balance(frame: Frame) -> dict:
@@ -97,28 +92,25 @@ class HandSaleRecognition(CustomRecognition):
             return next(iter(prices)) if len(prices) == 1 else None
         # The hand price crop can include a stray dot after the digit (e.g. "+1.").
         rows = frame.rows("Board.SellButtonPrice", roi=[left, top, width, height],
-                          expected=r"^[+＋]\s*[0-9]+[.]?$")
+                          expected=r"^[+＋]?\s*[0-9]+[.]?$")
         if len(rows) != 1:
             return None
         text = rows[0].text.strip()
-        if text.endswith(".") and rows[0].score >= CHECK_NUMBER_BELOW:
+        if text.startswith(("+", "＋")) and text.endswith(".") and rows[0].score >= CHECK_NUMBER_BELOW:
             text = text[:-1]
-        return integer(text, r"[+＋]([0-9]+)")
+        return integer(text, r"[+＋]?([0-9]+)")
 
 
 def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
-              inspect: bool = False, expected_price: int | None = None,
-              expected_round: int | None = None, by_balance: bool = False) -> dict:
-    """Sell a named operator and derive the receipt from the pre-click quote."""
+              inspect: bool = False, base_price: int | None = None,
+              expected_round: int | None = None) -> dict:
+    """Sell a named operator and estimate proceeds from the catalog."""
     centers = slots["hand"]["centersByView"]["normal"]
     name = clean(name)
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(centers):
         raise ValueError("An exact displayed name and valid zero-based hand slot are required")
-    if (expected_price is not None or not (inspect or by_balance)) and (
-            type(expected_price) is not int or expected_price < 0):
-        raise ValueError("A sale requires a nonnegative expected price")
-    recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, expected_price,
-                                      expected_round=expected_round)
+    recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, base_price,
+                                      expected_round=expected_round, inspect=inspect)
     with task_recognition(tasker, "ArkHandSale", recognition):
         override = {"HandSale.Open": {"next": ["HandSale.Dismiss"]}} if inspect else None
         job = run_task(tasker, "HandSale.Run", override)
@@ -126,11 +118,14 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     terminal = "HandSale.Dismiss" if inspect else "HandSale.Click"
     result = completed_data(nodes, terminal)
     before = completed_data(nodes, "HandSale.Open")
-    if job.finished(terminal) and before is not None and result is not None and result["price"] is not None:
+    if job.finished(terminal) and before is not None and result is not None and (not inspect or result["price"] is not None):
         price = result["price"]
         funds = before["funds"]
-        after = {**before, "funds": funds + (0 if inspect else price) if type(funds) is int else None}
-        return {"handSlot": hand_slot, "name": name, "price": price, "before": before, "after": after}
+        after = before.copy()
+        if not inspect:
+            after["funds"] = funds + price if funds is not None and price is not None else None
+        return {"handSlot": hand_slot, "name": name, "price": price, "estimated": not inspect,
+                "before": before, "after": after}
     if any(node.name == "HandSale.Click" and node.action is not None for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",

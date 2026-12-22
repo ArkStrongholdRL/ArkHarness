@@ -181,9 +181,9 @@ class LiveOpeningMixin:
         self.state.pending_opening = {"modeId": self.gd.mode_id}
         self.save()
 
-    def io_joint_attach(self):
+    def io_attach(self):
         self.reader.mode_id_hint = None
-        self.facts.update(jointOpening=True, noBand=True)
+        self.facts.update(start="attach", jointOpening=self.facts["multi"], noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
         self.track = Track(self.gd, legacy_equip_snapshot=False)
@@ -201,26 +201,53 @@ class LiveOpeningMixin:
         if self.state.pending_opening:
             self.save()
 
-    def io_joint_roster(self, entry):
-        # Defer match state changes until the attach branch accepts the observation.
-        self._joint_entered_at = time.perf_counter()
-        self._joint_observation = self.read_observation(entry=entry)
-        mode = self._joint_observation["config"].get("modeId")
-        self.facts.update(jointMode=mode in MULTI_MODES, openingRound=self._joint_observation["match"]["round"])
+    def io_attach_roster(self, entry):
+        observed = self._attach_observation = self.read_observation(entry=entry)
+        mode = observed["config"].get("modeId")
+        rnd = observed["match"]["round"]
+        record = self.reader.mode_records.get(mode, {})
+        self.facts.update(observedMulti=mode in MULTI_MODES,
+                          knownRound=type(rnd) is int and str(rnd) in record.get("rounds", {}))
+        supplied = getattr(self.a, "attach_stage", None)
+        stage = f"act3autochess_{supplied}" if supplied else observed["match"].get("stageId")
+        self.facts["knownStage"] = stage in (record.get("stages") or ())
+        observed["match"]["stageId"] = stage
 
-    def io_joint_info(self):
-        observed = self._joint_observation
-        self._joint_observation = None
+    def io_attach_state(self):
+        observed = self._attach_observation
+        self._attach_observation = None
         self.use_mode(observed["config"]["modeId"])
         self.apply_observation(observed)
-        self.state.round = self.facts["openingRound"]
-        self.start_prep_timer(self.state.round, self._joint_entered_at)
+        self.state.round = observed["match"]["round"]
+
+    def io_attach_info(self):
         result = self.flow("inspect-info", inspection_reader=self.reader, expected_round=self.state.round)
-        roster = result["inspection"]["match"].get("bondRoster")
+        self._attach_info = result["inspection"]["match"]
+        self.state.boss_id = self._attach_info.get("bossId")
+
+    def io_joint_info(self):
+        roster = self._attach_info.get("bondRoster")
         if not roster:
             raise Stop("Joint roster unavailable")
         self.state.boss_id = roster["bossId"]
         self.state.incomplete_bonds = roster["incompleteBonds"]
+
+    def io_solo_info(self):
+        self.state.incomplete_bonds = self._attach_info.get("disabledBonds")
+
+    def io_attach_finish(self):
+        rnd = self.state.round
+        if self.facts["screen"] == "preparation":
+            self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
+        self._fresh_opening = self._match_start_owed = False
+        self.facts.update(start="current", noMode=False, noBand=False)
+        self.log({"screen": "preparation", "round": rnd, "decision": "match attached",
+                  "result": {"mode": self.state.mode_id, "band": self.state.band_id,
+                             "stage": self.state.stage_id, "shopLevel": self.state.shop_level}})
+        self.save()
+        self.events.emit("phase", self.state.game, rnd, phase="preparation")
+        if self.primary_poll:
+            self.primary_poll.start()
 
     def io_opening_finish(self):
         opening = self.state.pending_opening or {}

@@ -71,7 +71,8 @@ class LiveOverrides(Live):
         e.bought.add(e.slot)
         own = e.st["self"]
         own["shop"]["slots"][e.slot]["sold"] = True
-        own["funds"] = receipt["fundsAfter"]
+        funds = receipt["fundsBefore"]
+        own["funds"] = funds - receipt["price"] if receipt["submitted"] and funds is not None else funds
 
     def io_income_freeze(self):
         self._income_send(ACT["FREEZE"], self._freeze)

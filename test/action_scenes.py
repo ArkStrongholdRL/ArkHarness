@@ -64,8 +64,9 @@ def main():
     if args.rack_hud:
         rnd = args.rack_hud[0]
         buttons = load_slots()["buttons"]
+        started = frame(args.battle or "samples/_logs/on_error/2026.12.13-16.47.58.883_BattleRead.Pick.png")
         if args.bond:
-            pad.load(frame(args.bond), board)
+            pad.load(frame(args.bond), board, started)
             nav = NavigationRecognition(buttons, "ready-battle", None, None, rnd)
             run_navigation(tasker, nav, 4000)
             if "Scene.CloseBond" not in nav.steps or len(pad.clicks) != 2:
@@ -88,7 +89,7 @@ def main():
             else:
                 raise ValueError("Team waiting did not yield to the main loop")
         for images in ((prompt,), (board, prompt)):
-            pad.load(*images)
+            pad.load(*images, started)
             nav = NavigationRecognition(buttons, "ready-battle", None, None, rnd)
             with task_recognition(tasker, "ArkNavigation", nav):
                 job = run(tasker, "Battle.ReadyBattle", {"Battle.ReadyPrompt": {"all_of": [marker, marker]}})
@@ -97,7 +98,7 @@ def main():
                     or len(pad.clicks) != len(images) or not 950 <= pad.clicks[-1][0] < 965):
                 raise ValueError((job.names, pad.clicks))
         for action, images in (("ready-battle", (enemy, board)), ("start-battle", (shop,))):
-            pad.load(*images)
+            pad.load(*images, started)
             nav = NavigationRecognition(buttons, action, None, None, rnd)
             run_navigation(tasker, nav, 4000)
             if nav.started_round != rnd or len(pad.clicks) != len(images) or nav.steps.count("Battle.ClickReady") != 1:
@@ -182,12 +183,12 @@ def main():
             raise ValueError((job.names, pad.clicks))
     if args.sale and args.details:
         for name, price, expected in [("拉普兰德", 1, "Board.ClickSell"), ("风丸", 1, "Scene.CloseOperator"),
-                                      ("拉普兰德", 2, "Scene.CloseOperator")]:
+                                      ("拉普兰德", 2, "Board.ClickSell")]:
             pad.load(frame(args.sale), frame(args.details))
             reader = SellRecognition(load_slots()["sale"], name, price, expected_round=6)
             with task_recognition(tasker, "ArkSell", reader):
                 job = run(tasker, "Board.Sell", {"Board.OpenSellDetails": {"timeout": 1000, "target": [640, 430]}})
-            if job.last != expected or len(pad.clicks) != 2 or job.names.count("Board.ClickSell") != int(price == 1 and name == "拉普兰德"):
+            if job.last != expected or len(pad.clicks) != 2 or job.names.count("Board.ClickSell") != int(name == "拉普兰德"):
                 raise ValueError((job.names, pad.clicks))
     if args.rack_hud:
         pad.load(board, shop)

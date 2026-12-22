@@ -7,11 +7,11 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from harness.adapters.mcp import McpDecisionBackend
 from harness.catalog import NEWSIM_CATALOG, load
 from harness.core.checkpoint import GameState, snapshot_holdings
 from harness.core.actions import HAND, TEMP
 from harness.core.errors import Stop
-from harness.core.modes import MULTI_MODES
 from harness.live import Live
 from harness.screen.capture import session
 from harness.screen.flow import execute
@@ -35,7 +35,7 @@ class Trace:
 
     def check(self, entry, path, **facts):
         self.calls.clear()
-        terminal = dispatch(self, entry, dict(acting=True, multi=False, jointOpening=False,
+        terminal = dispatch(self, entry, dict(multi=False, jointOpening=False,
                                               noBand=False, phaseNode=None, soloDraft=False,
                                               squadKnown=True, squadGroups=True) | facts)
         if terminal != "Live.Yield" or self.calls != path.split():
@@ -54,7 +54,7 @@ def opening(tasker):
         (False, "Entry.SavedMatch", "stop"),
     ]:
         trace.calls.clear()
-        facts = dict(start="resume", acting=True, screen="entrance", multi=False, hasCheckpoint=saved,
+        facts = dict(start="resume", screen="entrance", multi=False, hasCheckpoint=saved,
                      phaseNode=entrance, preview=0, group=0, jointOpening=False, noBand=False, soloDraft=False)
         dispatch(trace, "Live.Resume", facts)
         if trace.calls != ["Entry.ResumeEntrance", *path.split()]:
@@ -70,7 +70,7 @@ def opening(tasker):
 
         trace.calls.clear()
         trace.io_interrupt = interrupt
-        facts = dict(start="restart", acting=True, multi=False, screen=screen, preview=0, group=0,
+        facts = dict(start="restart", multi=False, screen=screen, preview=0, group=0,
                      phaseNode=None, noBand=False, jointOpening=False, soloDraft=False)
         assert dispatch(trace, "Live.Restart", facts) == "Live.Yield"
         assert trace.calls == ("snapshot " + route + "interrupt snapshot begin Entry.EnterBriefing "
@@ -91,33 +91,70 @@ def opening(tasker):
                 jointOpening=True, noMode=False, phaseNode="Screen.PrepHud")
 
 
-def joint_attach(tasker):
-    mode = next(iter(MULTI_MODES))
-    for observed_mode, rnd, accepted in [(mode, 1, True), (mode, 2, False), ("mode_single_20", 1, False)]:
+def attach(tasker):
+    solo, joint = "mode_single_20", "mode_multi_abyss"
+    catalog = load(NEWSIM_CATALOG)
+    for multi, mode, rnd, accepted in [
+        (True, joint, 1, True), (True, joint, 9, True), (False, solo, 1, True), (False, solo, 14, True),
+        (True, solo, 6, False), (False, joint, 6, False), (True, joint, 99, False), (False, None, 1, False),
+        (False, solo, 10, False),
+    ]:
         live = Live.__new__(Live)
-        live.tasker, live.reader, live.state = tasker, SimpleNamespace(), GameState()
-        live.facts = dict(noMode=True, noBand=False, screen="preparation")
-        live.use_mode, live.start_prep_timer, live.io_opening_finish = Mock(), Mock(), Mock()
-        live.flow = Mock(return_value={"inspection": {"match": {"bondRoster": {
-            "bossId": "boss", "incompleteBonds": [],
-        }}}})
-        observed = {"config": {"modeId": observed_mode}, "match": {"round": rnd, "stageId": "map"},
-                    "self": {"shop": {}}}
+        live.tasker, live.state = tasker, GameState()
+        live.reader = SimpleNamespace(mode_records=catalog.raw["config"]["modes"])
+        live.gd = catalog.for_mode(mode or solo)
+        live.a = SimpleNamespace(start="attach")
+        live.facts = dict(start="attach", multi=multi, previous=None, rewardKind=None, loop=False)
+        live._prep_timer = live.primary_poll = None
+        live._observation = dict(round=rnd, prepSeconds=18)
+        live.observe = Mock(return_value="preparation")
+        live.game_checkpoints = Mock(return_value=[(4, None)])
+        live.events, live.log, live.save = Mock(), Mock(), Mock()
+        live.command_band = Mock(return_value="band_amiya")
+        info = {"bossId": "boss", "disabledBonds": ["solo"]}
+        if multi:
+            info["bondRoster"] = {"bossId": "boss", "incompleteBonds": ["joint"]}
+        live.flow = Mock(return_value={"inspection": {"match": info}})
+        stage = live.gd.mode["stages"][0]
+        if rnd == 9:
+            live.a.attach_stage = stage.split("_")[-1]
+        elif rnd == 10:
+            live.a.attach_stage = "m01"  # Outside the regulation 20 map pool.
+        observed = {"config": {"modeId": mode}, "match": {"round": rnd, "stageId": None if rnd == 9 else stage},
+                    "self": {"shop": {"level": 4, "slots": [{}]}, "deployCount": 0}}
         with patch("harness.screen.read.read_screen", return_value=observed) as read:
             try:
-                terminal = dispatch(live, "Joint.Roster", live.facts)
+                terminal = dispatch(live, "Live.Step", live.facts)
             except Stop as error:
-                assert not accepted and "Joint attach" in str(error), error
-                assert live.state == GameState()
-                live.use_mode.assert_not_called()
+                assert not accepted and ("Cannot attach" in str(error) or "地图未识别" in str(error)), error
+                assert live.state.mode_id is live.state.round is None
                 live.flow.assert_not_called()
-                live.io_opening_finish.assert_not_called()
+                live.save.assert_not_called()
+                assert not live._can_checkpoint()
             else:
                 assert accepted and terminal == "Live.Yield"
-                live.use_mode.assert_called_once_with(mode)
-                live.io_opening_finish.assert_called_once_with()
-                assert (live.state.round, live.state.stage_id, live.state.boss_id) == (1, "map", "boss")
+                live.flow.assert_called_once_with("inspect-info", inspection_reader=live.reader, expected_round=rnd)
+                assert live.facts["start"] == "current" and live.state.game == 5
+                assert (live.state.round, live.state.stage_id, live.state.boss_id) == (rnd, stage, "boss")
+                assert live.state.incomplete_bonds == (["joint"] if multi else ["solo"])
+                assert live.state.shop_level == 4 and live.state.shop_level_round is None
+                assert live.state.band_id == "band_amiya" and live.state.mode_id == mode
+                assert live.state.command_price_unknown and live.state.prep_round is None
+                previous, reads, _ = live.holdings_plan(observed)
+                assert previous is None and set(reads) == {"hand", "temp", "board"}
+                assert live.save.called
+                if multi:
+                    assert live.state.clock_round == rnd
+                    assert live.state._deadline <= live._snapshot_at + 18
             read.assert_called_once_with(tasker, live.reader, entry="Screen.ReadRoster")
+    trace = Trace(tasker)
+    trace.check("Reward.Visible", "dirty watch", rewardVisible=True, untracked=True, holdingsApplied=False, multi=True)
+    for screen in ("battle", "settlement", "readyWaiting", "tacticSelection", "specialSelection"):
+        trace.check("Live.Takeover", "watch", start="attach", screen=screen, noMode=True)
+    for screen in ("entrance", "privateRoom", "gameHome"):
+        trace.calls.clear()
+        facts = dict(start="attach", screen=screen, noMode=True)
+        assert dispatch(trace, "Live.Takeover", facts) == "Attach.Unsupported" and trace.calls == ["stop"]
 
 
 def layout_routes(tasker):
@@ -198,7 +235,7 @@ def draft_routes(tasker):
             port = SimpleNamespace(tasker=tasker, io_draft_encode=lambda kind: None,
                                    io_supply_encode=lambda: None, io_supply_submit=calls.append,
                                    io_draft_submit=lambda kind, node: calls.append(node))
-            facts = dict(acting=True, multi=multi, screen="specialSelection")
+            facts = dict(multi=multi, screen="specialSelection")
             terminal = dispatch(port, entry, facts)
             if terminal != "Draft.Next" or calls != [target]:
                 raise ValueError((entry, multi, terminal, calls))
@@ -211,7 +248,7 @@ def scene_routes(tasker):
 
     for multi in (False, True):
         port = Trace(tasker)
-        facts = dict(acting=True, multi=multi, previous="Draft.Next", phaseNode=None)
+        facts = dict(multi=multi, previous="Draft.Next", phaseNode=None)
 
         def draft(entry):
             port.calls.append(entry)
@@ -236,7 +273,7 @@ def scene_routes(tasker):
 
     for pending, current in [(True, True), (True, False), (False, False)]:
         port = Trace(tasker)
-        facts = dict(acting=True, collected=False, levelPreview=True, upgradePending=pending, upgradeCurrent=current)
+        facts = dict(collected=False, levelPreview=True, upgradePending=pending, upgradeCurrent=current)
         terminal = dispatch(port, "Prep.Read", facts)
         expected = ("Live.Yield", ["read", "upgrade"]) if pending and current else ("Prep.InvalidUpgrade", ["read", "stop"])
         if (terminal, port.calls) != expected:
@@ -247,7 +284,7 @@ def decision_route(tasker, controller):
     """The folded panel click must reach the device, not the data router."""
     live = Live.__new__(Live)
     live.tasker = tasker
-    live.facts = dict(start="current", acting=True, multi=False, opening=False, jointOpening=False,
+    live.facts = dict(start="current", multi=False, opening=False, jointOpening=False,
                       noMode=False, loop=False, previous=None, rewardKind=None, hasCheckpoint=False,
                       reconnecting=False, screen="decisionCollapsed")
     live.io_snapshot = lambda: None
@@ -259,7 +296,7 @@ def decision_route(tasker, controller):
 def cutoff_routes(tasker):
     for cutoff in (SceneBoundary("changed"), PrepCutoff("expired")):
         live = Live.__new__(Live)
-        live.tasker, live.mode, live.resume_doc = tasker, "observe", None
+        live.tasker, live.mode, live.resume_doc = tasker, "auto", None
         live.a = SimpleNamespace(start="current", multi=False, loop=False, save_battle_layout=False)
         live.state = GameState(round=7, clock_round=8, prep_round=7, end_round=7)
         calls = []
@@ -269,10 +306,12 @@ def cutoff_routes(tasker):
                 raise cutoff
             assert live.facts["previous"] == "Live.Yield"
             live.facts.update(screen="matchEnded", opening=False, jointOpening=False, noMode=False,
-                              reconnecting=False, counted=True)
+                              reconnecting=False, counted=False)
 
         live.io_snapshot = snapshot
         live.io_battle = lambda: calls.append("battle")
+        live.io_result = lambda: live.facts.update(limit=True, counted=True)  # The one requested match is over.
+        live.io_phase_entry = lambda entry: live.facts.update(phaseNode=entry)  # Leaving the result is not routed here.
         live.save = lambda: calls.append("save")
         live.log = lambda row: calls.append(row["decision"])
         assert live.run(1) == 0
@@ -284,15 +323,14 @@ def transition_route(tasker):
     """Route waits through the data controller and recognize changes on the device."""
     live = Live.__new__(Live)
     live.tasker, live.state, live.stop_event = tasker, GameState(round=9), Event()
-    for route, acting, screen, observed, rnd, stopped, expired in [
-        ("Live.Transient", True, "transition", "battle", 9, False, False),
-        ("Live.Transient", False, "transition", "battle", 9, False, False),
-        ("Live.Watch", False, "battle", "battle", 10, False, False),
-        ("Live.Watch", False, "battle", "battle", 9, False, True),
-        ("Live.Watch", False, "battle", "unknown", None, False, True),
-        ("Prep.UnresolvedMulti", True, "preparation", "battle", 9, True, False),
+    for route, screen, observed, rnd, stopped, expired in [
+        ("Live.Transient", "transition", "battle", 9, False, False),
+        ("Prep.UnresolvedMulti", "preparation", "preparation", 10, False, False),
+        ("Prep.UnresolvedMulti", "preparation", "preparation", 9, False, True),
+        ("Prep.UnresolvedMulti", "preparation", "unknown", None, False, True),
+        ("Prep.UnresolvedMulti", "preparation", "battle", 9, True, False),
     ]:
-        live.facts = dict(screen=screen, acting=acting, multi=True)
+        live.facts = dict(screen=screen, multi=True)
         if stopped:
             live.stop_event.set()
         entries = []
@@ -324,6 +362,8 @@ def equipment(tasker):
     live.save = lambda: None
     cases = {"4_01_e_a": "chess", "4_15_e_a": "item", "5_02_e_a": "chess", "5_06_e_a": "command",
              "5_04_e_a": None, "5_04_e_b": None, "6_02_e_a": None}
+    random_recruits = ("2_06_e_a", "2_06_e_b", "2_02_e_a", "2_02_e_b")
+    cases.update(dict.fromkeys(random_recruits))
     for variant, reward in cases.items():
         live.track = Track(live.gd, legacy_equip_snapshot=False)
         live.state = GameState(game=1, round=9)
@@ -335,6 +375,11 @@ def equipment(tasker):
         pending = live.state.pending_equipment_reward or {}
         if send.call_count != 1 or pending.get("kind") != reward:
             raise ValueError((variant, receipt, pending))
+        if variant in random_recruits:
+            assert receipt["consumed"] and receipt["replan"]
+            assert live.track.temp[0] is None and not carrier.items
+            assert set(live.state.dirty_areas) == {"hand", "board", "temp"}
+            assert live.state.pending_action is None and not pending
         if variant == "5_04_e_a" and receipt.get("promotionRound") != 10:
             raise ValueError(receipt)
         if variant == "5_04_e_b" and carrier.id != live.gd.golden_id_of("chess_char_1_05_a"):
@@ -350,27 +395,28 @@ def preview_routes(tasker):
         live.state = GameState(round=rnd)
         live.gd = SimpleNamespace(boss_round=15, hidden_round=16)
         live.track = SimpleNamespace(active_bounties=lambda current: bounties)
-        live.facts = dict(previewed=False, acting=False, command="buy", expanded=True)
+        live.facts = dict(previewed=False, command="g.ready", confirm=False, expanded=True)
         calls = []
         live.io_preview_panel = lambda scroll: calls.append(scroll)
         live.io_preview_encode = lambda: calls.append("encode")
         live.io_plan = lambda: calls.append("plan")
-        live.io_watch = live.io_decide = live.io_observe_only = lambda *args: None
+        live.io_ready = live.io_battle = live.io_decide = lambda *args: None
         terminal = dispatch(live, "Prep.Preview", live.facts)
         if terminal != "Live.Yield" or calls != [expected, "encode", "plan"]:
             raise ValueError((rnd, calls, terminal))
 
 
-def resume_holdings(tasker, *, interrupted=False):
+def resume_holdings(tasker, *, interrupted=False, agent=False):
     live = Live.__new__(Live)
     live.tasker, live.reader, live.facts = tasker, SimpleNamespace(), {}
     live.a = SimpleNamespace(start="resume")
+    live.backend = McpDecisionBackend() if agent else Mock()
     live.gd = load(NEWSIM_CATALOG).for_mode("mode_single_20")
     live.track = Track(live.gd, legacy_equip_snapshot=False)
     cid = "chess_char_1_05_a"
     live.track.board["11,6"] = live.track._new("chess", cid)
     live.track.hand[2] = live.track._new("chess", "chess_char_1_09_a")
-    live.resume({"state": dict(round=10, prep_round=10, holdings_round=10),
+    live.resume({"state": dict(round=10, prep_round=10, holdings_round=10, end_round=10),
                  "track": snapshot_holdings(live.track)})
     live.observed = {"match": {"round": 10, "stageId": "test"},
                      "self": {"deployCount": 1, "deployCap": 3, "funds": 4, "shop": {}}}
@@ -378,7 +424,7 @@ def resume_holdings(tasker, *, interrupted=False):
     live._collapsed = None
     live.log = live.board_calibration = lambda *_: None
     live.save = lambda: None
-    live.facts.update(start="resume", acting=True, fullScan=False, mimic=False, rewardVisible=False,
+    live.facts.update(start="resume", fullScan=False, mimic=False, rewardVisible=False,
                       equipmentReward=False, rewardPending=False)
     if interrupted:
         live.state.layout_before = dict(round=10, stageId="test", holdings=snapshot_holdings(live.track))
@@ -398,6 +444,7 @@ def resume_holdings(tasker, *, interrupted=False):
             patch("harness.screen.live_bridge.run", until_ledger):
         entry = "Prep.Layout" if interrupted else "Prep.Pending"
         assert dispatch(live, entry, live.facts) == "Live.Yield"
+        assert live.facts["ending"] is (not agent)
         assert live.state.layout_step is None and live.state.layout_before is None
         assert read.call_args.kwargs["areas"] == {"hand", "board", "temp"}
         assert live.track.hand[5].id == cid and live.track.hand[2] is None
@@ -427,8 +474,9 @@ if __name__ == "__main__":
     preview_routes(screen.tasker)
     resume_holdings(screen.tasker)
     resume_holdings(screen.tasker, interrupted=True)
+    resume_holdings(screen.tasker, interrupted=True, agent=True)
     opening(screen.tasker)
-    joint_attach(screen.tasker)
+    attach(screen.tasker)
     layout_routes(screen.tasker)
     draft_routes(screen.tasker)
     scene_routes(screen.tasker)

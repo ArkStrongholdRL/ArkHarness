@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 FILES = [
-    "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "README.md",
+    "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "NOTICE", "licenses/*.txt", "README.md",
     "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
     "public/hero.png", "public/hero-compact.png", "public/arkharness.ico", "public/arkharness*.png", "public/*.svg",
     "models/README.md", "models/strong/README.md", "models/lifted/README.md",
@@ -48,7 +48,7 @@ def main():
     source.add_argument("--working-tree", action="store_true", help="Include local release inputs for a candidate build")
     args = parser.parse_args()
     commit = working_tree() if args.working_tree else git("rev-parse", "HEAD").decode().strip()
-    git("diff", "--exit-code", commit, "--", "pyproject.toml", "uv.lock")
+    git("diff", "--ignore-cr-at-eol", "--exit-code", commit, "--", "pyproject.toml", "uv.lock")
     subprocess.run(["uv", "lock", "--check"], cwd=ROOT, check=True)
     project = tomllib.loads(git("show", f"{commit}:pyproject.toml").decode())["project"]
     tag = "v" + project["version"]
@@ -67,7 +67,8 @@ def main():
         waves["source"].pop("engine", None)
         bundle.writestr(zipfile.ZipInfo("ArkHarness/data/wave_tables.json", timestamp),
                         json.dumps(waves, ensure_ascii=False, separators=(",", ":")), zipfile.ZIP_DEFLATED)
-        for path in ("harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
+        for path in ("harness/adapters/alpha_layout.py", "bridge/alpha_ark.mjs", "tools/export_alpha_ark.py",
+                     "tools/install_alpha_ark.py", "harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
                      "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
                      "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
                      "tools/guide_rag/guide_index.json", "public/modavd.svg", "resource/pipeline/SHOP_FACES.json",

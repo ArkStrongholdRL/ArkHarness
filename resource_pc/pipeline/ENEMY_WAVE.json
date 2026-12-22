@@ -1,4 +1,12 @@
 {
+  "Screen.EnemyPreviewButton": {"roi": [886, 14, 54, 30]},
+  "Screen.EnemyPanelFrame": {
+    "all_of": [
+      "Screen.EnemyPreviewButton",
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-top-right.png", "roi": [1096, 54, 32, 18], "threshold": 0.88},
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-bottom-right.png", "roi": [1096, 416, 32, 16], "threshold": 0.88}
+    ]
+  },
   "Screen.EnemyPanelScrolled": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [780, 74, 50, 322], "expected": "^敌人$"}]},
   "Screen.EnemyPanelHeader": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [779, 55, 70, 38], "expected": "^敌人$"}]},
   "Screen.EnemyPanelWithBounty": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [775, 66, 68, 33], "expected": "^悬赏$"}]},

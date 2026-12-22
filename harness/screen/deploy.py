@@ -1,6 +1,7 @@
 """Place a named operator from the hand or another calibrated board tile."""
 
 import json
+from math import hypot
 from pathlib import Path
 
 from maa.context import Context
@@ -164,6 +165,19 @@ def completed_facing_swipes(nodes) -> int:
     return sum(node.name == "Board.ChooseFacing" and node.action is not None and node.action.success for node in nodes)
 
 
+def drag_waypoints(source: tuple[int, int], target: tuple[int, int], *, from_board: bool) -> dict:
+    sx, sy = source
+    dx, dy = target[0] - sx, target[1] - sy
+    distance = hypot(dx, dy)
+    nudge = {"target": [sx, sy]}
+    lift = [sx, sy - 80]
+    # Keep the lift for in-place turns, allowing for normal/drag calibration drift.
+    if PC and from_board and distance >= 32:
+        nudge["target_offset"] = [round(6 * dx / distance), round(6 * dy / distance), 0, 0]
+        lift = [sx + round(dx / 2), sy + round(dy / 2)]
+    return {"Board.NudgeHand": nudge, "Board.LiftHand": {"target": lift}}
+
+
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
                    expected_round: int | None = None, summon: bool = False) -> dict:
@@ -183,8 +197,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     with task_recognition(tasker, "ArkDeploy", recognition):
         override = {
             "Board.PickHand": {"target": [source_x, source_y]},
-            "Board.NudgeHand": {"target": [source_x, source_y]},
-            "Board.LiftHand": {"target": [source_x, source_y - 80]},
+            **drag_waypoints(source, (x, y), from_board=from_board),
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
             "Board.ChooseFacing": direction,

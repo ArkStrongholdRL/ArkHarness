@@ -3,6 +3,8 @@ import importlib.util
 from copy import copy
 from functools import lru_cache
 
+import numpy as np
+
 from ..read import ROOT, clean
 
 
@@ -57,7 +59,7 @@ def field_differences(board, rows, name_of):
                               "got": row["operator"], "confidence": row["confidence"]})
                 continue
         if piece.get("dir"):
-            if row["dir_confidence"] < FIELD_CONFIDENCE:
+            if not row.get("dir") or (row.get("dir_confidence") or 0) < FIELD_CONFIDENCE:
                 unsure.add(tile)
             elif row["dir"] != piece["dir"]:
                 diffs.append({"tile": list(tile), "kind": "dir", "expected": piece["dir"],
@@ -114,24 +116,28 @@ def reviewed_identity(reader, row, reviewed, key):
     return None
 
 
-def field_rows(model, image, stage, points, params, *, view="normal", field="normal"):
+def field_rows(model, image, stage, points, params, *, view="normal", field="normal", include_empty=False,
+               all_points=False):
+    """Rows of the occupied tiles; include_empty also returns the empty ones with their p_empty."""
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
     if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
-        return model.recognize(rgb, stage, cells=None, view=view)
+        return model.recognize(rgb, stage, include_empty=include_empty, cells=list(points) if all_points else None,
+                               view=view)
     # Leader boards and maps without model geometry use the calibrated
     # feet of every legal tile. Never mutate the shared model's geometry.
     from ..deploy import field_facing
     calibrated = copy(model)
     calibrated.gc = points
-    rows = calibrated.recognize(rgb, None, cells=list(points))
+    rows = calibrated.recognize(rgb, None, include_empty=include_empty, cells=list(points))
     for row in rows:
-        row["dir"] = field_facing(field, row["dir"])
+        if "dir" in row:  # Empty tiles, returned with include_empty, have no facing.
+            row["dir"] = field_facing(field, row["dir"])
     return rows
 
 
 def report_field(reader, rows, stage, points, params, *, view="normal", board=None, expected=None):
-    """Publish the raw field read for displays. Nothing is decided from it."""
+    """Hook: publish the raw field read to subscribers. Nothing is decided from it."""
     if report := getattr(reader, "report_recognition", None):
         tiles = [(row, (row["row"], row["col"])) for row in rows if (row["row"], row["col"]) in points]
         report("recognition", source="field", stage=stage, expected=expected, thresholds=params, view=view,
@@ -139,37 +145,88 @@ def report_field(reader, rows, stage, points, params, *, view="normal", board=No
                       for row, tile in tiles])
 
 
+def deployment_count(rows, points, cap, summons=(), occupancy=FIELD_CONFIDENCE):
+    """Count only when every non-summon position has an unambiguous occupancy prediction."""
+    unseen = set(points).difference(summons)
+    count = 0
+    for row in rows:
+        tile = row["row"], row["col"]
+        if tile in summons:
+            continue
+        if tile not in unseen or row.get("p_empty") is None:
+            return None
+        unseen.remove(tile)
+        occupied = row.get("occupied", True)
+        confidence = 1 - row["p_empty"] if occupied else row["p_empty"]
+        if not occupancy <= confidence <= 1:
+            return None
+        count += int(occupied)
+    return count if points and not unseen and 0 <= count <= cap else None
+
+
+def deployment_rows(model, reader, image, stage, points, params, *, view="normal", field="normal"):
+    # ReadScreen and Holdings can share an image. MaaFW may reuse its buffer on the next frame.
+    key = (stage, view, field, tuple(sorted(points.items())))
+    cached = getattr(reader, "field_frame", None)
+    if cached is not None and cached[0] == key and np.array_equal(image, cached[1]):
+        return cached[2]
+    # The default tile list omits some device-dependent tiles on M03 and M04.
+    rows = field_rows(model, image, stage, points, params, view=view, field=field, include_empty=True, all_points=True)
+    reader.field_frame = key, image.copy(), rows
+    return rows
+
+
 def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
-                      *, view="normal", field="normal", summons=frozenset(), reviewed=None, board=None):
-    rows = field_rows(model, image, stage, points, params, view=view, field=field)
-    report_field(reader, rows, stage, points, params, view=view, board=board, expected=expected)
+                      *, view="normal", field="normal", summons=frozenset(), reviewed=None, board=None, rows=None,
+                      uncertain_tiles: set[tuple[int, int]] | None = None):
+    """Return occupied tiles and resolved identities. A supplied set collects tiles that may be empty."""
     occupancy = params.get("occupancy", FIELD_CONFIDENCE)
+    if rows is None:
+        rows = field_rows(model, image, stage, points, params, view=view, field=field)
+    occupied = [row for row in rows if row.get("occupied", True)]
+    report_field(reader, occupied, stage, points, params, view=view, board=board, expected=expected)
     # The HUD deployment count excludes summons, which the model sees as occupied tiles.
     # Tracked summon tiles are left to the caller, which inspects them separately.
-    rows = [row for row in rows if 1 - row.get("p_empty", 0) >= occupancy
-            and (row["row"], row["col"]) not in summons]
-    if len(rows) != expected:
+    candidates = {}
+    uncertain = set()
+    seen = set()
+    for row in rows:
+        tile = row["row"], row["col"]
+        if tile not in points or tile in seen:
+            return None
+        seen.add(tile)
+        if tile in summons:
+            continue
+        empty = row.get("p_empty", 0 if row.get("occupied", True) else 1)
+        if empty is None:
+            uncertain.add(tile)
+        elif row.get("occupied", True) and 1 - empty >= occupancy:
+            candidates[tile] = row
+        elif empty < occupancy:
+            uncertain.add(tile)
+    # Only a full board scan can inspect ambiguous cells. The shop view cannot tap them.
+    if len(candidates) != expected and uncertain_tiles is None:
+        return None
+    if len(candidates) + len(uncertain) + len(seen.intersection(summons)) < expected:
         return None
     assist = not model.is_validated(stage)
     facings, pieces = {}, {}
-    for row in rows:
-        tile = row["row"], row["col"]
-        if tile not in points or tile in facings or row["dir"] not in ("RIGHT", "LEFT", "UP", "DOWN"):
-            return None
+    for tile, row in candidates.items():
         # A new position on an assist map needs explicit occupancy evidence.
         # Its identity is obtained from the detail panel, never from a displaced UID.
         if assist and tile not in saved_ids and "p_empty" not in row:
             return None
-        if row["dir_confidence"] < params["direction"]:
-            if (row["dir_confidence"] < params.get("corroboratedDirection", params["direction"])
-                    or (saved_facings or {}).get(tile) != row["dir"]):
-                return None
-        facings[tile] = row["dir"]
+        direction = row.get("dir")
+        score = row.get("dir_confidence") or 0
+        threshold = params["direction"]
+        if (saved_facings or {}).get(tile) == direction:
+            threshold = params.get("corroboratedDirection", threshold)
+        facing = direction if direction in ("RIGHT", "LEFT", "UP", "DOWN") and score >= threshold else None
+        facings[tile] = facing
         if not confident_operator(row, params["identity"]):
             cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}")
             if cached:
-                pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"],
-                                    dirConfidence=row["dir_confidence"], **cached)
+                pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **cached)
                 continue
         if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
             continue
@@ -177,9 +234,16 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         if not identity or assist and saved_ids.get(tile) != identity["id"]:
             continue
         if row["confidence"] < params["identity"] and (
-                assist or saved_ids.get(tile) != identity["id"] or (saved_facings or {}).get(tile) != row["dir"]
+                assist or saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing
                 or row.get("tier_confidence", 0) < params["identity"]):
             continue
-        pieces[tile] = dict(row=tile[0], col=tile[1], facing=row["dir"],
-                            dirConfidence=row["dir_confidence"], **identity)
+        pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **identity)
+    if len(candidates) < expected:
+        uncertain_tiles.update(uncertain)
+        facings.update(dict.fromkeys(sorted(uncertain)))
+    elif len(candidates) > expected:
+        # Extra occupied tiles can be summons or map devices. Inspect only unresolved identities.
+        if len(pieces) > expected:
+            return None
+        uncertain_tiles.update(candidates.keys() - pieces.keys())
     return facings, pieces

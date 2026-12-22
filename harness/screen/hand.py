@@ -17,7 +17,7 @@ from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_operator, fi
 
 
 def report_bench(reader, rows, view="normal"):
-    """Publish the occupied slots of a bench read for displays. Nothing is decided from it."""
+    """Hook: publish the occupied slots of a bench read to subscribers. Nothing is decided from it."""
     if report := getattr(reader, "report_recognition", None):
         centers = reader.slots["hand"]["centersByView"]
         report("recognition", source="hand", view=view,
@@ -71,23 +71,18 @@ class HandRecognition(CustomRecognition):
         self.reviewed = None
         self.center = None
         self.anchor = None
-        self.bare_slot = None
-        self.centers = reader.slots["hand"]["centersByView"]["normal"]
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
         kind = json.loads(argv.custom_recognition_param)
-        if kind == "bareSlot":
-            if self.bare_slot is None or not empty_slots(argv.image, "hand", self.centers, [self.bare_slot]):
-                return None
         frame = Frame(context, argv.image)
         if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
-        if not board_details and not hand_details and kind in {"read", "empty", "token"}:
+        if not board_details and not hand_details and kind in {"read", "token"}:
             candidate = chess_identity(self.reader, frame)
             if candidate.get("kind") == "token":
                 token = candidate
@@ -101,21 +96,23 @@ class HandRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"status": "occupied", **(token or chess_identity(self.reader, frame))})
         if details:
             return None
-        if kind == "empty":
-            return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
-                                            "baseId": None, "candidateIds": []})
         hud = {
             "round": screen_integer(frame, "Round.Number", r"回合([0-9]+)"),
             "funds": screen_integer(frame, "Screen.Funds"),
-            "remaining": screen_integer(frame, "Screen.DeployCollapsed"),
             "stageId": self.reader.stage_hint or frame.stage_id(),
         }
+        if self.anchor is not None:
+            hud["remaining"] = self.anchor["remaining"]
+        else:
+            deployment = {}
+            self.reader.read_deployment(frame, deployment, hud["stageId"], False, hud["round"])
+            if deployment.get("deployCount") is None:
+                return None
+            hud["remaining"] = deployment["deployCap"] - deployment["deployCount"]
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
         if kind == "bare":
             return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud, reviewed=self.reviewed))
-        if kind == "bareSlot":
-            return self.AnalyzeResult(hit, {"hud": hud, "row": empty_slot_row(self.bare_slot)})
         if kind == "pick":
             return self.AnalyzeResult((*self.center, 1, 1), hud)
         return None
@@ -129,7 +126,7 @@ class HandRead:
     def __init__(self, tasker, reader, selected, skip_bare, summons, bare=None):
         self.tasker, self.selected, self.summons = tasker, selected, summons
         self.recognition = HandRecognition(reader)
-        self.facts = dict(skipBare=skip_bare, multiple=len(selected) > 1, slots=True, fieldHand=bare is not None)
+        self.facts = dict(skipBare=skip_bare, slots=True, fieldHand=bare is not None)
         self.anchor = None
         self.observations = []
         self.variants = {}
@@ -158,20 +155,15 @@ class HandRead:
         self.selected = [slot for slot in self.selected if slot not in known]
         self.facts.update(slots=bool(self.selected))
 
-    def io_slots(self, check_slot):
+    def io_slots(self):
         recognition = self.recognition
         centers = recognition.reader.slots["hand"]["centersByView"]["normal"]
 
         def inspect_slot(screen_tasks, slot):
             recognition.center, recognition.anchor = centers[slot], self.anchor
-            recognition.bare_slot = slot if check_slot and slot not in self.summons else None
             job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
-            if job.finished("Hand.BareSlot") and (clear := completed_data(nodes, "Hand.BareSlot")):
-                self.anchor = clear["hud"]
-                self.observations.append(clear["row"])
-                return
-            result = completed_data(nodes, "Hand.Empty", "Hand.ReadDetails")
+            result = completed_data(nodes, "Hand.ReadDetails")
             self.anchor = completed_data(nodes, "Hand.Pick")
             if not job.succeeded or result is None or self.anchor is None:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")

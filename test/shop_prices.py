@@ -7,6 +7,30 @@ from harness.config import settings
 from harness.core.checkpoint import GameState
 from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
+from harness.screen.shop import ShopLevelNotSent, submit_shop_control
+
+
+def check_control_receipts():
+    shop = {"level": None, "refreshPrice": 1, "upgradePrice": 8}
+    state = {"match": {"round": 5}, "self": {"funds": 7, "shop": shop}}
+    with patch("harness.screen.shop.run_task") as run:
+        run.return_value.finished.return_value = True
+        receipt = submit_shop_control(None, "refresh", state)
+        assert receipt["after"] == {"round": 5, "level": None, "funds": 6}
+        try:
+            submit_shop_control(None, "level", state)
+        except ShopLevelNotSent:
+            pass
+        else:
+            raise AssertionError("Upgrade requires a known card position")
+        run.assert_called_once_with(None, "Shop.RequestRefresh")
+        state["self"]["funds"] = None
+        assert submit_shop_control(None, "refresh", state)["after"]["funds"] is None
+        shop["level"] = 2
+        state["self"]["funds"] = 9
+        receipt = submit_shop_control(None, "level", state)
+        assert receipt["before"]["level"] == 2
+        assert receipt["after"] == {"round": 5, "level": 3, "funds": 1}
 
 
 def check_price_sources(reader, mode):
@@ -44,6 +68,7 @@ def check_price_sources(reader, mode):
 
 
 def main():
+    check_control_receipts()
     reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
     mode = reader.mode_records["mode_single_20"]
     check_price_sources(reader, mode)

@@ -52,8 +52,8 @@ def native_server(folder):
             for mode in ("resume", "new"):
                 if not tool("start_match", mode=mode).get("isError") or bridge.worker_path:
                     raise ValueError("MCP must not start a match")
-            waiting = pool.submit(decision)
             bridge.start()
+            waiting = pool.submit(decision)
             backend = create_decision_backend(backend="mcp", mcp_handler=decision_client(bridge.base + bridge.worker_path))
             state = {"match": {"round": 2}, "self": {"shop": {"slots": []}}}
             task = pool.submit(backend.decide, state, "prep", ctx=Ctx())

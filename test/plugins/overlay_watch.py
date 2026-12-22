@@ -1,11 +1,13 @@
 """The overlay watch turns MaaFW node events into display events without touching the task."""
+import ast
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
 
 import numpy as np
 
-from harness.screen.overlay_watch import OverlayWatch
+from harness.plugins.overlay_watch import OverlayWatch
 
 PARAMS = {"identity": .8, "direction": .8}
 
@@ -35,7 +37,7 @@ class OverlayWatchEvents(TestCase):
         item.on_raw_notification(context(), "Node.Action.Succeeded", {"name": "Scene.OpenRack"})
         item.on_raw_notification(context(), "Node.Action.Succeeded", {"name": "Scene.FoldShop"})
         item.on_raw_notification(context(), "Node.Action.Starting", {"name": "Scene.OpenRack"})
-        with patch("harness.screen.overlay_watch.recognition_data",
+        with patch("harness.plugins.overlay_watch.recognition_data",
                    side_effect=lambda detail: iter([{"before": {"expanded": detail}}])):
             item.on_raw_notification(context(), "Node.Action.Succeeded", {"name": "Shop.SwitchView", "reco_id": False})
         self.assertEqual([data["expanded"] for _, data in published], [True, False, True])
@@ -88,6 +90,31 @@ class OverlayWatchEvents(TestCase):
         with patch("harness.screen.board.field.recognizer", return_value=model):
             item.read(np.zeros((720, 1280, 3), dtype=np.uint8), PARAMS)
         self.assertEqual([data["source"] for _, data in published], ["hand"])
+
+
+class PluginBoundary(TestCase):
+    def test_core_never_imports_plugins(self):
+        root = Path(__file__).resolve().parents[2] / "harness"
+        offenders = []
+        for package in ("core", "screen", "runtime", "adapters"):
+            for path in (root / package).rglob("*.py"):
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                             else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+                    if any("plugins" in name.split(".") for name in names):
+                        offenders.append(path.relative_to(root).as_posix())
+        self.assertEqual(offenders, [], "core exposes hooks; displays and collectors subscribe to them")
+
+    def test_overlay_watch_is_mounted_through_the_hooks(self):
+        from harness.plugins import attach
+        sinks, events = [], Mock()
+        hooks = SimpleNamespace(publish=Mock(), add_node_sink=sinks.append, reader=object(), board_on_screen=Mock())
+        with patch("harness.plugins.recognition_overlay.RecognitionOverlay"), \
+                patch("harness.plugins.settings", return_value=SimpleNamespace(enabled=False, controller="win32")), \
+                patch("harness.plugins.overlay_watch.Thread"):
+            attach(events, Path("."), False, recognition_overlay=True, hooks=hooks)
+        self.assertEqual([type(sink).__name__ for sink in sinks], ["OverlayWatch"])
+        self.assertIs(sinks[0].reader, hooks.reader)
 
 
 if __name__ == "__main__":

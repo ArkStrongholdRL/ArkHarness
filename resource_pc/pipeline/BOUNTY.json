@@ -1,4 +1,5 @@
 {
+  "__ScenePrivate.Bounty.SelectSlot": {"action": "LongPress", "duration": 100, "target": "Scene.EnterBountyConfirmation", "target_offset": [-20, 55, 0, 0]},
   "Bounty.NameLeft": {"roi": [314, 268, 160, 78]},
   "Bounty.NameCenter": {"roi": [622, 268, 160, 78]},
   "Bounty.NameRight": {"roi": [930, 268, 160, 78]},

@@ -100,6 +100,9 @@ class DecisionBackend:
     def ensure_plan(self, st, **kwargs):
         pass
 
+    def plan_end(self, sc, st, **options):
+        return sc.request("end", st, **options)
+
     def action_name(self, action):
         return action_name(action)
 

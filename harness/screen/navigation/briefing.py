@@ -21,47 +21,54 @@ LOG = logging.getLogger(__name__)
 
 
 def is_multi_roster(frame: Frame, *, overlay: bool = False) -> bool:
-    return frame.hit("Briefing.MultiRoster", roi=[185, 122 if overlay else 132, 315, 42])
+    dy = frame.attach("Briefing.MultiRoster")["overlayDy"] if overlay else 0
+    return frame.hit("Briefing.MultiRoster", roi_offset=[0, dy, 0, 0])
 
 
 def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False, mode_id: str | None = None) -> dict | None:
     """Read the cooperative roster grid, whose gray emblems mark incomplete lineups."""
-    offset = -10 if overlay else 0
-    rows = ((282, 237, 10), (492, 447, 10), (638, 593, 6))
+    grid = frame.attach("Briefing.MultiRoster")
+    offset = grid["overlayDy"] if overlay else 0
+    first, pitch = grid["column"]
+    width, height = grid["label"]
+    ex, ey, ew, eh = grid["emblem"]
+    bx, by, bw, bh = grid["badge"]
     mode = getattr(reader, "mode_records", {}).get(mode_id) or {}
     static_inactive = set(mode.get("inactiveBondIds") or [])
     full, incomplete, static = [], [], []
-    for row_index, (label_y, icon_y, count) in enumerate(rows):
+    for row_index, (label_y, icon_y, count) in enumerate(grid["rows"]):
         labels = {}
-        for row in frame.rows("Briefing.MultiBondRow", roi=[18, label_y + offset, count * 86, 28]):
-            left, _, width, _ = row.box
-            column = round((left + width / 2 - 58) / 86)
-            if 0 <= column < count and width <= 80 and row.score >= MIN_NAME_SCORE:
+        strip = [first - width // 2, label_y + offset, round(count * pitch), height]
+        for row in frame.rows("Briefing.MultiBondRow", roi=strip):
+            left, _, w, _ = row.box
+            column = round((left + w / 2 - first) / pitch)
+            if 0 <= column < count and w <= width and row.score >= MIN_NAME_SCORE:
                 labels[column] = clean(row.text)
         for column in range(count):
-            x = 58 + 86 * column
+            x = round(first + pitch * column)
             label = labels.get(column, "")
             matches = [bond_id for bond_id, bond in reader.bonds.get(label, ())
                        if bool(bond.get("isCore")) == (row_index == 0) and bond_id not in full + incomplete + static]
             if not matches:
-                label = clean(frame.text("Briefing.MultiBondName", roi=[x - 40, label_y + offset, 80, 28]))
+                label = clean(frame.text("Briefing.MultiBondName", roi=[x - width // 2, label_y + offset, width, height]))
                 key = match_name(label, reader.bonds)
                 matches = [bond_id for bond_id, bond in reader.bonds.get(key, ())
                            if bool(bond.get("isCore")) == (row_index == 0)]
             if len(matches) != 1:
                 return None
-            roi = [x - 29, icon_y + offset - 25, 58, 58]
+            roi = [x + ex, icon_y + offset + ey, ew, eh]
             if matches[0] in static_inactive:
                 static.append(matches[0])
             elif frame.hit("Screen.EnabledBond", roi=roi):
                 full.append(matches[0])
-            elif frame.hit("Briefing.MultiIncompleteBadge", roi=[x + 19, icon_y + offset - 42, 24, 23]):
+            elif frame.hit("Briefing.MultiIncompleteBadge", roi=[x + bx, icon_y + offset + by, bw, bh]):
                 incomplete.append(matches[0])
             else:
                 return None
     if len(set(full + incomplete + static)) != 26:
         return None
-    leader = clean(frame.text("Briefing.MultiLeader", roi=[1034, 362 + offset, 220, 43]))
+    x, y, w, h = grid["leader"]
+    leader = clean(frame.text("Briefing.MultiLeader", roi=[x, y + offset, w, h]))
     leaders = [key for key, data in reader.bosses.get(match_name(leader, reader.bosses), ())
                if not data.get("hidden")]
     return {"completeBonds": full, "incompleteBonds": incomplete, "staticInactiveBonds": static,

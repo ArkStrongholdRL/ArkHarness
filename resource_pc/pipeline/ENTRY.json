@@ -2,8 +2,18 @@
   "Entry.StartGame": {"action": "DoNothing", "post_delay": 0},
   "Entry.StartScreen": {"action": "LongPress", "target": [640, 680], "duration": 180, "post_delay": 3000},
   "Entry.WakeForEntrance": {"post_delay": 1000},
-  "Entry.DailySupply": {"post_delay": 1000},
-  "Entry.Calendar": {"post_delay": 1000},
+  "Entry.DailySupply": {
+    "recognition": "OCR", "roi": [591, 125, 98, 30], "only_rec": true, "expected": "^今日配给$",
+    "target": [640, 612], "post_delay": 1000
+  },
+  "Entry.PopupClose": {"roi": [1125, 35, 125, 95]},
+  "Entry.Calendar": {
+    "all_of": [
+      "Entry.PopupClose",
+      {"recognition": "OCR", "roi": [140, 82, 190, 65], "expected": "月签到"}
+    ], "box_index": 0, "target_offset": [14, 14, -28, -28],
+    "post_delay": 1000
+  },
   "Entry.SwitchToSolo": {"post_delay": 1000},
   "Entry.SwitchToMulti": {"post_delay": 1000},
   "Entry.ClickStart": {"action": "LongPress", "target": [1151, 657], "duration": 180},
@@ -18,7 +28,13 @@
       "Lifecycle.Squad"
     ]
   },
-  "Entry.Announcement": {"target": [1205, 70], "pre_delay": 400, "post_delay": 1000},
+  "Entry.Announcement": {
+    "all_of": [
+      "Entry.PopupClose",
+      {"recognition": "OCR", "roi": [625, 98, 126, 72], "expected": "^系统公告$"}
+    ], "box_index": 0, "target_offset": [14, 14, -28, -28],
+    "pre_delay": 400, "post_delay": 1000
+  },
   "Entry.OpenTerminal": {
     "post_delay": 1000,
     "recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"

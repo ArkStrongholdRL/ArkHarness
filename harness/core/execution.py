@@ -46,7 +46,8 @@ class EquipmentExecution:
 
     @property
     def supported(self):
-        return len(self.dirty) < 3 and (self.consumes or self.effect in PROJECTIONS or self.attaches)
+        # Random recruitment invalidates all holdings, but still uses the normal consume route.
+        return self.consumes or self.effect in PROJECTIONS or self.attaches
 
 
 def equipment_execution(item: dict) -> EquipmentExecution:
