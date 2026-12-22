@@ -9,6 +9,7 @@ from ..core.errors import Stop, Unsupported
 
 class ShopCommands:
     _last_purchase = None
+    _paid_shop = None
 
     def io_shop(self, expanded):
         self.state.check_prep_time("shop")

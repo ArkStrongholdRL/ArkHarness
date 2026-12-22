@@ -69,10 +69,11 @@ class OfflineController(CustomController):
 
 
 class Frame:
-    def __init__(self, context: Context, image: ndarray):
+    def __init__(self, context: Context, image: ndarray, *, rack_visible: bool = False):
         self.context = context
         self.image = image
         self.results = {}
+        self.rack_visible = rack_visible
 
     def node(self, name: str, **override):
         if override:
@@ -95,6 +96,10 @@ class Frame:
         return self.data(name).get("attach") or {}
 
     def hit(self, name: str, **override) -> bool:
+        # Only positive boolean checks implied by the parent And. Text, boxes
+        # and overridden ROIs always need their own recognition result.
+        if self.rack_visible and not override and name in ("Rest.Text", "Shop.Expanded"):
+            return True
         result = self.node(name, **override)
         return result is not None and result.hit
 

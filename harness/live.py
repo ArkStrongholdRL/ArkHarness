@@ -388,7 +388,38 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         disabled = (self.state.incomplete_bonds if self.state.mode_id in MULTI_MODES
                     else self.state.addon_disabled_bonds)
         self.reader.visi_disabled_hint = "visiShip" in (disabled or ())
-        return read_screen(tasker, self.reader, entry=entry)
+        if entry != "Screen.ReadPreparation":
+            self._paid_shop = None
+            return read_screen(tasker, self.reader, entry=entry)
+
+        from .screen.recognition.shop_memory import PaidShop
+        previous = self.facts.get("previous")
+        row, self._paid_shop = self._paid_shop, None
+        if (previous != "Prep.ShopNext" or self.state.pending_action or self.state.pending_equipment_reward
+                or self.state.reconnecting or self.state.prep_round != self.state.round
+                or row and (row.game != self.state.game or row.mode != self.state.mode_id)):
+            row = None
+        update = None
+        if previous == "Prep.RefreshNext":
+            # Only the shop changes on a reroll. Moves can leave stale bonds
+            # even when the number of deployed units hasn't changed.
+            own = self.observed["self"]
+            if (not self.facts.get("movedSinceRead") and not self.state.shop_level_uncertain
+                    and not self.state.dirty_areas and not self.state.pending_action
+                    and self.state.prep_round == self.state.round
+                    and own.get("deployCount") == self.track.deployed_chess_count()
+                    and own["shop"].get("rewardPhase") is False):
+                update = (self.observed, self.gd.mode)
+        state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row)
+        shop = state["self"]["shop"]
+        if shop.get("rewardPhase") is True:
+            # Recruitment can interrupt the same purchase several times.
+            self._paid_shop = row
+        else:
+            observation, image = self.reader.preparation_frame
+            if observation is state:
+                self._paid_shop = PaidShop.capture(self.reader, self.state.game, state, image)
+        return state
 
     def apply_observation(self, state):
         if stage := state["match"].get("stageId"):
@@ -687,6 +718,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read(entry=entry)
+        # Screen.PrepObservation also opens a collapsed shop after a sale.
+        if entry == "Screen.ReadPreparation":
+            self._shop_open = True
+            self.facts["movedSinceRead"] = False
         rnd = s["match"]["round"]
         self.state.round = rnd
         if self.state.mode_id is None:
@@ -761,6 +796,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_board_observation(self):
         # A move changes the ledger, not the shop. Keep the observed offers intact.
         self.facts["screen"] = "preparation"
+        self.facts["movedSinceRead"] = True
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
     def preparation_view(self, *, holdings_changed=False):
@@ -777,7 +813,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_decide(self):
         self.state.check_prep_time("decide")
-        self.model_state = st = self.preparation_view(holdings_changed=not self._shop_open)
+        # A local purchase can reopen the shop after a move without a new HUD read.
+        changed = not self._shop_open or self.facts.get("movedSinceRead", False)
+        self.model_state = st = self.preparation_view(holdings_changed=changed)
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
         name = self.command["name"]

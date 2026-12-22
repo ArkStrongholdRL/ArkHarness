@@ -225,10 +225,13 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Decide"],"timeout":300
   },
   "Prep.ContinueShop": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Prep.ShopNext"},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":["Prep.ShopNext","Prep.RefreshNext"]},
     "pre_delay":0,"post_delay":0,"next":["Prep.Read"],"timeout":300
   },
   "Prep.BoardNext": {
+    "pre_delay":0,"post_delay":0
+  },
+  "Prep.RefreshNext": {
     "pre_delay":0,"post_delay":0
   },
   "Prep.ShopNext": {
@@ -298,7 +301,7 @@
   "Prep.Refresh": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["refresh","g.refresh"]},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["refresh"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.RefreshNext"],"timeout":300
   },
   "Holding.Send": {
     "pre_delay":0,"post_delay":0,"next":["Holding.SellHand","Holding.SellBoard","Holding.Destroy"],"timeout":300

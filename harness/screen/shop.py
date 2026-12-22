@@ -7,8 +7,11 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..config import settings
 from ..core.execution import ShopLevelNotSent
 from .native import Frame, completed_data
+from .recognition.shop_memory import PaidShop
+from .vision import recognize
 from .session import run as run_task, task_recognition
 from .read import (Reader, ScreenRecognition, expanded_shop_level, screen_integer, shop_frozen, shop_confirm_box,
                    shop_reward_choices, shop_reward_phase, shop_upgrade_index, upgrade_index)
@@ -41,7 +44,8 @@ class ShopRewardObservation(ScreenRecognition):
             return None
         frame = Frame(context, argv.image)
         try:
-            state = self.read_shop_update(frame, self.previous, self.mode, allow_reward=True)
+            observation = recognize(self.reader, frame, shop_update=(self.previous, self.mode), reward=True)
+            state = observation.state
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult((0, 0, 1, 1), {"error": str(error)})
         if state is None:
@@ -50,7 +54,7 @@ class ShopRewardObservation(ScreenRecognition):
         phase = bool(shop.get("rewardPending"))
         cards = shop["slots"]
         choices = shop_reward_choices(cards, min_cards=1, kind=self.kind, reward_phase=phase)
-        self.last_offer = self.observation(frame, state)
+        self.last_offer = self.observation(frame, observation)
         if not choices:
             return None
         return self.AnalyzeResult((0, 0, 1, 1), self.last_offer)
@@ -125,7 +129,7 @@ def set_shop_open(tasker: Tasker, expanded: bool) -> dict:
 class BuyRecognition(CustomRecognition):
     def __init__(self, reader: Reader, slot: int, expected_id: str | None = None,
                  expected_price: int | None = None, expected_round: int | None = None, *,
-                 reward_kind: str | None = None):
+                 reward_kind: str | None = None, paid_shop: PaidShop | None = None):
         super().__init__()
         self.reader = reader
         self.slot = slot
@@ -133,6 +137,7 @@ class BuyRecognition(CustomRecognition):
         self.expected_price = expected_price
         self.expected_round = expected_round
         self.reward_kind = reward_kind
+        self.paid_shop = paid_shop
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
@@ -157,7 +162,9 @@ class BuyRecognition(CustomRecognition):
     def target(self, frame: Frame, current_round: int, level: int, funds: int, *,
                pending: bool = False, sold: bool = False) -> CustomRecognition.AnalyzeResult | None:
         mode = self.reader.read_mode(frame)
-        positions = self.reader.shop_positions(mode, level)
+        positions = self.reader.shop_positions(mode, level, image=frame.image)
+        if positions is None:
+            return None
         position = next((row for row in positions if row["engineIndex"] == self.slot), None)
         if position is None:
             return reject(f"Engine slot {self.slot} has no calibrated position for this shop")
@@ -202,6 +209,12 @@ class BuyRecognition(CustomRecognition):
         }
         if pending:
             purchase["pendingConfirmation"] = True
+        elif self.paid_shop is not None:
+            # Reuse the target frame. An unstable reroll can leave a stale
+            # neighbour even when the card being bought is correct.
+            known = self.paid_shop.project(self.reader, frame, mode, current_round, level, positions)
+            if phase is not False or any(i != self.slot and i not in known for i in range(len(positions))):
+                purchase["shopChanged"] = True
         return self.AnalyzeResult(box, {"purchase": purchase, "position": position})
 
     def confirm(self, frame: Frame, current_round: int, level: int, funds: int):
@@ -224,7 +237,8 @@ def pick_reward(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str, 
 
 
 def buy_slot(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str | None = None,
-             expected_price: int | None = None, expected_round: int | None = None) -> dict:
+             expected_price: int | None = None, expected_round: int | None = None,
+             paid_shop: PaidShop | None = None) -> dict:
     if expected_id is not None and (not isinstance(expected_id, str) or not expected_id.strip()):
         raise ValueError("An expected card ID must be a nonempty string")
     if expected_price is not None and (type(expected_price) is not int or expected_price < 0):
@@ -232,22 +246,27 @@ def buy_slot(tasker: Tasker, reader: Reader, slot: int, *, expected_id: str | No
     if expected_round is not None and (type(expected_round) is not int or expected_round < 1):
         raise ValueError("An expected round must be a positive integer")
     return run_purchase(tasker, reader, slot, expected_id=expected_id,
-                        expected_price=expected_price, expected_round=expected_round)
+                        expected_price=expected_price, expected_round=expected_round, paid_shop=paid_shop)
 
 
 def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
                  expected_id: str | None = None, expected_price: int | None = None,
                  expected_round: int | None = None, reward: bool = False,
-                 reward_kind: str | None = None) -> dict:
+                 reward_kind: str | None = None, paid_shop: PaidShop | None = None) -> dict:
     if type(slot) is not int or not 0 <= slot < reader.slots["shop"]["capacity"]:
         raise ValueError("Slot must be a zero-based engine shop index")
     recognizer = RewardRecognition if reward else BuyRecognition
     recognition = recognizer(reader, slot, expected_id, expected_price, expected_round,
-                             reward_kind=reward_kind)
+                             reward_kind=reward_kind, paid_shop=paid_shop)
     override = {
         "Shop.SlotSold": {"enabled": not reward and expected_id is not None},
         "Scene.ReopenPurchase": {"enabled": expected_id is not None and expected_price is not None},
     }
+    if paid_shop is not None and not reward and settings("device").controller == "avd":
+        # Keep the preview reopening guard and both positive recognition gates.
+        override["Shop.BuySlot"] = {"post_delay": 400}
+        # The next action can still see the old balance at 180 ms on AVD.
+        override["Shop.BuyPopup"] = {"post_delay": 310}
     with task_recognition(tasker, "ArkShopBuy", recognition):
         job = run_task(tasker, "Shop.Buy", override)
     if job.finished("Shop.SlotSold") and (sold := completed_data(job.nodes, "Shop.SlotSold")):

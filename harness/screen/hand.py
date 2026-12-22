@@ -25,14 +25,27 @@ def report_bench(reader, rows, view="normal"):
                       for row in rows if row["occupied"]])
 
 
-def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
-    """Read all visible slots, including new cards and newly empty slots."""
+def bench_rows(reader, image, view):
+    """Share the immutable shop frame between roster checks and slot reads."""
+    cached = getattr(reader, "bench_frame", None)
+    if view == "shopExpanded" and cached is not None and cached[0] is image:
+        return cached[1]
     model = recognizer()
     if model is None:
         return []
-    matches = []
     rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
     report_bench(reader, rows, view)
+    if view == "shopExpanded":
+        reader.bench_frame = image, rows
+    return rows
+
+
+def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
+    """Read all visible slots, including new cards and newly empty slots."""
+    matches = []
+    rows = bench_rows(reader, image, view)
+    if not rows:
+        return matches
     centers = None
     if view == "normal" and isinstance(reviewed, ReviewHints):
         centers = reader.slots["hand"]["centersByView"][view]

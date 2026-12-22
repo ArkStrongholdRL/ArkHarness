@@ -15,11 +15,13 @@ from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
 from ..config import settings
 from ..core.shop_derive import known_upgrade_price
 from .capture import save_board_sample
+from .vision import Observation, recognize, shop_reward_phase
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, completed_data
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
+from .recognition.shop_memory import PaidShop
 from .session import run as run_task, task_recognition
-from .recognition.shop_faces import card_identity
+from .recognition.shop_faces import aligned_shop_positions, card_identity
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,15 +45,6 @@ def clean(text: str) -> str:
 
 def shop_frozen(frame: Frame) -> bool | None:
     return {"冻结": False, "解冻": True, "解除冻结": True}.get(clean(frame.text("Shop.FreezeText")))
-
-
-def shop_reward_phase(frame: Frame) -> bool | None:
-    """Classify the freeze button on an already verified expanded shop."""
-    if frame.hit("Shop.FreezeDisabledColor"):
-        return True
-    if frame.hit("Shop.FreezeEnabledColor"):
-        return False
-    return None
 
 
 def shop_reward_choices(slots: list[dict | None], *, min_cards: int = 3,
@@ -297,6 +290,7 @@ def unread_fields(value: Any, path: str = "") -> set[str]:
 
 
 class Reader:
+    save_board_samples = True
     shop_report = None
     shop_log_dir = None
     mode_id_hint: str | None = None
@@ -305,6 +299,7 @@ class Reader:
     shop_state = None
     preparation_frame = (None, None)
     field_frame = None
+    bench_frame = None
     board_summons = None
     deploy_cap_floor: int = 0
     reward_kind_hint: str | None = None
@@ -452,7 +447,8 @@ class Reader:
             expanded = self.read_shop(frame, shop, mode, incomplete, round_no=match["round"])
             if scene == "preparation":
                 self.read_deployment(frame, own, match["stageId"], expanded, match["round"], mode)
-                save_board_sample(frame, match["stageId"])
+                if self.save_board_samples:
+                    save_board_sample(frame, match["stageId"])
             leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
             own["bonds"] = self.read_bonds(frame, scene, leader=leader)
             if own["bonds"] is not None:
@@ -597,6 +593,7 @@ class Reader:
             return None
         params = frame.data("BoardRead.Anchor")["recognition"]["param"]["custom_recognition_param"]
         rows = deployment_rows(model, self, frame.image, stage, points, params, view=view, field=field)
+        frame.field_rows = rows
         summons = self.board_summons() if self.board_summons else ()
         return deployment_count(rows, points, cap, summons, params["occupancy"])
 
@@ -703,12 +700,37 @@ class Reader:
         price = known_upgrade_price(mode, self.shop_state, level, round_no)
         return price if price is not None else shop_upgrade_price(frame, level=level)
 
+    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
+                         allow_reward: bool = False) -> dict | None:
+        if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
+            return None
+        rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
+        if rnd != previous["match"]["round"] or funds is None:
+            return None
+        own = dict(previous["self"], funds=funds, deployCount=None)
+        self.read_deployment(frame, own, previous["match"].get("stageId"), True, rnd, mode)
+        if (own["deployCount"] is None
+                or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
+            return None
+        shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
+        incomplete = set()
+        self.read_shop(frame, shop, mode, incomplete, round_no=rnd)
+        if not shop.get("slots") or (not allow_reward and (
+                shop.get("rewardPhase") is not False or shop.get("rewardOffer")
+                or shop.get("level") != previous["self"]["shop"].get("level"))):
+            return None
+        affected = ("self.shop", "self.funds")
+        unread = {key for key in previous["unread"] if not key.startswith(affected)}
+        unread.update(unread_fields(shop, "self.shop") | incomplete)
+        return {**previous, "self": own, "unread": sorted(unread)}
+
     def read_shop(self, frame: Frame, shop: dict, mode: dict, incomplete: set[str], *,
-                  round_no: int | None = None, verified_level: int | None = None) -> bool:
+                  round_no: int | None = None) -> bool:
         expanded = frame.hit("Shop.Expanded")
         if report := getattr(self, "report_recognition", None):
             report("view", expanded=expanded)
-        shop["level"] = verified_level if verified_level is not None else self.shop_level_hint
+        shop["level"] = self.shop_level_hint
         if shop["level"] is None:
             shop["level"] = expanded_shop_level(frame) if expanded else tier(frame.text("Screen.ShopLevelCollapsed"))
         shop["maxLevel"] = mode.get("maxShopLevel")
@@ -717,7 +739,6 @@ class Reader:
         if frame.hit("Shop.ConfirmLevelText"):
             shop["levelPreview"] = True
             return True
-        frame.shop_evidence = {}
         shop["upgradePrice"] = self.control_price(frame, "level", shop["level"], round_no, mode)
         shop["refreshPrice"] = self.control_price(frame, "refresh", shop["level"], round_no)
         shop["frozen"] = shop_frozen(frame)
@@ -725,11 +746,9 @@ class Reader:
         shop["rewardPhase"] = phase
         if phase is True:
             shop["rewardPending"] = True
-        positions = self.shop_positions(mode, shop["level"])
-        if not positions:
+        output = self.read_shop_row(frame, mode, shop["level"], phase, round_no=round_no)
+        if output is None:
             return True
-        output = self.read_shop_slots(frame, positions, reward_kind=self.reward_kind_hint, reward_phase=phase is True,
-                                      paid_mode=mode if phase is False and self.reward_kind_hint is None else None)
         if any(value is None for value in output):
             incomplete.add("self.shop.slots")
         shop["slots"] = output
@@ -739,12 +758,39 @@ class Reader:
             shop["rewardOffer"] = {"slots": [card for _, card in choices]}
         return True
 
+    def read_shop_row(self, frame: Frame, mode: dict, level: int | None, phase: bool | None, *,
+                      round_no: int | None = None) -> list[dict | None] | None:
+        frame.shop_evidence = {}
+        positions = self.shop_positions(mode, level, image=frame.image)
+        if positions is None:
+            frame.shop_in_motion = True
+            return None
+        if not positions:
+            return None
+        paid = phase is False and self.reward_kind_hint is None
+        row = getattr(frame, "paid_shop", None)
+        known = row.project(self, frame, mode, round_no, level, positions) if paid and row else {}
+        return self.read_shop_slots(frame, positions, reward_kind=self.reward_kind_hint, reward_phase=phase is True,
+                                    paid_mode=mode if paid else None, known=known)
+
     def read_shop_slots(self, frame: Frame, positions: list[dict], *, reward_kind: str | None = None,
-                        reward_phase: bool = False, paid_mode: dict | None = None) -> list[dict | None]:
+                        reward_phase: bool = False, paid_mode: dict | None = None,
+                        known: dict[int, dict] | None = None) -> list[dict | None]:
         output = [None] * len(positions)
         for position in positions:
-            output[position["engineIndex"]] = self.read_shop_slot(frame, position, reward_kind=reward_kind,
-                                                                reward_phase=reward_phase, paid_mode=paid_mode)
+            index = position["engineIndex"]
+            if known and index in known:
+                card = known[index]
+                evidence = {"source": "ledger"}
+                if not card.get("sold") and card.get("price") is None:
+                    # Discounts can change independently of the portrait.
+                    price = screen_integer(frame, "Screen.ShopCardPrice", roi=position["priceROI"])
+                    card["price"] = evidence["price"] = price
+                frame.shop_evidence[str(index)] = evidence
+                output[index] = card
+            else:
+                output[index] = self.read_shop_slot(frame, position, reward_kind=reward_kind,
+                                                    reward_phase=reward_phase, paid_mode=paid_mode)
         if report := getattr(self, "report_recognition", None):
             cells = []
             for pos in positions:
@@ -758,7 +804,7 @@ class Reader:
             report("recognition", source="shop", cells=cells)
         return output
 
-    def shop_positions(self, mode: dict, level: int | None) -> list[dict]:
+    def shop_positions(self, mode: dict, level: int | None, *, image=None) -> list[dict] | None:
         shop = self.slots.get("shop", {})
         level_key = str(level)
         layout_key = shop.get("layoutAliases", {}).get(level_key, level_key)
@@ -767,7 +813,7 @@ class Reader:
         if not expected or len(positions) != sum(Counter(expected).values()):
             return []
         indices = {row["engineIndex"] for row in positions}
-        return positions if indices == set(range(len(positions))) else []
+        return aligned_shop_positions(image, positions) if indices == set(range(len(positions))) else []
 
     def shop_face_roi(self, position: dict, *, reward: bool = False) -> list[int]:
         shop = self.slots["shop"]
@@ -958,72 +1004,52 @@ class Reader:
 
 
 class ScreenRecognition(CustomRecognition):
-    def __init__(self, reader: Reader, *,
-                 shop_update: tuple[dict, dict] | None = None):
+    def __init__(self, reader: Reader, *, rack_visible: bool = False,
+                 shop_update: tuple[dict, dict] | None = None, paid_shop: PaidShop | None = None):
         super().__init__()
         self.reader = reader
+        self.rack_visible = rack_visible
+        self.paid_shop = paid_shop
+        self.waited_for_phase = False
         self.shop_update = shop_update
         self.shop_frame = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
-        if argv.image.shape != (720, 1280, 3):
-            return self.AnalyzeResult(hit, {"error": f"Expected a 1280×720 BGR screenshot, got {argv.image.shape}"})
         try:
-            frame = Frame(context, argv.image)
-            state = self.read_shop_update(frame, *self.shop_update) if self.shop_update else self.reader.read(frame)
-            if state is None:
-                return self.AnalyzeResult(hit, {"error": "The refreshed shop could not be anchored to preparation"})
-            return self.AnalyzeResult(hit, self.observation(frame, state))
+            frame = Frame(context, argv.image, rack_visible=self.rack_visible)
+            result = recognize(self.reader, frame, shop_update=self.shop_update, paid_shop=self.paid_shop,
+                               wait_for_phase=not self.waited_for_phase)
+            if result.route == "wait_phase":
+                self.waited_for_phase = True
+            if result.state is None:
+                return None
+            return self.AnalyzeResult(hit, self.observation(frame, result))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
 
-    def observation(self, frame: Frame, state: dict) -> dict:
+    def observation(self, frame: Frame, observation: Observation) -> dict:
+        state = observation.state
         result = {"state": state}
-        if hasattr(frame, "shop_evidence"):
-            result["shopEvidence"] = frame.shop_evidence
+        if observation.shop_evidence is not None:
+            result["shopEvidence"] = observation.shop_evidence
             self.shop_frame = frame.image
             if samples := getattr(self.reader, "rack_samples", None):
                 samples.save(samples.capture(frame, state["match"].get("round"),
                                              state["self"].get("funds"), "shop"))
         return result
 
-    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
-                         hud: tuple[int, int] | None = None,
-                         verified_level: int | None = None, allow_reward: bool = False) -> dict | None:
-        if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
-            return None
-        if hud is None:
-            rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
-            funds = screen_integer(frame, "Screen.Funds")
-        else:
-            rnd, funds = hud
-        if rnd != previous["match"]["round"] or funds is None:
-            return None
-        own = dict(previous["self"], funds=funds, deployCount=None)
-        self.reader.read_deployment(frame, own, previous["match"].get("stageId"), True, rnd, mode)
-        if (own["deployCount"] is None
-                or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
-            return None
-        shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
-        incomplete = set()
-        self.reader.read_shop(frame, shop, mode, incomplete, round_no=rnd, verified_level=verified_level)
-        if not shop.get("slots") or (not allow_reward and (shop.get("rewardPending") or shop.get("rewardOffer"))):
-            return None
-        affected = ("self.shop", "self.funds")
-        unread = {key for key in previous["unread"] if not key.startswith(affected)}
-        unread.update(unread_fields(shop, "self.shop") | incomplete)
-        return {**previous, "self": own, "unread": sorted(unread)}
-
-
     def publish(self, result, *, missing_reward=False):
         report_shop(self.reader, result, self.shop_frame, missing_reward=missing_reward)
 
 
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None,
-                entry: str = "ReadScreen") -> dict:
+                entry: str = "ReadScreen", paid_shop: PaidShop | None = None) -> dict:
     reader.preparation_frame = (None, None)
-    recognition = ScreenRecognition(reader, shop_update=shop_update)
+    reader.bench_frame = None
+    # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.Read.
+    recognition = ScreenRecognition(reader, rack_visible=entry == "Screen.ReadPreparation",
+                                    shop_update=shop_update, paid_shop=paid_shop)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, entry)
     result = completed_data(job.nodes, "Screen.Read", "Screen.PrepObservation", "Screen.RosterObservation")

@@ -41,7 +41,9 @@ def report_shop(reader, result, image=None, *, missing_reward=False):
     mode_id = state["config"].get("modeId") or reader.mode_id_hint
     mode = reader.mode_records.get(mode_id, {})
     level = shop.get("level")
-    positions = reader.shop_positions(mode, level)
+    positions = reader.shop_positions(mode, level, image=image)
+    if positions is None:
+        return
     slots = shop.get("slots") or []
     reward = bool(shop.get("rewardPhase") or shop.get("rewardOffer"))
     issues = []
