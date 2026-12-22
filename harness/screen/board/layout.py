@@ -45,7 +45,8 @@ class Motion:
             on_placement({**self.receipt, "op": self.op})
 
     def display_name(self, piece):
-        return (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name")
+        return (getattr(self.reader, "stand_in_names", {}).get(piece.id)
+                or (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name"))
 
     def io_swap(self):
         # A swap uses the hand operator as the physical drag source.
@@ -131,7 +132,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
     names = {}
     for step in steps:
         piece = track._loc_by_uid(step.uid)["piece"]
-        name = (operator_names or {}).get(step.uid) or (track.gd.chess(piece.id) or track.gd.token(piece.id) or {}).get("name")
+        name = (getattr(reader, "stand_in_names", {}).get(piece.id) or (operator_names or {}).get(step.uid)
+                or (track.gd.chess(piece.id) or track.gd.token(piece.id) or {}).get("name"))
         if not name:
             raise ValueError(f"No displayed operator name for UID {step.uid}")
         names[step.uid] = name

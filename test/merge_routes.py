@@ -42,7 +42,7 @@ class Roster(TestCase):
         live.track = self.track = Track(self.gd)
         self.track.board = {"9,6": self.track._new("chess", BASE, dir="RIGHT"),
                             "9,7": self.track._new("chess", BASE, dir="LEFT")}
-        live.reader = SimpleNamespace(tokens={}, shop_names={"Meteorite": [
+        live.reader = SimpleNamespace(bind_stand_ins=Mock(), tokens={}, shop_names={"Meteorite": [
             ("chess", key, self.gd.chess(key)) for key in (BASE, ELITE)]})
         self.model = Mock()
         self.model.is_validated.return_value = True
@@ -286,6 +286,19 @@ class Roster(TestCase):
                      "track": snapshot_holdings(Track(self.gd))})
         self.assertEqual(snapshot_holdings(self.track), self.before)
         self.assertEqual(set(live.state.dirty_areas), {"board", "hand", "temp"})
+
+    def test_unresolved_mimic_on_resume_rescans_hand(self):
+        live = self.live
+        live.a = SimpleNamespace()
+        for resolved in (False, True):
+            pending = dict(round=2, handSlot=5, tier=2)
+            if resolved:
+                pending["id"] = BASE
+            live.resume({"state": dict(round=2, pending_mimic_recruit=pending, dirty_areas=["board"]),
+                         "track": self.before})
+            self.assertEqual(live.state.pending_mimic_recruit, pending if resolved else None)
+            self.assertEqual(live.state.dirty_areas, ["board"] if resolved else ["board", "hand"])
+            live.reader.bind_stand_ins.assert_called_with(live.state.stand_ins)
 
     def test_count_conflict_enters_inventory_once_before_decision(self):
         live = self.live

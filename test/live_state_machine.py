@@ -101,7 +101,7 @@ def attach(tasker):
     ]:
         live = Live.__new__(Live)
         live.tasker, live.state = tasker, GameState()
-        live.reader = SimpleNamespace(mode_records=catalog.raw["config"]["modes"])
+        live.reader = SimpleNamespace(mode_records=catalog.raw["config"]["modes"], bind_stand_ins=Mock())
         live.gd = catalog.for_mode(mode or solo)
         live.a = SimpleNamespace(start="attach")
         live.facts = dict(start="attach", multi=multi, previous=None, rewardKind=None, loop=False)
@@ -410,7 +410,7 @@ def preview_routes(tasker):
 
 def resume_holdings(tasker, *, interrupted=False, agent=False):
     live = Live.__new__(Live)
-    live.tasker, live.reader, live.facts = tasker, SimpleNamespace(), {}
+    live.tasker, live.reader, live.facts = tasker, SimpleNamespace(bind_stand_ins=Mock()), {}
     live.a = SimpleNamespace(start="resume")
     live.backend = McpDecisionBackend() if agent else Mock()
     live.gd = load(NEWSIM_CATALOG).for_mode("mode_single_20")

@@ -83,7 +83,7 @@ class HandRecognition(CustomRecognition):
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
         if not board_details and not hand_details and kind in {"read", "token"}:
-            candidate = chess_identity(self.reader, frame)
+            candidate = chess_identity(self.reader, frame, token_panel=True)
             if candidate.get("kind") == "token":
                 token = candidate
         details = board_details or hand_details or token is not None

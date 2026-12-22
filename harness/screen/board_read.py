@@ -65,7 +65,7 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = f"Preparation HUD read round and funds as {hud}"
             return None
         if kind == "read":
-            identity = chess_identity(self.reader, frame)
+            identity = chess_identity(self.reader, frame, token_panel=not details)
             if not details and identity.get("kind") != "token":
                 return None
             if not identity.get("candidateIds"):

@@ -174,16 +174,17 @@ def expected_names(names) -> str:
     return r"^\s*(?:" + "|".join(labels) + r")\s*$" if labels else r"(?!)"
 
 
-def chess_identity(reader: "Reader", frame: Frame) -> dict:
+def chess_identity(reader: "Reader", frame: Frame, *, token_panel: bool = False) -> dict:
     identity = catalog_identity(reader, frame, "Board.CarriedName", "chess")
-    if not identity["candidateIds"]:
-        tokens = reader.tokens.get(identity["name"], [])
-        if tokens:
-            ids = [key for key, _ in tokens]
-            token_id = ids[0] if len(ids) == 1 else None
-            return {**identity, "kind": "token", "id": token_id, "baseId": token_id,
-                    "candidateIds": ids}
-    return identity
+    # A map character can share a name with a shop replacement. The operator
+    # panel may only use the replacement slot learned in this match.
+    name = identity["name"]
+    tokens = reader.tokens.get(name, [])
+    if not tokens or (not token_panel and (identity["candidateIds"] or name in reader.stand_in_slots)):
+        return identity
+    ids = [key for key, _ in tokens]
+    token_id = ids[0] if len(ids) == 1 else None
+    return {**identity, "kind": "token", "id": token_id, "baseId": token_id, "candidateIds": ids}
 
 
 def normalize_item_description(text: str) -> str:
@@ -204,11 +205,29 @@ def item_description(rows) -> str:
     return normalize_item_description(text)
 
 
+def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
+    """Only accept an isolated glyph if two tighter crops agree on an uncertain line."""
+    if any(row.score >= MIN_NAME_SCORE for row in frame.rows(node)):
+        return None
+    x, y, width, height = frame.roi(node)
+
+    def read(ratio):
+        crop = [x, y, min(width, round(height * ratio)), height]
+        return clean(frame.text(node, roi=crop, only_rec=True, min_score=0.95))
+
+    first = read(0.88)
+    return first if len(first) == 1 and first == read(1.22) else None
+
+
 def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> dict:
     if kind == "chess":
         rows = frame.rows(node, expected=reader.chess_detail_expected)
         names = {clean(row.text) for row in rows if row.score >= MIN_NAME_SCORE}
         names.intersection_update(reader.chess_detail_names)
+        if not names:
+            candidate = short_operator(frame, node)
+            if candidate in reader.chess_detail_names:
+                names.add(candidate)
         if not names:
             # The regular name crop can give a low score to a single Latin glyph.
             # Confirm it on the tight crop before using the operator level below.
@@ -320,7 +339,6 @@ class Reader:
             by_name = index_names(records)
             if kind == "chess":
                 self.chess_detail_names = by_name.keys() | self.tokens.keys()
-                self.chess_detail_expected = expected_names(self.chess_detail_names)
             for name, entries in by_name.items():
                 self.shop_names.setdefault(name, []).extend((kind, key, row) for key, row in entries)
                 # Keep hidden units in board details, never in shop/recruitment
@@ -343,7 +361,19 @@ class Reader:
                 self.face_keys[row["charId"]].append(key)
         for key in self.shop_catalog["item"]:
             self.face_keys[key].append(key)
-        self.offer_expected = expected_names(self.offer_names)
+        backups = catalog / "backups.json"
+        units = read_json(backups).get("units", {}) if backups.is_file() else {}
+        self.stand_in_slots = defaultdict(set)
+        for unit in units.values():
+            name = clean(unit.get("name") or "")
+            if name and name not in self.shop_names and unit.get("standsIn"):
+                self.stand_in_slots[name].update(unit["standsIn"])
+        self.bond_labels = {key: clean(row["name"]) for key, row in bonds.items() if row.get("name")}
+        self.offer_expected = expected_names(self.offer_names.keys() | self.stand_in_slots.keys())
+        self.chess_detail_names.update(self.stand_in_slots)
+        self.chess_detail_expected = expected_names(self.chess_detail_names)
+        self.stand_in_names = {}
+        self.stand_ins = {}
         raw_cards = read_json(catalog / "choices.json")["cards"]
         self.bounties = BountyCatalog(raw_cards.get("bounty", []))
         self.tactics = index_names({row["effectId"]: row for row in raw_cards.get("tactic", [])})
@@ -765,6 +795,71 @@ class Reader:
                 price = max(0, price - discount)
         return price
 
+    def bind_stand_ins(self, saved: dict[str, str]):
+        """Rebuild the detail index for this match, including golden variants."""
+        for name in self.stand_in_names.values():
+            self.shop_names.pop(name, None)
+        self.stand_in_names.clear()
+        self.stand_ins = saved
+        for key, name in saved.items():
+            if key in self.stand_in_slots.get(name, ()) and key in self.shop_catalog["chess"]:
+                self._index_stand_in(name, key)
+
+    def _index_stand_in(self, name, key):
+        row = self.shop_catalog["chess"][key]
+        entries = self.shop_names.setdefault(name, [])
+        for entry in self.shop_names[clean(row["name"])]:
+            kind, variant, _ = entry
+            if kind == "chess" and variant in (key, row.get("goldenId")) and entry not in entries:
+                self.stand_in_names[variant] = name
+                entries.append(entry)
+
+    def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
+        # One backup name can represent multiple operators, even within the same match.
+        # The tall price strip below the badge makes OCR drop the I in VI.
+        left, top, w, h = position["tierROI"]
+        badge = [left + 1, top, w - 2, min(h, round(w * .85))]
+        level = tier(frame.text("Screen.ShopCardTier", roi=badge))
+        if level is None:
+            level = tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
+        if level is None:
+            return None
+        x, y, width, height = position["nameROI"]
+        # Bond labels sit directly above the name on both HUD scales.
+        roi = [x - round(width * .025), y - 2 * height - 1, round(width * 1.04), 2 * height - 1]
+        rows = frame.rows("Screen.ShopCardTier", roi=roi, only_rec=False)
+        labels = {clean(r.text) for r in rows if r.score >= MIN_NAME_SCORE} & self.bonds.keys()
+        # A larger detection area helps with isolated one-character labels.
+        expanded = [roi[0], roi[1] - height, roi[2], roi[3] + height]
+        if not labels:
+            rows = frame.rows("Screen.ShopCardTier", roi=expanded, only_rec=False)
+            expanded = [roi[0] - 2, y - 3 * height, roi[2] + 4, 3 * height]
+            labels = {clean(r.text) for r in rows if r.score >= MIN_NAME_SCORE} & self.bonds.keys()
+            if not labels:
+                return None
+        catalog = self.shop_catalog["chess"]
+        candidates = {key: {self.bond_labels.get(b) for b in catalog[key].get("bonds", ())}
+                      for key in self.stand_in_slots[name] if key in catalog and catalog[key].get("tier") == level}
+        slots = [key for key, bonds in candidates.items() if labels <= bonds]
+        if len(slots) > 1:
+            # A single bond may also be a subset of a longer list. Require a
+            # unique exact set and corroborate it on a taller crop of this frame.
+            slots = [key for key in slots if candidates[key] == labels]
+            if len(slots) != 1:
+                return None
+            check = frame.rows("Screen.ShopCardTier", roi=expanded, only_rec=False, threshold=0.0)
+            if (any(r.score < MIN_NAME_SCORE or clean(r.text) not in labels for r in (*rows, *check))
+                    or {clean(r.text) for r in check} != labels):
+                return None
+        if len(slots) != 1:
+            return None
+        key = slots[0]
+        if self.stand_ins.get(key, name) != name:
+            return None
+        self.stand_ins[key] = name
+        self._index_stand_in(name, key)
+        return key
+
     def read_shop_slot(self, frame: Frame, position: dict, *, reward_kind: str | None = None,
                        reward_phase: bool = False, paid_mode: dict | None = None) -> dict | None:
         evidence = {}
@@ -782,9 +877,22 @@ class Reader:
         key, raw_name, score = card_identity(
             frame, position["nameROI"], self.offer_expected,
             face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys)
+        # Replacement portraits are outside the classifier's training set.
+        # Even a confident face match can mask an exact replacement name.
+        if key and self.stand_in_slots and self.offer_kinds[key] == "chess":
+            displayed = frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE)
+            if clean(displayed) in self.stand_in_slots:
+                key, raw_name = None, displayed
+        name = clean(raw_name)
+        if key:
+            evidence.update(source="model", confidence=score, price=price)
+        elif name in self.stand_in_slots:
+            evidence.update(source="ocr", text=raw_name, price=price)
+            key = self.stand_in_slot(frame, name, position)
+            if not key:
+                return None
         if key:
             kind = self.offer_kinds[key]
-            evidence.update(source="model", confidence=score, price=price)
             if paid_mode and price != 0:
                 price = self.fixed_shop_price(kind, key, paid_mode)
                 if price is None:
@@ -792,7 +900,6 @@ class Reader:
                     evidence["price"] = price
             return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
         evidence.update(source="ocr", text=raw_name, price=price)
-        name = clean(raw_name)
         names = self.offer_names
         if name not in names and shop_confirm_box(frame, position):
             detail = {clean(row.text) for row in frame.rows("Board.CarriedName") if row.score >= MIN_NAME_SCORE}
