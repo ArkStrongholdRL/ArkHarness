@@ -4,6 +4,7 @@ core     the auto-play business: Pipeline routes, screen reads, decisions and ad
 plugins  subscribers under harness/plugins and the observe entry. PR CI runs them.
 tools    the launcher, updater and agent tools around the harness. PR CI runs them.
 """
+import os
 import subprocess
 import sys
 import time
@@ -15,9 +16,9 @@ ROOT = Path(__file__).resolve().parent
 GROUPS = {"core": ROOT, "plugins": ROOT / "plugins", "tools": ROOT / "tools"}
 # Replays of screenshots passed as arguments or kept locally. Other tests import their helpers.
 MANUAL = {"action_scenes", "bounty_roi", "scene_replay"}
-# The engine catalogue is generated from an external engine and is not in the repo, so a clean checkout lacks it.
-NEEDS_CATALOG = {"test.plugins.broadcast", "test.plugins.hand_samples", "test.tools.agent_bridge",
-                 "test.tools.launcher", "test.tools.mcp_adapter", "test.tools.mcp_analysis"}
+# The engine catalogue and data come from an external engine that is not in the repo, so a clean checkout lacks them.
+NEEDS_CATALOG = {"test.plugins.broadcast", "test.plugins.hand_samples", "test.plugins.shop_audit",
+                 "test.tools.agent_bridge", "test.tools.launcher", "test.tools.mcp_adapter", "test.tools.mcp_analysis"}
 
 
 def modules(group):
@@ -51,7 +52,8 @@ def main(argv):
                 continue
             start = time.monotonic()
             result = subprocess.run(command(module), cwd=ROOT.parent, capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace")
+                                    encoding="utf-8", errors="replace",
+                                    env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             status = "ok" if result.returncode == 0 else "FAIL"
             print(f"{status:4} {module}  {time.monotonic() - start:.1f}s", flush=True)
             if result.returncode:
