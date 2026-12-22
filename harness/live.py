@@ -164,6 +164,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                          mumu=MUMU_PATH if self.a.use_mumu else None, catalog=self.catalog_dir,
                          squad_records=self.squad_records, log_dir=self.log_dir / "maa", save_on_error=True)
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
+        self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
         self.reader.board_summons = lambda: {tuple(map(int, key.split(","))) for key, piece in self.track.board.items()
@@ -290,6 +291,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
             saved["dirty_rack_slot"] = None
         self.state = GameState(**saved)
+        # A resumed material drop can displace older cards. Resolve the entire hand.
+        if self.state.pending_mimic_recruit and not self.state.pending_mimic_recruit.get("id"):
+            self.state.pending_mimic_recruit = None
+            self.mark_holdings_dirty("hand")
+        self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.stage_hint = self.state.stage_id
         self.reader.deploy_cap_floor = self.state.deploy_cap_floor
         kind = (self.state.pending_equipment_reward or {}).get("kind")
@@ -831,6 +837,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return rows[i] if i < len(rows) else None, ("hand" if i < HAND else "temp" if i < HAND + TEMP else "board"), i
 
     def name(self, pid):
+        name = getattr(getattr(self, "reader", None), "stand_in_names", {}).get(pid)
+        if name:
+            return name
         rec = self.gd.chess(pid) or self.gd.item(pid) or self.gd.token(pid) or {}
         return rec.get("name") or pid
 

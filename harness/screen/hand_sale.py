@@ -9,7 +9,7 @@ from maa.tasker import Tasker
 from ..core.execution import SaleNotSent
 from .native import CHECK_NUMBER_BELOW, Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import clean, integer, screen_integer
+from .read import clean, integer, screen_integer, short_operator
 
 
 class HandSaleRecognition(CustomRecognition):
@@ -68,6 +68,8 @@ class HandSaleRecognition(CustomRecognition):
             self.reason = f"Expected one hand sale button, found {len(buttons)}"
             return None
         names = [clean(row.text) for row in frame.rows("Board.CarriedName")]
+        if self.name not in names and len(self.name) == 1 and short_operator(frame) == self.name:
+            names.append(self.name)
         if self.name not in names:
             self.identity_mismatch |= any(names)
             self.reason = f"Expected {self.name} in hand details, read {names}"

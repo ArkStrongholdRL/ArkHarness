@@ -9,7 +9,7 @@ from maa.tasker import Tasker
 from .deploy import tile_point
 from .native import Frame
 from .session import run as run_task, task_recognition
-from .read import clean
+from .read import clean, short_operator
 
 
 class WithdrawNotSent(RuntimeError):
@@ -31,6 +31,8 @@ class WithdrawRecognition(CustomRecognition):
 
     def button(self, frame: Frame) -> tuple | None:
         observed = clean(frame.text("Board.CarriedName"))
+        if observed != self.name and len(self.name) == 1:
+            observed = short_operator(frame) or observed
         if observed != self.name:
             self.reason = f"Expected board operator {self.name}, read {observed or 'no name'}"
             return None

@@ -58,6 +58,7 @@ class GameState:
     dirty_rack_slot: int | None = None
     reconnecting: bool = False
     pending_opening: dict | None = None
+    stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None

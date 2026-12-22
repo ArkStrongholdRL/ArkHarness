@@ -188,6 +188,7 @@ class LiveOpeningMixin:
         self.facts.update(start="attach", jointOpening=self.facts["multi"], noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
+        self.reader.bind_stand_ins(self.state.stand_ins)
         self.track = Track(self.gd, legacy_equip_snapshot=False)
 
     def io_joint_commander(self):
@@ -257,6 +258,7 @@ class LiveOpeningMixin:
         self.state.shop_level = self.state.shop_level_round = 1
         self.state.command_price_unknown = False
         self.state.pending_opening = None
+        self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.stage_hint = None
         self.reader.deploy_cap_floor = 0
         self.reader.reward_kind_hint = None
