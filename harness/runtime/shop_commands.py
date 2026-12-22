@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 from ..core.actions import ACT, TEMP
+from ..core.bond_derive import can_derive_bonds
 from ..core.execution import device_action
 from ..core.errors import Stop, Unsupported
 
@@ -32,14 +33,14 @@ class ShopCommands:
             result["estimated"] = True
         self.log({"screen": "prep", "round": self.state.round, "decision": "shop level recovery", "result": result})
 
-    def remove_visible(self, op, uid, round_number, stage_id):
+    def remove_visible(self, op, uid, round_number, stage_id, *, project=False):
         from ..screen.live_bridge import dispatch
         loc = self.track._loc_by_uid(uid)
         if not loc:
             raise Unsupported(f"{op} requires a visible source for UID {uid}")
         piece, area = loc["piece"], loc["area"]
         self._removal = request = SimpleNamespace(
-            tasker=self.tasker, piece=piece, loc=loc,
+            tasker=self.tasker, piece=piece, loc=loc, project=project,
             rnd=round_number, stage=stage_id, name=self.name(piece.id), equipped=bool(piece.items))
         with device_action(self.state, self.save, op, (area, "temp") if request.equipped else (area,)):
             dispatch(self, "Holding.Send", dict(operation=op, area=area, kind=piece.kind))
@@ -75,6 +76,9 @@ class ShopCommands:
             self.mark_holdings_dirty("temp")
         if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
             self.mark_holdings_dirty("hand", "board", "temp")
+        if r.project:
+            self.observe_balance(r.receipt["before"].get("funds"))
+            self.facts["saleLocal"] = not r.equipped and self.project_sale(r.piece, r.loc["area"], r.receipt)
 
     def _submit_shop(self, send):
         action, state = self.action, self.model_state
@@ -83,16 +87,91 @@ class ShopCommands:
             self.note_track_gifts()
         receipt.pop("shopObservation", None)
         self._receipt(receipt)
+        return receipt
 
     def io_buy(self):
-        self._submit_shop(lambda action, st: self._buy(action, st, slot=self.command["slot"]))
+        slot = self.command["slot"]
+        local = self._paid_shop if self._predictable_purchase(slot) else None
+        receipt = self._submit_shop(lambda action, st: self._buy(action, st, slot=slot, paid_shop=local))
+        self.facts["purchaseLocal"] = False
+        if receipt.get("shopChanged") or not self._paid_shop or not self._paid_shop.purchased(receipt):
+            self._paid_shop = None
+            return
+        if (not local or self.facts["purchaseMerge"] or self.state.dirty_areas
+                or receipt.get("pendingConfirmation") or receipt["slot"] != slot):
+            return
+        own = self.observed["self"]
+        before, price = receipt.get("fundsBefore"), receipt.get("price")
+        if (type(before) is not int or before != own.get("funds")
+                or type(price) is not int or not 0 <= price <= before):
+            return
+        # The holdings ledger already applied this purchase. Preserve the
+        # previous decision snapshot and drop the now stale preparation image.
+        from ..screen.read import unread_fields
+        slots = list(own["shop"]["slots"])
+        slots[slot] = dict(self._paid_shop.slots[slot])
+        path = f"self.shop.slots[{slot}]"
+        unread = {key for key in self.observed["unread"] if not key.startswith(path)}
+        unread.update(unread_fields(slots[slot], path))
+        updated = dict(own, funds=before - price, shop=dict(own["shop"], slots=slots))
+        self.observed = {**self.observed, "self": updated, "unread": sorted(unread)}
+        self.reader.preparation_frame = (None, None)
+        self.facts["purchaseLocal"] = True
+
+    def _predictable_purchase(self, slot):
+        """Only a plain addition to the hand or rack can skip the next observation."""
+        row, state = self._paid_shop, self.state
+        if (not row or not self._shop_open or row.game != state.game or row.mode != state.mode_id
+                or row.round != state.round or state.prep_round != state.round or row.level != state.shop_level
+                or state.shop_level_uncertain or state.command_price_unknown or state.pending_equipment_reward
+                or state.pending_mimic_recruit or state.dirty_areas or state.reconnecting
+                or not 0 <= slot < len(row.slots) or not row.slots[slot]):
+            return False
+        own = self.model_state["self"]
+        shop = own["shop"]
+        if (shop.get("rewardPhase") is not False or shop.get("rewardPending") or shop.get("rewardOffer")
+                or any(not s or not s.get("sold") and (not s.get("id") or type(s.get("price")) is not int)
+                       for s in row.slots)):
+            return False
+        card = row.slots[slot]
+        kind, key = card.get("kind"), card.get("id")
+        if (kind not in ("item", "chess") or not key or state.tactic_upgrades.get(kind)
+                or self.track._handslot(kind) < 0 or any(self.track.temp[TEMP:])):
+            return False
+        band = self.gd.band(state.band_id)
+        # Spending and purchase effects can grant pieces, refund money or
+        # change the prices of offers other than the purchased one.
+        if not band or any(buff.get("key") in {
+                None, "skill_cost_reduce_on_buy_bond",
+                "gain_band_skill_from_pool_in_prep", "gain_bond_cnt_shop_up_discount",
+                "buy_bond_char_cnt_gain_equip", "buy_bond_char_gain_coin", "round_buy_bond_char_price",
+                "skill_next_equip_buy_discount", "band_coin_cost_gain_random_char_by_shop_level",
+                "band_cost_coin_reach_cnt_gain_chess_from_pool", "first_buy_in_round_char_price_change",
+        } for buff in band.get("buffs") or ()):
+            return False
+        if kind == "item":
+            item = self.gd.item(key)
+            return bool(item and not self.track._completes_item_merge(key)
+                        and self.track._item_fusion_partner(key) is None)
+        chess = self.gd.chess(key)
+        if not chess or not chess.get("bonds") or self.track._completes_chess_merge(key):
+            return False
+        if any((self.gd.garrison(gid) or {}).get("eventType") in (None, "SERVER_GAIN")
+               for gid in chess.get("garrisonIds") or ()):
+            return False
+        # A hand member can activate a layer payout or a permanent discount.
+        if any((self.gd.bond(b) or {}).get("countMode") not in ("BOARD", "BOARD_ALL_CHESS") for b in chess["bonds"]):
+            return False
+        return can_derive_bonds(own["board"], own["hand"], self.gd)
 
     def io_sell(self):
         loc = self.track._loc_by_uid(self.command["uid"])
         if not loc:
             raise Stop("Empty sale source")
         piece = loc["piece"]
-        receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"])
+        self.facts["saleLocal"] = False
+        receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"],
+                                      project=True)
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
         self.note_track_gifts()
         self._receipt(receipt["receipt"])
@@ -106,7 +185,7 @@ class ShopCommands:
     def io_freeze(self):
         self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
 
-    def _buy(self, a, st, *, slot=None):
+    def _buy(self, a, st, *, slot=None, paid_shop=None):
         from ..screen import shop
         sh, rnd = st["self"]["shop"], st["match"]["round"]
         i = a - ACT["BUY"] if slot is None else slot
@@ -125,7 +204,8 @@ class ShopCommands:
         merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
                  and self.track._completes_chess_merge(sl["id"]))
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
-                          expected_round=rnd)
+                          expected_round=rnd, paid_shop=paid_shop)
+        self.observe_balance(r.get("fundsBefore"))
         self.facts["purchaseMerge"] = False
         if r.get("submitted") is False:
             if r.get("reason") == "rackFull":
@@ -141,7 +221,7 @@ class ShopCommands:
         if r.get("pendingConfirmation") and previous == (self.state.actions, key):
             return {**r, "alreadyTracked": True}
         self.facts["purchaseMerge"] = merge
-        if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None):
+        if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None, receipt=r):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")
@@ -152,6 +232,7 @@ class ShopCommands:
         return self._record_level(submit_shop_control(self.tasker, "level", st))
 
     def _record_level(self, receipt):
+        self.carry_balance(receipt)
         # Keep the last observed tier until the next ordinary shop observation.
         self.state.shop_level = receipt["before"]["level"]
         self.state.pending_upgrade_round = receipt["before"]["round"]
@@ -163,6 +244,7 @@ class ShopCommands:
     def _refresh(self, action, st):
         from ..screen.shop import submit_shop_control
         receipt = submit_shop_control(self.tasker, "refresh", st)
+        self.carry_balance(receipt)
         if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
         return receipt
@@ -170,6 +252,7 @@ class ShopCommands:
     def _freeze(self, action, st, *, frozen=True):
         from ..screen.shop import change_shop
         receipt = change_shop(self.tasker, self.reader, "freeze", frozen=frozen)
+        self.observe_balance(receipt["before"].get("funds"))
         self.state.freezes += 1
         shop = self.observed["self"]["shop"]
         shop["frozen"] = receipt["after"]["frozen"]

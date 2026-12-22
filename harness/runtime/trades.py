@@ -1,0 +1,323 @@
+"""Predict deterministic trades. The game supplies every actual reward choice."""
+
+from copy import deepcopy
+from dataclasses import dataclass
+
+from ..core.actions import ACT, TEMP
+from ..core.bond_derive import can_derive_bonds
+from ..sidecar import SidecarError
+
+
+# Only effects that cannot modify this trade, plus extra recruitment
+# offers (handled by the next observed reward screen). An unknown effect
+# needs the ordinary read path, including effects on later skill levels.
+_TRADE_SAFE_EFFECTS = {
+    "env_gbuff_new_with_verify", "promote_char_extra_award",
+    "preparation_start_gain_chess_from_round", "prep_start_random_equip_in_round",
+    "prep_start_gain_chess_from_pool_in_round", "give_coin_in_round",
+    "prep_finish_char_bond_add_layer", "coin_carry_over",
+    "skill_gain_gold_cd_by_gold", "skill_mark_char_inst_tag",
+    "skill_mark_pos_grow_use_cnt", "skill_refresh_shop_high_tier",
+    "skill_refresh_shop_board_char", "skill_upgrade_char",
+}
+
+
+def _inventory(own):
+    # JS allocates its own UIDs. Compare placement, variants and equipment,
+    # preserving the Python identities (including the owner's summon links).
+    def piece(p):
+        if p:
+            return p["kind"], p["id"], tuple(p.get("items") or ()), p.get("count"), p.get("dir")
+    return ([piece(p) for p in own["hand"]], [piece(p) for p in own["temp"]],
+            {(p["row"], p["col"]): piece(p) for p in own["board"]})
+
+
+@dataclass(frozen=True)
+class HandGrant:
+    game: int
+    round: int
+    stage: str
+    slot: int
+    candidates: frozenset[str]
+
+    def accepts(self, scan, own):
+        if scan.get("handSlots") != [self.slot] or len(scan["hand"] or ()) != 1:
+            return False
+        row = scan["hand"][0]
+        return (row.get("screenSlot") == self.slot and row.get("status") == "occupied"
+                and row.get("kind", "chess") == "chess" and row.get("id") in self.candidates
+                and scan["remaining"] == own["deployCap"] - own["deployCount"])
+
+
+class TradeLedger:
+    # A one-observation hint only. The checkpoint retains all dirty areas so an
+    # interruption, including a reward dialog, always takes the wide read path.
+    _hand_grant: HandGrant | None = None
+
+    def single_hand_grant(self, equipment):
+        """Constrain a random recruit to plain additions. Never sample the roll."""
+        state = self.state
+        effect = equipment.execution.effect
+        if (effect not in {"equip_destory_first_bond_char", "use_equip_take_shop"}
+                or equipment.params.get("count") != 1 or state.mode_id != "mode_single_20"
+                or state.round != state.holdings_round or state.round != state.prep_round
+                or not state.stage_id or state.dirty_areas or state.projected_trade or state.reconnecting
+                or state.command_price_unknown or state.shop_level_uncertain or state.tactic_upgrades.get("chess")
+                or state.pending_mimic_recruit or state.pending_equipment_reward
+                or any(self.track.temp[TEMP:]) or self.track.guessed or self.track.unpredicted):
+            return None
+        slot = self.track._handslot("chess")
+        ending = getattr(self, "end", None) if state.end_round == state.round else None
+        model = ending.st if ending else getattr(self, "model_state", None)
+        if not model or model["match"].get("round") != state.round or model["match"].get("stageId") != state.stage_id:
+            return None
+        own = model["self"]
+        shop = own["shop"]
+        if (slot < 0 or not self.newsim or not self._generic_trade_supported(own)
+                or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")):
+            return None
+        if effect == "use_equip_take_shop":
+            pool = {card.get("id") for card in shop.get("slots") or ()
+                    if card and card.get("kind") == "chess" and not card.get("sold")}
+        else:
+            carrier = equipment.piece
+            bonds = (self.gd.chess(carrier.id) or {}).get("bonds")
+            level = shop.get("level")
+            if not bonds or type(level) is not int or carrier.items:
+                return None
+            pool = {cid for cid, row in self.gd.raw["chess"].items()
+                    if bonds[0] in (row.get("bonds") or ()) and self.gd.tier_of(cid) <= level}
+
+        def plain(cid):
+            chess = self.gd.chess(cid)
+            if not chess or self.gd.is_golden(cid) or self.track.merge_chess_sources(cid):
+                return False
+            if any((self.gd.bond(bid) or {}).get("countMode") != "BOARD" for bid in chess.get("bonds") or ()):
+                return False
+            for gid in chess.get("garrisonIds") or ():
+                trait = self.gd.garrison(gid)
+                if not trait or not trait.get("eventType"):
+                    return False
+                if trait["eventType"] == "SERVER_GAIN" and trait.get("effectKey") != "SERVER_ADD_BOND":
+                    return False
+            return True
+
+        candidates = frozenset(cid for cid in pool if cid and plain(cid))
+        if candidates:
+            return HandGrant(state.game, state.round, state.stage_id, slot, candidates)
+
+    def hand_grant_matches(self, grant, observation, board):
+        """Only the next normal preparation frame can narrow the dirty areas."""
+        own, match = observation["self"], observation["match"]
+        shop = own["shop"]
+        if ((grant.game, grant.round, grant.stage) != (self.state.game, match["round"], board["stageId"])
+                or match.get("stageId") != grant.stage or board.get("deployField", "normal") != "normal"
+                or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")
+                or self.state.reconnecting or self.state.pending_action or type(own.get("deployCap")) is not int
+                or own.get("deployCount") != self.track.deployed_chess_count()
+                or self.track._handslot("chess") != grant.slot):
+            return False
+        from ..screen.vision import roster_conflicts
+        return not roster_conflicts(self.reader, observation, self.track, ("board", "hand"), skip_hand_slot=grant.slot)
+
+    def observe_balance(self, funds):
+        """Use the balance already attached to the next command's input frame."""
+        pending = self.state.projected_trade
+        if pending and not pending["offers"]:
+            if funds != pending["funds"]:
+                self.invalidate_trade()
+            else:
+                self.state.projected_trade = None
+
+    def carry_balance(self, receipt):
+        # Refresh and level commands compute their receipts from the preceding
+        # decision. Carry the prediction until the next real observation.
+        pending = self.state.projected_trade
+        if pending:
+            pending["funds"] = receipt["after"]["funds"]
+
+    def invalidate_trade(self):
+        pending = self.state.projected_trade
+        if pending:
+            self.mark_holdings_dirty(*pending["areas"])
+            self.state.projected_trade = None
+
+    def observe_trade(self, observation):
+        """Consume only the next regular prep observation. Never request another frame."""
+        state = self.state
+        pending = state.projected_trade
+        if not pending:
+            return
+        own = observation["self"]
+        shop = own["shop"]
+        reward = bool(shop.get("rewardOffer") or shop.get("rewardPending"))
+        # A selected card can be followed by another free choice. Only
+        # extend an existing chain on an explicit reward screen. A sale
+        # or an ordinary purchase must never start one this way.
+        extra = (pending.get("picked") and reward and shop.get("rewardPhase") is True
+                 and not state.pending_equipment_reward and not state.pending_mimic_recruit)
+        if (observation["match"]["round"] != pending["round"] or state.reconnecting
+                or type(pending["funds"]) is not int
+                or own.get("funds") != pending["funds"]
+                or (reward != bool(pending["offers"]) and not extra)
+                or not reward and shop.get("rewardPhase") is not False):
+            self.invalidate_trade()
+            return
+        if reward:
+            pending["offers"] = 1
+        else:
+            from ..screen.vision import roster_conflicts
+
+            conflicts = roster_conflicts(self.reader, observation, self.track, pending["areas"])
+            state.projected_trade = None
+            if conflicts:
+                self.mark_holdings_dirty(*conflicts)
+                return
+        # This receipt was followed by the expected balance and reward phase.
+        # Apply the increment once, including when another pick is pending.
+        if granted := pending.pop("freeGranted", 0):
+            state.refresh_counters = pending.pop("refreshCounters")
+            state.tactic_free_refreshes += granted
+            shop.update(refreshPrice=0, freeRefreshes=state.tactic_free_refreshes)
+
+    def _generic_trade_supported(self, own):
+        band = self.gd.band(self.state.band_id)
+        if (not band or own.get("bandId") not in (None, self.state.band_id)
+                or (own.get("command") or {}).get("swapped")):
+            return False
+        return all(buff.get("key") in _TRADE_SAFE_EFFECTS
+                   for row in (band, *band.get("skills", ())) for buff in row.get("buffs") or ())
+
+    def _trade_projection(self, st, trade, track, funds):
+        state = self.state
+        if (state.mode_id != "mode_single_20" or not self._generic_trade_supported(st["self"])
+                or state.command_price_unknown or state.shop_level_uncertain or state.reconnecting
+                or state.pending_equipment_reward or state.pending_mimic_recruit
+                or state.round != state.prep_round or state.round != state.holdings_round
+                or state.round != st["match"]["round"] or not self.newsim
+                or any(track.temp[TEMP:]) or track.guessed):
+            return None
+        # A single non-fusing pool gift has a known destination even though
+        # its identity is unknown. Keep that cell empty until the rack read.
+        unknown_slot = None
+        if track.unpredicted:
+            if (trade["name"] == "sell" or len(track.unpredicted) != 1
+                    or track.unpredicted[0][1] != "SERVER_POOL_EQUIP" or len(track.gift_rack_slots) != 1):
+                return None
+            unknown_slot = track.gift_rack_slots[0]
+            if unknown_slot is None or track.temp[unknown_slot] is not None:
+                return None
+        if state.dirty_areas and not (trade["name"] == "reward" and state.dirty_areas == ["temp"]
+                                      and unknown_slot is not None and state.dirty_rack_slot == unknown_slot):
+            return None
+        try:
+            result = self.sc.request("projectTrade", st, trade=trade,
+                                     refreshCounters=state.refresh_counters)
+        except (SidecarError, BrokenPipeError):
+            return None
+        if not result.get("accepted") or result["funds"] != funds:
+            return None
+        if unknown_slot is not None:
+            result["holdings"]["temp"][unknown_slot] = None
+        if _inventory(result["holdings"]) != _inventory(track.to_screen()["self"]):
+            return None
+        return result
+
+    def project_gain(self, action, st, cid, receipt, sources):
+        """Project an unequipped merge, a reward pick or a free-refresh grant."""
+        state = self.state
+        if state.mode_id != "mode_single_20":
+            return False
+        own = st["self"]
+        buying = ACT["BUY"] <= action < ACT["SELL"]
+        pending = state.projected_trade
+        gained = self.gd.golden_id_of(cid) if sources else cid
+        refresh_trait = any((self.gd.garrison(gid) or {}).get("effectKey") == "SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT"
+                            for gid in (self.gd.chess(gained) or {}).get("garrisonIds") or ())
+        if buying:
+            if not (sources or refresh_trait) or pending:
+                return False
+        else:
+            if not pending or not pending["offers"] or pending["round"] != state.round:
+                return False
+        if (receipt.get("submitted") is not True or receipt.get("pendingConfirmation")
+                or receipt.get("id") != cid or receipt.get("round") != state.round
+                or receipt.get("kind") != "chess" or type(receipt.get("slot")) is not int
+                or type(own.get("funds")) is not int or receipt.get("fundsBefore") != own["funds"]
+                or type(receipt.get("price")) is not int or not buying and receipt["price"] != 0
+                or self.track._handslot("chess") < 0 or any(self.track.temp[TEMP:])
+                or any(loc["piece"].items for loc in sources)
+                or state.tactic_upgrades.get("chess")):
+            return False
+        shop = own["shop"]
+        slots = (shop if buying else shop.get("rewardOffer") or {}).get("slots") or []
+        index = action - (ACT["BUY"] if buying else ACT["REWARD"])
+        if (not 0 <= index < len(slots) or (slots[index] or {}).get("id") != cid
+                or buying and (receipt["slot"] != index or slots[index].get("price") != receipt["price"])):
+            return False
+        trade = dict(name="buy" if buying else "reward", id=cid,
+                     slot=receipt["slot"], price=receipt["price"])
+        tiles = [loc["key"] for loc in sources if loc["area"] == "board"]
+        if len(tiles) > 1:
+            if own.get("deployField") != "normal":
+                return False
+            # 2.8.01 LocalPlayer._BonusWhenOwnedCharChess keeps the largest
+            # GridPosition.Encode (row << 16 | col) and its direction.
+            trade["mergeTile"] = max(tiles, key=lambda key: tuple(map(int, key.split(","))))
+        # Fork only the small mutable roster. Never import generated items or
+        # generated offer IDs from the engine, even if a random roll coincides.
+        trial = deepcopy(self.track, {id(self.track.gd): self.track.gd})
+        if not trial.apply(action, st, merge_tile=trade.get("mergeTile")):
+            return False
+        funds = own["funds"] - receipt["price"]
+        result = self._trade_projection(st, trade, trial, funds)
+        if not result or bool(result["offers"]) != bool(sources):
+            return False
+        areas = set(self.chess_gain_areas(cid))
+        if pending:
+            areas.update(pending["areas"])
+        # Equipment grants can be suppressed by stock or fuse with an existing
+        # copy. Keep their actual disposition for an equipment-only read.
+        if trial.unpredicted:
+            # note_track_gifts will schedule just the affected cell.
+            areas.add("temp")
+        elif "temp" in areas:
+            self.mark_holdings_dirty("temp")
+        self.track = trial
+        state.projected_trade = dict(round=state.round, funds=funds,
+                                     offers=int(bool(sources)), picked=not buying, areas=sorted(areas))
+        if refresh_trait and result["freeGranted"] > 0 and result["refreshCounters"] != state.refresh_counters:
+            state.projected_trade.update(freeGranted=result["freeGranted"], refreshCounters=result["refreshCounters"])
+        receipt["requiresReward"] = bool(sources)
+        return True
+
+    def project_sale(self, piece, area, receipt):
+        """Keep the paid row only for a plain fixed-price sale with a known balance."""
+        st = self.model_state
+        own = st["self"]
+        shop = own["shop"]
+        before = receipt.get("before") or {}
+        price = self.gd.sell_price(piece.id)
+        if (area != "hand" or price is None or receipt.get("price") != price
+                or before.get("round") != self.state.round
+                or type(before.get("funds")) is not int or before["funds"] != own.get("funds")
+                or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")
+                or not shop.get("slots") or any(not s or not s.get("sold") and
+                   (not s.get("id") or type(s.get("price")) is not int) for s in shop["slots"])
+                or any(self.track.temp[TEMP:]) or not can_derive_bonds(own["board"], own["hand"], self.gd)
+                or any((self.gd.garrison(g) or {}).get("eventType") in (None, "SERVER_CHESS_SOLD")
+                       for g in self.gd.chess(piece.id).get("garrisonIds") or ())):
+            return False
+        funds = before["funds"] + price
+        projection = self._trade_projection(st, dict(name="sell", uid=piece.uid), self.track, funds)
+        if not projection or projection["offers"] or projection["shopChanged"]:
+            return False
+        # The shop is collapsed. Continue from the board and let the next
+        # command reopen it only when that command needs it.
+        self.state.projected_trade = dict(round=self.state.round, funds=funds, offers=0, areas=[area])
+        self.observed = {**self.observed, "self": dict(self.observed["self"], funds=funds,
+                                                       deployCount=self.track.deployed_chess_count())}
+        self.reader.preparation_frame = (None, None)
+        self.facts["expanded"] = False
+        receipt["localSale"] = True
+        return True

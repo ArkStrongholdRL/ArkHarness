@@ -1,11 +1,14 @@
 """Reconcile visible holdings with persistent identities and equipment."""
 
+from time import perf_counter
+
 from ..core.actions import ACT, TEMP
 from ..core.errors import Retry, Stop
 from .prep_holdings import ITEM_GRANTS, prep_read_details, scheduled_rack_slot
+from .trades import TradeLedger
 
 
-class LiveLedgerMixin:
+class LiveLedgerMixin(TradeLedger):
     """Prepare inventory inputs and consume the observations selected by Pipeline."""
 
     @staticmethod
@@ -36,6 +39,7 @@ class LiveLedgerMixin:
         return {**receipt, "bookkeeping": "uncertain; affected holdings are re-read before the next decision"}
 
     def mark_holdings_dirty(self, *areas):
+        self._hand_grant = None
         self.state.dirty_areas = sorted(set(self.state.dirty_areas).union(areas))
         if "temp" in areas:
             self.state.dirty_rack_slot = None
@@ -96,8 +100,8 @@ class LiveLedgerMixin:
             return self.gd.golden_id_of(chess_id)
         return None
 
-    def record_gain(self, action, st, chess_id):
-        """Resolve hand-only purchases locally. Observe ambiguous board and equipment changes."""
+    def record_gain(self, action, st, chess_id, *, receipt=None):
+        """Apply a known gain, or leave the affected areas for visual reconciliation."""
         if chess_id:
             buying = ACT["BUY"] <= action < ACT["SELL"]
             upgraded = self.tactic_chess_purchase(chess_id) if buying else None
@@ -105,6 +109,11 @@ class LiveLedgerMixin:
                 self.state.tactic_upgrades["chess"] -= 1
             gained = upgraded or chess_id
             sources = self.track.merge_chess_sources(gained)
+            projected = receipt and not upgraded and self.project_gain(action, st, gained, receipt, sources)
+            if projected:
+                return True
+            if not buying:
+                self.invalidate_trade()
             hand_only = all(loc["area"] == "hand" and not loc["piece"].items for loc in sources)
             if (buying and hand_only and not self.state.dirty_areas
                     and self.track._handslot("chess") >= 0 and not any(self.track.temp[TEMP:])):
@@ -187,28 +196,45 @@ class LiveLedgerMixin:
         funds = s["self"]["funds"]
         shop = s["self"]["shop"]
         observation, image = getattr(self.reader, "preparation_frame", (None, None))
-        self.reader.preparation_frame = (None, None)
         frame = image if observation is s and shop_view is None else None
         if (shop_view is None and (self._shop_open or frame is not None) and type(funds) is int
                 and (shop.get("slots") or shop.get("rewardPending"))):
             shop_view = {"round": rnd, "funds": funds, "expanded": True}
         previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s, force=force)
+        scan_ms = 0
+        grant, self._hand_grant = self._hand_grant, None
+        hand_slots = None
+        if (grant and not force and not plan and previous == rnd and frame is not None
+                and shop_view and shop_view["expanded"] and set(self.state.dirty_areas) == {"board", "hand", "temp"}):
+            start = perf_counter()
+            if self.hand_grant_matches(grant, s, board):
+                hand_slots = [grant.slot]
+            scan_ms = round((perf_counter() - start) * 1000)
+        self.reader.preparation_frame = (None, None)
+        rack_slot = self.state.dirty_rack_slot if not force and "temp" not in plan else None
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
         unchanged = set()
         if not force and previous == self.state.holdings_round == rnd - 1:
             unchanged = {"hand", "board"}.difference(plan)
+        # A clean, consecutive prep can corroborate a fresh visual match at the
+        # same tile. Never infer identity from the deployment count alone.
+        stable_board = ("board" in unchanged and self.state.stage_id == board["stageId"]
+                        and board.get("deployField", "normal") == "normal"
+                        and self.state.pending_action is None and not self.state.layout_step
+                        and not self.state.layout_before
+                        and s["self"].get("deployCount") == self.track.deployed_chess_count())
         if previous != rnd:
             plan.setdefault("hand", "round roster")
-            plan.setdefault("board", "round roster")
+            if not stable_board or self.track.board:
+                plan.setdefault("board", "round roster")
         if previous == rnd - 1:
             self.track.replenish_summons()
-        scan_ms = 0
         rack_slots = None
         self.facts["holdingsApplied"] = True
         if plan:
-            if not force and "temp" in plan and self.state.dirty_rack_slot is not None:
-                rack_slots = [self.state.dirty_rack_slot]
+            if "temp" in plan and rack_slot is not None:
+                rack_slots = [rack_slot]
                 plan["temp"] = "single equipment grant"
             elif plan.get("temp") == "scheduled fixed equipment":
                 scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
@@ -225,18 +251,36 @@ class LiveLedgerMixin:
             hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
-            scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                 reviewed=hints,
-                                 saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
-                                            if p.kind == "chess" and previous == rnd and not force},
-                                 saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
-                                                if p.kind == "chess" and p.dir},
-                                 board_summons={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
-                                                if p.kind == "token"},
-                                 known_summons=known_summons,
-                                 shop_view=shop_view, keep_shop_open=shop_view is not None,
-                                 shop_frame=frame, deployed=s["self"].get("deployCount"),
-                                 deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
+            if hand_slots:
+                # Resolve the random identity first. A missing card can mean a
+                # merge, so defer *all* ledger writes until the scope is known.
+                scan = scan_holdings(self.tasker, self.reader, board, areas={"hand"}, hand_slots=hand_slots,
+                                     reviewed=hints, shop_view=shop_view, keep_shop_open=True, shop_frame=frame,
+                                     deployed=s["self"]["deployCount"], deploy_cap=s["self"]["deployCap"],
+                                     lazy_view=lazy_view)
+                if (scan["round"], scan["funds"]) != (rnd, funds):
+                    raise Retry("preparation round or funds changed during recruit read")
+                if grant.accepts(scan, s["self"]):
+                    plan = {"hand": "single operator grant"}
+                else:
+                    hand_slots = None
+                    scan_ms += scan["totalMs"]
+                    # A view transition invalidates the original shop pixels.
+                    if scan["shopView"] is not shop_view:
+                        shop_view, frame = scan["shopView"], None
+            if not hand_slots:
+                scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
+                                     reviewed=hints,
+                                     saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
+                                                if p.kind == "chess" and not force and (previous == rnd or stable_board)},
+                                     saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
+                                                    if p.kind == "chess" and p.dir},
+                                     board_summons={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
+                                                    if p.kind == "token"},
+                                     known_summons=known_summons,
+                                     shop_view=shop_view, keep_shop_open=shop_view is not None,
+                                     shop_frame=frame, deployed=s["self"].get("deployCount"),
+                                     deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
@@ -252,7 +296,13 @@ class LiveLedgerMixin:
                 self.save()
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
-                return {"applied": False, "scanMs": scan["totalMs"], "reads": plan}
+                return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
+            if scan["board"] is not None and s["self"].get("deployCount") is None:
+                # The board scan just reconciled occupants with remaining
+                # slots. Carry that verified count into the same prep plan.
+                s["self"]["deployCount"] = s["self"]["deployCap"] - scan["remaining"]
+                if "unread" in s:
+                    s["unread"] = [key for key in s["unread"] if key != "self.deployCount"]
             if "board" in plan:
                 self.state.layout_step = None
             scan_ms += scan["totalMs"]
@@ -266,6 +316,7 @@ class LiveLedgerMixin:
         return {"scanMs": scan_ms, "boardSource": scan["boardSource"] if plan else "track",
                 **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
+                **({"handSlots": hand_slots} if hand_slots is not None else {}),
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
 

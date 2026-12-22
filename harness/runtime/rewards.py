@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from ..core.actions import TEMP
+from ..core.actions import ACT, TEMP
 from ..core.execution import (EQUIPMENT_MUTATIONS, MIMIC_RECRUIT, PROJECTION_IMMEDIATE,
                         PROJECTIONS, device_action, equipment_execution, mimic_recruitment)
 from ..core.errors import Stop, Unsupported
@@ -79,10 +79,13 @@ class LiveRewardMixin:
     def io_equip_consume(self):
         e = self._equipment
         effect = e.execution.effect
+        grant = self.single_hand_grant(e)
         e.facts["consumed"] = self.track.destroy(e.item)
         if not e.facts["consumed"]:
             self.mark_holdings_dirty(*(e.areas if effect in PROJECTIONS else ("temp",)))
         self.mark_holdings_dirty(*e.execution.dirty)
+        if grant and e.facts["consumed"]:
+            self._hand_grant = grant
         e.receipt.update(consumed=True, replan=effect in EQUIPMENT_MUTATIONS or effect == PROJECTION_IMMEDIATE)
 
     def io_equip_promote(self):
@@ -224,7 +227,7 @@ class LiveRewardMixin:
         from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
         rnd, reward_kind = self.state.round, self.facts["rewardKind"] or "chess"
-        action, row, st = self.action, self.row, self.model_state
+        row, st = self.row, self.model_state
         slot, offer = self.reward_slot, self.offer
         gain_areas = self.chess_gain_areas(offer["id"]) if reward_kind == "chess" else ("temp",)
         areas = ("board", "hand", "temp") if consume_target else (*gain_areas, "temp") if pending else gain_areas
@@ -236,8 +239,12 @@ class LiveRewardMixin:
             if consume_target:
                 self.track.destroy_chess(pending["target"])
                 self.mark_holdings_dirty(*areas)
-            elif (not pending and "board" in self.state.dirty_areas
-                    or not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
+            elif (receipt.get("submitted") is not True or receipt.get("id") != offer["id"]
+                    or not pending and "board" in self.state.dirty_areas
+                    or not self.record_gain(ACT["REWARD"] + self.command["slot"], st,
+                                            offer["id"] if reward_kind == "chess" else None,
+                                            receipt=None if pending else receipt)):
+                self.invalidate_trade()
                 self.mark_holdings_dirty(*gain_areas)
             if reward_kind == "item":
                 self.mark_holdings_dirty("temp")

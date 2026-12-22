@@ -278,6 +278,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return None
 
     def resume(self, doc):
+        self._hand_grant = None
         saved = dict(doc["state"])
         # A previous agent's end command is not authorization for a new MCP session.
         # Preserve the interrupted layout for reconciliation before the next decision.
@@ -290,6 +291,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if stage := getattr(self.a, "stage", None):
             saved["stage_id"] = stage
         saved.pop("tracked_deploy_count_round", None)
+        saved.pop("promotion_round", None)
+        saved.pop("promotions", None)
         pending_pairs = saved.pop("pending_board_merges", None)
         # A legacy checkpoint may contain a speculative elite. Keep the last
         # observed UIDs and equipment as hints until the roster is rebuilt.
@@ -299,6 +302,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
             saved["dirty_rack_slot"] = None
         self.state = GameState(**saved)
+        # The UI could have advanced during an interruption, including between
+        # two free picks. Keep the projected pieces as hints until calibration.
+        self.invalidate_trade()
         # A resumed material drop can displace older cards. Resolve the entire hand.
         if self.state.pending_mimic_recruit and not self.state.pending_mimic_recruit.get("id"):
             self.state.pending_mimic_recruit = None
@@ -429,6 +435,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             state["match"]["stageId"] = self.state.stage_id
         own = state["self"]
         shop = own["shop"]
+        # A dialog may bypass holdings refresh and consume the next observation.
+        if shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending"):
+            self._hand_grant = None
         if (self.reader.shop_level_hint is None and not shop.get("levelPreview")
                 and shop.get("slots") and type(shop.get("level")) is int):
             level, rnd = shop["level"], state["match"]["round"]
@@ -718,6 +727,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read(entry=entry)
+        self.observe_trade(s)
         # Screen.PrepObservation also opens a collapsed shop after a sale.
         if entry == "Screen.ReadPreparation":
             self._shop_open = True
@@ -968,6 +978,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.flow(command)
 
     def io_recover(self):
+        self._hand_grant = None
         self.state.reconnecting = True
         self.save()
         receipt = self.flow("recover-match", expected_round=self.state.round)

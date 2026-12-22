@@ -18,15 +18,29 @@ class Port:
             return lambda *args: self.calls.append(name[3:])
         raise AttributeError(name)
 
-    def check(self, command, expected, *, purchase_merge=False):
+    def check(self, command, expected, *, purchase_merge=False, purchase_local=False, sale_local=False):
         self.calls = []
         facts = dict(command=command["name"], previous=None, confirm=False, moveVisits=0,
-                     purchaseMerge=purchase_merge, expanded=True)
+                     purchaseMerge=purchase_merge, purchaseLocal=purchase_local, saleLocal=sale_local, expanded=True)
         terminal = dispatch(self, "Prep.Decide", facts)
         target = {"buy": "Prep.ShopNext", "level": "Prep.ShopNext", "freeze": "Prep.FrozenNext",
-                  "move": "Prep.BoardNext", "sell": "Live.Yield", "equip": "Live.Yield", "ready": "Live.Yield"}
+                  "move": "Prep.BoardNext", "sell": "Prep.ShopNext", "equip": "Live.Yield", "ready": "Live.Yield"}
+        if purchase_local and not purchase_merge:
+            target["buy"] = "Prep.PurchasedNext"
+        if sale_local:
+            target["sell"] = "Prep.SoldNext"
         if self.calls != expected.split() or terminal != target[command["name"]]:
             raise ValueError((command, self.calls, terminal))
+        if terminal == "Prep.PurchasedNext":
+            self.calls = []
+            facts.update(previous=terminal, command="freeze")
+            if dispatch(self, "Prep.ContinueLocal", facts) != "Prep.FrozenNext" or self.calls != ["decide", "freeze"]:
+                raise ValueError(("purchase continuation", self.calls))
+        if terminal == "Prep.SoldNext":
+            self.calls = []
+            facts.update(previous=terminal, command="move", expanded=False)
+            if dispatch(self, "Prep.ContinueBoard", facts) != "Prep.BoardNext" or self.calls != ["board_observation", "decide", "move"]:
+                raise ValueError(("sale continuation", self.calls))
 
 
 def main():
@@ -49,8 +63,11 @@ def main():
         if command != expected or raw["t"] != verb:
             raise ValueError(command)
         port.check(command, "decide " + method)
+        if verb == "g.sell":
+            port.check(command, "decide sell", sale_local=True)
         if verb == "g.buy":
             port.check(command, "decide buy", purchase_merge=True)
+            port.check(command, "decide buy", purchase_local=True)
     if base.prep_command(ACT["SELL"], {}, state) != dict(name="sell", uid=21):
         raise ValueError("Sale UID translation")
     if base.prep_command(0, {}, state)["name"] != "end":
