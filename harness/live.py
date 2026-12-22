@@ -4,6 +4,7 @@ import json
 import random
 import sys
 import time
+from types import SimpleNamespace
 from uuid import uuid4
 from pathlib import Path
 
@@ -115,6 +116,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.gd = load(NEWSIM_CATALOG) if self.newsim else load()
         self.rng = random.Random(self.SEED)
         self.state = GameState()
+        if a.start == "attach":
+            self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         print("正在初始化对局引擎…", file=sys.stderr, flush=True)
         self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
@@ -134,6 +137,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.rules = Rules(self.gd)
             self.track = Track(self.gd, legacy_equip_snapshot=False)
             self.backend.bind_engine(self.sc)
+            if hasattr(self.backend, "on_transcript"):
+                self.backend.on_transcript = self.write_transcript
             print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
             self._connect()
             print("设备已连接，正在识别当前界面…", file=sys.stderr, flush=True)
@@ -155,6 +160,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.controller, self.tasker, self.reader = screen.controller, screen.tasker, screen.reader
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
+        self.reader.board_summons = lambda: {tuple(map(int, key.split(","))) for key, piece in self.track.board.items()
+                                             if piece.kind == "token"}
         if self.a.save_battle_layout:
             from .screen.rack_samples import RackSamples
             self.reader.rack_samples = RackSamples(self)
@@ -210,6 +217,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def write_transcript(self, record):
+        with open(self.game_dir() / "transcript.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
     def publish(self, kind, command_id=None, **data):
         self.events.emit(kind, self.state.game, self.state.round, command_id, **data)
 
@@ -233,12 +244,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         row = {"t": time.time(), "mode": self.mode, **row}
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-        if "commandId" in row and "result" in row and self.acting():
+        if "commandId" in row and "result" in row:
             self.events.emit("receipt", self.state.game, row.get("round", self.state.round), row["commandId"],
                              action=row.get("actionId"), result=row["result"])
         else:
             self.publish("diagnostic", row=row)
-        print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error", "fieldCheck")},
+        print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error", "fieldCheck", "screenshot")},
                          ensure_ascii=False, default=str), flush=True)
 
     def save(self):
@@ -253,6 +264,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def resume(self, doc):
         saved = dict(doc["state"])
+        # A previous agent's end command is not authorization for a new MCP session.
+        # Preserve the interrupted layout for reconciliation before the next decision.
+        if isinstance(getattr(self, "backend", None), McpDecisionBackend):
+            saved.pop("end_round", None)
         for key in ("blocked_level_offer", "blocked_board_sales", "blocked_hand_sales"):
             saved.pop(key, None)
         if pager := saved.pop("pending_pager", None):
@@ -296,28 +311,37 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             return None
 
     def stop_frame(self):
-        """The frame MaaFW saw when the step failed. Never takes a new screenshot.
-
-        A device task failure is already saved by MaaFW (save_on_error) as maa/on_error/<time>_<node>.png.
-        A stop raised inside an ArkLive action fails on the routing tasker, whose saved frame is a 4×4
-        placeholder; then keep the device controller's last cached frame instead.
-        """
+        """Prefer a device failure frame, otherwise retain the last cached device image in on_error."""
         try:
+            from datetime import datetime
             from PIL import Image
             since = getattr(self, "_step_started", None)  # before the first step, older files belong to past runs
             folder = self.log_dir / "maa" / "on_error"
-            recent = ([path for path in folder.glob("*.png") if path.stat().st_mtime >= since]
-                      if since is not None and folder.is_dir() else [])
-            for path in sorted(recent, key=lambda path: path.stat().st_mtime, reverse=True):
-                with Image.open(path) as image:
-                    if image.size != (4, 4):
-                        return path.relative_to(self.log_dir).as_posix()
+            recent = []
+            if since is not None:
+                for path in folder.glob("*.png"):
+                    try:
+                        modified = path.stat().st_mtime
+                    except OSError:
+                        continue
+                    if modified >= since:
+                        recent.append((modified, path))
+            for _, path in sorted(recent, reverse=True):
+                try:
+                    with Image.open(path) as image:
+                        if image.size == (4, 4):  # ArkLive's data-only routing controller
+                            continue
+                        image.verify()
+                    return path.relative_to(self.log_dir).as_posix()
+                except (OSError, SyntaxError):
+                    continue
             image = self.controller.cached_image
             if image is None or image.size == 0 or image.shape[:2] == (4, 4):
                 return None
-            path = self.game_dir() / f"stop-{time.time_ns()}.png"
-            Image.fromarray(image[:, :, ::-1]).save(path)
-            return path.name
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"{datetime.now():%Y.%m.%d-%H.%M.%S.%f}_DeviceCache.png"
+            Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
+            return path.relative_to(self.log_dir).as_posix()
         except Exception as e:  # noqa: BLE001 — a missing frame must not hide the stop reason
             print(f"stop frame unavailable: {e}", flush=True)
             return None
@@ -371,9 +395,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.flow import execute
         tasker = self.tasker if screen_tasks is None else screen_tasks
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
-
-    def acting(self) -> bool:
-        return self.mode in ("confirm", "auto")
 
     def configure_encoder(self):
         self.backend.configure(self.gd)
@@ -450,6 +471,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             M["drawnDisabledBonds"] = drawn
             M["disabledBonds"] = sorted(static.union(drawn or []))
         else:
+            if self.state.incomplete_bonds is not None:
+                M["disabledBonds"] = self.state.incomplete_bonds
             if self.state.bond_choice:
                 M["bondChoice"] = self.state.bond_choice
             derived_disabled = disabled_bonds_from_choice(M.get("bondChoice"))
@@ -578,7 +601,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         view = self.backend.model_view(st, self.state)
         prediction = self.backend.decide(
             view, kind, ctx=self._ctx(kind), preview=self.state.preview, sc=self.sc, state=self.state,
-            acting=self.acting(), save=self.save, telemetry=telemetry,
+            save=self.save, telemetry=telemetry,
             overrides=bool(getattr(self.a, "overrides", False)),
             preferred_fn=self.preferred_prep_action, only=only, selected_uid=selected_uid,
         )
@@ -588,7 +611,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.model_state = view
         row["commandId"] = command_id
         caps = self.backend.capabilities
-        if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions") and self.acting():
+        if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions"):
             original = action
             action, source = self.choice_source.choose(st, telemetry, original)
             self.command = self.backend.card_command(action)
@@ -607,7 +630,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             return
         if self._prep_timer is None or self._prep_timer[0] != key:
             self._prep_timer = (key, entered_at)
-        if self.acting() and self.state.mode_id in MULTI_MODES:
+        if self.state.mode_id in MULTI_MODES:
             seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
             previous = self.state.prep_expires_at
             observed_end = entered_at + remaining if remaining is not None else None
@@ -634,6 +657,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
+            untracked=self.state.holdings_round is None and not self._fresh_opening,
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
         )
@@ -673,7 +697,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         rnd = self.state.round
         st = self.backend.model_view(self.screen_state(self.observed), self.state)
         self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
-                                 sc=self.sc, state=self.state, acting=self.acting(), save=self.save)
+                                 sc=self.sc, state=self.state, save=self.save)
         self.state.bot_self = None if not self.backend.capabilities.self_plan else self.sc.request("selfPlan", st)["botSelf"]
         self.facts["expanded"] = self._shop_open
         self.state.prep_round = rnd
@@ -694,16 +718,21 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
-    def io_decide(self):
-        self.state.check_prep_time("decide")
-        self.model_state = st = self.screen_state(self.observed, preparation=True, holdings_changed=not self._shop_open)
+    def preparation_view(self, *, holdings_changed=False):
+        st = self.screen_state(self.observed, preparation=True, holdings_changed=holdings_changed)
         if "deployTiles" in self.backend.capabilities.inputs:
             from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
             stage = st["match"]["stageId"]
             board = self.board_calibration(stage)
-            tiles = layout_tiles(self.stages[stage], board.get("deployField", "normal"))
+            st["self"]["deployField"] = board.get("deployField", "normal")
+            tiles = layout_tiles(self.stages[stage], st["self"]["deployField"])
             calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
             st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
+        return st
+
+    def io_decide(self):
+        self.state.check_prep_time("decide")
+        self.model_state = st = self.preparation_view(holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
         name = self.command["name"]
@@ -730,26 +759,18 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         uid = self.command["itemUid"]
         self.log({**self.row, "itemUid": uid, "result": "selected"})
         self.state.actions += 1
-        try:
-            action, self.row = self.decide(self.model_state, "target", selected_uid=uid)
-        finally:
-            if not self.acting():
-                self.state.actions -= 1
+        action, self.row = self.decide(self.model_state, "target", selected_uid=uid)
         self.facts.update(cancel=self.command["name"] == "cancel", command=self.command["name"])
 
     def io_cancel(self):
         self._receipt("cancelled")
 
-    def io_observe_only(self):
-        self.log({**self.row, "result": "observe: not executed"})
-
     def io_confirm(self):
         input(f"round {self.state.round}: {self.command}. Enter to continue: ")
 
     def _receipt(self, result):
-        if self.acting():
-            self.state.actions += 1
-            self.save()
+        self.state.actions += 1
+        self.save()
         self.log({**self.row, "result": result})
 
     def io_ready(self):
@@ -783,7 +804,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.begin_end(self.model_state, self.row)
 
     def io_end_resume(self):
-        self.begin_end(self.backend.model_view(self.screen_state(self.observed, preparation=True), self.state),
+        self.begin_end(self.backend.model_view(self.preparation_view(), self.state),
                       {"screen": "prep", "round": self.state.round, "decision": "end recovery"})
 
     def command_band(self):
@@ -808,6 +829,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._shop_open = False
         entered_at = time.perf_counter()
         screen = self.observe()
+        self._snapshot_at = entered_at
         if screen == "preparation":
             self.start_prep_timer(self._observation.get("round"), entered_at, self._observation.get("prepSeconds"))
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
@@ -859,7 +881,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = self.facts["screen"]
         rnd = self._observation.get("round") or self.state.round
         self.state.round = rnd
-        self.publish("phase", phase=screen, observed=True, acting=self.acting(),
+        self.publish("phase", phase=screen, observed=True,
                      leader=rnd is not None and rnd in (self.gd.boss_round, self.gd.hidden_round))
 
     def io_battle(self):
@@ -885,9 +907,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(limit=self._games is not None and self._completed >= self._games, start="current")
         self.publish("match_result", result=outcome)
 
-    def io_watch(self, entry):
+    def io_watch(self, entry, message=None):
         from .screen.live_bridge import wait_for_entry
-        wait_for_entry(self.tasker, entry, self.facts["screen"], self.state.round)
+        if message:
+            print(message, flush=True)
+        wait_for_entry(self.tasker, entry, self.facts["screen"], self.state.round or self._observation.get("round"))
+
+    def _can_checkpoint(self):
+        return self.facts["start"] != "attach" and (
+            self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round
+        )
 
     def run(self, games: int | None, *, stop_event=None):
         from .screen.live_bridge import dispatch
@@ -903,7 +932,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._games, self._completed = games, 0
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
                           loop=self.a.loop, multi=self.a.multi,
-                          confirm=self.mode == "confirm", acting=self.acting(),
+                          confirm=self.mode == "confirm",
                           limit=False, previous=None, collected=False, fullScan=False)
         try:
             while self.facts["previous"] != "Live.Done":
@@ -932,13 +961,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         except (RuntimeError, ValueError) as error:
             if stop_event is not None and stop_event.is_set():
                 # The step failed because the user stopped it, not because of the game.
-                if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+                if self._can_checkpoint():
                     self.save()
                 print("已停止", flush=True)
                 return 0
             screenshot = self.stop_frame()
             # A failed entrance probe has no match state to checkpoint.
-            if self.a.start != "resume" or self.resume_doc is not None or self.state.mode_id or self.state.round:
+            if self._can_checkpoint():
                 self.save()
             self.log({"screen": self.facts["screen"], "decision": "stop", "error": str(error),
                       "screenshot": screenshot})
@@ -951,10 +980,10 @@ def validate_live_settings(options):
     error = None
     if options.games < 1:
         error = "games must be positive"
-    elif getattr(options, "loop", False) and options.mode != "auto":
+    elif getattr(options, "loop", False) and options.mode == "confirm":
         error = "loop requires auto mode"
-    elif options.start in {"new", "restart"} and options.mode == "observe":
-        error = "new and restart require confirm or auto mode"
+    elif options.start in {"new", "restart", "attach"} and options.mode == "observe":
+        error = "new, restart and attach require confirm or auto mode"
     if error:
         raise SystemExit(f"{CONFIG}: live: {error}")
 
@@ -976,9 +1005,17 @@ def main(live_type=None, *, launch=None, stop_event=None):
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
     if launch.start == "probe":
         a.mode, a.loop, a.start = "observe", False, "current"
+    elif launch.start == "attach":
+        a.loop, a.games = False, 1
+        a.attach_stage = getattr(launch, "attach_stage", None)
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)
+    if launch.start == "observe" or (a.mode == "observe" and launch.start != "probe"):
+        # A person plays; the harness only reads the screen. Nothing below (engine, policy, live loop) runs.
+        require_online(settings("device"))
+        from .observe import run
+        return run(stop_event)
     if a.start != "resume":
         require_online(settings("device"))
     if launch.start == "entrance":
@@ -1019,20 +1056,23 @@ def main(live_type=None, *, launch=None, stop_event=None):
             print(json.dumps(live.probe(), ensure_ascii=False))
             return
         from .plugins import attach
-        routes = getattr(live.backend, "primary_routes", ()) if live.acting() else ()
+        routes = getattr(live.backend, "primary_routes", ())
+        hooks = SimpleNamespace(publish=live.publish, add_node_sink=live.tasker.add_context_sink,
+                                reader=live.reader, board_on_screen=live.overlay_board)
         live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
-                                                       recognition_overlay=a.recognition_overlay)
+                                                       recognition_overlay=a.recognition_overlay, hooks=hooks)
         if live.events.wants("recognition"):
-            from .screen.overlay_watch import OverlayWatch
-            live.reader.report_recognition = live.publish
-            live.tasker.add_context_sink(OverlayWatch(live.reader, live.publish, live.overlay_board))
+            live.reader.report_recognition = live.publish  # Raw reads go out only while someone listens.
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except Exception as error:
-        if live.events.wants("incident") and not (stop_event and stop_event.is_set()):
-            live.report_incident(error, live.stop_frame())
+        if not (stop_event and stop_event.is_set()):
+            screenshot = live.stop_frame()
+            if screenshot:
+                print(f"停机现场 {live.log_dir / screenshot}", file=sys.stderr, flush=True)
+            live.report_incident(error, screenshot)
         if not isinstance(error, Stop):
             raise
         print(f"STOP: {error}", file=sys.stderr)

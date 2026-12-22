@@ -64,6 +64,8 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
 | `live.recognition_overlay` | 在 Windows 游戏窗口上叠加本次读屏的识别结果，默认关闭 |
+| `live.observe_record` | 观战采集，默认关闭。开启后将回放存到 `logs/observe/<会话>/gameXX/`。准备阶段识别不确定的棋子显示橙色名牌，点击名牌可改干员、朝向、金色、阶级或标为空位，可撤销。标注绑定打开菜单时的那一帧，同一干员同一视角只留一条样本，换人即新样本；未标注的样本保留最难的一帧，状态为 `pending`，不可直接当训练真值。样本写入同目录的 `samples/`，协防快照共用同一格式。面板标题右侧的 ◆ 隐藏或显示棋子标记，▾ 折叠面板 |
+| 观战手动识别 | 游戏窗口在前台时按 `Ctrl+Alt+F9` 暂停自动观战并识别当前棋盘。切换队友后再次按下重拍，按 `Ctrl+Alt+F10` 返回。开启采集后，原图、棋盘预测和手动标注单独保存到 `logs/observe/<会话>/others/gameXX/` |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
 仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。
@@ -102,10 +104,11 @@ uv run --locked --group ocr python tools/build_digit_ocr.py
 # 继续对局，入口明确显示没有进度时自动开新局
 & ./.venv/Scripts/python.exe -B -m harness.live --resume
 
-# 从当前界面接管
-& ./.venv/Scripts/python.exe -B -m harness.live
+# 在任意回合接管当前局，按 live.multi 选择个人或联合模拟
+& ./.venv/Scripts/python.exe -B -m harness.live --attach
 ```
 
+- **接管当前局**　选好模式和模型，在任意回合的准备界面点击「接管当前局」。战斗、等待就绪或结算时会等到准备阶段，期间遇到选牌请手动完成。地图被遮挡时，在按钮旁手选地图，命令行可加 `--attach-stage M02`（按实际地图替换）。接管会新建独立存档，只运行这一局。无法从画面还原的历史操作不会补记。
 - **继续对局**　启动器的「继续对局」和 `--resume` 共用入口。个人模拟显示「独立模拟」时自动开新局，显示「当前回合」但缺少本地存档时保留进度并停止。联合模拟沿用私人房流程，不会自动搜寻队友。
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
@@ -220,6 +223,18 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 ## 开发与扩展
 
 依赖在 [pyproject.toml](../pyproject.toml) 中维护。修改后执行 `uv lock`，同时提交依赖声明和锁文件。
+
+### 测试
+
+测试不连接设备，在仓库根目录用项目 Python 环境运行 `python -m test [分组…]`，不带参数时运行 core。
+
+| 分组 | 目录 | 内容 | 何时运行 |
+| --- | --- | --- | --- |
+| `core` | `test/` | 自动对局主业务：Pipeline 路由、读屏、决策和适配器 | 每次提交前 |
+| `plugins` | `test/plugins/` | `harness/plugins/` 下的订阅者和观战入口：叠层、录像、直播、采集、Doctor | PR 的 CI |
+| `tools` | `test/tools/` | 启动器、更新器和 Agent 工具 | PR 的 CI |
+
+新增测试只覆盖主业务的路由、识别和决策。插件和工具的测试放进对应目录，不进 core。`test/test_*.py` 是本机实验，不属于任何分组。
 
 ### Doctor 故障诊断
 

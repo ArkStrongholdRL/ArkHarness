@@ -115,7 +115,7 @@ class LocalPolicyBackend(DecisionBackend):
         target = self.enc.owned(state["self"])[action - starts["UPPER_TARGET"]]
         return dict(name="equip", itemUid=item_uid, targetUid=target["uid"])
 
-    def encode_upper(self, st: dict, ctx: Ctx, *, sc, state, acting: bool, save,
+    def encode_upper(self, st: dict, ctx: Ctx, *, sc, state, save,
                      selected_uid=None, training_mask=None):
         bond_choice = st["match"].get("bondChoice") or {}
         in_multi = (st.get("config") or {}).get("modeId") in MULTI_MODES
@@ -130,16 +130,15 @@ class LocalPolicyBackend(DecisionBackend):
         if plan != state.policy_plan:
             state.policy_plan = plan
             st["self"]["policyPlan"] = plan
-            if acting:
-                save()
+            save()
         return obs, mask, ctx
 
-    def encode(self, st: dict, ctx: Ctx, *, preview, sc, state, acting: bool, save,
+    def encode(self, st: dict, ctx: Ctx, *, preview, sc, state, save,
                selected_uid=None, training_mask=None):
         for e, pe in zip(st["self"]["nextEnemies"], preview or []):
             e["t"] = pe.get("t", 0)  # the rebuilt spawn time (template)
         if self.dynamic_upper:
-            return self.encode_upper(st, ctx, sc=sc, state=state, acting=acting, save=save,
+            return self.encode_upper(st, ctx, sc=sc, state=state, save=save,
                                      selected_uid=selected_uid, training_mask=training_mask)
         obs = np.zeros(self.enc.dim + self.plan.width, np.float32)
         plan = self.plan.plan_of(st)
@@ -154,9 +153,9 @@ class LocalPolicyBackend(DecisionBackend):
         self.enc.fill_kill_chance(obs, ctx.kind, st, vals)
         return obs, mask, ctx
 
-    def ensure_plan(self, st: dict, *, ctx: Ctx, preview, sc, state, acting: bool, save) -> None:
+    def ensure_plan(self, st: dict, *, ctx: Ctx, preview, sc, state, save) -> None:
         if self.dynamic_upper and state.policy_plan is None:
-            self.encode(st, ctx, preview=preview, sc=sc, state=state, acting=acting, save=save)
+            self.encode(st, ctx, preview=preview, sc=sc, state=state, save=save)
 
     def report(self, telemetry, st, obs, mask, capture, vote):
         if capture:
@@ -182,7 +181,7 @@ class LocalPolicyBackend(DecisionBackend):
                 float(obs[start + i * FC + 10]) if card and card.get("kind") == "bounty" else None
                 for i, card in enumerate(cards)]
 
-    def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, acting: bool, save,
+    def decide(self, st: dict, kind: str, *, ctx: Ctx, preview, sc, state, save,
                telemetry=None, overrides: bool = False, preferred_fn=None,
                only: slice | None = None, selected_uid: str | None = None):
         failed_layers = [b["bondId"] for b in (st["self"].get("bonds") or []) if b.get("layerReadFailed")]
@@ -190,7 +189,7 @@ class LocalPolicyBackend(DecisionBackend):
             raise Retry(f"Unverified bond layers: {', '.join(failed_layers)}")
         t0 = time.perf_counter()
         training_mask = np.zeros(self.enc.A, np.uint8) if self.beta else None
-        obs, mask, ctx = self.encode(st, ctx, preview=preview, sc=sc, state=state, acting=acting, save=save,
+        obs, mask, ctx = self.encode(st, ctx, preview=preview, sc=sc, state=state, save=save,
                                      selected_uid=selected_uid, training_mask=training_mask)
         masked = []
         preferred = None

@@ -44,7 +44,13 @@
   "Briefing.Addon.indomShip": {"recognition": "TemplateMatch", "template": "addon/indomShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
   "Briefing.Addon.arcaneShip": {"recognition": "TemplateMatch", "template": "addon/arcaneShip.png", "roi": [15, 140, 865, 415], "threshold": 0.76},
   "Briefing.MultiRoster": {
-    "recognition": "OCR", "roi": [185, 132, 315, 42], "expected": "阵容不完整"
+    "recognition": "OCR", "roi": [185, 132, 315, 42], "expected": "阵容不完整",
+    "attach": {
+      "overlayDy": -10, "column": [58, 86], "label": [80, 28],
+      "rows": [[282, 237, 10], [492, 447, 10], [638, 593, 6]],
+      "emblem": [-29, -25, 58, 58], "badge": [19, -42, 24, 23],
+      "leader": [1034, 362, 220, 43]
+    }
   },
   "Briefing.MultiMode": {
     "recognition": "OCR", "roi": [124, 23, 104, 44],

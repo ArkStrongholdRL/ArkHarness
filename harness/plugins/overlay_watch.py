@@ -1,4 +1,5 @@
-"""Feed the recognition overlay from MaaFW node events. Display only: nothing here steers a task.
+"""Feed the recognition overlay from MaaFW node events, through the node-event hook. Display only: nothing here
+steers a task.
 
 The shop panel tilts the camera, so its button clicks are published as they finish instead of waiting
 for the next screen read. Each deployment starts from a board frame (Board.Begin): the field and the
@@ -12,7 +13,7 @@ from threading import Thread
 
 from maa.context import ContextEventSink
 
-from .native import recognition_data
+from ..screen.native import recognition_data
 
 LOG = logging.getLogger(__name__)
 SHOP_BUTTONS = {"Scene.OpenRack": True, "Scene.FoldShop": False}
@@ -67,15 +68,15 @@ class OverlayWatch(ContextEventSink):
 
     def read(self, image, params):
         """Read the hand, and the field too when board thresholds are given."""
-        from .board.field import field_rows, recognizer, report_field
-        from .board_read import board_points
-        from .deploy import deployment_tiles
-        from .hand import report_bench
+        from ..screen.board.field import field_rows, recognizer, report_field
+        from ..screen.board_read import board_points
+        from ..screen.deploy import deployment_tiles
+        from ..screen.hand import report_bench
         model = recognizer()
         if model is None:
             return
         if image.shape != (720, 1280, 3):
-            from .device.win32 import normalize_frame  # Win32 captures can be a few rows off.
+            from ..screen.device.win32 import normalize_frame  # Win32 captures can be a few rows off.
             image = normalize_frame(image)
         report_bench(self.reader, model.recognize_bench(image[:, :, ::-1], include_empty=True))
         board = self.board_of() if params is not None else None

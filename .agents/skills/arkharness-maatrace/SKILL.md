@@ -9,7 +9,8 @@ description: 在 ArkHarness 中用 MaaTrace 采集和分析 MaaFramework Pipelin
 
 ## 先对齐现场
 
-- 查用户指定目录和 `logs/live/<后端>/gameXX/` 的 `decisions.jsonl`、`state.json`、对应的 `stop-*.png`。同一目录可能有多次启动。按每条 STOP 的时间、截图、回合分别分析。必要时对照相邻 `maa/maafw.log`。
+- 先按时间和回合找到 `logs/live/<后端>/gameXX/decisions.jsonl` 的 stop 记录，按 `screenshot` 取图。`maa/on_error/...` 相对后端日志目录，旧版 `stop-*.png` 相对 gameXX。对照 `state.json` 和相邻 `maa/maafw.log`。
+- 路由任务的 4×4 PNG 是占位图。同一次失败可能还有设备节点原帧。`*_DeviceCache.png` 来自设备最后一次读屏，可能早于停机时刻。不要仅凭最新文件或占位图判断现场缺失。
 - 查 `logs/maa-traces/`、宿主工作目录的 `maa-traces/` 和实际设置的 `MAA_TRACE_DIR`。一份 session 对应一个进程，可含多个任务或对局。用 manifest 的 UTC 起止时间、事件里的入口和控制器标识交叉匹配。业务日志的 Unix 秒可用 `[DateTimeOffset]::FromUnixTimeMilliseconds([long]($row.t * 1000)).UtcDateTime` 转换。排除与实机无关的 `arkharness-offline` 记录。
 - 只有 gameXX 时先分析已有材料。缺失的历史事件无法补采。清楚标注哪些是截图推断、哪些是离线复现。不要拿时间最近的无关 session 代替原局。
 

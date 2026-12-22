@@ -116,3 +116,4 @@ class OverlayDisplay(TestCase):
         overlay.on_event(event("inspect", open=True))
         overlay.on_event(read)
         self.assertTrue(overlay.latest, "a new read means the panel has closed")
+

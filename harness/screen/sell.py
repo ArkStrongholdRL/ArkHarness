@@ -14,12 +14,13 @@ from .read import clean, integer, screen_integer
 
 
 class SellRecognition(CustomRecognition):
-    def __init__(self, layout: dict, name: str, expected_price: int | None = None, *,
-                 expected_round: int | None = None):
+    def __init__(self, layout: dict, name: str, base_price: int | None = None, *,
+                 expected_round: int | None = None, inspect: bool = False):
         super().__init__()
         self.layout = layout
         self.name = name
-        self.expected_price = expected_price
+        self.base_price = base_price
+        self.inspect = inspect
         self.expected_round = expected_round
         self.reason = "The original preparation board was not recognized"
         self.identity_mismatch = False
@@ -54,27 +55,26 @@ class SellRecognition(CustomRecognition):
             self.reason = "The sale button in board details was not uniquely verified"
             return None
         button = buttons[0].box
+        if not self.inspect and self.base_price is not None:
+            return self.AnalyzeResult(tuple(button), {"before": state, "price": self.base_price, "estimated": True})
         dx, dy, width, height = self.layout["priceROIFromButton"]
         price = integer(frame.text("Board.SellButtonPrice", roi=[button[0] + dx, button[1] + dy, width, height]),
-                        r"[+＋]([0-9]+)")
-        if price is None:
+                        r"[+＋]?([0-9]+)")
+        if price is None and self.inspect:
             self.reason = "The sale price next to the button was unreadable"
-            return None
-        if self.expected_price is not None and price != self.expected_price:
-            self.reason = f"The displayed sale price was {price}, expected {self.expected_price}"
             return None
         return self.AnalyzeResult(tuple(button), {"before": state, "price": price})
 
 
 def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, col: int, *,
-               inspect: bool = False, expected_price: int | None = None,
+               inspect: bool = False, base_price: int | None = None,
                expected_round: int | None = None) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
-    recognition = SellRecognition(slots["sale"], name, expected_price, expected_round=expected_round)
+    recognition = SellRecognition(slots["sale"], name, base_price, expected_round=expected_round, inspect=inspect)
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
         override = {"Board.OpenSellDetails": {"target": list(source)}}
@@ -87,7 +87,10 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
     if job.finished(terminal) and result is not None:
         if not inspect:
             funds = result["before"]["funds"]
-            result["after"] = {**result["before"], "funds": funds + result["price"] if type(funds) is int else None}
+            price = result["price"]
+            remaining = funds + price if funds is not None and price is not None else None
+            result["after"] = {**result["before"], "funds": remaining}
+            result["estimated"] = True
         return {**target, **result}
     if "Board.ClickSell" in job.names:
         raise RuntimeError(f"Sale input did not complete: {recognition.reason}")

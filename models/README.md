@@ -1,14 +1,30 @@
 # 决策模型
 
-`live.policy` 指定权重路径，相对路径从项目根目录解析。权重需单独准备。设置 `live.policy: null` 时，单人新局按 Lifted、R4、Strong 的顺序从 `paths.models` 选择第一个存在的文件，多人跳过 Lifted。都不存在时使用 `paths.fallback_policy`。自动选择模式下续跑沿用最近更新的存档权重。显式指定的权重优先。
+`live.policy` 指定权重路径，相对路径从项目根目录解析。源码版需准备权重，发行包已内置。设置 `live.policy: null` 时，单人新局按 Lifted、R4、Strong 的顺序从 `paths.models` 选择第一个存在的文件，多人跳过 Lifted。都不存在时使用 `paths.fallback_policy`。自动选择模式下续跑沿用最近更新的存档权重。显式指定的权重优先。
 
 | 模型 | 文件 | 说明 |
 | --- | --- | --- |
 | [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20 和联合模拟，263 动作 |
 | [R4](r4/README.md) | `models/r4/upper-r4-42941376.pt` | 189 动作，本地配置和参考源码也放在 `r4/` |
+| [AlphaArk v0.3.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0) | `models/alpha-ark/econ-v0.3.0` | 复奏，注意力经济模型、站位生成器和打分器 |
 | [Strong v0.7.0](strong/README.md) | `models/strong/distill_run02_abyss_best.pt` | 使用上游候选生成与观测编码 |
 
 项目按适配器分目录，权重和本机配置保留在本地。启动时仍识别旧配置和旧存档中的扁平权重路径，以及原来的 `models/arkguardrl/lifted.pt`。旧文件存在时优先使用原文件。
+
+## AlphaArk
+
+Portable 和 Full 均已内置，默认选用 AlphaArk。源码版导出时准备项目 Python 环境、CPU 版 PyTorch、Node.js 22 或更高版本、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
+
+```powershell
+uv sync --locked --group ocr
+.\.venv\Scripts\python.exe -B tools/install_alpha_ark.py
+```
+
+安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/393a6cae23bc9e83455260c50568ac8325348459) 放入 `.local/alpha-ark`，下载经济模型、结构文件和两份站位权重并校验 SHA-256。重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.0`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
+
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济推理使用上游 JS 实现并开启 `SH_MAP_FEAT=1`。普通回合对原站位、贪心方案和 16 个采样方案去重打分，首领回合采用贪心方案。推理使用 ONNX Runtime，NumPy 按回合设定随机种子，采样结果可能与上游 Torch 版本不同，实机动作排除了模拟器内部的虚拟连线和不可见队列。离线记录回放不能代表实机胜率。
+
+[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及转换后的站位生成器和打分器，仅供非商业使用。
 
 ## 引擎负责什么
 

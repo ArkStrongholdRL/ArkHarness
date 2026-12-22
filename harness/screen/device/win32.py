@@ -6,6 +6,7 @@ from ctypes import wintypes
 
 TARGET = "ARK_HARNESS_WINDOW"
 user = ctypes.windll.user32
+user.GetForegroundWindow.restype = wintypes.HWND
 
 
 def window_pid(hwnd):
@@ -90,11 +91,14 @@ def connect_window(input_method):
         "window_pos": (screens.PrintWindow, methods.PostMessageWithWindowPos, methods.Null),
         # AnchoredTouch dims occluded windows to alpha 1 during a drag. FramePool then returns black.
         "anchored_touch": (screens.PrintWindow, methods.AnchoredTouch, methods.Null),
+        # Observe mode reads while a person plays: no input method at all.
+        "observe": (screens.FramePool, methods.Null, methods.Null),
     }[input_method]
     controller = Win32Controller(hwnd, screencap, mouse, keyboard)
-    if input_method == "window_pos":
-        controller.set_screenshot_target_long_side(1280)
-        controller = PacedInput(controller)
+    if input_method != "observe":
+        if not controller.set_screenshot_target_long_side(1280):
+            raise RuntimeError("Win32 输入坐标初始化失败")
+        controller = window_input(controller, hwnd, input_method)
     if (
         not controller.set_screenshot_target_long_side(1280)
         or not controller.post_connection().wait().succeeded
@@ -112,23 +116,53 @@ def connect_window(input_method):
     return controller
 
 
-def paced_input():
+def park_pointer(hwnd, method) -> bool:
+    """Move off the HUD without issuing another touch or changing keyboard focus."""
+    rect = wintypes.RECT()
+    if not user.GetClientRect(hwnd, ctypes.byref(rect)) or rect.right <= 0 or rect.bottom <= 0:
+        return False
+    # Left edge, halfway down the client. Win32 uses client pixels, not the 720p capture grid.
+    point = wintypes.POINT(rect.right // 160, rect.bottom // 2)
+    if method == "seize":
+        if user.GetForegroundWindow() != hwnd.value:
+            return False
+        cursor = wintypes.POINT()
+        if not user.GetCursorPos(ctypes.byref(cursor)) or not user.ScreenToClient(hwnd, ctypes.byref(cursor)):
+            return False
+        # Leave the desktop alone and tolerate small movements around the parking point.
+        if not (0 <= cursor.x < rect.right and 0 <= cursor.y < rect.bottom):
+            return False
+        if cursor.x <= 2 * point.x and abs(cursor.y - point.y) <= rect.bottom // 24:
+            return False
+        if any(user.GetAsyncKeyState(k) & 0x8000 for k in (1, 2, 4, 5, 6)):
+            return False
+        if user.ClientToScreen(hwnd, ctypes.byref(point)):
+            return bool(user.SetCursorPos(point.x, point.y))
+    elif method in ("anchored_touch", "window_pos"):
+        # Background input must never move the desktop cursor or a window.
+        return bool(user.PostMessageW(hwnd, 0x0200, 0, point.x | (point.y << 16)))  # WM_MOUSEMOVE
+    return False
+
+
+def window_input(inner, hwnd, method):
     import time
 
     from maa.controller import CustomController
     from maa.define import MaaControllerFeatureEnum
 
-    class PacedInput(CustomController):
-        """Hold each press across frames.
+    class WindowInput(CustomController):
+        """Check the foreground pointer before capture. Background input parks once per release."""
 
-        A PostMessageWithWindowPos click releases at once, and the client samples input per frame,
-        so a press and release in one frame can be dropped."""
-
-        HOLD = 0.06
+        # PostMessageWithWindowPos drops presses shorter than a game frame.
+        HOLD = 0.06 if method == "window_pos" else 0
+        RELEASE_GRACE = 0.08
+        CURSOR_FRAME = 0.034
 
         def __init__(self, inner):
             super().__init__()
             self.inner, self.pressed = inner, 0.0
+            self.held = set()
+            self.park_after = None
 
         def connect(self):
             return self.inner.post_connection().wait().succeeded
@@ -147,6 +181,16 @@ def paced_input():
             return False
 
         def screencap(self):
+            if not self.held and (method == "seize" or self.park_after is not None):
+                # Pipeline post_delay normally covers the entire release grace period.
+                if self.park_after is not None:
+                    remaining = self.park_after - time.monotonic()
+                    if remaining > 0:
+                        time.sleep(remaining)
+                    self.park_after = None
+                if park_pointer(hwnd, method):
+                    # Unity renders its own pointer into the captured frame.
+                    time.sleep(self.CURSOR_FRAME)
             return normalize_frame(self.inner.post_screencap().wait().get())
 
         def click(self, x, y):
@@ -163,15 +207,31 @@ def paced_input():
 
         def touch_down(self, contact, x, y, pressure):
             ok = self.inner.post_touch_down(x, y, contact, pressure).wait().succeeded
-            self.pressed = time.monotonic()
+            if ok:
+                self.held.add(contact)
+                self.park_after = None
+                self.pressed = time.monotonic()
             return ok
 
         def touch_move(self, contact, x, y, pressure):
             return self.inner.post_touch_move(x, y, contact, pressure).wait().succeeded
 
         def touch_up(self, contact):
-            time.sleep(max(0.0, self.pressed + self.HOLD - time.monotonic()))
-            return self.inner.post_touch_up(contact).wait().succeeded
+            if self.HOLD:
+                time.sleep(max(0.0, self.pressed + self.HOLD - time.monotonic()))
+            ok = self.inner.post_touch_up(contact).wait().succeeded
+            if ok and contact in self.held:
+                self.held.remove(contact)
+                if not self.held:
+                    self.park_after = time.monotonic() + self.RELEASE_GRACE
+            return ok
+
+        def inactive(self):
+            ok = self.inner.post_inactive().wait().succeeded
+            if ok:
+                self.held.clear()
+                self.park_after = None
+            return ok
 
         def click_key(self, keycode):
             return self.inner.post_click_key(keycode).wait().succeeded
@@ -188,8 +248,4 @@ def paced_input():
         def scroll(self, dx, dy):
             return self.inner.post_scroll(dx, dy).wait().succeeded
 
-    return PacedInput
-
-
-def PacedInput(inner):
-    return paced_input()(inner)
+    return WindowInput(inner)

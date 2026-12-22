@@ -269,6 +269,8 @@ class Reader:
     shop_level_hint: int | None = None
     shop_state = None
     preparation_frame = (None, None)
+    field_frame = None
+    board_summons = None
     deploy_cap_floor: int = 0
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
@@ -403,7 +405,7 @@ class Reader:
             own["funds"] = screen_integer(frame, "Screen.Funds")
             expanded = self.read_shop(frame, shop, mode, incomplete, round_no=match["round"])
             if scene == "preparation":
-                self.read_deployment(frame, own, match["stageId"], expanded)
+                self.read_deployment(frame, own, match["stageId"], expanded, match["round"], mode)
                 save_board_sample(frame, match["stageId"])
             leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
             own["bonds"] = self.read_bonds(frame, scene, leader=leader)
@@ -508,17 +510,44 @@ class Reader:
                 bonds[-1]["layerReadFailed"] = True
         return bonds or None
 
-    def read_deployment(self, frame: Frame, own: dict, stage_id: str | None, expanded: bool) -> None:
+    def read_deployment(self, frame: Frame, own: dict, stage_id: str | None, expanded: bool,
+                        rnd=None, mode=None) -> None:
         stage = self.stages.get(stage_id, {})
         cap = stage.get("options", {}).get("characterLimit")
         if cap is None:
             return
         cap = max(cap, self.deploy_cap_floor)
-        # The limit is the stage's catalog value, so it does not depend on the remaining-count OCR succeeding.
         own["deployCap"] = cap
-        remaining = screen_integer(frame, "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed")
-        if remaining is not None and 0 <= remaining <= cap:
-            own["deployCount"] = cap - remaining
+        mode = mode or self.mode_records.get(self.mode_id_hint, {})
+        leader = rnd is not None and rnd in (mode.get("bossRound"), mode.get("hiddenRound"))
+        field = ("bossRight" if frame.hit("Screen.BossRight") else "bossLeft") if leader else "normal"
+        own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
+        if own["deployCount"] is None:
+            remaining = screen_integer(frame, "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed")
+            if remaining is not None and 0 <= remaining <= cap:
+                own["deployCount"] = cap - remaining
+
+    def count_field(self, frame, stage, cap, expanded, field):
+        from .board.field import deployment_count, deployment_rows, recognizer
+        from .board_read import board_points
+        from .deploy import deployment_tiles, read_board
+        view = "shopExpanded" if expanded else "normal"
+        suffix = "" if field == "normal" else "." + field
+        path = ROOT / "calib" / f"board.{stage.rsplit('_', 1)[-1]}{suffix}.json"
+        if not path.is_file():
+            return None
+        board = read_board(path)
+        if board.get("stageId") != stage or view not in board["views"]:
+            return None
+        tiles = deployment_tiles(self.stages[stage], field)
+        points = board_points(board, tiles, view=view)
+        model = recognizer()
+        if not points or points.keys() != tiles or model is None:
+            return None
+        params = frame.data("BoardRead.Anchor")["recognition"]["param"]["custom_recognition_param"]
+        rows = deployment_rows(model, self, frame.image, stage, points, params, view=view, field=field)
+        summons = self.board_summons() if self.board_summons else ()
+        return deployment_count(rows, points, cap, summons, params["occupancy"])
 
     def read_enemy_kinds(self, frame: Frame) -> tuple[list[str], dict[str, list[str]]]:
         kinds = set()
@@ -831,7 +860,7 @@ class ScreenRecognition(CustomRecognition):
         if rnd != previous["match"]["round"] or funds is None:
             return None
         own = dict(previous["self"], funds=funds, deployCount=None)
-        self.reader.read_deployment(frame, own, previous["match"].get("stageId"), expanded=True)
+        self.reader.read_deployment(frame, own, previous["match"].get("stageId"), True, rnd, mode)
         if (own["deployCount"] is None
                 or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
             return None

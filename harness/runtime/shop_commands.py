@@ -54,7 +54,8 @@ class ShopCommands:
         from ..screen.hand_sale import sell_hand
         r = self._removal
         self._shop_open = False
-        r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd, by_balance=True)
+        r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd,
+                              base_price=self.gd.sell_price(r.piece.id))
 
     def io_sell_board(self):
         from ..screen.sell import sell_board
@@ -62,7 +63,7 @@ class ShopCommands:
         row, col = map(int, r.loc["key"].split(","))
         self._shop_open = False
         r.receipt = sell_board(r.tasker, self.slots, self.board_calibration(r.stage), r.name, row, col,
-                               expected_round=r.rnd)
+                               expected_round=r.rnd, base_price=self.gd.sell_price(r.piece.id))
 
     def io_sold(self):
         r = self._removal
@@ -122,16 +123,18 @@ class ShopCommands:
                                  and self.track._item_fusion_partner(sl["id"]) is None)
         merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
                  and self.track._completes_chess_merge(sl["id"]))
-        self.facts["purchaseMerge"] = merge
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd)
+        self.facts["purchaseMerge"] = False
+        if r.get("submitted") is False:
+            return r
         # A pending confirmation can complete the purchase already credited on the previous action.
         key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
         previous = self._last_purchase
         self._last_purchase = (self.state.actions + 1, key)
         if r.get("pendingConfirmation") and previous == (self.state.actions, key):
-            self.facts["purchaseMerge"] = False
             return {**r, "alreadyTracked": True}
+        self.facts["purchaseMerge"] = merge
         if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None):
             r = self.uncertain_receipt(r, a, st)
         if consume_equip and not predictable_rack_slot:
@@ -154,7 +157,7 @@ class ShopCommands:
     def _refresh(self, action, st):
         from ..screen.shop import submit_shop_control
         receipt = submit_shop_control(self.tasker, "refresh", st)
-        if receipt["before"]["funds"] == receipt["after"]["funds"]:
+        if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
         return receipt
 

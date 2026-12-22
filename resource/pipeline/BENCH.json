@@ -1,6 +1,6 @@
 {
   "Bench.Read": {
-    "pre_delay":0,"post_delay":0,"next":["Bench.Field","Bench.EmptySlots","Bench.Single","Bench.Slots"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Bench.Field","Bench.EmptySlots","Bench.Slots"],"timeout":300
   },
   "Bench.Field": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"fieldHand":true},
@@ -8,18 +8,13 @@
     "pre_delay":0,"post_delay":0,"next":["Bench.Slots","Bench.Done"],"timeout":300
   },
   "Bench.EmptySlots": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"skipBare":true,"multiple":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"skipBare":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["bare"],
     "pre_delay":0,"post_delay":0,"next":["Bench.Slots","Bench.Done"],"timeout":300
   },
-  "Bench.Single": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"skipBare":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["slots",true],
-    "pre_delay":0,"post_delay":0
-  },
   "Bench.Slots": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"slots":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["slots",false],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["slots"],
     "pre_delay":0,"post_delay":0
   },
   "Bench.Done": {

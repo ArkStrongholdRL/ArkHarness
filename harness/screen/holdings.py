@@ -5,7 +5,7 @@ from time import perf_counter
 from maa.tasker import Tasker
 
 from ..core.track import AREAS, HAND, TEMP, Track
-from .board.field import field_observation, recognizer
+from .board.field import deployment_rows, field_observation, recognizer
 from .board_read import read_board_tiles
 from .deploy import deployment_tiles, tile_point
 from .equipment_read import read_equipment_slots
@@ -56,9 +56,10 @@ class HoldingsRead:
             tiles = deployment_tiles(self.reader.stages[stage], "normal")
             points = {(r, c): tile_point(self.board, r, c, view_name=view)
                       for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
+            rows = deployment_rows(model, self.reader, self.shop_frame, stage, points, params, view=view)
             result = field_observation(model, self.reader, self.shop_frame, stage, points,
                                        self.saved_ids or {}, self.deployed, params, self.saved_facings,
-                                       view=view, reviewed=self.reviewed, board=self.board)
+                                       view=view, reviewed=self.reviewed, board=self.board, rows=rows)
             if result is None or len(result[1]) != self.deployed:
                 return
             pieces = list(result[1].values())
@@ -160,9 +161,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         issues.append("board: observed occupants disagree with the deployment count")
     for piece in scan["board"] or []:
         key = f"board:{piece['row']},{piece['col']}"
-        # Non-directional summons (e.g. 樱桃三号) have no facing even on a field scan.
-        unknown = piece["facing"] is None and (scan.get("facingSource") == "track" or piece.get("kind") == "token")
-        if key in rows or not unknown and piece["facing"] not in {"UP", "RIGHT", "DOWN", "LEFT"}:
+        if key in rows or piece["facing"] not in {None, "UP", "RIGHT", "DOWN", "LEFT"}:
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)
 
@@ -237,7 +236,8 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
             assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
             created.append(key)
     for key, (_, _, facing) in identities.items():
-        if facing is not None or scan.get("facingSource") == "track" and key.startswith("board:") and key in rows:
+        # An observed unknown must clear the old direction so layout cannot skip that tile.
+        if key.startswith("board:") and key in rows:
             assigned[key].dir = facing
     if rnd is not None:
         confirmed = {key for key, (kind, row) in rows.items()

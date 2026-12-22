@@ -91,8 +91,9 @@ assert bool(find_spec("torch")) == full
 assert len(list(paths.models.rglob("*.pt"))) == int(full)
 assert (root / "engines/hyouv-strong-v070").exists() == full
 profiles = installed_profiles(root)
-assert set(profiles) == ({"复奏", "复奏β", "Strong"} if full else {"复奏", "复奏β"}), profiles
-assert paths.fallback_policy.resolve() == root / profiles["复奏"].path
+assert set(profiles) == ({"AlphaArk", "复奏β", "Strong"} if full else {"AlphaArk", "复奏β"}), profiles
+assert paths.fallback_policy.resolve() == root / profiles["AlphaArk"].path
+assert config["live"]["policy"] == profiles["AlphaArk"].path
 for profile in profiles.values():
     backend = checkpoint_backend(root / profile.path)
     assert backend.log_subdir == profile.log_dir
@@ -103,7 +104,7 @@ for profile in profiles.values():
         subprocess.run(["node", "--input-type=module", "-e",
                         "import {actionsFor} from './engines/hyouv-strong-v070/simulator/js/candidates.mjs'"],
                        check=True)
-    else:
+    elif profile.label == "复奏β":
         policy = backend.policy
         assert policy.session is not None
         mask = np.zeros((1, policy.actions), dtype=bool)
@@ -115,6 +116,19 @@ for profile in profiles.values():
     try:
         assert sc.request("capabilities", {})["version"] == NEWSIM_VERSION
         backend.bind_engine(sc)
+        if profile.label == "AlphaArk":
+            from harness.core.opening import opening_view
+            own = opening_view(gd.for_mode("mode_single_20"))
+            own.update(bandId="band_bonus", lp=25, funds=2, deployCount=1,
+                       board=[dict(kind="chess", uid=1, id="chess_char_1_05_a", row=9, col=6, dir="RIGHT", items=[])],
+                       deployTiles={f"{r},{c}": True for r in range(9, 13) for c in range(2, 11)},
+                       nextEnemies=[dict(enemyKey=key, count=2, gate="lower", t=t, fly=False, elite=False, boss=False)
+                                    for key, t in (("enemy_1007_slime", 3), ("enemy_10043_sailor", 12))])
+            state = dict(config={"modeId": "mode_single_20"}, self=own,
+                         match=dict(stageId="act3autochess_m11", round=1, disabledBonds=[], bossId="boss_13"))
+            result = backend.policy.predict(sc, state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
+            assert result["action"]["kind"]
+            assert backend.plan_end(sc, state)["adapterLayout"]["candidates"] > 0
         print("OK", backend.probe_info(), flush=True)
     finally:
         sc.close()

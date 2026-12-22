@@ -1,4 +1,14 @@
 {
+  "Briefing.MultiRoster": {
+    "roi": [230, 118, 284, 38],
+    "attach": {
+      "overlayDy": -9, "column": [116, 77.4], "label": [72, 26],
+      "rows": [[253, 213, 10], [442, 402, 10], [573, 534, 6]],
+      "emblem": [-26, -22, 52, 52], "badge": [17, -38, 22, 21],
+      "leader": [994, 326, 198, 39]
+    }
+  },
+  "Briefing.MultiMode": {"roi": [115, 20, 100, 40]},
   "Briefing.ReadSolo": {"end": [440, 350], "end_hold": [220]},
   "Briefing.Addon.preciShip": {"template": "pc/addon/preciShip.png", "threshold": 0.8},
   "Briefing.Addon.swiftShip": {"template": "pc/addon/swiftShip.png", "threshold": 0.8},

@@ -1,4 +1,8 @@
-"""Composition root for optional subscribers. No device or decision backend is passed in."""
+"""Composition root for optional subscribers.
+
+Core passes read-only hooks (publish, MaaFW node events, the reader, the board on screen), never the device
+input or the decision backend. Whatever is not needed to play lives here, not in core.
+"""
 import logging
 
 from ..config import settings
@@ -6,7 +10,7 @@ from ..config import settings
 LOG = logging.getLogger(__name__)
 
 
-def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=False):
+def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=False, hooks=None):
     doctor = settings("doctor")
     if doctor.enabled:
         from .doctor import Doctor
@@ -16,6 +20,9 @@ def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=Fa
             from .recognition_overlay import RecognitionOverlay
             overlay = RecognitionOverlay(settings("device").controller)
             events.subscribe(overlay, "recognition", "view", "inspect", "phase", "match_result")
+            if hooks is not None:
+                from .overlay_watch import OverlayWatch
+                hooks.add_node_sink(OverlayWatch(hooks.reader, hooks.publish, hooks.board_on_screen))
         except Exception:
             LOG.exception("Recognition overlay unavailable")
     if settings("recording").enabled:

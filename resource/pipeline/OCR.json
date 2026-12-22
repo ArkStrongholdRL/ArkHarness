@@ -5,6 +5,12 @@
     "lower": [0, 0, 126],
     "upper": [179, 85, 255]
   },
+  "OCR.BondLayerText": {
+    "recognition": "ColorMatch",
+    "method": 40,
+    "lower": [0, 0, 130],
+    "upper": [179, 95, 255]
+  },
   "OCR.GoldText": {
     "recognition": "ColorMatch",
     "method": 40,

@@ -84,13 +84,31 @@
   },
   "Scene.ShopChoice": {
     "pre_delay": 0, "post_delay": 0,
-    "next": ["[Anchor]Scene.ShopFirst", "[Anchor]Scene.ShopSecond", "Scene.ActionBoundary",
+    "next": ["[Anchor]Scene.ShopFirst", "[Anchor]Scene.ShopSecond", "Shop.SlotSold", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
              "[JumpBack]Scene.CloseEquipmentFull",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.OpenRack"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "InScene.PurchaseConfirmation": {
+    "recognition": "ColorMatch", "roi": "Shop.BuySlot", "roi_offset": [-50, 95, 99, 3],
+    "lower": [0, 190, 120], "upper": [85, 255, 230], "count": 300
+  },
+  "InScene.PurchaseClosed": {
+    "recognition": "ColorMatch", "roi": "Shop.BuySlot", "roi_offset": [-50, 95, 99, 3],
+    "lower": [0, 0, 0], "upper": [105, 105, 105], "count": 300
+  },
+  "Scene.ReopenPurchase": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["InScene.PurchaseClosed", "Shop.ExpectedOffer"],
+    "box_index": 1, "max_hit": 2, "pre_delay": 0, "post_delay": 0,
+    "next": ["__ScenePrivate.Shop.OpenSlot"]
+  },
+  "__ScenePrivate.Shop.OpenSlot": {
+    "action": "Click", "target": "Scene.ReopenPurchase", "pre_delay": 0, "post_delay": 600
+  },
   "Scene.ConfirmPurchase": {
+    "max_hit": 1,
     "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "confirm",
     "action": "Click", "pre_delay": 0, "post_delay": 420, "next": ["Shop.Submitted"]
   },
@@ -172,6 +190,18 @@
     "next": ["Scene.Preparation", "Scene.LeftPreparation", "[JumpBack]Scene.CloseMatchInfo",
              "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
     "timeout": 10000, "rate_limit": 250, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "InScene.BountyUnselected": {
+    "recognition": "ColorMatch", "roi": [341, 239, 95, 20],
+    "lower": [160, 160, 160], "upper": [255, 255, 255], "count": 110
+  },
+  "Scene.EnterBountyConfirmation": {
+    "recognition": "And", "all_of": ["Bounty.Screen", "InScene.BountyUnselected", "Bounty.ExpectedOffer"],
+    "box_index": 2, "max_hit": 3, "pre_delay": 0, "post_delay": 0,
+    "next": ["__ScenePrivate.Bounty.SelectSlot"]
+  },
+  "__ScenePrivate.Bounty.SelectSlot": {
+    "action": "Click", "target": "Scene.EnterBountyConfirmation", "pre_delay": 0, "post_delay": 650
   },
   "Scene.PendingBounty": {
     "enabled": false,

@@ -121,7 +121,8 @@ def navigation_cases(tasker, controller):
          [navigate, "Scene.CloseMatchInfo", "Scene.PrepAccess", "Panel.WaitMatchInfo",
           "Panel.OpenMatchInfo", "Panel.CloseMatchInfo"], 3),
         ("Board.InspectSale", [{"Board.ReadSaleQuote"}], ["Board.ReadSaleQuote"], 0),
-        ("Battle.ReadyBattle", [{"Battle.ResumeReady"}], ["Battle.ResumeReady"], 0),
+        ("Battle.ReadyBattle", [{"Battle.ReadyPrompt", "Battle.RememberRound"}, {"Scene.LeftPreparation"}],
+         ["Battle.ResumeReady", "Battle.ReadySubmitted"], 1),
         ("Board.Deploy", [{"Supply.Screen", *obstruction}], [navigate, "Scene.ActionBoundary"], 0),
         ("Board.Deploy", [set()], [navigate, "Scene.BoardAccess", stop], 0),
         ("Shop.Buy", [obstruction, {"Scene.ConfirmPurchase"}],
@@ -431,6 +432,7 @@ def main():
         nodes.update(json.loads(path.read_text(encoding="utf-8-sig")))
     navigation_policy_cases(nodes)
     leaves = {
+        "Battle.ReadyPrompt", "Battle.RememberRound",
         "Live.StopRequested", "Battle.JointDefense", "Battle.InProgress", "Battle.LeaderActive",
         "Battle.MultiReadyWaiting", "Rest.Active", "Observe.Snapshot",
         "Bounty.Screen", "Supply.Screen", "Tactic.Screen", "Result.EndPanel", "Result.HomeButton",
@@ -448,7 +450,7 @@ def main():
     leaves.update({"Panel.OpenMatchInfo", "Panel.CloseMatchInfo", "Shop.ViewAlreadySet", "Shop.SwitchView",
                    "Scene.EquipmentCloseIcon", "EquipChoice.ReplaceTitle"})
     for name in ("Board.Begin", "EquipmentRead.Visible",
-                 "Board.ReadSaleQuote", "Battle.ResumeReady", "BoardRead.Anchor", "Screen.RosterObservation"):
+                 "Board.ReadSaleQuote", "BoardRead.Anchor", "Screen.RosterObservation"):
         nodes[name] = {"post_delay": 0}
         leaves.add(name)
     for name in leaves:

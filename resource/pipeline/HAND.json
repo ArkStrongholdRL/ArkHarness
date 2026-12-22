@@ -10,13 +10,9 @@
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "bare",
     "pre_delay": 0, "post_delay": 0
   },
-  "Hand.BareSlot": {
-    "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "bareSlot",
-    "pre_delay": 0, "post_delay": 0
-  },
   "Hand.Inspect": {
     "pre_delay": 0, "post_delay": 0,
-    "next": ["Hand.BareSlot", "Hand.Pick", "Scene.ActionBoundary",
+    "next": ["Hand.Pick", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
@@ -32,7 +28,7 @@
     "action": "Click",
     "pre_delay": 0,
     "post_delay": 600,
-    "next": ["Hand.ReadDetails", "Hand.Empty", "Scene.ActionBoundary"],
+    "next": ["Hand.ReadDetails", "Scene.ActionBoundary"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.ReadDetails": {
@@ -48,9 +44,5 @@
       495
     ],
     "timeout": 1800
-  },
-  "Hand.Empty": {
-    "pre_delay": 0, "post_delay": 0,
-    "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "empty"
   }
 }

@@ -185,7 +185,11 @@ export function buildShadow(E, s, opts = {}) {
     wave = previewForScreen(E.waves, gd, input).wave;
     if (!wave && !opts.encodingOnly) throw new Error(`wave not rebuilt for round ${M.round} (${(S.nextEnemies || []).map((e) => e.enemyKey).join(',')})`);
   }
-  if (boss) { m.wave = null; m.bossWaves = [{ players: [ps.playerId], wave }]; } else { m.wave = wave; m.bossWaves = null; }
+  if (boss) {
+    const players = S.deployField === 'bossRight' ? [null, ps.playerId] : [ps.playerId];
+    m.wave = null;
+    m.bossWaves = [{ players, wave }];
+  } else { m.wave = wave; m.bossWaves = null; }
   // seat; 自选编队 first (setDiy makes ps.gd the seat's own data view): the account's picks, config (GOAL-live §6 item 2)
   if (S.diy && Object.keys(S.diy).length) ps.setDiy(S.diy, { allowBot: true });
   if (solo20(gd)) {
@@ -682,7 +686,7 @@ async function main() {
       }
       const rngState = req.rngState ?? req.state?.rngState;
       const opts = {};
-      if (req.op === 'strongFrame') opts.encodingOnly = true;
+      if (req.op === 'strongFrame' || req.op === 'alphaArk') opts.encodingOnly = true;
       if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
@@ -698,6 +702,16 @@ async function main() {
       }
       const sh = buildShadow(E, req.state, opts);
       try {
+        if (req.op === 'alphaLayout') {
+          const { placementState } = await import('./alpha_ark.mjs');
+          out({ id: req.id, ok: true, state: placementState(sh, req.state.self.deployTiles) });
+          continue;
+        }
+        if (req.op === 'alphaArk') {
+          const { predict } = await import('./alpha_ark.mjs');
+          out({ id: req.id, ok: true, ...await predict(E, sh, req) });
+          continue;
+        }
         if (req.op === 'strongFrame') {
           const { m, ps } = sh;
           const { actionsFor } = await import(pathToFileURL(resolve(req.source, 'simulator/js/candidates.mjs')));

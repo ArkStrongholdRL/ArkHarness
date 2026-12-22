@@ -205,7 +205,7 @@ class LiveEndTurnMixin:
         options = {}
         if e.rnd not in (self.gd.boss_round, self.gd.hidden_round):
             options["normalLayout"] = {"calibratedTiles": sorted(calibrated_layout_tiles(e.board))}
-        plan = e.plan = self.sc.request("end", e.st, **options)
+        plan = e.plan = self.backend.plan_end(self.sc, e.st, **options)
         e.rng = {key: plan[key] for key in ("rngState", "rngStateAfter") if key in plan}
         if e.rng:
             self.state.layout_rng = {"round": e.rnd, "stageId": e.stage, **e.rng}
@@ -264,9 +264,11 @@ class LiveEndTurnMixin:
     def io_end_layout(self):
         e = self.end
         state, layout = self.choose_end_layout(e.st, e.plan, e.board, e.final, e.receipts)
-        e.receipts["rosterSource"] = ("leader" if e.board.get("deployField") in ("bossLeft", "bossRight")
-                                      else "normal-rule" if e.receipts.get("normalLayout", {}).get("model")
-                                      else "legacy")
+        source = e.receipts.get("adapterLayout", {}).get("source")
+        e.receipts["rosterSource"] = source or (
+            "leader" if e.board.get("deployField") in ("bossLeft", "bossRight")
+            else "normal-rule" if e.receipts.get("normalLayout", {}).get("model") else "legacy"
+        )
         e.receipts["rosterUids"] = [entry["uid"] for entry in layout.get("board", [])]
         self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts)
         report = e.receipts.get("leaderModel") or e.receipts.get("normalLayout") or {}
@@ -317,6 +319,10 @@ class LiveEndTurnMixin:
                                    side="R" if board.get("deployField") == "bossRight" else None,
                                    boss_template=self.state.leader_template, tracked_bonds=bonds,
                                    require_bonds=bonds is not None)
+        if "adapterLayout" in plan:
+            plan_layout(self.track, state, result, calibrated_layout_tiles(board))
+            receipts["adapterLayout"] = plan["adapterLayout"]
+            return state, result
         if leader:
             if bonds is None:
                 raise Stop("Leader layout requires the projected bond state")
