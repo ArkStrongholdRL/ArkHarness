@@ -256,6 +256,13 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
             levels = frame.rows("Board.OperatorLevel")
             level = integer(levels[0].text) if len(levels) == 1 and levels[0].score >= 0.9 else None
             exact = [entry for entry in candidates if level is not None and entry[1].get("status", {}).get("level") == level]
+            if len(exact) > 1 and name in reader.stand_in_slots:
+                # Different slots can share the same replacement name and operator level.
+                # Only use the detail panel's bonds when they disambiguate those slots.
+                labels = {clean(r.text) for r in frame.rows("Board.OperatorBonds")
+                          if r.score >= MIN_NAME_SCORE} & reader.bonds.keys()
+                if labels:
+                    exact = [(key, row) for key, row in exact if labels <= reader.card_bonds(row)]
         else:
             description = item_description(frame.rows("EquipmentRead.Description"))
             exact = [entry for entry in candidates if description and
@@ -814,6 +821,9 @@ class Reader:
                 self.stand_in_names[variant] = name
                 entries.append(entry)
 
+    def card_bonds(self, row: dict) -> set:
+        return {self.bond_labels.get(b) for b in row.get("bonds", ())}
+
     def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
         # One backup name can represent multiple operators, even within the same match.
         # The tall price strip below the badge makes OCR drop the I in VI.
@@ -822,8 +832,6 @@ class Reader:
         level = tier(frame.text("Screen.ShopCardTier", roi=badge))
         if level is None:
             level = tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
-        if level is None:
-            return None
         x, y, width, height = position["nameROI"]
         # Bond labels sit directly above the name on both HUD scales.
         roi = [x - round(width * .025), y - 2 * height - 1, round(width * 1.04), 2 * height - 1]
@@ -838,9 +846,15 @@ class Reader:
             if not labels:
                 return None
         catalog = self.shop_catalog["chess"]
-        candidates = {key: {self.bond_labels.get(b) for b in catalog[key].get("bonds", ())}
-                      for key in self.stand_in_slots[name] if key in catalog and catalog[key].get("tier") == level}
+        candidates = {key: self.card_bonds(catalog[key]) for key in self.stand_in_slots[name]
+                      if key in catalog and (level is None or catalog[key].get("tier") == level)}
         slots = [key for key, bonds in candidates.items() if labels <= bonds]
+        if level is None:
+            # A missed tier badge must not create a new mapping. Require a complete,
+            # unique multi-bond match across all tiers and a prior observation.
+            if (len(labels) < 2 or len(slots) != 1 or candidates[slots[0]] != labels
+                    or self.stand_ins.get(slots[0]) != name):
+                return None
         if len(slots) > 1:
             # A single bond may also be a subset of a longer list. Require a
             # unique exact set and corroborate it on a taller crop of this frame.

@@ -89,6 +89,9 @@
   "Board.OperatorLevel": {
     "recognition": "OCR", "roi": [110, 216, 50, 32], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"
   },
+  "Board.OperatorBonds": {
+    "recognition": "OCR", "roi": [211, 290, 194, 32]
+  },
   "Board.SellText": {
     "recognition": "OCR",
     "roi": [1113, 626, 151, 49],
