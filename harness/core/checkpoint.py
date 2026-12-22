@@ -78,8 +78,14 @@ class GameState:
             self._deadline = observed_end
             self.prep_expires_at = time.time() + (observed_end - time.perf_counter())
 
+    def prep_seconds_left(self) -> float | None:
+        if self._deadline is None:
+            return None
+        return self._deadline - time.perf_counter()
+
     def check_prep_time(self, action):
-        if self._deadline is not None and self._deadline - time.perf_counter() <= 3:
+        remaining = self.prep_seconds_left()
+        if remaining is not None and remaining <= 3:
             raise PrepCutoff(action)
 
     def disarm_prep_clock(self):

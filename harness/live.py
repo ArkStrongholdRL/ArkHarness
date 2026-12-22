@@ -28,7 +28,7 @@ from .core.checkpoint import GameState, latest_session, load_checkpoint, match_e
 from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
-from .core.actions import HAND, TEMP, Ctx
+from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .core.errors import Stop
@@ -47,6 +47,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
 TIMEOUT_MS = 180_000
 LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
+# Match the placement budget in bridge/leader_rule_layout.mjs.
+DEPLOY_RESERVE_SECONDS = 25
 
 
 class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
@@ -637,6 +639,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         )
         action, row = prediction
         self.command = prediction.command
+        if (kind == "prep" and only is None and self.mode == "auto"
+                and self.state.mode_id in MULTI_MODES and "end" in self.backend.capabilities.commands
+                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze"}):
+            remaining = self.state.prep_seconds_left()
+            shop = st["self"]["shop"]
+            if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS
+                    and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("rewardPhase"))):
+                # Use the normal end plan so deployment and equipment still run.
+                self.command = {"name": "end"}
+                row.update(proposedActionId=action, proposedAction=row.get("action"),
+                           proposedCommand=prediction.command, decisionSource="deployment reserve",
+                           prepSecondsLeft=round(remaining, 2), action="end", actionId=ACT["END"])
+                action = ACT["END"]
         if self.command["name"] == "end":
             self.model_state = view
         row["commandId"] = command_id
