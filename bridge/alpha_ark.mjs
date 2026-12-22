@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+// ad-hoc: AlphaArk can equip 投机骰子 but cannot resolve the resulting command draft.
+const COMMAND_DICE = 'chess_item_5_06_e_a';
+
 let model, modelPath;
 
 async function load(E, path) {
@@ -66,7 +69,7 @@ export async function predict(E, { m, ps }, req) {
       limits: m.gd.diyBringLimits || {} });
   } else if (phase === 'card') {
     const cards = state.match.sp.cards;
-    const available = cards.flatMap((c, i) => c && !c.soldOut ? [i] : []);
+    const available = cards.flatMap((c, i) => c && !c.soldOut && c.id !== COMMAND_DICE ? [i] : []);
     candidates = C.enumerate(m, ps, ctx, phase, { cards, available,
       killChance: card => m.wave ? E.bot.bountyKillChance(m, ps, card) : 0.5 });
   } else {
@@ -78,7 +81,11 @@ export async function predict(E, { m, ps }, req) {
     }).filter(({ act }) => {
       switch (act.kind) {
         case 'link': case 'skipOffer': return false;
-        case 'buy': return prices.has(ps.shop.slots[act.idx]);
+        case 'buy': {
+          const slot = ps.shop.slots[act.idx];
+          return prices.has(slot) && slot.id !== COMMAND_DICE;
+        }
+        case 'offer': return ps.offers[0].slots[act.idx].id !== COMMAND_DICE;
         case 'level': return Number.isFinite(shop.upgradePrice);
         case 'sell': {
           const loc = ps.find(act.uid);
