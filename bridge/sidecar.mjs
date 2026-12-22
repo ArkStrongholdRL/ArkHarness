@@ -208,6 +208,11 @@ export function buildShadow(E, s, opts = {}) {
   ps.bounties = (S.bounties || []).map((b, i) => ({ id: `bounty:s${i}`, card: { ...b.card }, roundsLeft: b.roundsLeft ?? 1, chooser: ps.playerId }));
   if (S.command !== undefined) ps.command = S.command ? structuredClone(S.command) : null;
   if (S.commandMarks) ps.commandMarks = structuredClone(S.commandMarks);
+  if (opts.genericTrade) {
+    ps.bandId = null;
+    ps.command = null;
+    ps.commandMarks = [];
+  }
   if (S.pagerSeat !== undefined && S.pagerSeat !== null) ps._botPager = S.pagerSeat;
   if (S.botSelf && S.botSelf.focus) ps._botSelf = { round: S.botSelf.round, plan: Object.freeze({ bonds: Object.freeze([Object.freeze({ id: S.botSelf.focus, priority: 5 })]) }) };
   if (Array.isArray(S.seenUids)) ps._botSeenUids = new Set(S.seenUids); // track: the pieces held when our last END ran
@@ -596,6 +601,46 @@ function evaluateLineup(E, shadow, req) {
     funds, board: plan.board, ...(pendingRewards ? { warning: '未计入待选招募奖励' } : {}) };
 }
 
+// Project only common rules. Observe additional offers on the next
+// preparation screen instead of guessing command progression.
+function projectTrade({ m, ps }, { trade }) {
+  ps.prepsEnded = m.round - 1;
+  if (trade.mergeTile) {
+    // Constrain the simulator's assumed merge order on this disposable seat.
+    // The engine must still accept the chosen tile and perform the placement.
+    const goldenId = ps.gd.goldenIdOf(ps.gd.baseIdOf(trade.id));
+    const legal = ps._legal.bind(ps);
+    ps._legal = (piece, r, c, owner) =>
+      (piece.id !== goldenId || `${r},${c}` === trade.mergeTile) && legal(piece, r, c, owner);
+  }
+  const prices = () => ps.shop.slots.map(s => s && !s.sold ? ps.priceOf(s) : null);
+  const before = prices();
+  const freeBefore = ps.shop.freeRefreshes;
+  const startingLayers = { ...ps.layers };
+  let result;
+  if (trade.name === 'sell') {
+    result = ps.sell(trade.uid);
+  } else if (trade.name === 'buy') {
+    const card = ps.shop.slots[trade.slot];
+    if (!card || card.id !== trade.id) throw new Error('Missing paid offer');
+    // ScreenState carries the final price, including onPrice effects.
+    const priceOf = ps.priceOf;
+    ps.priceOf = function (s) { return s === card ? trade.price : priceOf.call(this, s); };
+    try { result = ps.buy(trade.slot); } finally { ps.priceOf = priceOf; }
+  } else if (trade.name === 'reward') {
+    ps.offers = [{ slots: [{ kind: 'chess', id: trade.id, price: 0 }] }];
+    result = ps.pickReward(0);
+  } else throw new Error('Unsupported trade');
+  if (!result?.ok || result.error) return { accepted: false };
+  const shopChanged = prices().some((p, i) => p !== null && p !== before[i])
+    || Object.entries(ps.layers).some(([id, n]) => n !== (startingLayers[id] ?? 0));
+  const refreshCounters = Object.fromEntries(Object.entries(ps.counters)
+    .filter(([k]) => k.endsWith(':SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT')));
+  return { accepted: true, holdings: seatResult(ps), funds: ps.funds,
+    freeGranted: ps.shop.freeRefreshes - freeBefore, refreshCounters,
+    offers: ps.offers.length, shopChanged };
+}
+
 async function main() {
   const E = await loadEngine(process.argv[2]);
   let dynamicUpper;
@@ -686,7 +731,11 @@ async function main() {
       }
       const rngState = req.rngState ?? req.state?.rngState;
       const opts = {};
-      if (req.op === 'strongFrame' || req.op === 'alphaArk') opts.encodingOnly = true;
+      if (req.op === 'projectTrade') {
+        opts.genericTrade = true;
+        opts.counters = req.refreshCounters;
+      }
+      if (['strongFrame', 'alphaArk', 'projectTrade'].includes(req.op)) opts.encodingOnly = true;
       if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
@@ -702,6 +751,10 @@ async function main() {
       }
       const sh = buildShadow(E, req.state, opts);
       try {
+        if (req.op === 'projectTrade') {
+          out({ id: req.id, ok: true, ...projectTrade(sh, req) });
+          continue;
+        }
         if (req.op === 'alphaLayout') {
           const { placementState } = await import('./alpha_ark.mjs');
           out({ id: req.id, ok: true, state: placementState(sh, req.state.self.deployTiles) });

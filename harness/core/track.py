@@ -337,7 +337,7 @@ class Track:
                   and self.gd.base_id_of(loc["piece"].id) == base]
         return copies[:self.gd.merge_count(cid) - 1]
 
-    def _merge_chess(self, base, incoming):
+    def _merge_chess(self, base, incoming, merge_tile=None):
         need = self.gd.merge_count(base)
         golden = self.gd.golden_id_of(base)
         if not (need > 1) or not golden:
@@ -363,8 +363,12 @@ class Track:
         elite = self._new("chess", golden)
         deployed = [l for l in consumed if l["area"] == "board"]
         if deployed:
-            # mergeTile: column ascending, then row descending; the copies are all legal on their tiles
-            tile = min(deployed, key=lambda l: (int(l["key"].split(",")[1]), -int(l["key"].split(",")[0])))
+            # Offline parity follows the simulator's deployment order. A live
+            # projection can instead select one of the consumed positions.
+            if merge_tile is None:
+                tile = min(deployed, key=lambda l: (int(l["key"].split(",")[1]), -int(l["key"].split(",")[0])))
+            else:
+                tile = next(loc for loc in deployed if loc["key"] == merge_tile)
             elite.dir = tile["piece"].dir
             self.board[tile["key"]] = elite
             where = "board"
@@ -380,7 +384,7 @@ class Track:
             self._carry_review(elite, reviews[0])
         return elite
 
-    def _acquire_chess(self, cid, source, read):
+    def _acquire_chess(self, cid, source, read, merge_tile=None):
         rec = self.gd.chess(cid)
         if not rec:
             return None
@@ -388,7 +392,7 @@ class Track:
         piece = self._new("chess", cid)
         owned = None
         if not rec.get("isGolden") and self._completes_chess_merge(cid):
-            owned = self._merge_chess(base, piece)
+            owned = self._merge_chess(base, piece, merge_tile)
             if owned is None:
                 return None
         else:
@@ -602,7 +606,7 @@ class Track:
         self._recompute()
         return True
 
-    def apply(self, a: int, read: dict, *, after_buy=None, purchased_chess_id=None) -> bool:
+    def apply(self, a: int, read: dict, *, after_buy=None, purchased_chess_id=None, merge_tile=None) -> bool:
         """One executed prep action (live ACT numbering). `read` is the ScreenState the policy saw before it: the shop,
         the reward offer and the bonds are screen reads; hand, temp and board are the tracker's own."""
         sh = ((read or {}).get("self") or {}).get("shop") or {}
@@ -610,7 +614,7 @@ class Track:
             s = (sh.get("slots") or [None] * SHOP)[a - ACT["BUY"]]
             if not s:
                 return False
-            piece = (self._acquire_chess(purchased_chess_id or s["id"], "buy", read)
+            piece = (self._acquire_chess(purchased_chess_id or s["id"], "buy", read, merge_tile)
                      if s["kind"] == "chess" else self._acquire_item(s["id"]))
             if after_buy is not None and piece is not None and piece.id == s["id"]:
                 after_buy(piece)
@@ -623,7 +627,7 @@ class Track:
             if i >= len(ro) or not ro[i]:
                 return False
             if ro[i]["kind"] == "chess":
-                return self._acquire_chess(ro[i]["id"], "reward", read) is not None
+                return self._acquire_chess(ro[i]["id"], "reward", read, merge_tile) is not None
             self._acquire_item(ro[i]["id"])
             return True
         return True  # END / refresh / level / freeze: no holding changes
