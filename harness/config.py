@@ -8,23 +8,24 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / os.environ.get("ARK_HARNESS_CONFIG", "config.yaml")
-PROJECT_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
+PROJECT_PYTHON = ROOT / ".venv" / ("bin/python" if sys.platform == "darwin" else "Scripts/python.exe")
 
 try:
     import yaml
 except ModuleNotFoundError as error:
     if error.name != "yaml":
         raise
+    prefix = "" if sys.platform == "darwin" else "& "
     raise SystemExit(
         f"PyYAML is missing from {sys.executable}. Use the project environment:\n"
-        f'  & "{PROJECT_PYTHON}" -X utf8 -m <module>\n'
+        f'  {prefix}"{PROJECT_PYTHON}" -X utf8 -m <module>\n'
         "If the project environment is missing, see the setup steps in README.md."
     ) from error
 
 SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
-                   controller=("adb", "modavd", "win32"), modavd=Path | None,
+                   controller=("adb", "modavd", "win32", "macos"), modavd=Path | None,
                    win32_input=("seize", "window_pos", "anchored_touch"), win32_ipc=bool),
     "live": dict(
         mode=("observe", "confirm", "auto"),
@@ -58,7 +59,9 @@ def _read_config():
     except (OSError, ValueError, yaml.YAMLError) as error:
         raise SystemExit(f"{CONFIG}: {error}") from error
     if isinstance(data, dict):
-        data.setdefault("recording", {"enabled": True})
+        device = data.get("device")
+        macos = isinstance(device, dict) and device.get("controller") == "macos"
+        data.setdefault("recording", {"enabled": not macos})
         data.setdefault("doctor", {})
         data.setdefault("hud", {"enabled": False})
     _check_keys(data, SCHEMA, "")
@@ -98,6 +101,9 @@ def settings(section):
     if section == "doctor" and isinstance(values, dict):
         values = {"enabled": False, "agent": "local", "auto_fix": False, **values}
     if section == "device" and isinstance(values, dict):
+        if values.get("controller") == "macos":
+            # Desktop capture uses the mobile HUD without an Android device.
+            values = {"adb": "adb", "address": "", "mumu": ".", "ocr_provider": "cpu", **values}
         values = {"controller": "adb", "modavd": None, "win32_input": "seize", "win32_ipc": False, **values}
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}

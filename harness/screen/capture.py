@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -34,6 +35,8 @@ PC_RESOURCE = SAMPLES.parent / "resource_pc"
 # Foreground (Seize) only: the PC HUD has hotkeys for refresh, freeze, ready and the enemy preview. The client ignores
 # keys sent as window messages, so the background method keeps clicking.
 PC_KEYS_RESOURCE = SAMPLES.parent / "resource_pc_keys"
+# The iOS client keeps the mobile HUD and only overrides desktop drag timing and routing.
+MACOS_RESOURCE = SAMPLES.parent / "resource_macos"
 MUMU_PATH = _device.mumu
 
 
@@ -62,7 +65,7 @@ class ScreenSession:
 
 
 def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, *,
-            controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None,
+            controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None, read_only=True,
             catalog=None, slots=None, squad_records=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
     """Build a live or offline screen session with the caller's existing device and logging options."""
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
@@ -74,7 +77,12 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
         if slots is None:
             slots = load_slots()
         reader = Reader(catalog, slots, squad_records=squad_records)
-    if controller is None and _device.controller == "win32":
+    if controller is None and _device.controller == "macos":
+        if sys.platform != "darwin":
+            raise RuntimeError("macos 控制器需要 Apple Silicon Mac。")
+        from .device.macos import connect_window
+        controller = connect_window(read_only=read_only)
+    elif controller is None and _device.controller == "win32":
         from .device.win32 import connect_window
 
         if _device.win32_ipc:
@@ -146,10 +154,15 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
     if not resource.post_bundle(resource_path).wait().succeeded:
         raise RuntimeError(f"MaaFramework 资源包加载失败（{resource_path}），请查看 maafw.log 中的首条 ERR，"
                            "或运行 python tools/check_pipeline.py 检查节点引用")
-    if _device.controller == "win32" and resource_path.resolve() == OCR_RESOURCE.resolve():
-        for overlay in (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,):
+    if resource_path.resolve() == OCR_RESOURCE.resolve():
+        overlays = ()
+        if _device.controller == "win32":
+            overlays = (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,)
+        elif _device.controller == "macos":
+            overlays = (MACOS_RESOURCE,)
+        for overlay in overlays:
             if not resource.post_bundle(overlay).wait().succeeded:
-                raise RuntimeError(f"Could not load PC overrides from {overlay}")
+                raise RuntimeError(f"Could not load {_device.controller} overrides from {overlay}")
     tasker = Tasker()
     if not tasker.bind(resource, controller):
         raise RuntimeError("Could not bind MaaFramework resources and controller")

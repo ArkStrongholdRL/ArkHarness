@@ -122,5 +122,7 @@ config.yaml
 /config/launcher.lock
 /config/agent-session.*
 /ArkHarness.exe
+/engines/
+/resource/model/ocr/
 /integrations/field-recognition/
 /config/github_token

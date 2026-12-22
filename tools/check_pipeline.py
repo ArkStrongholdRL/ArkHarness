@@ -1,6 +1,6 @@
 """Check Pipeline references, flow cycles and navigation across device profiles.
 
-resource_pc and resource_pc_keys only override base nodes, so each of its names must already exist in resource/pipeline."""
+Each device overlay may only override nodes already defined in resource/pipeline."""
 
 import json
 import re
@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1] / "resource/pipeline"
-OVERLAYS = [PIPELINE.parents[1] / name / "pipeline" for name in ("resource_pc", "resource_pc_keys")]
+# Each overlay inherits the base pipeline or an earlier device profile.
+OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
 ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
 
 # Only these lifecycle inputs may repeat. A guarded retry shares the
@@ -319,8 +320,10 @@ def main() -> int:
                 errors.append(f"{owner[name]}: {name} references missing node {ref}")
     errors.extend(check_structure(nodes))
     overrides = 0
-    effective = nodes.copy()
-    for folder in OVERLAYS:
+    profiles = {"resource": nodes}
+    for profile, parent in OVERLAYS.items():
+        folder = PIPELINE.parents[1] / profile / "pipeline"
+        effective = profiles[parent].copy()
         for path in sorted(folder.glob("*.json")):
             try:
                 data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -335,10 +338,11 @@ def main() -> int:
                 for ref in references(node):
                     if ref and not ref.startswith("[Anchor]") and ATTRIBUTES.sub("", ref) not in nodes:
                         errors.append(f"{path.parents[1].name}/{path.name}: {name} references missing node {ref}")
-        errors.extend(f"{folder.parent.name}: {error}" for error in check_structure(effective))
+        profiles[profile] = effective
+        errors.extend(f"{profile}: {error}" for error in check_structure(effective))
     for error in errors:
         print(error, file=sys.stderr)
-    print(f"{len(nodes)} nodes, {overrides} PC overrides, {len(errors)} problems")
+    print(f"{len(nodes)} nodes, {overrides} device overrides, {len(errors)} problems")
     return 1 if errors else 0
 
 

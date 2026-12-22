@@ -26,6 +26,8 @@
 
 使用 PC 客户端可试用 [Win32 连接](packaging/README.md#win32-实验模式)。从源码运行请看[使用指南](guide/README.md#首次准备)。
 
+macOS 使用方法可参照 [Mac 使用指南](guide/macos/README.md)。
+
 <img src="public/multi.svg" alt="02 联合模拟" width="100%">
 
 在「对局」页选择「联合模拟」，手动创建或加入私人房。
