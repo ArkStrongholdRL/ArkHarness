@@ -323,10 +323,20 @@ def cutoff_routes(tasker):
 
 def transition_route(tasker):
     """Route waits through the data controller and recognize changes on the device."""
+    from harness.screen.state import screen_snapshot
+
+    # The rest header can precede the controls after reconnect. A positive
+    # cancel button still identifies an actual team wait.
+    frame = SimpleNamespace(scene=lambda: None, first_hit=lambda _: None,
+                            text=lambda _: "回合9", hit=lambda key: key == "Rest.Text")
+    assert screen_snapshot(frame)["screen"] == "transition"
+    frame.hit = lambda key: key in {"Rest.Text", "Battle.MultiReadyWaiting"}
+    assert screen_snapshot(frame)["screen"] == "readyWaiting"
     live = Live.__new__(Live)
     live.tasker, live.state, live.stop_event = tasker, GameState(round=9), Event()
     for route, screen, observed, rnd, stopped, expired in [
         ("Live.Transient", "transition", "battle", 9, False, False),
+        ("Live.Transient", "transition", "preparation", 9, False, False),
         ("Prep.UnresolvedMulti", "preparation", "preparation", 10, False, False),
         ("Prep.UnresolvedMulti", "preparation", "preparation", 9, False, True),
         ("Prep.UnresolvedMulti", "preparation", "unknown", None, False, True),
