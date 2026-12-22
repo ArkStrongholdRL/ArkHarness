@@ -11,7 +11,7 @@ import numpy as np
 
 from .native import Frame
 from .read import clean, read_json
-from .device.hud import PC
+from .device.hud import MACOS, PC
 from .session import run as run_task, task_recognition
 
 
@@ -22,9 +22,15 @@ FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 235 if PC else
 
 def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] | None:
     """Find the opposing vertices of the white picker outline near the cancel anchor."""
+    brightness = image.min(axis=2)
+    # Resampling can dim the thin outline. Prefer the original high-contrast edges.
+    return (_outline_center(brightness >= 238, estimate)
+            or _outline_center(brightness >= 220, estimate))
+
+
+def _outline_center(white, estimate):
     x, y = estimate
-    height, width = image.shape[:2]
-    white = image.min(axis=2) >= 238
+    height, width = white.shape
     rows = np.arange(max(0, y - 47), min(height, y + 15))
     steps = np.array([4, 8, 12, 16, 22, 28])
     slopes = np.arange(0.85, 1.61, 0.05)
@@ -104,10 +110,15 @@ def deployment_tiles(stage: dict, field: str, *, include_changed: bool = True) -
     return {(row + 7, 20 - col if field == "bossRight" else col) for row, col in tiles if 2 <= row <= 5}
 
 
+class DirectionPickerMissing(RuntimeError):
+    """Released the tile without ever observing a facing control."""
+
+
 class DeployRecognition(CustomRecognition):
     def __init__(self):
         super().__init__()
         self.picker_center = None
+        self.saw_picker = False
         self.facing_reason = "The direction picker did not open after releasing the drag"
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -121,6 +132,7 @@ class DeployRecognition(CustomRecognition):
         if kind in ("facing", "resumeFacing"):
             anchor = self.facing_anchor(frame)
             if anchor:
+                self.saw_picker = True
                 center = facing_outline_center(frame.image, anchor)
                 if center is None:
                     self.facing_reason = "The direction picker opened, but its swipe center could not be located"
@@ -170,7 +182,7 @@ def drag_waypoints(source: tuple[int, int], target: tuple[int, int], *, from_boa
     nudge = {"target": [sx, sy]}
     lift = [sx, sy - 80]
     # Keep the lift for in-place turns, allowing for normal/drag calibration drift.
-    if PC and from_board and distance >= 32:
+    if (PC or MACOS) and from_board and distance >= 32:
         nudge["target_offset"] = [round(6 * dx / distance), round(6 * dy / distance), 0, 0]
         lift = [sx + round(dx / 2), sy + round(dy / 2)]
     return {"Board.NudgeHand": nudge, "Board.LiftHand": {"target": lift}}
@@ -220,6 +232,11 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
         return {"name": name, "stageId": stage, "row": row, "col": col, "round": expected_round,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:
+        released = any(node.name == "Board.ReleaseTarget" and node.action is not None and node.action.success
+                       for node in job.nodes)
+        if (MACOS and released and not (summon or swap)
+                and not recognition.saw_picker and "Board.ChooseFacing" not in names):
+            raise DirectionPickerMissing(recognition.facing_reason)
         raise RuntimeError(recognition.facing_reason)
     if "Board.PickHand" in names:
         raise RuntimeError("No tile release was sent; drag recovery requested")
@@ -232,6 +249,9 @@ def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: in
     if type(hand_slot) is not int or not 0 <= hand_slot < slots["hand"]["capacity"]:
         raise ValueError("A valid zero-based screen hand slot is required")
     source = tuple(slots["hand"]["centersByView"]["normal"][hand_slot])
+    if MACOS:
+        # Start on the body of the operator, above the bottom edge of the bench.
+        source = source[0], source[1] - 24
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
         summon=summon, chained=chained)}

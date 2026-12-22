@@ -6,6 +6,7 @@ import random
 import re
 import sys
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
 from pathlib import Path
@@ -23,7 +24,7 @@ from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_fr
                                fill_unread_bonds, merge_disabled_bonds)
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_upgrade_price, refresh_price
-from .core.checkpoint import GameState, latest_session, load_checkpoint, restore_track, save_checkpoint
+from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_track, save_checkpoint
 from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
@@ -159,7 +160,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.capture import ADB_ADDRESS, ADB_PATH, MUMU_PATH, session
         from .screen.read import CATALOG, read_json
         self.catalog_dir = self.newsim_engine / NEWSIM_DATA_DIR if self.newsim else CATALOG
-        screen = session(ADB_PATH, ADB_ADDRESS,
+        screen = session(ADB_PATH, ADB_ADDRESS, read_only=self.mode == "observe",
                          input_methods=MaaAdbInputMethodEnum.Maatouch,
                          mumu=MUMU_PATH if self.a.use_mumu else None, catalog=self.catalog_dir,
                          squad_records=self.squad_records, log_dir=self.log_dir / "maa", save_on_error=True)
@@ -262,10 +263,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         save_checkpoint(self.game_dir() / "state.json", self.state, self.track, self.backend.checkpoint_ref())
 
     def read_checkpoint(self):
+        strict = settings("device").controller == "macos"
         for _, directory in self.game_checkpoints():
             path = directory / "state.json"
             if path.exists():
+                if strict and match_ended(directory):
+                    break
                 return load_checkpoint(path)
+        if strict:
+            raise Stop("未找到可以继续的本地对局。")
         return None
 
     def resume(self, doc):
@@ -436,7 +442,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def probe(self) -> dict:
         """Check the real device and available prerequisites with zero input."""
-        snapshot = self.flow("observe")
+        if settings("device").controller == "macos":
+            from .screen.flow import observe_snapshot
+            snapshot = observe_snapshot(self.tasker)
+            if self.controller.stop.is_set():
+                raise Stop("无法读取游戏窗口，请检查窗口尺寸和屏幕录制权限。")
+            if snapshot["screen"] == "unknown":
+                print("已连接游戏，未识别到卫戍协议界面。请切换到个人模拟入口后再检查。", file=sys.stderr)
+        else:
+            snapshot = self.flow("observe")
         result = {"screen": snapshot, "supportedRegulation": list(self.backend.capabilities.regulation),
                   "adapter": self.backend.capabilities.describe(),
                   "engine": {key: self.engine_info[key] for key in (
@@ -862,6 +876,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "entrance"
 
     def io_begin(self):
+        if self.facts["start"] == "resume" and settings("device").controller == "macos":
+            raise Stop("游戏入口没有可恢复的对局。若要开始新局，请使用 --new。")
         self._match_start_owed = True
         self.facts["start"] = "current"
 
@@ -940,7 +956,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         )
 
     def run(self, games: int | None, *, stop_event=None):
+        from .screen.board.layout import LayoutUnverified
+        from .screen.deploy import DirectionPickerMissing
+        from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
+        layout_recoveries = {}
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -965,6 +985,22 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 self._step_started = time.time()
                 try:
                     self.facts["previous"] = dispatch(self, "Live.Step", self.facts)
+                except LayoutUnverified as error:
+                    # Never replay a gesture. Return to the scene dispatcher with
+                    # the interrupted step intact so Recovery can reconcile it.
+                    step = self.state.layout_step
+                    key = (self.state.game, self.state.round)
+                    attempts = layout_recoveries.get(key, 0)
+                    if (not MACOS or self.a.multi or not isinstance(error.__cause__, DirectionPickerMissing)
+                            or not step or step["round"] != self.state.round or self.state.pending_action
+                            or step["target"] is None or step["source"] == step["target"]
+                            or self.state.end_round != self.state.round or attempts >= 2
+                            or (stop_event is not None and stop_event.is_set())):
+                        raise
+                    layout_recoveries[key] = attempts + 1
+                    self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
+                              "error": str(error), "result": {"attempt": attempts + 1, "uid": step["uid"]}})
+                    self.facts.update(previous=None, collected=False)
                 except PrepCutoff as cutoff:
                     if self.facts["previous"] == "PrepCutoff":
                         raise Stop(f"Preparation recovery was interrupted: {cutoff}") from cutoff
@@ -1023,6 +1059,12 @@ def main(live_type=None, *, launch=None, stop_event=None):
     for key in ("commander", "bond"):
         if getattr(launch, key, None):
             setattr(a, key, getattr(launch, key))
+    device = settings("device")
+    if device.controller == "macos":
+        if sys.platform != "darwin":
+            raise SystemExit("macos 控制器需要 Apple Silicon Mac。")
+        from .screen.device.macos import prepare_launch
+        prepare_launch(launch, a, recording=settings("recording").enabled)
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
     if launch.start == "probe":
         a.mode, a.loop, a.start = "observe", False, "current"
@@ -1043,7 +1085,7 @@ def main(live_type=None, *, launch=None, stop_event=None):
         from .observe import run
         return run(stop_event)
     if a.start != "resume":
-        require_online(settings("device"))
+        require_online(device)
     if launch.start == "entrance":
         from maa.define import MaaAdbInputMethodEnum
 
@@ -1090,7 +1132,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
         if live.events.wants("recognition"):
             live.reader.report_recognition = live.publish  # Raw reads go out only while someone listens.
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
-        sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
+        controls = live.controller.live_controls(stop_event) if device.controller == "macos" else nullcontext(stop_event)
+        with controls as stop_event:
+            sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except Exception as error:

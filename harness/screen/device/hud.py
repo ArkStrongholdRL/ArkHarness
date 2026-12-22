@@ -12,6 +12,7 @@ from ...config import settings
 
 ROOT = Path(__file__).resolve().parents[3]
 PC = settings("device").controller == "win32"
+MACOS = settings("device").controller == "macos"
 
 
 def merge(base: dict, override: dict) -> dict:

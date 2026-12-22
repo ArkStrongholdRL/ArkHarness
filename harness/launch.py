@@ -13,7 +13,7 @@ def parse_launch(*, live=False):
         modes.add_argument("--new", dest="start", action="store_const", const="new",
                            help="start a new match from the event entrance")
         modes.add_argument("--resume", dest="start", action="store_const", const="resume",
-                           help="resume the latest saved match or start fresh at an empty entrance")
+                           help="resume the latest saved match (an empty entrance starts a new match except on macOS)")
         modes.add_argument("--attach", dest="start", action="store_const", const="attach",
                            help="take over the current match from preparation without loading a checkpoint")
         parser.add_argument("--attach-stage", metavar="M02", type=str.lower,

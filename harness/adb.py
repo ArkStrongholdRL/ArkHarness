@@ -18,7 +18,7 @@ def check_endpoint(address):
 
 
 def require_online(device):
-    if device.controller == "win32":
+    if device.controller in ("win32", "macos"):
         return
     address = device.address.strip()
     if not address:
