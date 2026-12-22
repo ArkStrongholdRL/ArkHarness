@@ -109,7 +109,7 @@
     "recognition": "Or", "any_of": ["Battle.InProgress", "Battle.LeaderActive"],
     "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Scene.BattleExit", "Battle.BossTiming",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 2000, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.JointDefense": {
     "recognition": "Or", "any_of": [
@@ -118,7 +118,7 @@
     ],
     "next": ["Live.StopRequested", "Multi.Spectating", "Scene.BattleExit", "Battle.BossTiming",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 1500, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
     "recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]

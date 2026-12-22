@@ -273,6 +273,10 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
+        # The boss clock samples short-lived result text on these same frames.
+        if recognition.action == "wait-battle":
+            for node in ("Battle.Wave", "Battle.JointDefense"):
+                override[node] = {"rate_limit": 650}
     with task_recognition(tasker, "ArkNavigation", recognition):
         job = run_task(tasker, entry, override)
         steps = job.nodes
