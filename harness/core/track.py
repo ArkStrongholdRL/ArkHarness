@@ -435,7 +435,9 @@ class Track:
                 count = min(10, _pos((g.get("bb") or {}).get("count"), 1))
                 for _ in range(repeat):
                     for _ in range(count):
-                        modal = self._modal_pool_item((g.get("bbStr") or {}).get("pool"), golden)
+                        # Live decisions must never consume a simulated roll.
+                        modal = (self._modal_pool_item((g.get("bbStr") or {}).get("pool"), golden)
+                                 if self.legacy_equip_snapshot else None)
                         self.gift_rack_slots.append(self._pool_gift_rack_slot(g))
                         if modal is None:
                             self.unpredicted.append(("gain", et, gid))
@@ -451,7 +453,8 @@ class Track:
             return None
         pool_id = (garrison.get("bbStr") or {}).get("pool")
         pool = (self.gd.raw.get("choices") or {}).get("pools", {}).get(pool_id) or {}
-        items = [row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2]
+        items = list(pool.get("items") or [])
+        items.extend(row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2)
         if not items or any(
             not (item := self.gd.item(item_id))
             or self.legacy_equip_snapshot and _consumed_on_gain(item)
