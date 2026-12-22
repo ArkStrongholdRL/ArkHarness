@@ -67,7 +67,7 @@
     "next": ["Battle.ClickReady"]
   },
   "Battle.ClickReady": {
-    "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350,
+    "action": "Click", "target": [1185, 114], "pre_delay": 0, "post_delay": 350,
     "next": ["Battle.ReadySubmitted", "Battle.ConfirmReady"],
     "timeout": 30000, "rate_limit": 250, "on_error": ["Battle.WaitExpired"]
   },
