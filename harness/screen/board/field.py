@@ -1,10 +1,12 @@
 """Translate a preparation frame into board observations in its original view."""
 import importlib.util
 from copy import copy
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 import numpy as np
 
+from ...core.track import DetailReview
 from ..read import ROOT, clean
 from .fusion import FieldFusion
 
@@ -100,10 +102,64 @@ def field_identity(reader, row):
     return dict(name=name, id=exact, candidateIds=[exact], confidence=row["confidence"])
 
 
-def reviewed_identity(reader, row, reviewed, key):
+@dataclass
+class ReviewHints:
+    """Keep last round's candidates separate from this round's trusted IDs."""
+    current: dict[str, str]
+    previous: dict[str, DetailReview]
+    samples: dict[str, bytes] = field(default_factory=dict)
+
+
+def appearance(image, point):
+    """Pool the sprite above its calibrated foot, excluding the base and overhead labels."""
+    if not point or image.shape[:2] != (720, 1280):
+        return None
+    x, y = map(round, point)
+    if not (24 <= x <= 1256 and 86 <= y <= 720):
+        return None
+    # Eight-pixel blocks tolerate small movements in idle animations.
+    patch = image[y - 86:y - 6, x - 24:x + 24]
+    pooled = patch.reshape(10, 8, 6, 8, 3).mean(axis=(1, 3))
+    if pooled.mean(axis=2).std() < 16:
+        return None
+    return pooled.astype(np.uint8).tobytes()
+
+
+def previous_identity(reader, row, review, sample):
+    if not review.name or not review.appearance or not row.get("tier") or type(row.get("gold")) is not bool:
+        return None
+    name = review.name
+    # Stand-ins are outside the vocabulary. Require the same match-specific alias
+    # and a unique variant. For regular operators also require the top prediction.
+    alias = getattr(reader, "stand_in_names", {}).get(review.id)
+    top = row.get("top")
+    predicted = row.get("operator") or (top[0][0] if top else "")
+    if (alias or clean(predicted)) != name:
+        return None
+    ids = [cid for kind, cid, data in reader.shop_names.get(name, ())
+           if kind == "chess" and data.get("tier") == row["tier"] and bool(data.get("isGolden")) == row["gold"]]
+    if ids != [review.id]:
+        return None
+    ref = np.frombuffer(review.appearance, dtype=np.uint8)
+    delta = np.abs(np.frombuffer(sample, dtype=np.uint8).astype(np.int16) - ref)
+    # Reject both widespread changes and a local change hidden by a static background.
+    if delta.mean() > 12 or (delta > 32).mean() > 0.08:
+        return None
+    return dict(name=name, id=review.id, candidateIds=ids, source="previousReview")
+
+
+def reviewed_identity(reader, row, reviewed, key, image, view, point):
     """Reuse an exact detail read only on an occupied, compatible position."""
+    if not row.get("occupied", True) or 1 - row.get("p_empty", 1) < FIELD_CONFIDENCE:
+        return None
+    if isinstance(reviewed, ReviewHints):
+        if view == "normal" and (sample := appearance(image, point)):
+            reviewed.samples[key] = sample
+            if previous := reviewed.previous.get(key):
+                return previous_identity(reader, row, previous, sample)
+        reviewed = reviewed.current
     exact = (reviewed or {}).get(key)
-    if not exact or 1 - row.get("p_empty", 1) < FIELD_CONFIDENCE:
+    if not exact:
         return None
     names = [row["operator"]] if row.get("operator") else [name for name, _ in row.get("top", ())]
     for name in names:
@@ -229,7 +285,7 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         facing = direction if direction in ("RIGHT", "LEFT", "UP", "DOWN") and score >= threshold else None
         facings[tile] = facing
         if not confident_operator(row, params["identity"]):
-            cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}")
+            cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}", image, view, points[tile])
             if cached:
                 pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **cached)
                 continue

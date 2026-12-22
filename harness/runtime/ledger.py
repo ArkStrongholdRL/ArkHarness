@@ -181,7 +181,7 @@ class LiveLedgerMixin:
 
     def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
         """Build the round roster from the screen and refresh changed areas between decisions."""
-        from ..screen.holdings import reconcile_holdings, scan_holdings
+        from ..screen.holdings import reconcile_holdings, review_hints, scan_holdings
 
         rnd = s["match"]["round"]
         funds = s["self"]["funds"]
@@ -195,6 +195,9 @@ class LiveLedgerMixin:
         previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s, force=force)
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
+        unchanged = set()
+        if not force and previous == self.state.holdings_round == rnd - 1:
+            unchanged = {"hand", "board"}.difference(plan)
         if previous != rnd:
             plan.setdefault("hand", "round roster")
             plan.setdefault("board", "round roster")
@@ -213,10 +216,11 @@ class LiveLedgerMixin:
                     rack_slots = [scheduled[0]]
             if force:
                 self.track.reviews.clear()
+            hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                 reviewed=self.track.reviewed_slots(rnd),
+                                 reviewed=hints,
                                  saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
                                             if p.kind == "chess" and previous == rnd and not force},
                                  saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
@@ -231,10 +235,10 @@ class LiveLedgerMixin:
                 self._shop_open = view["expanded"]
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
                 raise Retry("preparation round or funds changed during holdings refresh")
-            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"])
+            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
-            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing") if rec.get(key)}
+            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "reusedIdentityAt") if rec.get(key)}
             if not rec["applied"]:
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.

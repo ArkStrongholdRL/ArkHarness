@@ -13,7 +13,7 @@ from harness.live import Live
 from harness.screen.board.field import field_observation
 from harness.screen.equipment_read import empty_rack_slots
 from harness.screen.hand import bench_matches, read_hand, resolve_hand_details
-from harness.screen.holdings import reconcile_holdings
+from harness.screen.holdings import reconcile_holdings, review_hints
 from harness.screen.live_bridge import dispatch
 from harness.screen.read import chess_identity
 from .execution_routes import offline
@@ -169,23 +169,34 @@ class Roster(TestCase):
         self.assertIs(self.track.temp[3], item)
         self.assertEqual(self.track.board["9,5"].items, [])
 
-    def test_board_review_expires_on_move_and_round_change(self):
+    def test_board_review_requires_same_sprite_next_round_and_expires_on_move(self):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[140:180, 180:220] = 180
+        points = {(9, 6): (200, 200), (9, 7): (300, 200)}
+        hints = review_hints(self.track, 2, "m11", set())
+
+        def resolved(reviews):
+            self.model.recognize.return_value = [cell(6, "RIGHT", score=0.43), cell(7, "LEFT", score=0.43)]
+            return field_observation(self.model, self.live.reader, image, "m11", points,
+                                     {}, 2, PARAMS, reviewed=reviews)[1]
+
+        self.assertEqual(resolved(hints), {})
         pieces = self.observe(cell(6, "RIGHT"), cell(7, "LEFT"))
         pieces[0]["source"] = "details"
-        scan = dict(board=pieces, hand=None, temp=None, unreadTiles=[], remaining=6, round=2)
-        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8)["applied"])
+        scan = dict(board=pieces, hand=None, temp=None, unreadTiles=[], remaining=6, round=2, stageId="m11")
+        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8, hints=hints)["applied"])
         self.assertEqual(self.track.reviewed_slots(2), {"board:9,6": BASE})
         self.assertEqual(snapshot_holdings(self.track), self.before)
-        self.model.recognize.return_value = [cell(6, "RIGHT", score=0.43), cell(7, "LEFT", score=0.43)]
-
-        def resolved(rnd):
-            return field_observation(self.model, self.live.reader, IMAGE, "m11", {(9, 6): (), (9, 7): ()},
-                                     {}, 2, PARAMS, reviewed=self.track.reviewed_slots(rnd))[1]
-
-        self.assertEqual(set(resolved(2)), {(9, 6)})
-        self.assertEqual(resolved(3), {})
+        self.assertEqual(set(resolved(self.track.reviewed_slots(2))), {(9, 6)})
+        hints = review_hints(self.track, 3, "m11", {"board"})
+        self.assertEqual(self.track.reviewed_slots(3), {})
+        pieces[0] = resolved(hints)[9, 6]
+        self.assertEqual(pieces[0]["source"], "previousReview")
+        image[140:180, 180:220] = 70
+        self.assertEqual(resolved(hints), {})
         scan["round"] = 3
-        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8)["applied"])
+        self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8, hints=hints)["applied"])
+        self.assertEqual(self.track.reviewed_slots(3), {"board:9,6": BASE})
         self.assertTrue(self.track.move(self.track.board["9,6"].uid, (9, 7)))
         self.assertEqual(self.track.reviewed_slots(3), {})
 

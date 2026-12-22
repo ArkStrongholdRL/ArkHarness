@@ -32,6 +32,15 @@ AREAS = ("hand", "temp", "board")
 TOKEN_MAX = 9
 
 
+@dataclass(frozen=True)
+class DetailReview:
+    key: str
+    id: str
+    name: str | None
+    stage: str | None
+    appearance: bytes | None
+
+
 @dataclass(eq=False)
 class Piece:
     uid: int
@@ -119,12 +128,17 @@ class Track:
         if self.review_round != rnd:
             self.reviews.clear()
             self.review_round = rnd
+        return {key: review.id for key, review in self.valid_reviews().items()}
+
+    def valid_reviews(self):
+        """A review belongs to one specific piece, position and variant."""
         current = {}
         for loc in self._chess_locs():
             piece = loc["piece"]
             key = f"{loc['area']}:{loc.get('key', loc.get('idx'))}"
-            if self.reviews.get(piece) == (key, piece.id):
-                current[key] = piece.id
+            review = self.reviews.get(piece)
+            if review and review.key == key and review.id == piece.id:
+                current[key] = review
         return current
 
     def _new(self, kind, pid, **kw) -> Piece:

@@ -12,7 +12,7 @@ from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
 from .read import Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
-from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_operator, field_identity, recognizer,
+from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, ReviewHints, confident_operator, field_identity, recognizer,
                           reviewed_identity)
 
 
@@ -33,6 +33,9 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None)
     matches = []
     rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
     report_bench(reader, rows, view)
+    centers = None
+    if view == "normal" and isinstance(reviewed, ReviewHints):
+        centers = reader.slots["hand"]["centersByView"][view]
     for row in rows:
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:
@@ -40,7 +43,8 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None)
         elif confident_operator(row):
             if identity := field_identity(reader, row):
                 matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
-        elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}"):
+        elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}", image, view,
+                                           centers[slot] if centers else None):
             matches.append(dict(screenSlot=slot, status="occupied", **identity))
         elif variants is not None and 1 - row["p_empty"] >= FIELD_CONFIDENCE and row.get("top"):
             # Keep an uncertain top prediction separate until the detail panel supplies the name.
@@ -176,7 +180,7 @@ class HandRead:
 
 def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
               skip_bare: bool = False, known_summons: tuple[int, ...] = (),
-              bare: dict | None = None, reviewed: dict[str, str] | None = None) -> dict:
+              bare: dict | None = None, reviewed: ReviewHints | dict[str, str] | None = None) -> dict:
     """Return hand slots from one preparation round and restore its anchor.
 
     skip_bare: clear slots are recognized on one settled, collapsed-shop frame, including an entirely empty bench.

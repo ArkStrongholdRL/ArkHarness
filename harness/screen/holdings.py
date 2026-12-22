@@ -4,8 +4,8 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
-from ..core.track import AREAS, HAND, TEMP, Track
-from .board.field import deployment_rows, field_observation, recognizer
+from ..core.track import AREAS, HAND, TEMP, DetailReview, Track
+from .board.field import ReviewHints, deployment_rows, field_observation, recognizer
 from .board_read import read_board_tiles
 from .deploy import deployment_tiles, tile_point
 from .equipment_read import read_equipment_slots
@@ -100,8 +100,17 @@ class HoldingsRead:
         self.phases.append(self.temp)
 
 
+def review_hints(track, rnd, stage, unchanged):
+    previous = {}
+    if stage and track.review_round == rnd - 1:
+        previous = {key: review for key, review in track.valid_reviews().items()
+                    if key.partition(":")[0] in unchanged and review.stage == stage}
+    # Expire old IDs before reconciliation. An ambiguous panel cannot confirm a previous round's guess.
+    return ReviewHints(track.reviewed_slots(rnd), previous)
+
+
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
-                  reviewed: dict[str, str] | None = None, saved_ids: dict[tuple[int, int], str] | None = None,
+                  reviewed: ReviewHints | dict[str, str] | None = None, saved_ids: dict[tuple[int, int], str] | None = None,
                   saved_facings: dict[tuple[int, int], str] | None = None,
                   board_summons: dict[tuple[int, int], str | None] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
@@ -135,7 +144,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 
-def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
+def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: ReviewHints | None = None) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
@@ -250,10 +259,19 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         if key.startswith("board:") and key in rows:
             assigned[key].dir = facing
     if rnd is not None:
-        confirmed = {key for key, (kind, row) in rows.items()
-                     if kind == "chess" and row.get("source") == "details" and row.get("id")}
-        track.reviews = {piece: (key, piece.id) for key, piece in assigned.items()
-                         if key in confirmed or reviewed.get(key) == piece.id}
+        retained = {piece: track.reviews[piece] for key, piece in assigned.items()
+                    if reviewed.get(key) == piece.id and piece in track.reviews}
+        for key, (kind, row) in rows.items():
+            if kind != "chess" or not row.get("id"):
+                continue
+            if row.get("source") == "details":
+                sample = hints.samples.get(key) if hints else None
+                retained[assigned[key]] = DetailReview(key, row["id"], row.get("name"), scan.get("stageId"), sample)
+            elif row.get("source") == "previousReview" and hints:
+                # Always compare with the original detail frame, never a drifting sequence of guesses.
+                retained[assigned[key]] = hints.previous[key]
+                inferred.append(key)
+        track.reviews = retained
     track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]
     track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
     if scan["board"] is not None:

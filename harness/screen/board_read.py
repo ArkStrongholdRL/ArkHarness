@@ -11,7 +11,7 @@ from maa.tasker import Tasker
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
-from .board.field import deployment_count, deployment_rows, field_observation, recognizer
+from .board.field import ReviewHints, deployment_count, deployment_rows, field_observation, recognizer
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import Reader, chess_identity, screen_integer
 
@@ -178,7 +178,7 @@ def board_points(board: dict, tiles: set[tuple[int, int]], *, view="normal") -> 
 
 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
-                     include_hand: bool = False, reviewed: dict[str, str] | None = None,
+                     include_hand: bool = False, reviewed: ReviewHints | dict[str, str] | None = None,
                      saved_ids: dict[tuple[int, int], str] | None = None,
                      saved_facings: dict[tuple[int, int], str] | None = None,
                      board_summons: dict[tuple[int, int], str | None] | None = None,
