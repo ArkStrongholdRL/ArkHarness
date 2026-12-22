@@ -40,6 +40,7 @@ class DetailReview:
     stage: str | None
     appearance: bytes | None
     relocated: bool = False
+    requires_match: bool = False
 
 
 def _slot_key(loc):
@@ -89,7 +90,7 @@ class Track:
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
         self._uid = 0
         # Exact identities read from details are valid only for this piece at this
-        # location, in this round. They never enter a checkpoint or ScreenState.
+        # location and round. Restored samples must match the live sprite first.
         self.review_round = None
         self.reviews = {}
         self.unpredicted: list = []  # gifts with a random roll the tracker cannot see
@@ -134,7 +135,8 @@ class Track:
             self.reviews.clear()
             self.review_round = rnd
         # A movement receipt predicts a destination. It cannot resolve ambiguous OCR there.
-        return {key: review.id for key, review in self.valid_reviews().items() if not review.relocated}
+        return {key: review.id for key, review in self.valid_reviews().items()
+                if not review.relocated and not review.requires_match}
 
     def _review_at(self, loc):
         piece = loc["piece"]

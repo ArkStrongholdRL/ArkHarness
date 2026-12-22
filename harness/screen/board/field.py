@@ -108,6 +108,8 @@ class ReviewHints:
     current: dict[str, str]
     previous: dict[str, DetailReview]
     samples: dict[str, bytes] = field(default_factory=dict)
+    # A predicted downgrade needs a detail read. This never supplies an identity.
+    golden_bases: dict[tuple[int, int], str] = field(default_factory=dict)
 
 
 def appearance(image, point):
@@ -315,6 +317,8 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
             continue
         identity = field_identity(reader, row)
         if not identity or assist and saved_ids.get(tile) != identity["id"]:
+            continue
+        if isinstance(reviewed, ReviewHints) and reviewed.golden_bases.get(tile) == identity["id"]:
             continue
         if row["confidence"] < params["identity"] and (
                 assist or saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing

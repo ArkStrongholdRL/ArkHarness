@@ -1,12 +1,13 @@
 """The live match checkpoint and its atomic on-disk representation."""
 
+import base64
 import json
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .execution import PendingAction, PrepCutoff
-from .track import Piece, Track
+from .track import DetailReview, Piece, Track, _slot_key
 
 
 @dataclass
@@ -129,9 +130,61 @@ def snapshot_holdings(track: Track) -> dict:
     }
 
 
+# Version 1 stores a 20 x 12 BGR sample from the normal camera only.
+# Keep these out of snapshots used by policy, incident logs and layout recovery.
+_SAMPLE_BYTES = 20 * 12 * 3
+
+
+def _visual_reviews(track, state):
+    if not state.stage_id or track.review_round is None or track.review_round != state.holdings_round:
+        return None
+    slots = {}
+    for loc in track._chess_locs():
+        review = track._review_at(loc)
+        if (loc["area"] == "temp" or not review or not review.name or review.stage != state.stage_id
+                or len(review.appearance or b"") != _SAMPLE_BYTES):
+            continue
+        slots[review.key] = dict(uid=loc["piece"].uid, id=review.id, name=review.name,
+                                 relocated=review.relocated,
+                                 sample=base64.b64encode(review.appearance).decode("ascii"))
+    if slots:
+        return dict(version=1, game=state.game, stage=state.stage_id, round=track.review_round, slots=slots)
+
+
+def _restore_reviews(track, checkpoint):
+    track.reviews.clear()
+    track.review_round = None
+    cache, state = checkpoint.get("visualReviews"), checkpoint.get("state", {})
+    if (not isinstance(cache, dict) or cache.get("version") != 1 or not isinstance(cache.get("slots"), dict)
+            or not cache.get("stage") or cache["stage"] != state.get("stage_id")
+            or cache.get("game") != state.get("game") or type(cache.get("round")) is not int
+            or cache["round"] != state.get("holdings_round")):
+        return
+    for loc in track._chess_locs():
+        piece = loc["piece"]
+        key = _slot_key(loc)
+        row = cache["slots"].get(key)
+        if (loc["area"] == "temp" or not isinstance(row, dict) or row.get("uid") != piece.uid or row.get("id") != piece.id
+                or not isinstance(row.get("name"), str) or not row["name"]
+                or not isinstance(row.get("sample"), str) or len(row["sample"]) != 4 * _SAMPLE_BYTES // 3
+                or type(row.get("relocated")) is not bool):
+            continue
+        try:
+            sample = base64.b64decode(row["sample"], validate=True)
+        except ValueError:
+            continue
+        if len(sample) == _SAMPLE_BYTES:
+            track.reviews[piece] = DetailReview(key, piece.id, row["name"], cache["stage"], sample,
+                                                relocated=row["relocated"], requires_match=True)
+    if track.reviews:
+        track.review_round = cache["round"]
+
+
 def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path | str) -> None:
     payload = {"state": asdict(state), "track": snapshot_holdings(track),
                "bounties": [[*key, card] for key, card in track._bounty_picks.items()], "policy": str(policy)}
+    if reviews := _visual_reviews(track, state):
+        payload["visualReviews"] = reviews
     pending = path.with_suffix(".tmp")
     pending.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     pending.replace(path)
@@ -150,4 +203,5 @@ def restore_track(track: Track, checkpoint: dict) -> bool:
     track.hand = [piece(p) for p in holdings["hand"]]
     track.temp = [piece(p) for p in holdings["temp"]]
     track.board = {key: piece(p) for key, p in holdings["board"].items()}
+    _restore_reviews(track, checkpoint)
     return True

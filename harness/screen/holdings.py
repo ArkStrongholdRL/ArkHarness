@@ -1,5 +1,6 @@
 """Scan all visible holdings at the preparation anchor and reconcile bookkeeping."""
 
+from dataclasses import replace
 from time import perf_counter
 
 from maa.tasker import Tasker
@@ -100,15 +101,27 @@ class HoldingsRead:
         self.phases.append(self.temp)
 
 
-def review_hints(track, rnd, stage, unchanged):
+def review_hints(track, rnd, stage, unchanged, *, force=False):
     previous = {}
     if stage and track.review_round in (rnd - 1, rnd):
         for key, review in track.valid_reviews().items():
-            eligible = review.relocated if track.review_round == rnd else key.partition(":")[0] in unchanged
+            if force or track.review_round != rnd:
+                eligible = key.partition(":")[0] in unchanged
+            else:
+                eligible = review.relocated or review.requires_match
             if eligible and review.stage == stage:
                 previous[key] = review
+    if force:
+        # A resume scan may use the sample, never an old ID to settle ambiguous OCR.
+        track.reviews.clear()
     # Expire old IDs before reconciliation. An ambiguous panel cannot confirm a previous round's guess.
-    return ReviewHints(track.reviewed_slots(rnd), previous)
+    hints = ReviewHints(track.reviewed_slots(rnd), previous)
+    # A golden operator cannot become its normal copy in place. It could have
+    # been replaced, so inspect the slot instead of trusting either variant.
+    hints.golden_bases = {tuple(map(int, key.split(","))): track.gd.base_id_of(piece.id)
+                          for key, piece in track.board.items()
+                          if piece.kind == "chess" and track.gd.is_golden(piece.id)}
+    return hints
 
 
 def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
@@ -273,7 +286,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
                 retained[assigned[key]] = DetailReview(key, row["id"], row.get("name"), scan.get("stageId"), sample)
             elif row.get("source") == "previousReview" and hints:
                 # Always compare with the original detail frame, never a drifting sequence of guesses.
-                retained[assigned[key]] = hints.previous[key]
+                retained[assigned[key]] = replace(hints.previous[key], requires_match=False)
                 inferred.append(key)
         track.reviews = retained
     track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]

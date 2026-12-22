@@ -214,9 +214,15 @@ class LiveLedgerMixin:
                 scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
                 if scheduled is not None:
                     rack_slots = [scheduled[0]]
-            if force:
-                self.track.reviews.clear()
-            hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged)
+            if (force and self.track.reviews and board and self.state.stage_id == board["stageId"]
+                    and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
+                    and self.state.pending_action is None and not self.state.layout_step and not self.state.layout_before):
+                changes, _ = prep_read_details(self.track, self.state.band_id, rnd, previous,
+                                               s["self"].get("deployCount"))
+                # Leader maps move the board tiles. The collapsed bench keeps its normal camera anchors.
+                eligible = {"hand", "board"} if board.get("deployField", "normal") == "normal" else {"hand"}
+                unchanged = eligible.difference(changes, self.state.dirty_areas)
+            hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
