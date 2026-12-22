@@ -26,6 +26,7 @@ from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
 from .config import settings
 from .core.errors import Stop
 from .core.events import Events
+from .paths import ASSETS
 from .plugins.recognition_overlay import ARROWS, StagePrompt, field_label, top1
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -276,7 +277,7 @@ class Observer:
 
     def stage_choices(self):
         return tuple(sorted(key for key in self.reader.stages if key.startswith("act3autochess_m")
-                            and (ROOT / "calib" / f"board.{key.split('_')[-1]}.json").is_file()))
+                            and (ASSETS / "calib" / f"board.{key.split('_')[-1]}.json").is_file()))
 
     def manual_tick(self):
         request = None
@@ -575,7 +576,7 @@ class Observer:
         side = "bossRight" if self.boss_right else "bossLeft"
         names = [f"board.{short}.{side}.json"] if leader else [f"board_{stage}.json", f"board.{short}.json", "board.json"]
         for name in names:
-            path = ROOT / "calib" / name
+            path = ASSETS / "calib" / name
             if path.is_file() and (board := read_board(path)).get("stageId") == stage:
                 return board
         return None

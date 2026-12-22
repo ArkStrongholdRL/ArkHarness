@@ -9,8 +9,8 @@ import json
 from pathlib import Path
 
 from ...config import settings
+from ...paths import ASSETS
 
-ROOT = Path(__file__).resolve().parents[3]
 PC = settings("device").controller == "win32"
 MACOS = settings("device").controller == "macos"
 
@@ -26,6 +26,6 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def load_slots(path: Path = ROOT / "calib/slots.json") -> dict:
+def load_slots(path: Path = ASSETS / "calib/slots.json") -> dict:
     slots = read_json(path)
-    return merge(slots, read_json(ROOT / "calib/pc/slots.json")) if PC else slots
+    return merge(slots, read_json(ASSETS / "calib/pc/slots.json")) if PC else slots

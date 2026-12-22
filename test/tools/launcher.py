@@ -309,7 +309,7 @@ def check_prewarm(root):
     for package in ("tools", "harness"):
         (root / package).mkdir()
         (root / package / "__init__.py").touch()
-    for file in ("tools/launcher.py", "harness/launch.py"):
+    for file in ("tools/launcher.py", "harness/launch.py", "harness/paths.py"):
         shutil.copyfile(launcher.ROOT / file, root / file)
     with patch.object(launcher, "ROOT", root):
         child = launcher.spawn_worker(["--warm"], os.environ.copy())
@@ -465,9 +465,9 @@ def main():
         check_prewarm(root)
         check_registry(root)
         (root / "public").mkdir()
-        shutil.copyfile(launcher.ROOT / "public/hero.png", root / "public/hero.png")
-        shutil.copyfile(launcher.ROOT / "public/hero-compact.png", root / "public/hero-compact.png")
-        shutil.copyfile(launcher.ROOT / "public/arkharness.ico", root / "public/arkharness.ico")
+        shutil.copyfile(launcher.ROOT / "assets/public/hero.png", root / "public/hero.png")
+        shutil.copyfile(launcher.ROOT / "assets/public/hero-compact.png", root / "public/hero-compact.png")
+        shutil.copyfile(launcher.ROOT / "assets/public/arkharness.ico", root / "public/arkharness.ico")
         for profile in PROFILES.values():
             model = root / profile.path
             model.parent.mkdir(parents=True, exist_ok=True)

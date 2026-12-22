@@ -133,7 +133,7 @@ def main():
         parser.error("--epochs must be positive")
     torch.manual_seed(42)
     torch.set_num_threads(4)
-    slots = json.loads(Path("calib/slots.json").read_text(encoding="utf-8"))
+    slots = json.loads(Path("assets/calib/slots.json").read_text(encoding="utf-8"))
     samples = load_samples(args.manifest, slots)
     args.output.mkdir(parents=True, exist_ok=True)
     report = {}

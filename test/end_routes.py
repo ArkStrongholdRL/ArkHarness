@@ -67,7 +67,7 @@ def exercise(tasker, pending):
 
 
 if __name__ == "__main__":
-    for node in json.loads(Path("resource/pipeline/END_TURN.json").read_text()).values():
+    for node in json.loads(Path("assets/resource/pipeline/END_TURN.json").read_text()).values():
         if "custom_action_param" in node:
             getattr(LiveOverrides, "io_" + node["custom_action_param"][0])
     device = offline()

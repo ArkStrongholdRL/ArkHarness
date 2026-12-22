@@ -18,7 +18,7 @@ from harness.screen.recognition.slot_scan import PATCHES
 
 class HandSamples(unittest.TestCase):
     def test_calibration(self):
-        root = Path(__file__).resolve().parents[2] / "calib"
+        root = Path(__file__).resolve().parents[2] / "assets/calib"
         hand = json.loads((root / "hand.json").read_bytes())
         slots = json.loads((root / "slots.json").read_bytes())
         self.assertEqual(hand["imageSize"], slots["imageSize"])

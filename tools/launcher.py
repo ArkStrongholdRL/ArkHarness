@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 
+from harness.paths import assets
+
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "config/launcher.yaml"
 PROBE_TIMEOUT_MS = 60_000
@@ -322,7 +324,7 @@ def run_gui(*, prewarm=True):
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ArkStrongholdRL.ArkHarness")
     app = tk.Tk()
     app.withdraw()
-    with Image.open(ROOT / "public/arkharness.ico") as artwork:
+    with Image.open(assets(ROOT) / "public/arkharness.ico") as artwork:
         icons = [ImageTk.PhotoImage(artwork.ico.getimage(size)) for size in sorted(artwork.ico.sizes())]
     app.iconphoto(True, *icons)
     app.iconphoto(False, *icons)
@@ -584,9 +586,9 @@ def run_gui(*, prewarm=True):
     tk.Frame(app, bg=LINE, width=1).pack(side="right", fill="y")
     left = tk.Frame(app, bg=BG)
     left.pack(side="left", expand=True, fill="both")
-    with Image.open(ROOT / "public/hero.png") as im:
+    with Image.open(assets(ROOT) / "public/hero.png") as im:
         art = im.copy()
-    with Image.open(ROOT / "public/hero-compact.png") as im:
+    with Image.open(assets(ROOT) / "public/hero-compact.png") as im:
         compact_art = im.copy()
     banner = tk.Label(left, bg=BG, bd=0, highlightthickness=0)
     banner.pack(fill="x")

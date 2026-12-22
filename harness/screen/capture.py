@@ -18,6 +18,7 @@ from numpy import ndarray
 from PIL import Image
 
 from ..config import settings
+from ..paths import ASSETS
 from .session import SessionRecognizers
 
 if TYPE_CHECKING:
@@ -28,15 +29,15 @@ _device = settings("device")
 ADB_PATH = _device.adb
 ADB_ADDRESS = _device.address
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
-OCR_RESOURCE = SAMPLES.parent / "resource"
+OCR_RESOURCE = ASSETS / "resource"
 # The PC client lays out its HUD differently (sizes, positions, key hints). Win32 sessions load this bundle after
 # the base one; its nodes carry only the fields that differ and MaaFramework merges them over the base nodes.
-PC_RESOURCE = SAMPLES.parent / "resource_pc"
+PC_RESOURCE = ASSETS / "resource_pc"
 # Foreground (Seize) only: the PC HUD has hotkeys for refresh, freeze, ready and the enemy preview. The client ignores
 # keys sent as window messages, so the background method keeps clicking.
-PC_KEYS_RESOURCE = SAMPLES.parent / "resource_pc_keys"
+PC_KEYS_RESOURCE = ASSETS / "resource_pc_keys"
 # The iOS client keeps the mobile HUD and only overrides desktop drag timing and routing.
-MACOS_RESOURCE = SAMPLES.parent / "resource_macos"
+MACOS_RESOURCE = ASSETS / "resource_macos"
 MUMU_PATH = _device.mumu
 
 

@@ -16,6 +16,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+# Packaged without the prefix: assets/X ships as X.
+ASSETS = ROOT / "assets"
 BUILD = ROOT / "build"
 ENV = BUILD / "portable-env"
 DIST = ROOT / "dist"
@@ -38,7 +40,7 @@ def copy(src, dest):
 def files(src, dest, *patterns):
     for pattern in patterns:
         for path in src.glob(pattern):
-            if src == ROOT and {"tmp", "portrait", "commander-masked", "commander-card"}.intersection(path.relative_to(src).parts):
+            if src in (ROOT, ASSETS) and {"tmp", "portrait", "commander-masked", "commander-card"}.intersection(path.relative_to(src).parts):
                 continue
             if path.is_file() and "__pycache__" not in path.parts:
                 copy(path, dest / path.relative_to(src))
@@ -108,7 +110,7 @@ def build_launcher(out):
             "/target:winexe",
             "/platform:x64",
             "/r:System.Windows.Forms.dll",
-            f"/win32icon:{ROOT / 'public/arkharness.ico'}",
+            f"/win32icon:{ASSETS / 'public/arkharness.ico'}",
             f"/out:{out / 'ArkHarness.exe'}",
             ROOT / "packaging/Launcher.cs",
         ],
@@ -143,12 +145,8 @@ def bundle_alpha(out):
 def assemble(out, engine, strong, patched):
     runtime(out, strong is not None, patched)
     files(
-        ROOT,
+        ASSETS,
         out,
-        "harness/**/*.py",
-        "harness/**/*.html",
-        "bridge/*.mjs",
-        "bridge/*.json",
         "calib/*.json",
         "calib/pc/*.json",
         "resource/default_pipeline.json",
@@ -165,6 +163,14 @@ def assemble(out, engine, strong, patched):
         "public/hero.png",
         "public/hero-compact.png",
         "public/arkharness.ico",
+    )
+    files(
+        ROOT,
+        out,
+        "harness/**/*.py",
+        "harness/**/*.html",
+        "bridge/*.mjs",
+        "bridge/*.json",
         "package.json",
         "LICENSE",
         "NOTICE",
@@ -194,7 +200,7 @@ def assemble(out, engine, strong, patched):
     waves["source"].pop("engine", None)
     table.write_text(json.dumps(waves, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     for path in (*OCR_FILES, "resource/model/ocr/digits/keys.txt", "resource/model/ocr/digits/rec.onnx"):
-        copy(ROOT / path, out / path)
+        copy(ASSETS / path, out / path)
     field = Path("integrations/field-recognition")
     for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
                  "equip_infer.py", "item_meta.json", "item_model.onnx"):

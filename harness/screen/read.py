@@ -14,6 +14,7 @@ from maa.tasker import Tasker
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
 from ..config import settings
 from ..core.shop_derive import known_upgrade_price
+from ..paths import ASSETS
 from .capture import save_board_sample
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, completed_data
 from .recognition.names import match_name
@@ -542,7 +543,7 @@ class Reader:
         from .deploy import deployment_tiles, read_board
         view = "shopExpanded" if expanded else "normal"
         suffix = "" if field == "normal" else "." + field
-        path = ROOT / "calib" / f"board.{stage.rsplit('_', 1)[-1]}{suffix}.json"
+        path = ASSETS / "calib" / f"board.{stage.rsplit('_', 1)[-1]}{suffix}.json"
         if not path.is_file():
             return None
         board = read_board(path)

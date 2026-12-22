@@ -28,7 +28,7 @@
 //   node bridge/sidecar.mjs [engine-root]
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isAbsolute, resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { previewForScreen } from './preview.mjs';
@@ -105,7 +105,9 @@ export async function loadEngine(root = 'E:/ArkHarness-engine/sp-label') {
   const { bodyKeys, normHitArea } = await imp('server/sim/body.js');
   const { GameData } = await imp('server/match/gamedata.js');
   const board = await imp('server/match/board.js');
-  const tables = JSON.parse(readFileSync(new URL('../data/wave_tables.json', import.meta.url)));
+  // A checkout keeps it under assets/; a release package keeps it at the root.
+  const nested = new URL('../assets/data/wave_tables.json', import.meta.url);
+  const tables = JSON.parse(readFileSync(existsSync(nested) ? nested : new URL('../data/wave_tables.json', import.meta.url)));
   const { resolveProfile } = await imp('server/sim/professions.js');
   const { layerGainRoom } = await imp('shared/constants.js');
   const ruleBot = normalRuleBot(bot, board, deriveSeed, resolveProfile, pieceBonds, layerGainRoom);
