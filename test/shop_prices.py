@@ -44,7 +44,11 @@ def check_price_sources(reader, mode):
 
         assert price(2) == 6
         assert price(6, None) == 0
-        assert reader.control_price(frame, "refresh", 2, 4) == 1
+        refresh_ocr.return_value = 0
+        assert reader.control_price(frame, "refresh", 2, 4) == 0
+        refresh_ocr.assert_called_once_with(frame)
+        refresh_ocr.reset_mock()
+        refresh_ocr.return_value = 1
         state.tactic_free_refreshes = 2
         assert reader.control_price(frame, "refresh", 2, 4) == 0
         state.shop_level_uncertain = True

@@ -695,7 +695,9 @@ class Reader:
                 if type(free) is int and free > 0:
                     return 0
                 if free == 0 and type(self.refresh_base) is int and self.refresh_base >= 0:
-                    return self.refresh_base
+                    # Random free rolls are not part of the tracked grant count.
+                    # Keep the base price unless this frame shows a free roll.
+                    return 0 if shop_refresh_price(frame) == 0 else self.refresh_base
             return shop_refresh_price(frame)
         mode = mode or self.mode_records.get(self.mode_id_hint, {})
         price = known_upgrade_price(mode, self.shop_state, level, round_no)
@@ -896,12 +898,16 @@ class Reader:
         key, raw_name, score = card_identity(
             frame, position["nameROI"], self.offer_expected,
             face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys)
-        # Replacement portraits are outside the classifier's training set.
-        # Even a confident face match can mask an exact replacement name.
-        if key and self.stand_in_slots and self.offer_kinds[key] == "chess":
-            displayed = frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE)
-            if clean(displayed) in self.stand_in_slots:
-                key, raw_name = None, displayed
+        # A dim portrait can classify as a cheap item in a chess slot.
+        # Upgrades can also shift real items, so resolve conflicts by name
+        # on this frame. Reward rows have a different layout.
+        if key:
+            kind = self.offer_kinds[key]
+            conflict = paid_mode is not None and position.get("kind") not in (None, kind)
+            if conflict or (self.stand_in_slots and kind == "chess"):
+                displayed = frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE)
+                if displayed and (conflict or clean(displayed) in self.stand_in_slots):
+                    key, raw_name = None, displayed
         name = clean(raw_name)
         if key:
             evidence.update(source="model", confidence=score, price=price)
