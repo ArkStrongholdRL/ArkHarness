@@ -9,6 +9,8 @@ import sys
 import time
 from pathlib import Path
 
+from harness.catalog import NEWSIM_CATALOG
+
 ROOT = Path(__file__).resolve().parent
 GROUPS = {"core": ROOT, "plugins": ROOT / "plugins", "tools": ROOT / "tools"}
 # Replays of screenshots passed as arguments or kept locally. Other tests import their helpers.
@@ -30,7 +32,15 @@ def command(module):
     return [sys.executable, "-m", *run]
 
 
+def needs_catalog(module):
+    # The engine catalogue is generated from an external engine and not in the repo, so a clean checkout lacks it.
+    text = (ROOT.parent / (module.replace(".", "/") + ".py")).read_text(encoding="utf-8")
+    return "NEWSIM_CATALOG" in text and not NEWSIM_CATALOG.exists()
+
+
 def main(argv):
+    # Child output is UTF-8; a cp1252 runner console must not turn a failure report into a crash.
+    sys.stdout.reconfigure(errors="replace")
     groups = argv or ["core"]
     unknown = [g for g in groups if g not in GROUPS]
     if unknown or "-h" in groups or "--help" in groups:
@@ -39,6 +49,9 @@ def main(argv):
     failed = []
     for group in groups:
         for module in modules(group):
+            if needs_catalog(module):
+                print(f"skip {module}  no {NEWSIM_CATALOG.name}", flush=True)
+                continue
             start = time.monotonic()
             result = subprocess.run(command(module), cwd=ROOT.parent, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
