@@ -102,9 +102,11 @@ class HoldingsRead:
 
 def review_hints(track, rnd, stage, unchanged):
     previous = {}
-    if stage and track.review_round == rnd - 1:
-        previous = {key: review for key, review in track.valid_reviews().items()
-                    if key.partition(":")[0] in unchanged and review.stage == stage}
+    if stage and track.review_round in (rnd - 1, rnd):
+        for key, review in track.valid_reviews().items():
+            eligible = review.relocated if track.review_round == rnd else key.partition(":")[0] in unchanged
+            if eligible and review.stage == stage:
+                previous[key] = review
     # Expire old IDs before reconciliation. An ambiguous panel cannot confirm a previous round's guess.
     return ReviewHints(track.reviewed_slots(rnd), previous)
 
@@ -259,8 +261,10 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
         if key.startswith("board:") and key in rows:
             assigned[key].dir = facing
     if rnd is not None:
-        retained = {piece: track.reviews[piece] for key, piece in assigned.items()
-                    if reviewed.get(key) == piece.id and piece in track.reviews}
+        # A partial read (for example equipment only) must not drop pending moves elsewhere.
+        valid = track.valid_reviews()
+        retained = {piece: valid[key] for key, piece in assigned.items()
+                    if key in valid and old.get(key) is piece}
         for key, (kind, row) in rows.items():
             if kind != "chess" or not row.get("id"):
                 continue

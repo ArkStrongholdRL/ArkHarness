@@ -169,7 +169,7 @@ class Roster(TestCase):
         self.assertIs(self.track.temp[3], item)
         self.assertEqual(self.track.board["9,5"].items, [])
 
-    def test_board_review_requires_same_sprite_next_round_and_expires_on_move(self):
+    def test_board_review_follows_swap_only_with_matching_sprite(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
         image[140:180, 180:220] = 180
         points = {(9, 6): (200, 200), (9, 7): (300, 200)}
@@ -198,7 +198,14 @@ class Roster(TestCase):
         self.assertTrue(reconcile_holdings(self.track, scan, deploy_cap=8, hints=hints)["applied"])
         self.assertEqual(self.track.reviewed_slots(3), {"board:9,6": BASE})
         self.assertTrue(self.track.move(self.track.board["9,6"].uid, (9, 7)))
+        # Both copies have the same catalog ID. Only the reviewed instance moved to column 7.
         self.assertEqual(self.track.reviewed_slots(3), {})
+        hints = review_hints(self.track, 3, "m11", set())
+        self.assertEqual(set(hints.previous), {"board:9,7"})
+        self.assertEqual(resolved(hints), {})
+        image[140:180, 280:320] = 180
+        self.assertEqual(set(resolved(hints)), {(9, 7)})
+        self.assertEqual(set(resolved(review_hints(self.track, 4, "m11", {"board"}))), {(9, 7)})
 
     def test_hand_review_cannot_override_empty_or_changed_variant(self):
         hand = [dict(screenSlot=i, status="empty") for i in range(HAND)]

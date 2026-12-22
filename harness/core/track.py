@@ -23,7 +23,7 @@ Not modelled: the hidden overflow queue at prep start (not on the ScreenState; o
 merges, pool stock, bond effects, random gifts (reported in `unpredicted`).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..catalog import GameData
 from .actions import ACT, BOARD, HAND, SHOP, TEMP
@@ -39,6 +39,11 @@ class DetailReview:
     name: str | None
     stage: str | None
     appearance: bytes | None
+    relocated: bool = False
+
+
+def _slot_key(loc):
+    return f"{loc['area']}:{loc.get('key', loc.get('idx'))}"
 
 
 @dataclass(eq=False)
@@ -128,18 +133,28 @@ class Track:
         if self.review_round != rnd:
             self.reviews.clear()
             self.review_round = rnd
-        return {key: review.id for key, review in self.valid_reviews().items()}
+        # A movement receipt predicts a destination. It cannot resolve ambiguous OCR there.
+        return {key: review.id for key, review in self.valid_reviews().items() if not review.relocated}
+
+    def _review_at(self, loc):
+        piece = loc["piece"]
+        review = self.reviews.get(piece)
+        if review and review.id == piece.id and review.key == _slot_key(loc):
+            return review
 
     def valid_reviews(self):
         """A review belongs to one specific piece, position and variant."""
-        current = {}
-        for loc in self._chess_locs():
-            piece = loc["piece"]
-            key = f"{loc['area']}:{loc.get('key', loc.get('idx'))}"
-            review = self.reviews.get(piece)
-            if review and review.key == key and review.id == piece.id:
-                current[key] = review
-        return current
+        return {review.key: review for loc in self._chess_locs() if (review := self._review_at(loc))}
+
+    def _carry_review(self, piece, review):
+        """Use the final visible slot, including the actual return slot of a displaced piece."""
+        if not review or not review.appearance or not review.name:
+            return
+        if piece.id != review.id and self.gd.golden_id_of(review.id) != piece.id:
+            return
+        loc = self._loc_by_uid(piece.uid)
+        if loc and loc["area"] in ("hand", "board") and loc["piece"] is piece:
+            self.reviews[piece] = replace(review, key=_slot_key(loc), id=piece.id, relocated=True)
 
     def _new(self, kind, pid, **kw) -> Piece:
         self._uid += 1
@@ -191,6 +206,7 @@ class Track:
         return out
 
     def _detach(self, loc):
+        review = self._review_at(loc)
         self.reviews.pop(loc["piece"], None)
         a = loc["area"]
         if a == "hand":
@@ -205,6 +221,7 @@ class Track:
                 if x is loc["piece"]:
                     del hs[i]
                     break
+        return review
 
     def _handslot(self, kind) -> int:
         """equipHand: items fill the visible temp row, chess and summons the hand (both rightmost-free)."""
@@ -333,9 +350,11 @@ class Track:
         if len(consumed) < need:
             return None
         items = []
+        reviews = []
         for l in consumed:
             if l["area"] != "new":
-                self._detach(l)
+                if (review := self._detach(l)) and review.appearance:
+                    reviews.append(review)
             self._remove_tokens_of(l["piece"].uid)
             items += l["piece"].items
             l["piece"].items = []
@@ -355,6 +374,8 @@ class Track:
         self._check_item_merges()
         if where == "board":
             self._grant_tokens_for(elite)
+        if len({(r.name, r.stage) for r in reviews}) == 1:
+            self._carry_review(elite, reviews[0])
         return elite
 
     def _acquire_chess(self, cid, source, read):
@@ -633,6 +654,8 @@ class Track:
         p = loc["piece"]
         occ = self.board.get(key)
         if loc["area"] == "board" and loc["key"] == key:  # re-orientation on its own tile
+            if p.dir != dir_:
+                self._carry_review(p, self._review_at(loc))
             p.dir = dir_
             return True
         if p.kind == "token":
@@ -644,10 +667,9 @@ class Track:
                 self.board[key] = self._new("token", p.id, owner=p.owner, dir=dir_)
                 self._recompute()
                 return True
-        self._detach(loc)
+        review = self._detach(loc)
         if occ is not None:
-            self.reviews.pop(occ, None)
-            self.board.pop(key)
+            displaced = self._detach(dict(area="board", key=key, piece=occ))
             if loc["area"] == "board":
                 self.board[loc["key"]] = occ
             elif hand_swap and loc["area"] == "hand":
@@ -660,6 +682,9 @@ class Track:
         if loc["area"] != "board" and p.kind == "chess":
             self._grant_tokens_for(p)
         self._recompute()
+        self._carry_review(p, review)
+        if occ is not None:
+            self._carry_review(occ, displaced)
         return True
 
     def withdraw_slot(self, uid: int) -> int:
@@ -691,10 +716,11 @@ class Track:
                 self.hand[slot].count += piece.count
             self._recompute()
             return True
-        self._detach(loc)
+        review = self._detach(loc)
         self._remove_tokens_of(uid)
         self._stow(loc["piece"])
         self._recompute()
+        self._carry_review(piece, review)
         return True
 
     def destroy(self, uid) -> bool:
@@ -725,8 +751,12 @@ class Track:
         elite_id = self.gd.golden_id_of(holder.id)
         if not elite_id:
             return None
+        loc = self._loc_by_uid(holder.uid)
+        review = self._review_at(loc) if loc else None
+        self.reviews.pop(holder, None)
         holder.id = elite_id
         self._recompute()
+        self._carry_review(holder, review)
         if holder in self.board.values():
             self._grant_tokens_for(holder)
         return elite_id
@@ -764,6 +794,8 @@ class Track:
     def calibrate(self, screen: dict):
         """Reset from a read ScreenState (prep start, and after a card or reward pick the harness re-reads)."""
         S = screen["self"]
+        self.reviews.clear()
+        self.review_round = None
         self.hand = [None] * HAND
         self.temp = [None] * TEMP
         self.board = {}

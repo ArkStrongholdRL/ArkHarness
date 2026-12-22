@@ -117,12 +117,35 @@ def appearance(image, point):
     x, y = map(round, point)
     if not (24 <= x <= 1256 and 86 <= y <= 720):
         return None
-    # Eight-pixel blocks tolerate small movements in idle animations.
+    # Keep four-pixel blocks for alignment. Compare at eight pixels to tolerate idle animation.
     patch = image[y - 86:y - 6, x - 24:x + 24]
-    pooled = patch.reshape(10, 8, 6, 8, 3).mean(axis=(1, 3))
+    pooled = patch.reshape(20, 4, 12, 4, 3).mean(axis=(1, 3))
     if pooled.mean(axis=2).std() < 16:
         return None
     return pooled.astype(np.uint8).tobytes()
+
+
+def appearance_matches(review, sample):
+    """Compare only the predicted destination with the original detail frame."""
+    ref = np.frombuffer(review.appearance, dtype=np.uint8).reshape(20, 12, 3).astype(np.int16)
+    current = np.frombuffer(sample, dtype=np.uint8).reshape(20, 12, 3)
+    delta = np.abs((ref - current).reshape(10, 2, 6, 2, 3).mean(axis=(1, 3)))
+    if delta.mean() <= 12 and (delta > 32).mean() <= 0.08:
+        return True
+    if not review.relocated:
+        return False
+    # Board and hand feet have different offsets. Align a fixed-size central crop
+    # within ±16 px vertically and ±4 px horizontally, including the opposite facing.
+    for facing in (current, current[:, ::-1]):
+        for dy in range(-4, 5):
+            for dx in (-1, 0, 1):
+                y, x = 2 - dy // 2, 1 - dx // 2
+                before = ref[y:y + 16, x:x + 10]
+                after = facing[y + dy:y + dy + 16, x + dx:x + dx + 10]
+                delta = np.abs((before - after).reshape(8, 2, 5, 2, 3).mean(axis=(1, 3)))
+                if delta.mean() <= 20 and (delta > 32).mean() <= 0.18:
+                    return True
+    return False
 
 
 def previous_identity(reader, row, review, sample):
@@ -140,10 +163,9 @@ def previous_identity(reader, row, review, sample):
            if kind == "chess" and data.get("tier") == row["tier"] and bool(data.get("isGolden")) == row["gold"]]
     if ids != [review.id]:
         return None
-    ref = np.frombuffer(review.appearance, dtype=np.uint8)
-    delta = np.abs(np.frombuffer(sample, dtype=np.uint8).astype(np.int16) - ref)
-    # Reject both widespread changes and a local change hidden by a static background.
-    if delta.mean() > 12 or (delta > 32).mean() > 0.08:
+    if review.relocated and row.get("tier_confidence", 1) < FIELD_CONFIDENCE:
+        return None
+    if not appearance_matches(review, sample):
         return None
     return dict(name=name, id=review.id, candidateIds=ids, source="previousReview")
 
