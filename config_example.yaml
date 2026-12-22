@@ -16,6 +16,7 @@ live:
   mode: auto
   games: 1
   multi: false
+  room: manual  # manual | create | join；仅 Win32 联合模拟。加入同盟的密钥由启动器每次传入
   loop: false
   restart: false
   # 新局目标指挥官 / 盟约，可填 id 或显示名（如 band_bonus / 复奏，ursusShip / 乌萨斯）；null 由模型或规则决定

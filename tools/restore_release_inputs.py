@@ -6,7 +6,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from build_portable import ENGINE, PATCHED_SHA, POLICIES, ROOT, STRONG, STRONG_WEIGHT, WIN32_DLL, sha256
+from build_portable import ENGINE, OCR_FILES, PATCHED_SHA, POLICIES, ROOT, STRONG, STRONG_WEIGHT, WIN32_DLL, sha256
 
 
 def destination(name, full):
@@ -22,7 +22,7 @@ def destination(name, full):
         return name
     if name.startswith("resource/image/commander/") and name.endswith(".png"):
         return name
-    if name.startswith(("resource/model/ocr/", "integrations/field-recognition/")):
+    if name in OCR_FILES or name.startswith("integrations/field-recognition/"):
         return name
     for policy in POLICIES:
         if name in (f"models/adapter/models/{policy}.onnx", f"models/adapter/models/{policy}.spec.json"):

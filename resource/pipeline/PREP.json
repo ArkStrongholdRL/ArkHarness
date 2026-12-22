@@ -45,6 +45,13 @@
     "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
     "threshold": 0.82
   },
+  "Screen.BossLeft": {
+    "recognition": "OCR",
+    "roi": [443, 21, 74, 24],
+    "only_rec": true,
+    "expected": "^回合\\s*1[45]$",
+    "replace": [["^回?合\\s*([?？]|[?？2]{2})$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
+  },
   "Screen.Mode": {
     "recognition": "OCR",
     "roi": [95, 13, 163, 47],

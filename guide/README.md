@@ -72,14 +72,13 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 ### 3. 准备识别资源
 
-把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`。导出游戏数据目录并生成数字识别资源。
+把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`，然后导出游戏数据目录。
 
 ```powershell
 & $run -X utf8 -m harness.catalog
-uv run --locked --group ocr python tools/build_digit_ocr.py
 ```
 
-切换引擎或数据版本后重新导出目录。更换 OCR 模型后重新生成数字识别资源。
+切换引擎或数据版本后重新导出目录。仓库自带的 `resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
 
 ## 启动
 

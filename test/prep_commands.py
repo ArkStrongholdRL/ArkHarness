@@ -21,7 +21,7 @@ class Port:
     def check(self, command, expected, *, purchase_merge=False):
         self.calls = []
         facts = dict(command=command["name"], previous=None, confirm=False, moveVisits=0,
-                     purchaseMerge=purchase_merge)
+                     purchaseMerge=purchase_merge, expanded=True)
         terminal = dispatch(self, "Prep.Decide", facts)
         target = {"buy": "Prep.ShopNext", "level": "Prep.ShopNext", "freeze": "Prep.FrozenNext",
                   "move": "Prep.BoardNext", "sell": "Live.Yield", "equip": "Live.Yield", "ready": "Live.Yield"}

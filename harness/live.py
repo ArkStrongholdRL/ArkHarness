@@ -1,7 +1,9 @@
 """MaaFW live session, observation encoding and model instruction adapters."""
 
 import json
+import os
 import random
+import re
 import sys
 import time
 from types import SimpleNamespace
@@ -27,7 +29,7 @@ from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
-from .config import CONFIG, settings
+from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .core.errors import Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
@@ -73,7 +75,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         explicit = checkpoint_backend(requested) if requested else None
         self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
         self.resume_doc = None
-        if backend_name == "mcp":
+        if backend_name in ("mcp", "endpoint"):
             self.log_dir = LOGS / McpDecisionBackend.log_subdir
             if a.start == "resume":
                 sources = [self.log_dir, *(LOGS / name for name in LOG_DIRS)]
@@ -108,6 +110,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 mcp_command=getattr(a, "mcp_command", None),
                 mcp_url=getattr(a, "mcp_url", None),
                 mcp_tool=getattr(a, "mcp_tool", "decide_action"),
+                endpoint_url=getattr(a, "endpoint_url", None),
+                endpoint_model=getattr(a, "endpoint_model", None),
+                endpoint_key_env=getattr(a, "endpoint_key_env", None),
+                endpoint_format=getattr(a, "endpoint_format", "openai"),
                 newsim=True,
             )
         self.newsim_engine = paths.newsim_engine if self.newsim else None
@@ -485,6 +491,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         M["spRound"] = bool(M.get("spRound"))
         S.setdefault("personalChoice", None)
         shop = S["shop"]
+        if getattr(self, "_rack_full", None) == (self.state.game, M.get("round")):
+            for offer in shop.get("slots") or ():
+                if offer and offer.get("kind") == "item":
+                    offer["sold"] = True
         if loadouts := getattr(self, "squad_loadouts", None):
             # An adapter can request a banned or unavailable operator. Only expose observed slots.
             rows = (S["hand"], S["board"], S["temp"], shop.get("slots"), (shop.get("rewardOffer") or {}).get("slots"))
@@ -653,7 +663,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         pending = self.state.pending_mimic_recruit or {}
         self._collapsed = None
         self.facts.update(
-            levelPreview=bool(shop.get("levelPreview")), upgradePending=self.state.shop_level_uncertain,
+            expanded=self._shop_open, levelPreview=bool(shop.get("levelPreview")), upgradePending=self.state.shop_level_uncertain,
             upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
@@ -857,6 +867,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_phase_entry(self, entry, override=None):
         from .screen.session import run
+        if entry == "Multi.PrivateOpen" and self.a.room != "manual":
+            self.enter_room()
         result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
         if not result.succeeded or result.last == "Observe.UnexpectedScreen":
@@ -864,6 +876,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     and "Entry.OpenRequestedEvent" not in result.names):
                 raise Stop("从主页打开终端后未识别到「卫戍协议」入口或可处理的弹窗")
             raise Stop(f"Could not enter {entry}")
+
+    def enter_room(self):
+        """Create or join an alliance room. A room or briefing already on screen passes straight through."""
+        from .screen.session import run
+        branch = {"create": "Scene.CreateAlliance", "join": "Scene.JoinAlliance"}[self.a.room]
+        result = run(self.tasker, "Multi.RoomOpen", {branch: {"enabled": True}})
+        if not result.finished("Lifecycle.PrivateRoom", "Lifecycle.Briefing"):
+            action = "创建" if self.a.room == "create" else "加入"
+            raise Stop(f"{action}同盟后未进入房间（密钥无效、房间已满或界面异常），停在 {result.last or 'Multi.RoomOpen'}")
 
     def io_flow(self, command):
         self.flow(command)
@@ -1011,6 +1032,11 @@ def main(live_type=None, *, launch=None, stop_event=None):
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)
+    if a.room != "manual":
+        if not a.multi or settings("device").controller != "win32":
+            raise SystemExit(f"{CONFIG}: live.room requires live.multi and device.controller win32")
+        if a.room == "join" and not re.fullmatch(ALLIANCE_KEY_PATTERN, os.environ.get(ALLIANCE_KEY_ENV, "")):
+            raise SystemExit(f"加入同盟需要有效密钥：通过环境变量 {ALLIANCE_KEY_ENV} 传入")
     if launch.start == "observe" or (a.mode == "observe" and launch.start != "probe"):
         # A person plays; the harness only reads the screen. Nothing below (engine, policy, live loop) runs.
         require_online(settings("device"))

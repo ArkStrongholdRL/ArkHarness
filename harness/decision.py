@@ -2,7 +2,7 @@
 from .adapters import LIFTED_WEIGHT, MODEL_DIRS, STRONG_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
-from .adapters.profiles import ALPHA_WEIGHT, FUZOU_HASHES, checkpoint_name
+from .adapters.profiles import ALPHA_NAMES, FUZOU_HASHES, checkpoint_name
 from .core.errors import Stop
 
 
@@ -17,7 +17,7 @@ def _checkpoint_types(path):
     if checkpoint_name(path) in (LIFTED_WEIGHT, *FUZOU_HASHES):
         from .adapters.lifted import LiftedBackend, LiftedPolicy
         return LiftedPolicy, LiftedBackend
-    if path.name == ALPHA_WEIGHT:
+    if path.name in ALPHA_NAMES:
         from .adapters.alpha import AlphaPolicy, AlphaBackend
         return AlphaPolicy, AlphaBackend
     if path.name == STRONG_WEIGHT:
@@ -65,14 +65,21 @@ def checkpoint_backend(path):
 def create_decision_backend(policy=None, *, backend: str = "local",
                             mcp_handler=None, mcp_command: str | None = None,
                             mcp_url: str | None = None, mcp_tool: str = "decide_action",
-                            newsim: bool = False) -> DecisionBackend:
+                            newsim: bool = False, endpoint_url: str | None = None,
+                            endpoint_model: str | None = None,
+                            endpoint_key_env: str | None = None,
+                            endpoint_format: str = "openai") -> DecisionBackend:
+    if backend == "endpoint":
+        from .adapters.endpoint import EndpointDecisionBackend
+        return EndpointDecisionBackend(endpoint_url, endpoint_model, api_format=endpoint_format,
+                                       key_env=endpoint_key_env, newsim=newsim)
     if backend == "mcp":
         return McpDecisionBackend(mcp_handler, command=mcp_command, url=mcp_url,
                                   tool=mcp_tool, newsim=newsim)
     if policy is None:
         raise Stop("Local policy backend requires a Policy checkpoint")
     name = checkpoint_name(getattr(policy, "checkpoint", None))
-    if name == ALPHA_WEIGHT:
+    if name in ALPHA_NAMES:
         from .adapters.alpha import AlphaBackend
         return AlphaBackend(policy)
     if name == STRONG_WEIGHT:

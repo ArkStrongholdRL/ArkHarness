@@ -181,7 +181,7 @@
   "Live.Tactic": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"tacticSelection"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","tactic"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.Tactic"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Draft.MultiTactic","Draft.Tactic"],"timeout":300
   },
   "Live.Supply": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"equipmentSelection"},
@@ -304,13 +304,13 @@
     "pre_delay":0,"post_delay":0
   },
   "Draft.MultiTurn": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"screen":"specialSelection"},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"screen":["specialSelection","tacticSelection"]},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["bounty_turn"],
     "pre_delay":0,"post_delay":0,"next":["Draft.Local","Live.Yield"],"timeout":300
   },
   "Draft.Local": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"localTurn":true},
-    "pre_delay":0,"post_delay":0,"next":["Live.Bounty"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.Bounty","Live.Tactic"],"timeout":300
   },
   "Draft.MultiBounty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
@@ -320,6 +320,11 @@
   "Draft.Bounty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.Select"],
+    "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.MultiTactic": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","tactic","Tactic.MultiSelect"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Draft.Tactic": {

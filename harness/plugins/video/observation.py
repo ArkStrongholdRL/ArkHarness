@@ -58,7 +58,9 @@ def read_shop_observation(frame, labels, origin_hint):
     if origin not in set(LEVEL_ORIGINS.values()):
         return result
     x = COLUMNS[origin]
-    shop["upgradePrice"] = screen_integer(frame, "Screen.ShopCardPrice", roi=[x - 22, 536, 45, 31], only_rec=False)
+    # Upgrade prices need text detection, which only the default OCR bundle provides.
+    shop["upgradePrice"] = screen_integer(frame, "Screen.ShopCardPrice", roi=[x - 22, 536, 45, 31],
+                                          model="", only_rec=False)
     shop["slots"] = [read_slot(frame, labels, x, shop["frozen"]) for x in COLUMNS[origin + 1:]]
     return result
 

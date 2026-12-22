@@ -4,9 +4,9 @@
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.End": {
-    "next": ["Interrupt.NewEntrance", "Interrupt.WaitHome", "Interrupt.ConfirmAbandon",
+    "next": ["Interrupt.NewEntrance", "Interrupt.Home", "Interrupt.WaitHome", "Interrupt.ConfirmAbandon",
       "Interrupt.ContinueToAbandon", "Interrupt.ConfirmLeaveToAbandon",
-      "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave"],
+      "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave"],
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.OpenLeave": {
@@ -95,6 +95,9 @@
   },
   "Interrupt.SavedEntrance": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Interrupt.SavedRound", "Observe.Snapshot"]
+  },
+  "Interrupt.Home": {
+    "recognition": "And", "all_of": ["Scene.Home", "Observe.Snapshot"]
   },
   "Interrupt.NewEntrance": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Entry.NewSoloText", "Observe.Snapshot"]

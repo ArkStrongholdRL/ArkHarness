@@ -58,6 +58,7 @@ debug/
 config/maa_pi_config.json
 *.md
 !/AGENTS.md
+!/guide/alpha-rust-mac.md
 !/.agents/skills/*/SKILL.md
 !README.md
 !LICENSE.md

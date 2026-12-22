@@ -6,6 +6,7 @@ from functools import lru_cache
 import numpy as np
 
 from ..read import ROOT, clean
+from .fusion import FieldFusion
 
 
 FIELD_CONFIDENCE = 0.8
@@ -172,6 +173,10 @@ def deployment_rows(model, reader, image, stage, points, params, *, view="normal
         return cached[2]
     # The default tile list omits some device-dependent tiles on M03 and M04.
     rows = field_rows(model, image, stage, points, params, view=view, field=field, include_empty=True, all_points=True)
+    # Low-confidence tiles borrow from recent frames of the same unchanged board.
+    if getattr(reader, "field_fusion", None) is None:
+        reader.field_fusion = FieldFusion()
+    rows = reader.field_fusion.fuse(key, rows, params)
     reader.field_frame = key, image.copy(), rows
     return rows
 

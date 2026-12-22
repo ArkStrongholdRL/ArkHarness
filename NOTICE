@@ -8,12 +8,10 @@ ArkHarness 随附的第三方资源声明
    - 转换：由 MaaCommonAssets 的 OCR 目录通过 paddle2onnx 转为 ONNX，
      MIT License，Copyright (c) 2023 MAA。许可证全文见 licenses/MIT-MaaCommonAssets.txt。
      https://github.com/MaaXYZ/MaaCommonAssets
-   - 文件：det.onnx、rec.onnx、keys.txt，以及 digits/det.onnx（与 det.onnx 内容相同）。
+   - 文件：det.onnx、rec.onnx、keys.txt。
 
 2. 数字识别模型 resource/model/ocr/digits/rec.onnx 与 digits/keys.txt
-   - 基于上面的 rec.onnx 修改而成：只保留 0-9 的识别输出，并替换字符表。
-     修改方法见 tools/build_digit_ocr.py。
-   - 这是对 PaddleOCR 模型的修改版本，仍适用 Apache License 2.0。
+   - ArkHarness 自训数字识别器 v4，使用游戏画面裁片和合成数字从头训练，未使用 PaddleOCR 权重。
 
 3. Lifted 与 Strong 的引擎和权重
    - 引擎目录 engines/ 内自带各自的 LICENSE 与 NOTICE 文件，请参阅其内容。

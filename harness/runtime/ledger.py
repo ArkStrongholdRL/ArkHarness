@@ -179,7 +179,7 @@ class LiveLedgerMixin:
             grants += count
         self._read_plan = (rnd - 1, areas, grants)
 
-    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False):
+    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
         """Build the round roster from the screen and refresh changed areas between decisions."""
         from ..screen.holdings import reconcile_holdings, scan_holdings
 
@@ -226,13 +226,15 @@ class LiveLedgerMixin:
                                  known_summons=known_summons,
                                  shop_view=shop_view, keep_shop_open=shop_view is not None,
                                  shop_frame=frame, deployed=s["self"].get("deployCount"),
-                                 deploy_cap=s["self"].get("deployCap"))
+                                 deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
                 raise Retry("preparation round or funds changed during holdings refresh")
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"])
             self.facts["holdingsApplied"] = rec["applied"]
+            # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
+            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing") if rec.get(key)}
             if not rec["applied"]:
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.
@@ -254,7 +256,8 @@ class LiveLedgerMixin:
         return {"scanMs": scan_ms, "boardSource": scan["boardSource"] if plan else "track",
                 **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
-                **({"rackSlots": rack_slots} if rack_slots is not None else {})}
+                **({"rackSlots": rack_slots} if rack_slots is not None else {}),
+                **({"trackDiff": track_diff} if plan and track_diff else {})}
 
     def io_layout(self):
         step, baseline = self.state.layout_step, self.state.layout_before
@@ -288,6 +291,6 @@ class LiveLedgerMixin:
     def refresh_dirty_holdings(self, s, *, shop_view=None, force=False):
         rnd = s["match"]["round"]
         holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]), shop_view=shop_view,
-                                         force=force)
+                                         force=force, lazy_view=not force)
         self.log({"screen": "preparation", "round": rnd, "decision": "holdings refresh", "result": holdings})
         self.save()

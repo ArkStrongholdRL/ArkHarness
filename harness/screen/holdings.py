@@ -19,8 +19,11 @@ class HoldingsRead:
     """One observation request. HOLDINGS owns the order and view changes."""
 
     def __init__(self, tasker, reader, board, areas, rack_slots, summons, view, keep_open,
-                 saved_ids=None, saved_facings=None, board_summons=None, shop_frame=None, deployed=None, deploy_cap=None):
+                 saved_ids=None, saved_facings=None, board_summons=None, shop_frame=None, deployed=None, deploy_cap=None,
+                 lazy_view=False):
         self.tasker, self.reader, self.board = tasker, reader, board
+        # A lazy scan leaves the shop folded. The next command that needs it opens it (Prep.OpenCollapsed).
+        self.lazy_view = lazy_view
         self.reviewed = None
         self.saved_ids = saved_ids
         self.bare = None
@@ -37,7 +40,7 @@ class HoldingsRead:
                           summons=bool(("hand" in areas and summons) or ("board" in areas and board_summons)),
                           collapsed=bool(view and not view["expanded"]),
                           expanded=bool(view and view["expanded"]),
-                          restore=bool(keep_open or (view and view["expanded"])))
+                          restore=bool(not lazy_view and (keep_open or (view and view["expanded"]))))
 
     def io_shop_frame(self, view, params):
         """Decode both areas on the same immutable preparation image, without device input."""
@@ -77,7 +80,7 @@ class HoldingsRead:
         self.view = transition["after"]
         self.phases.append(self.view)
         self.facts.update(expanded=expanded, collapsed=not expanded,
-                          restore=self.facts["restore"] or transition["clicked"])
+                          restore=not self.lazy_view and (self.facts["restore"] or transition["clicked"]))
 
     def io_hand(self):
         self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons,
@@ -103,7 +106,8 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   board_summons: dict[tuple[int, int], str | None] | None = None,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
-                  keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None) -> dict:
+                  keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None,
+                  lazy_view: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
@@ -111,7 +115,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     start = perf_counter()
     request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_summons,
                            shop_view, keep_shop_open, saved_ids, saved_facings, board_summons,
-                           shop_frame, deployed, deploy_cap)
+                           shop_frame, deployed, deploy_cap, lazy_view=lazy_view and "temp" not in areas)
     request.reviewed = reviewed
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
@@ -176,7 +180,13 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     for key, (kind, row) in rows.items():
         candidates = set(row["candidateIds"])
         exact = row["id"]
-        if (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
+        if (exact is None and key in old and old[key].kind == "token" and kind == "chess" and not candidates
+                and not row.get("name")):
+            # The detail panel of an occupied slot gave no readable name, and the tracker has a summoned unit in
+            # that slot: keep it rather than leave the whole refresh, and every decision after it, unresolved.
+            kind, exact = "token", old[key].id
+            inferred.append(key)
+        elif (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
                 and (kind != "chess" or reviewed.get(key) == old[key].id)):
             exact = old[key].id
             inferred.append(key)
@@ -248,4 +258,5 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
     if scan["board"] is not None:
         track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
-    return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created}
+    return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created,
+            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched]}

@@ -13,7 +13,7 @@ from ..core.errors import Stop
 from ..core.opening import group_options
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
 from .alpha_assets import DIGESTS, alpha_source
-from .profiles import BAND
+from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
 SOURCE = alpha_source(ROOT)
 MOVE, EQUIP = 200, 201
@@ -24,13 +24,41 @@ class AlphaPolicy:
         self.checkpoint = Path(checkpoint).resolve()
         if not (SOURCE / "training/econ/full/attn/attn.mjs").is_file():
             raise Stop("AlphaArk source missing. Run python tools/install_alpha_ark.py")
+        self.alpha_multi = self.checkpoint.name == ALPHA_MULTI
+        self.layout_dir = ROOT / "models/alpha-ark" if self.alpha_multi else self.checkpoint.parent
+        if self.alpha_multi:
+            import tempfile
+            self.cache = tempfile.TemporaryDirectory(prefix="alpha-multi-")
         for file, digest in DIGESTS.items():
-            path = self.checkpoint.with_name(file)
+            if self.alpha_multi and not file.endswith(".onnx"):
+                continue
+            path = self.layout_dir / file
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 raise Stop(f"Missing or invalid AlphaArk weight: {path}")
 
+    def materialize(self, band):
+        import zipfile
+        if band not in ALPHA_BANDS or band == "band_gain":
+            raise Stop(f"Unsupported AlphaArk commander: {band}")
+        dest = Path(self.cache.name) / band
+        if dest.exists():
+            return dest
+        with zipfile.ZipFile(self.checkpoint) as archive:
+            raw = archive.read("base.bin")
+            if band != BAND:
+                delta = archive.read(band + ".xor")
+                raw = (int.from_bytes(raw, "little") ^ int.from_bytes(delta, "little")).to_bytes(len(raw), "little")
+            spec = archive.read(band + ".json")
+        if tuple(hashlib.sha256(v).hexdigest() for v in (raw, spec)) != ALPHA_BANDS[band][1:]:
+            raise Stop(f"Invalid AlphaArk commander weights: {band}")
+        dest.with_suffix(".json").write_bytes(spec)
+        dest.write_bytes(raw)
+        return dest
+
     def predict(self, sc, st, phase, **kwargs):
-        return sc.request("alphaArk", st, path=str(self.checkpoint), phase=phase, **kwargs)
+        band = st["self"].get("bandId") if self.alpha_multi else BAND
+        path = self.materialize(band) if self.alpha_multi else self.checkpoint
+        return sc.request("alphaArk", st, path=str(path), alphaBand=band, phase=phase, **kwargs)
 
 
 def decode(choice, own):
@@ -79,7 +107,7 @@ class AlphaBackend(DecisionBackend):
                        ECON_VERSION="act3autochess@V3_1_1", SH_TABLES=str(SOURCE / "engine/tables_v3_1_1.json"))
             self.worker = subprocess.Popen(
                 [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).with_name("alpha_layout.py")),
-                 str(SOURCE), str(self.policy.checkpoint.parent)], env=env, stdin=subprocess.PIPE,
+                 str(SOURCE), str(self.policy.layout_dir)], env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, text=True, encoding="utf8")
         self.worker.stdin.write(json.dumps(state) + "\n")
         self.worker.stdin.flush()
@@ -125,7 +153,8 @@ class AlphaBackend(DecisionBackend):
         return {**max(options, key=value), "bond": None}
 
     def commander_options(self, state, game, rules, seed, rng):
-        return BAND, {self.gd.band(BAND)["name"]: BAND}, {"source": "alpha-ark"}
+        band = (state["self"].get("bandId") or BAND) if self.policy.alpha_multi else BAND
+        return band, {self.gd.band(band)["name"]: band}, {"source": "alpha-ark"}
 
     def decide(self, st, kind, *, ctx, sc, state, telemetry=None, **kwargs):
         started = time.perf_counter()

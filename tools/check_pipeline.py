@@ -18,13 +18,14 @@ LIFECYCLE_INPUTS = {
     "Entry.Announcement", "Entry.OpenTerminal", "Entry.OpenRequestedEvent",
     "Entry.SwitchToSolo", "Entry.SwitchToMulti", "Recovery.Acknowledge",
     "Scene.ReturnFromResult", "Interrupt.ReturnHome", "Multi.OpenSearch",
+    "Scene.OpenAlliance",
 }
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {
     "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
-    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing",
+    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
 }
 RETRY_GUARDS = {
     "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",
@@ -32,9 +33,11 @@ RETRY_GUARDS = {
                            {"Entry.StartToBriefing", "Entry.StartToSquad", "Entry.StartToLayout"}),
     "Recovery.ResumeStalled": ("Recovery.Resume", "Recovery.ResumeAgain", "Recovery.ResumeLeft",
                               ["Lifecycle.Entrance", "Recovery.ResumeButton"], {"Recovery.Resume"}),
+    "Multi.LaunchStalled": ("Multi.LaunchPrivate", "Multi.LaunchAgain", "Multi.LaunchLeft",
+                            ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"], {"Multi.AfterLaunch"}),
 }
 TIMEOUT_GROUPS = {
-    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled"},
+    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled", "Multi.LaunchStalled"},
     (2000, 3000): {
         "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
         "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",

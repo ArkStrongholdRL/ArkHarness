@@ -24,7 +24,7 @@ def parse_launch(*, live=False):
                            help="inspect the current screen and model without device input, then exit")
         modes.add_argument("--entrance-only", dest="start", action="store_const", const="entrance",
                            help="open the selected event tab and exit")
-        parser.add_argument("--backend", choices=("local", "mcp"),
+        parser.add_argument("--backend", choices=("local", "mcp", "endpoint"),
                             help="override live.backend for this run")
         parser.add_argument("--commander", metavar="ID_OR_NAME",
                             help="override live.commander: target commander for new matches, e.g. band_bonus or 复奏")

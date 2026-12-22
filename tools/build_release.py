@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
+DIGIT_FILES = ("resource/model/ocr/digits/keys.txt", "resource/model/ocr/digits/rec.onnx")
 FILES = [
     "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "NOTICE", "licenses/*.txt", "README.md",
     "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
@@ -19,7 +20,7 @@ FILES = [
     "models/README.md", "models/strong/README.md", "models/lifted/README.md",
     "models/r4/README.md", "guide/README.md", "public/hero.webp", "public/arkharness-small.webp", "public/multiplayer.webp",
     "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json", "calib/pc/*.json",
-    "data/stages-act3-hazard.json", "resource/model/classify/shop_faces.onnx",
+    "data/stages-act3-hazard.json", "resource/model/classify/shop_faces.onnx", *DIGIT_FILES,
     "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",
     "resource_pc/pipeline/*.json", "resource_pc/image/*.png", "resource_pc_keys/pipeline/*.json",
     "tools/*.py", "tools/*.mjs", "tools/obs_hud.html",
@@ -72,7 +73,7 @@ def main():
                      "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
                      "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
                      "tools/guide_rag/guide_index.json", "public/modavd.svg", "resource/pipeline/SHOP_FACES.json",
-                     "resource/model/classify/shop_faces.onnx"):
+                     "resource/model/classify/shop_faces.onnx", *DIGIT_FILES):
             bundle.getinfo("ArkHarness/" + path)
         if broken := bundle.testzip():
             raise SystemExit(f"ZIP checksum failed for {broken}")

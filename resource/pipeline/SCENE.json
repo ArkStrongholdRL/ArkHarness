@@ -12,6 +12,44 @@
       "Lifecycle.Strategy", "Lifecycle.Squad", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Landing"]
   },
+  "InScene.AllianceButton": {
+    "recognition": "OCR", "roi": [820, 640, 160, 70], "expected": "^同盟模拟$"
+  },
+  "InScene.AllianceChoice": {
+    "recognition": "OCR", "roi": [1005, 22, 170, 42], "expected": "^选择同盟方式$"
+  },
+  "InScene.CreateButton": {
+    "recognition": "OCR", "roi": [828, 312, 120, 42], "expected": "^创建同盟$"
+  },
+  "InScene.KeyField": {
+    "recognition": "OCR", "roi": [900, 535, 190, 36], "expected": "^输入同盟密钥$"
+  },
+  "InScene.JoinButton": {
+    "recognition": "OCR", "roi": [826, 597, 120, 42], "expected": "^加入同盟$"
+  },
+  "Scene.OpenAlliance": {
+    "max_hit": 3,
+    "recognition": "And", "all_of": ["Lifecycle.MultiEntrance", "InScene.AllianceButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 600
+  },
+  "Scene.CreateAlliance": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["InScene.AllianceChoice", "InScene.CreateButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "next": ["Multi.AwaitRoom"]
+  },
+  "Scene.JoinAlliance": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["InScene.AllianceChoice", "InScene.KeyField"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 400, "next": ["__ScenePrivate.Alliance.Type"]
+  },
+  "__ScenePrivate.Alliance.Type": {
+    "action": "Custom", "custom_action": "ArkAllianceKey", "pre_delay": 0, "post_delay": 400,
+    "next": ["__ScenePrivate.Alliance.Submit"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Alliance.Submit": {
+    "recognition": "And", "all_of": ["InScene.AllianceChoice", "InScene.JoinButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "next": ["Multi.AwaitRoom"]
+  },
   "Scene.GameHome": {
     "recognition": "And", "all_of": [
       {"recognition": "OCR", "roi": [882, 70, 168, 106], "expected": "^终端$"},
@@ -181,6 +219,10 @@
   "Scene.CloseEquipmentFull": {
     "recognition": "And", "all_of": ["Scene.EquipmentFull", "Rest.Text"],
     "action": "Click", "target": [1231, 189], "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.ReturnToField": {
+    "recognition": "OCR", "roi": [8, 232, 90, 60], "expected": "返回战场",
+    "action": "Click", "pre_delay": 0, "post_delay": 600
   },
   "Scene.CloseOperator": {
     "recognition": "And", "all_of": ["Rest.Text", "Screen.OperatorDetailsVisible"],

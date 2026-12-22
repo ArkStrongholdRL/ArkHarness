@@ -257,6 +257,7 @@ def recovery_cases(tasker, controller, nodes):
         ("Interrupt.Leave", ["Interrupt.OpenLeave", "Interrupt.OpenLeave", "Interrupt.ConfirmLeave"]),
         ("Interrupt.WaitHome", ["Interrupt.ReturnHome", "Entry.SwitchToSolo", "Interrupt.NewEntrance"]),
         ("Multi.Open", ["Entry.SwitchToMulti", "Multi.OpenSearch", "Multi.StartSearch"]),
+        ("Multi.RoomOpen", ["Scene.OpenAlliance", "Scene.OpenAlliance", "Lifecycle.PrivateRoom"]),
         ("Panel.WaitBondDetail", ["Panel.OpenBondDetail", "Panel.OpenBondDetail", "Panel.CloseBondDetail"]),
         ("Panel.WaitMatchInfo", ["Panel.OpenMatchInfo", "Panel.OpenMatchInfo", "Panel.CloseMatchInfo"]),
     ]

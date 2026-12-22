@@ -45,10 +45,11 @@
 
 <img src="public/policies.svg" alt="04 关于模型" width="100%">
 
-启动器支持两款本地决策模型（还有MCP），也欢迎大家来PR自己的模型适配器！
+启动器支持三款本地决策模型（还有MCP），也欢迎大家来PR自己的模型适配器！
 
 | 模型 | 训练与设计 |
 | --- | --- |
+| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，Portable 默认推荐。经济决策使用注意力网络，站位由生成器和打分器给出，支持多名指挥官，可在局中接管。ArkHarness 将站位部分转换为 ONNX 运行。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
 | [**Lifted**](models/lifted/README.md) | 我自己训练的模型，以多层感知机（MLP）为主干，搭配指挥官和盟约适配器。 |
 | [**Strong**](https://github.com/hyouv/strong) | hyouv 训练的模型。作者报告了很高的胜率，他的标准操作流程（SOP）也很值得我学习。 |
 

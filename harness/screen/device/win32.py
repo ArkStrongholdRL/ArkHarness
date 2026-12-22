@@ -162,7 +162,7 @@ def window_input(inner, hwnd, method):
             super().__init__()
             self.inner, self.pressed = inner, 0.0
             self.held = set()
-            self.park_after = None
+            self.park_after = 0.0  # Park once on the first capture after start.
 
         def connect(self):
             return self.inner.post_connection().wait().succeeded
@@ -181,7 +181,9 @@ def window_input(inner, hwnd, method):
             return False
 
         def screencap(self):
-            if not self.held and (method == "seize" or self.park_after is not None):
+            # Park only after the harness released its own touch. Idle waits, such as copying the alliance key
+            # from the room, keep the user's pointer.
+            if not self.held and self.park_after is not None:
                 # Pipeline post_delay normally covers the entire release grace period.
                 if self.park_after is not None:
                     remaining = self.park_after - time.monotonic()

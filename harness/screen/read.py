@@ -245,8 +245,12 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
             candidates = exact
     ids = sorted({entity_id for entity_id, _ in candidates})
     bases = {row.get("baseId") or entity_id for entity_id, row in candidates}
-    return {"name": name, "id": ids[0] if len(ids) == 1 else None,
-            "baseId": next(iter(bases)) if len(bases) == 1 else None, "candidateIds": ids}
+    identity = {"name": name, "id": ids[0] if len(ids) == 1 else None,
+                "baseId": next(iter(bases)) if len(bases) == 1 else None, "candidateIds": ids}
+    if name is None and kind == "chess":
+        # Keep what the name crop did read, so an unresolved slot can be diagnosed from the log alone.
+        identity["seen"] = [[row.text, round(row.score, 2)] for row in rows[:4]]
+    return identity
 
 
 def unread_fields(value: Any, path: str = "") -> set[str]:
@@ -434,7 +438,7 @@ class Reader:
             match["spRound"] = True
             kind = "tactic" if scene == "tacticSelection" else "bounty"
             read_offer = self.tactic_offer if kind == "tactic" else self.bounties.offer
-            multi = kind == "bounty" and frame.hit("Bounty.MultiTurn")
+            multi = frame.hit("Bounty.MultiTurn")
             offers = [read_offer(frame, slot) for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))]
             if any(offers):
                 cards = [None] * len(offers)
@@ -454,8 +458,13 @@ class Reader:
         return state
 
     def tactic_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        suffix = BOUNTY_SLOTS[slot]
-        rows = sorted(frame.rows(f"Bounty.Name{suffix}"), key=lambda row: (row.box[1], row.box[0]))
+        multi = frame.hit("Bounty.MultiTurn")
+        if not multi and slot >= len(BOUNTY_SLOTS):
+            return None
+        rows = sorted(frame.rows(f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"),
+                      key=lambda row: (row.box[1], row.box[0]))
+        if not rows:
+            return None
         name = clean("".join(row.text for row in rows))
         candidates = self.tactics.get(name, [])
         if len(candidates) != 1:

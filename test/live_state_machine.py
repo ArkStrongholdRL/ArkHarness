@@ -264,12 +264,14 @@ def scene_routes(tasker):
         if terminal != "Live.Yield" or port.calls != expected:
             raise ValueError((terminal, port.calls))
 
-    port = Trace(tasker)
-    facts = dict(previous="Prep.BoardNext", command="buy", expanded=False)
-    port.io_shop_entry = shop
-    terminal = dispatch(port, "Prep.OpenForCommand", facts)
-    if terminal != "Live.Yield" or port.calls != ["Shop.EnterExpanded"]:
-        raise ValueError((terminal, port.calls))
+    # A board move and a lazy holdings scan both leave the shop folded; either way a shop command opens it.
+    for node, previous in (("Prep.OpenForCommand", "Prep.BoardNext"), ("Prep.OpenCollapsed", "Prep.ShopNext")):
+        port = Trace(tasker)
+        facts = dict(previous=previous, command="buy", expanded=False)
+        port.io_shop_entry = shop
+        terminal = dispatch(port, node, facts)
+        if terminal != "Live.Yield" or port.calls != ["Shop.EnterExpanded"]:
+            raise ValueError((node, terminal, port.calls))
 
     for pending, current in [(True, True), (True, False), (False, False)]:
         port = Trace(tasker)
