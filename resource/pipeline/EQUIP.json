@@ -8,6 +8,7 @@
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickField": {
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
     "next": ["Equip.PickRight", "Equip.PickLeft", "Equip.Pick"], "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickRight": {

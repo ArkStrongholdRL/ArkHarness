@@ -201,6 +201,11 @@ def item_description(rows) -> str:
             lines.append([])
             line_center, line_height = center, height
         lines[-1].append(row)
+    # A bench tier badge can appear below the description on the
+    # translucent panel. Keep inline numbers and all effect text intact.
+    while (len(lines) > 1 and len(lines[-1]) == 1
+           and normalize_item_description(lines[-1][0].text) in {"I", "II", "III", "IV", "V", "VI"}):
+        lines.pop()
     text = "".join(row.text for line in lines for row in sorted(line, key=lambda r: r.box[0]))
     return normalize_item_description(text)
 
