@@ -25,7 +25,7 @@ except ModuleNotFoundError as error:
 SCHEMA = {
     "paths": dict(engine=Path, catalog=Path, fallback_policy=Path, newsim_engine=Path | None, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
-                   controller=("adb", "modavd", "win32", "macos"), modavd=Path | None,
+                   controller=("adb", "avd", "modavd", "win32", "macos"), modavd=Path | None,
                    win32_input=("seize", "window_pos", "anchored_touch"), win32_ipc=bool),
     "live": dict(
         mode=("observe", "confirm", "auto"),
@@ -104,6 +104,8 @@ def settings(section):
         if values.get("controller") == "macos":
             # Desktop capture uses the mobile HUD without an Android device.
             values = {"adb": "adb", "address": "", "mumu": ".", "ocr_provider": "cpu", **values}
+        elif values.get("controller") == "avd":
+            values = {"mumu": ".", "ocr_provider": "cpu", **values}
         values = {"controller": "adb", "modavd": None, "win32_input": "seize", "win32_ipc": False, **values}
     if section == "paths" and isinstance(values, dict):
         values = {"newsim_engine": None, "models": "models", **values}

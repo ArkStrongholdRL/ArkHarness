@@ -26,7 +26,7 @@
 
 使用 PC 客户端可试用 [Win32 连接](packaging/README.md#win32-实验模式)。从源码运行请看[使用指南](guide/README.md#首次准备)。
 
-macOS 使用方法可参照 [Mac 使用指南](guide/macos/README.md)。
+macOS 原生客户端见 [Mac 使用指南](guide/macos/README.md)。使用本机 Android Emulator 时，可选择「AVD Extras」或[配置 AVDExtras 截图和 MaaTouch 触控](guide/macos/README.md#android-emulator)。
 
 <img src="public/multi.svg" alt="02 联合模拟" width="100%">
 

@@ -1036,10 +1036,11 @@ def run_gui(*, prewarm=True):
     agent_status.pack(fill="x", pady=(0, px(6)))
     desktop = "Win32（实验）"
     mod = "ModAVD Extras"
-    selected = {"win32": desktop, "modavd": mod}.get(
+    avd = "AVD Extras"
+    selected = {"win32": desktop, "modavd": mod, "avd": avd}.get(
         device.get("controller"), "MuMu" if live["use_mumu"] else "ADB"
     )
-    transport = options(devices, "连接方式", selected, ("MuMu", "ADB", mod, desktop), rows=2)
+    transport = options(devices, "连接方式", selected, ("MuMu", "ADB", desktop, avd, mod), rows=2, wrap=True)
 
     def update_room(*_):
         # Room navigation is Win32-only for now; other transports keep the manual flow.
@@ -1079,7 +1080,7 @@ def run_gui(*, prewarm=True):
     def show_manual(expanded):
         manual.pack_forget()
         manual_button.pack_forget()
-        if discovered and transport.get() in ("ADB", mod):
+        if discovered and transport.get() in ("ADB", avd, mod):
             manual_button.configure(text="收起配置" if expanded else "手动配置")
             manual_button.pack(anchor="e", pady=(px(4), 0))
         if expanded:
@@ -1122,7 +1123,7 @@ def run_gui(*, prewarm=True):
     def scan_results():
         while not scans.empty():
             current, previous, results = scans.get_nowait()
-            if current != scan_id or transport.get() not in ("ADB", mod):
+            if current != scan_id or transport.get() not in ("ADB", avd, mod):
                 continue
             if proc:
                 found.set("运行期间暂停搜索")
@@ -1134,6 +1135,8 @@ def run_gui(*, prewarm=True):
                 continue
             for serial, (name, path, root) in results.items():
                 if transport.get() == mod and not root:
+                    continue
+                if transport.get() == avd and (root or not serial.startswith("emulator-")):
                     continue
                 discovered[f"{serial}  ·  {name}"] = (serial, path, root)
             if not discovered:
@@ -1317,7 +1320,7 @@ def run_gui(*, prewarm=True):
             mumu=mumu.get().strip() or device["mumu"],
             address=address.get().strip(),
         )
-        device["controller"] = {desktop: "win32", mod: "modavd"}.get(transport.get(), "adb")
+        device["controller"] = {desktop: "win32", mod: "modavd", avd: "avd"}.get(transport.get(), "adb")
         device["win32_input"] = next(key for key, label in inputs.items() if label == win_input.get())
         device["win32_ipc"] = ipc.get()
         device["modavd"] = modavd.get().strip() or None

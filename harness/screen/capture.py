@@ -99,9 +99,14 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
 def connect(adb_path: Path, address: str, *,
             input_methods: int = MaaAdbInputMethodEnum.AdbShell,
             mumu: Path | None = None, mumu_index: int = 0) -> AdbController:
-    """Use ModAVD for both channels, MuMu for screenshots only, or standard ADB."""
+    """Select the screenshot and input transports for this Android device."""
     kwargs = {}
-    if _device.controller == "modavd":
+    if _device.controller == "avd":
+        # The stock emulator shares its framebuffer locally. Input still goes through ADB.
+        input_methods = MaaAdbInputMethodEnum.Maatouch
+        kwargs = {"screencap_methods": MaaAdbScreencapMethodEnum.EmulatorExtras,
+                  "config": {"extras": {"avd": {"enable": True}}}}
+    elif _device.controller == "modavd":
         if not _device.modavd:
             raise ValueError("请填写 ModAVD 安装目录。")
         input_methods = MaaAdbInputMethodEnum.EmulatorExtras

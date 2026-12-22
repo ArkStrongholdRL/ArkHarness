@@ -39,6 +39,7 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 | --- | --- |
 | MuMu | 安装目录、ADB 程序和实例地址。使用 MuMu 增强截图 |
 | ADB | 自动搜索本机设备。可在下拉框中选择，也可手动填写 adb.exe 和实例地址或序列号 |
+| AVD Extras | 本机 Google Android Emulator，选择 `emulator-5554` 等序列号。AVDExtras 共享内存截图，MaaTouch 触控。详见 [AVD 配置](macos/README.md#android-emulator) |
 | ModAVD Extras | 自动搜索并填入 ModAVD 安装目录、adb.exe 和设备地址。手动选择安装目录时应包含 `extras/modavd_extras.dll`。截图和输入都使用 Extras，需要 MaaFramework 6.0 |
 | Win32（实验） | 选择正在运行的游戏窗口 |
 

@@ -39,3 +39,18 @@ v0.4.0 便携包默认使用 AlphaArk，`live.policy` 指向 `models/alpha-ark/e
 3. 给终端授予辅助功能权限。确认没有需要保留的游戏进度，再执行 `python -m harness.live --new`。中断后如本地存档与游戏仍为同一局，可用相同模型执行 `python -m harness.live --resume` 继续。没有可恢复的存档时，续跑会停止。
 
 按 Ctrl+C 请求停止，等待进程退出后再操作游戏。运行中保持窗口可见，避免最小化、切换桌面或改变窗口尺寸。日志和存档位于 `logs/live/`。
+
+## Android Emulator
+
+在运行 ArkHarness 的同一台电脑上启动 Google Android Emulator，设为横屏 1280 × 720。用 Android SDK 的 `adb devices` 确认序列号和在线状态。将上面的原生客户端配置替换为以下内容，按实际情况修改 SDK 路径和序列号。
+
+```yaml
+device:
+  controller: avd
+  adb: /Users/yourname/Library/Android/sdk/platform-tools/adb
+  address: emulator-5554
+```
+
+将 `live.use_mumu` 和 `recording.enabled` 设为 `false`。此模式通过 AVDExtras 读取模拟器共享内存，通过 MaaTouch 操作安卓触屏，无需 macOS 屏幕录制或辅助功能授权。若共享内存不可用，连接会报错。可手动切换到普通 ADB 配置排查。
+
+进入个人模拟入口后，先用 `python -m harness.live --probe` 只读检查，再用 `python -m harness.live --new` 开始一局。AVD 模式下不要省略 `--probe` 来检查连接。
