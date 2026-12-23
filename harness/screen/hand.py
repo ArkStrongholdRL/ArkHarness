@@ -99,7 +99,7 @@ class HandRecognition(CustomRecognition):
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
-        if not board_details and not hand_details and kind in {"read", "token"}:
+        if not board_details and not hand_details and kind in {"read", "token", "repick"}:
             candidate = chess_identity(self.reader, frame, token_panel=True)
             if candidate.get("kind") == "token":
                 token = candidate
@@ -112,6 +112,17 @@ class HandRecognition(CustomRecognition):
                 return None
             return self.AnalyzeResult(hit, {"status": "occupied", **(token or chess_identity(self.reader, frame))})
         if details:
+            return None
+        if kind == "repick":
+            # A detail tap can be swallowed while the bench is animating.
+            # Only reopen an occupied slot on the original, unobstructed board.
+            if (not self.anchor or frame.hit("Scene.Obstruction")
+                    or screen_integer(frame, "Round.Number", r"回合([0-9]+)") != self.anchor["round"]):
+                return None
+            centers = self.reader.slots["hand"]["centersByView"]["normal"]
+            for row in bench_rows(self.reader, argv.image, "normal"):
+                if centers[row["slot"]] == self.center and 1 - row["p_empty"] >= FIELD_CONFIDENCE:
+                    return (*self.center, 1, 1)
             return None
         hud = {
             "round": screen_integer(frame, "Round.Number", r"回合([0-9]+)"),
@@ -131,6 +142,8 @@ class HandRecognition(CustomRecognition):
         if kind == "bare":
             return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud, reviewed=self.reviewed))
         if kind == "pick":
+            # Nested Maa tasks expose the parent history, not this slot's pick.
+            self.anchor = hud
             return self.AnalyzeResult((*self.center, 1, 1), hud)
         return None
 

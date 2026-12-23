@@ -26,7 +26,7 @@ PANEL_INPUTS = {
     "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
-    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
+    "Scene.FoldShop", "Scene.ReopenHandDetails", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
 }
 RETRY_GUARDS = {
     "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",
@@ -173,6 +173,10 @@ def check_structure(nodes):
             target = ATTRIBUTES.sub("", ref)
             if target.startswith("__ScenePrivate.") and not name.startswith(("Scene.", "__ScenePrivate.")):
                 errors.append(f"{name}: use a public scene interface for {target}")
+            if target == "Scene.ReopenHandDetails" and (name != "Hand.Pick" or ref != "[JumpBack]" + target
+                    or nodes.get(target, {}).get("all_of") != ["Scene.BoardVisible", "Hand.InspectTarget"]
+                    or nodes[target].get("box_index") != 1 or nodes[target].get("max_hit") != 1):
+                errors.append(f"{name}: invalid hand detail navigation")
             if target == READY_RETRY and (name != "Battle.ClickReady" or ref != "[JumpBack]" + target):
                 errors.append(f"{name}: ready input requires JumpBack from Battle.ClickReady")
             if target == BOUNTY_ENTRY and (name != "Bounty.Select" or ref != "[JumpBack]" + target):
