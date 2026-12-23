@@ -44,13 +44,13 @@
     "action": "Click",
     "pre_delay": 0, "post_delay": 450, "max_hit": 1,
     "next": ["Shop.BuyPopup", "[JumpBack]Scene.ReopenPurchase"],
-    "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.RackFull", "Shop.ConfirmationUnavailable"]
+    "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.PurchaseRefused", "Shop.ConfirmationUnavailable"]
   },
-  "Shop.RackFullToast": {
-    "recognition": "OCR", "roi": [440, 500, 400, 50], "expected": "装备已满"
+  "Shop.FullToast": {
+    "recognition": "OCR", "roi": [440, 500, 400, 50], "expected": "已满|无法继续购买"
   },
-  "Shop.RackFull": {
-    "recognition": "And", "all_of": ["Shop.RackFullToast"], "pre_delay": 0, "post_delay": 0
+  "Shop.PurchaseRefused": {
+    "recognition": "And", "all_of": ["Shop.FullToast"], "pre_delay": 0, "post_delay": 0
   },
   "Shop.ConfirmationUnavailable": {"action": "StopTask"},
   "Shop.BuyPopup": {

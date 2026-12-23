@@ -506,10 +506,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         M["spRound"] = bool(M.get("spRound"))
         S.setdefault("personalChoice", None)
         shop = S["shop"]
-        if getattr(self, "_rack_full", None) == (self.state.game, M.get("round")):
-            for offer in shop.get("slots") or ():
-                if offer and offer.get("kind") == "item":
-                    offer["sold"] = True
+        for row, (game, rnd, held) in self._full_rows.items():
+            pieces = S[row][:TEMP if row == "temp" else HAND]
+            if (game, rnd) == (self.state.game, M.get("round")) and sum(map(bool, pieces)) >= held:
+                for offer in shop.get("slots") or ():
+                    if offer and offer.get("kind") == ("item" if row == "temp" else "chess"):
+                        offer["sold"] = True
         if loadouts := getattr(self, "squad_loadouts", None):
             # An adapter can request a banned or unavailable operator. Only expose observed slots.
             rows = (S["hand"], S["board"], S["temp"], shop.get("slots"), (shop.get("rewardOffer") or {}).get("slots"))
