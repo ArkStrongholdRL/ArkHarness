@@ -93,6 +93,13 @@
     "recognition": "OCR", "roi": [211, 290, 194, 32]
   },
   "Board.SellText": {
+    "recognition": "And", "all_of": ["Board.SellTextColor", "Board.SellTextOCR"], "box_index": 1
+  },
+  "Board.SellTextColor": {
+    "recognition": "ColorMatch", "roi": [1113, 626, 151, 49], "method": 40,
+    "lower": [10, 120, 120], "upper": [40, 255, 255], "count": 120
+  },
+  "Board.SellTextOCR": {
     "recognition": "OCR",
     "roi": [1113, 626, 151, 49],
     "expected": "拖拽至此售出"

@@ -58,7 +58,7 @@
   },
   "Screen.EnemyPanel": {
     "recognition": "Or",
-    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelFrame", "Screen.EnemyPanelHeader", "Screen.EnemyPanelWithBounty", "Screen.EnemyPanelWithLeader", "Screen.EnemyPanelScrolled"]
+    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelFrame", "Screen.EnemyPanelHeader", "Screen.EnemyPanelVariant", "Screen.EnemyPanelScrolled"]
   },
   "Screen.EnemyPanelFrame": {
     "recognition": "And",
@@ -88,18 +88,11 @@
     "roi": [765, 75, 33, 38],
     "threshold": 0.87
   },
-  "Screen.EnemyPanelWithBounty": {
+  "Screen.EnemyPanelVariant": {
     "recognition": "And",
     "all_of": [
       "Screen.EnemyPreviewButton",
-      {"recognition": "OCR", "roi": [790, 75, 75, 37], "expected": "^悬赏$"}
-    ]
-  },
-  "Screen.EnemyPanelWithLeader": {
-    "recognition": "And",
-    "all_of": [
-      "Screen.EnemyPreviewButton",
-      {"recognition": "OCR", "roi": [790, 75, 75, 37], "expected": "^领袖$"}
+      {"recognition": "OCR", "roi": [790, 75, 75, 37], "expected": ["^悬赏$", "^领袖$"]}
     ]
   },
   "Screen.EnemyPreviewButton": {

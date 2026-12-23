@@ -40,6 +40,13 @@
     "max_hit": 1,
     "timeout": 2000
   },
+  "HandSale.Visible": {
+    "recognition": "And", "all_of": ["HandSale.ButtonColor", "HandSale.Button"], "box_index": 1
+  },
+  "HandSale.ButtonColor": {
+    "recognition": "ColorMatch", "roi": [530, 215, 240, 145], "method": 40,
+    "lower": [12, 140, 130], "upper": [34, 255, 255], "connected": true, "count": 450
+  },
   "HandSale.Button": {
     "recognition": "OCR",
     "roi": [530, 215, 240, 145],

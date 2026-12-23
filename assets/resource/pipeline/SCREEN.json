@@ -50,7 +50,7 @@
       "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning"]
   },
   "Screen.OperatorDetailsVisible": {
-    "recognition": "Or", "any_of": ["Screen.OperatorDetails", "HandSale.Button", "Withdraw.Icon"]
+    "recognition": "Or", "any_of": ["Screen.OperatorDetails", "Withdraw.Icon", "HandSale.Visible"]
   },
   "Screen.MatchInfoPanel": {
     "recognition": "And", "all_of": ["Screen.MatchInfoCross", "Panel.MatchInfoTitle"]

@@ -22,23 +22,30 @@
   "Bounty.MultiTurn": {
     "recognition": "OCR", "roi": [939, 24, 169, 42], "expected": "^当前轮到你决策$"
   },
+  "Draft.TitleInk": {
+    "recognition": "ColorMatch", "method": 40, "roi": [225, 30, 80, 32],
+    "lower": [0, 0, 100], "upper": [179, 255, 255], "count": 60
+  },
   "Bounty.Screen": {
-    "recognition": "And",
+    "recognition": "And", "box_index": 1,
     "all_of": [
+      "Draft.TitleInk",
       {"recognition": "OCR", "roi": [178, 29, 171, 50], "expected": "悬[赏賞][决決]策"},
       {"recognition": "OCR", "roi": [320, 26, 300, 33], "expected": "悬[赏賞]目标"}
     ]
   },
   "Supply.Screen": {
-    "recognition": "And",
+    "recognition": "And", "box_index": 1,
     "all_of": [
+      "Draft.TitleInk",
       {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "机密商店|道具补给"},
       {"recognition": "OCR", "roi": [356, 21, 299, 43], "expected": "获得装备补给"}
     ]
   },
   "Tactic.Screen": {
-    "recognition": "And",
+    "recognition": "And", "box_index": 1,
     "all_of": [
+      "Draft.TitleInk",
       {"recognition": "OCR", "roi": [165, 19, 215, 67], "expected": "战术决策"},
       {"recognition": "OCR", "roi": [356, 21, 299, 57], "expected": "做好迎战准备|选定后将无法更改"}
     ]
