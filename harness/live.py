@@ -145,7 +145,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.configure_encoder()
             self.check_policy_width()
             self.rules = Rules(self.gd)
-            self.track = Track(self.gd, legacy_equip_snapshot=False)
+            self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
             self.backend.bind_engine(self.sc)
             if hasattr(self.backend, "on_transcript"):
                 self.backend.on_transcript = self.write_transcript
@@ -317,9 +317,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.reader.reward_kind_hint = None if kind == "command" else kind
         if self.state.mode_id is not None:
             self.use_mode(self.state.mode_id)
+        self.track.stand_ins = self.state.stand_ins
         if not restore_track(self.track, doc):
             self.state.prep_round = None
             self.state.start_uids = []
+        elif self.track.discard_stand_in_summons():
+            self.mark_holdings_dirty("hand", "board", "temp")
         if action := recover_action(self.state):
             self.save()
             self.log({"screen": "resume", "round": self.state.round, "decision": "interrupted action", "result": action})

@@ -82,9 +82,11 @@ def _consumed_on_gain(rec) -> bool:
 
 
 class Track:
-    def __init__(self, gd: GameData, *, legacy_equip_snapshot: bool = True):
+    def __init__(self, gd: GameData, *, legacy_equip_snapshot: bool = True, stand_ins: dict[str, str] | None = None):
         self.gd = gd
         self.legacy_equip_snapshot = legacy_equip_snapshot
+        # The reader discovers stand-ins throughout the match. Keep its live mapping.
+        self.stand_ins = stand_ins if stand_ins is not None else {}
         self.hand = [None] * HAND
         self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
@@ -261,7 +263,9 @@ class Track:
 
     # ---------- summons ----------
     def _placeable_tokens(self, cid):
-        """engine gamedata.placeableTokens (loadout = default: the variant's own sources)."""
+        """Match grantTokensFor: a stand-in does not inherit the original summons."""
+        if self.stand_ins and self.gd.base_id_of(cid) in self.stand_ins:
+            return []
         c = self.gd.chess(cid)
         if not c or not isinstance(c.get("tokens"), list):
             return []
@@ -296,6 +300,16 @@ class Track:
             for i, p in enumerate(row):
                 if p is not None and p.kind == "token" and p.owner == uid:
                     row[i] = None
+
+    def discard_stand_in_summons(self) -> bool:
+        """Discard phantom stacks projected by older checkpoints before reading the hand."""
+        owners = {p.uid for p in self.board.values()
+                  if p.kind == "chess" and self.gd.base_id_of(p.id) in self.stand_ins}
+        stale = {p.owner for p in (*self.hand, *self.temp, *self.board.values())
+                 if p and p.kind == "token" and p.owner in owners}
+        for uid in stale:
+            self._remove_tokens_of(uid)
+        return bool(stale)
 
     def _grant_tokens_for(self, owner):
         for tid, count in self._placeable_tokens(owner.id):

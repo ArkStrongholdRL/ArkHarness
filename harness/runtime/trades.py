@@ -283,6 +283,7 @@ class TradeLedger:
             areas.add("temp")
         elif "temp" in areas:
             self.mark_holdings_dirty("temp")
+        trial.stand_ins = state.stand_ins
         self.track = trial
         state.projected_trade = dict(round=state.round, funds=funds,
                                      offers=int(bool(sources)), picked=not buying, areas=sorted(areas))

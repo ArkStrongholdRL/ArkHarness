@@ -68,7 +68,7 @@ class LiveOpeningMixin:
             "band": band, "name": name, "passive": passive, "weights": bw,
             "addonDisabled": b["disabledAddonBonds"], "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
         })
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         self.save()
         self.facts.update(group=group, preview=b.get("previewSelected"), noMode=False, jointOpening=False)
 
@@ -179,7 +179,7 @@ class LiveOpeningMixin:
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
                                incomplete_bonds=briefing["incompleteBonds"])
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         self.state.pending_opening = {"modeId": self.gd.mode_id}
         self.save()
 
@@ -189,7 +189,7 @@ class LiveOpeningMixin:
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
         self.reader.bind_stand_ins(self.state.stand_ins)
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
 
     def io_joint_commander(self):
         from ..screen.commander import select
