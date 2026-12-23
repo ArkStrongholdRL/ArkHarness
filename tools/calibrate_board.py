@@ -144,7 +144,7 @@ def capture_leader_drag(adb: Path, address: str, board: dict, catalog: Path, slo
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--board", type=Path, default=ROOT / "calib/board.json")
+    parser.add_argument("--board", type=Path, default=ROOT / "assets/calib/board.json")
     parser.add_argument("--view", default="shopExpanded")
     add_session_args(parser, catalog=CATALOG, ocr=False)
     parser.add_argument("--capture-leader-drag", type=int, metavar="HAND_SLOT",

@@ -72,13 +72,13 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 ### 3. 准备识别资源
 
-把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `resource/model/ocr/`，然后导出游戏数据目录。
+把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `assets/resource/model/ocr/`，然后导出游戏数据目录。
 
 ```powershell
 & $run -X utf8 -m harness.catalog
 ```
 
-切换引擎或数据版本后重新导出目录。仓库自带的 `resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+切换引擎或数据版本后重新导出目录。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
 
 ## 启动
 
@@ -142,7 +142,7 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 训练 field 装备栏识别时，使用部署截图和同名 JSON 的 `equipment` 字段。五格从左到右排列，空位为 `null`，非空格记录 `screenSlot`、`kind`、`id`、`name`、`tier` 和 `isGolden`。标签来自记账，只包含独立装备栏，排除已穿戴装备和隐藏队列。裁剪时使用与截图视图对应的坐标。
 
-训练整备区识别时，将截图与同名 JSON 配对，使用[整备区标定](../calib/hand.json)中商店收起时的 `normal` 坐标。JSON 的 `hand` 与日志的 `battleLayout.hand` 相同，从左到右固定 10 格，空位为 `null`。标签来自记账，未经画面核验。建议先排除 `handUncertain: true` 的样本，再抽查遮挡、动画和错账。相邻帧可能重复，训练集与验证集请按对局划分。
+训练整备区识别时，将截图与同名 JSON 配对，使用[整备区标定](../assets/calib/hand.json)中商店收起时的 `normal` 坐标。JSON 的 `hand` 与日志的 `battleLayout.hand` 相同，从左到右固定 10 格，空位为 `null`。标签来自记账，未经画面核验。建议先排除 `handUncertain: true` 的样本，再抽查遮挡、动画和错账。相邻帧可能重复，训练集与验证集请按对局划分。
 
 ### 识别叠层
 
@@ -289,4 +289,4 @@ uv sync --locked
 
 源码包可单独运行 `python tools/build_release.py` 从已提交的源码生成。干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
 
-[模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../resource/image/) · [MaaFW Pipeline](../resource/pipeline/)
+[模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../assets/resource/image/) · [MaaFW Pipeline](../assets/resource/pipeline/)

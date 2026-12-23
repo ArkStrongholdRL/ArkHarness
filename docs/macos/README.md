@@ -14,9 +14,9 @@ source .venv/bin/activate
 解压 [v0.4.0 的 Windows x64 Portable 包](https://github.com/ArkStrongholdRL/ArkHarness/releases/tag/v0.4.0)，只将下面的资源按原相对路径复制到仓库根目录。
 
 - `engines/newsim-lifted/`、`engines/alpha-ark/` 和 `models/alpha-ark/`
-- `data/catalog.json` 和 `data/catalog-newsim.json`
-- `integrations/field-recognition/` 和 `resource/model/ocr/`（含 `digits/`）
-- `resource/image/commander/` 和 `resource/image/commander-card/`
+- `assets/data/catalog.json` 和 `assets/data/catalog-newsim.json`
+- `integrations/field-recognition/` 和 `assets/resource/model/ocr/`（含 `digits/`）
+- `assets/resource/image/commander/` 和 `assets/resource/image/commander-card/`
 - 如需运行复奏模型，另复制 `models/adapter/models/`
 
 ## 配置

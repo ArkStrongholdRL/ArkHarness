@@ -3,7 +3,7 @@
 ## 按任务选择指南
 
 - 调试 Win32 管理员窗口、IPC 连接或后台触控时读 [win32-ipc](.agents/skills/win32-ipc/SKILL.md)。普通权限运行客户端，仅管理员端 Provider 需要提权。
-- 修改或审查节点时读 [pipeline-guide](.agents/skills/pipeline-guide/SKILL.md)。基础资源在 resource/pipeline，PC 依次叠加 resource_pc 和按输入模式启用的 resource_pc_keys。
+- 修改或审查节点时读 [pipeline-guide](.agents/skills/pipeline-guide/SKILL.md)。基础资源在 assets/resource/pipeline，PC 依次叠加 resource_pc 和按输入模式启用的 resource_pc_keys。
 - 排查故障、采集和查询轨迹时读 [arkharness-maatrace](.agents/skills/arkharness-maatrace/SKILL.md)。
 - 新增场景按三层组织。`InScene.*` 只判断画面，`SCENE.json` 中的 `Scene.*` 提供公共导航接口，`__ScenePrivate.*` 实现内部跳转，仅供场景接口及其内部节点引用。业务节点通过公共接口导航，保留阶段专属条件、目标绑定和最终提交。Python 负责参数、复杂识别和消费结果。新增合法出口时优先修改公共场景，并做离线验证。
 
@@ -13,6 +13,11 @@
 - core 以钩子发布原始数据，如识别读数（top-k、置信度、坐标）、MaaFW 节点事件和阶段事件。钩子不带展示样式和业务结论。
 - core 不得导入插件，只有组装入口（`live.main`、`observe.run`）挂载插件。插件只拿只读钩子，不拿设备输入和决策后端。
 - 插件所需的帧随事件提供，禁止为采集、打标或诊断额外截图、点击或等待。
+
+## 目录
+
+- 静态资源放 `assets/`：interface.json、resource*、data、calib 和运行时图片。文档放 `docs/`。
+- 打包时 `assets/X` 落在发行包的 `X`。运行时代码用 `harness.paths` 的 `ASSETS` 定位，不直接拼根目录。
 
 ## MaaFramework Pipeline
 

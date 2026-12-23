@@ -19,10 +19,12 @@ def destination(name, full):
     if full and name == STRONG_WEIGHT.as_posix():
         return name
     if name in ("data/catalog.json", "data/catalog-newsim.json"):
-        return name
+        return "assets/" + name
     if name.startswith("resource/image/commander/") and name.endswith(".png"):
-        return name
-    if name in OCR_FILES or name.startswith("integrations/field-recognition/"):
+        return "assets/" + name
+    if name in OCR_FILES:
+        return "assets/" + name
+    if name.startswith("integrations/field-recognition/"):
         return name
     for policy in POLICIES:
         if name in (f"models/adapter/models/{policy}.onnx", f"models/adapter/models/{policy}.spec.json"):

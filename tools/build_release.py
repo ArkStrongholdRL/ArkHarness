@@ -12,17 +12,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-DIGIT_FILES = ("resource/model/ocr/digits/keys.txt", "resource/model/ocr/digits/rec.onnx")
+DIGIT_FILES = ("assets/resource/model/ocr/digits/keys.txt", "assets/resource/model/ocr/digits/rec.onnx")
 FILES = [
-    "pyproject.toml", "uv.lock", "package.json", "interface.json", "LICENSE", "NOTICE", "licenses/*.txt", "README.md",
+    "pyproject.toml", "uv.lock", "package.json", "assets/interface.json", "LICENSE", "NOTICE", "licenses/*.txt", "README.md",
     "config_example.yaml", "packaging/Launcher.cs", "packaging/README.md", "packaging/smoke.py",
-    "public/hero.png", "public/hero-compact.png", "public/arkharness.ico", "public/arkharness*.png", "public/*.svg",
+    "assets/public/hero.png", "assets/public/hero-compact.png", "assets/public/arkharness.ico", "docs/images/arkharness*.png", "docs/images/*.svg",
     "models/README.md", "models/strong/README.md", "models/lifted/README.md",
-    "models/r4/README.md", "guide/README.md", "public/hero.webp", "public/arkharness-small.webp", "public/multiplayer.webp",
-    "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "calib/*.json", "calib/pc/*.json",
-    "data/stages-act3-hazard.json", "resource/model/classify/shop_faces.onnx", *DIGIT_FILES,
-    "resource/default_pipeline.json", "resource/pipeline/*.json", "resource/image/*.png",
-    "resource_pc/pipeline/*.json", "resource_pc/image/*.png", "resource_pc_keys/pipeline/*.json",
+    "models/r4/README.md", "docs/README.md", "docs/images/hero.webp", "docs/images/arkharness-small.webp", "docs/images/multiplayer.webp",
+    "harness/*.py", "harness/*.html", "bridge/*.mjs", "bridge/*.json", "assets/calib/*.json", "assets/calib/pc/*.json",
+    "assets/data/stages-act3-hazard.json", "assets/resource/model/classify/shop_faces.onnx", *DIGIT_FILES,
+    "assets/resource/default_pipeline.json", "assets/resource/pipeline/*.json", "assets/resource/image/*.png",
+    "assets/resource_pc/pipeline/*.json", "assets/resource_pc/image/*.png", "assets/resource_pc_keys/pipeline/*.json",
     "tools/*.py", "tools/*.mjs", "tools/obs_hud.html",
     "tools/guide_rag/README.md", "tools/guide_rag/guide_index.json",
     "tools/guide_rag/guide_mcp.py", "tools/guide_rag/guide_rag.py",
@@ -38,7 +38,7 @@ def working_tree():
     with tempfile.TemporaryDirectory() as temp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(temp) / "index")}
         git("read-tree", "HEAD", env=env)
-        git("add", "-A", "--", *FILES, "packaging/config.yaml", "data/wave_tables.json", env=env)
+        git("add", "-A", "--", *FILES, "packaging/config.yaml", "assets/data/wave_tables.json", env=env)
         return git("write-tree", env=env).decode().strip()
 
 
@@ -64,16 +64,16 @@ def main():
         timestamp = bundle.getinfo("ArkHarness/pyproject.toml").date_time
         config = zipfile.ZipInfo("ArkHarness/config.yaml", timestamp)
         bundle.writestr(config, git("show", f"{commit}:packaging/config.yaml"))
-        waves = json.loads(git("show", f"{commit}:data/wave_tables.json"))
+        waves = json.loads(git("show", f"{commit}:assets/data/wave_tables.json"))
         waves["source"].pop("engine", None)
-        bundle.writestr(zipfile.ZipInfo("ArkHarness/data/wave_tables.json", timestamp),
+        bundle.writestr(zipfile.ZipInfo("ArkHarness/assets/data/wave_tables.json", timestamp),
                         json.dumps(waves, ensure_ascii=False, separators=(",", ":")), zipfile.ZIP_DEFLATED)
         for path in ("harness/adapters/alpha_layout.py", "bridge/alpha_ark.mjs", "tools/export_alpha_ark.py",
-                     "tools/install_alpha_ark.py", "harness/live.py", "resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
-                     "calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
-                     "tools/adb_discovery.py", "harness/adapters/guides.py", "resource/image/entry/start.png",
-                     "tools/guide_rag/guide_index.json", "public/modavd.svg", "resource/pipeline/SHOP_FACES.json",
-                     "resource/model/classify/shop_faces.onnx", *DIGIT_FILES):
+                     "tools/install_alpha_ark.py", "harness/live.py", "assets/resource/pipeline/LIVE.json", "bridge/sidecar.mjs",
+                     "assets/calib/board.json", "tools/obs_hud.html", "uv.lock", "tools/agent_bridge.py", "tools/agent_mcp.py",
+                     "tools/adb_discovery.py", "harness/adapters/guides.py", "assets/resource/image/entry/start.png",
+                     "tools/guide_rag/guide_index.json", "docs/images/modavd.svg", "assets/resource/pipeline/SHOP_FACES.json",
+                     "assets/resource/model/classify/shop_faces.onnx", *DIGIT_FILES):
             bundle.getinfo("ArkHarness/" + path)
         if broken := bundle.testzip():
             raise SystemExit(f"ZIP checksum failed for {broken}")

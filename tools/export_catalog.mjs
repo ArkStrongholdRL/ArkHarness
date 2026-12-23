@@ -1,4 +1,4 @@
-// Export the engine's catalogue (server/data.js getData(), act3autochess@V3_1) for the Python harness: data/catalog.json.
+// Export the engine's catalogue (server/data.js getData(), act3autochess@V3_1) for the Python harness: assets/data/catalog.json.
 // The Python side (harness/catalog.py) ports the GameData accessors it needs on top of this; the derived lists whose
 // order matters (gd.bondIds, gd.bandIds()) and the mode constants are exported as the engine computes them.
 // Local only (gitignored): it is the official catalogue.
@@ -46,8 +46,8 @@ const out = {
   },
   raw,
 };
-mkdirSync(new URL('../data/', import.meta.url), { recursive: true });
+mkdirSync(new URL('../assets/data/', import.meta.url), { recursive: true });
 const name = newsim ? 'catalog-newsim.json' : 'catalog.json';
-const file = new URL(`../data/${name}`, import.meta.url);
+const file = new URL(`../assets/data/${name}`, import.meta.url);
 writeFileSync(file, JSON.stringify(out));
-console.log(`wrote data/${name}; dataId ${dataId}${newsim ? `; upper dataId ${upperDataId}` : ''}`);
+console.log(`wrote assets/data/${name}; dataId ${dataId}${newsim ? `; upper dataId ${upperDataId}` : ''}`);

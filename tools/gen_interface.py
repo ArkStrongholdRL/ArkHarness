@@ -7,8 +7,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PIPELINE = ROOT / "resource/pipeline"
-OUTPUT = ROOT / "interface.json"
+PIPELINE = ROOT / "assets/resource/pipeline"
+OUTPUT = ROOT / "assets/interface.json"
 
 HEADER = {
     "interface_version": 2,

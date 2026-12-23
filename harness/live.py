@@ -31,6 +31,7 @@ from .decision import checkpoint_backend, create_decision_backend, default_polic
 from .core.actions import HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
+from .paths import ASSETS
 from .core.errors import Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
@@ -192,7 +193,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if board is None:
                 raise Stop(f"no leader preparation calibration for {stage_id}")
             return board
-        directory = ROOT / "calib"
+        directory = ASSETS / "calib"
         for name in (f"board_{stage_id}.json", f"board.{stage_id.rsplit('_', 1)[-1]}.json", "board.json"):
             path = directory / name
             if path.is_file():
@@ -207,7 +208,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if stage_id not in self.stages:
             return None
         field = "bossRight" if getattr(self, "_observation", {}).get("bossRight") else "bossLeft"
-        path = ROOT / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.{field}.json"
+        path = ASSETS / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.{field}.json"
         if path.is_file():
             board = read_board(path)
             if board["stageId"] == stage_id and board.get("deployField") == field:

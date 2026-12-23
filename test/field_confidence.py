@@ -68,7 +68,7 @@ class FieldConfidence(TestCase):
         self.assertEqual(set(facings) - pieces.keys(), {(9, 8)})
 
     def test_m05_weak_facing_keeps_eight_positions(self):
-        params = json.loads(Path("resource/pipeline/BOARD_READ.json").read_bytes())["BoardRead.Anchor"]["custom_recognition_param"]
+        params = json.loads(Path("assets/resource/pipeline/BOARD_READ.json").read_bytes())["BoardRead.Anchor"]["custom_recognition_param"]
         tiles = [(9, 5), (9, 7), (10, 5), (10, 7), (11, 6), (11, 7), (12, 6), (12, 7)]
         model = Mock()
         model.is_validated.return_value = True
@@ -83,7 +83,7 @@ class FieldConfidence(TestCase):
 
     def test_tracked_summons_stay_outside_operator_count(self):
         # m05 round 11: two summoned cats occupy tiles, but the HUD counts only the 8 operators.
-        params = json.loads(Path("resource/pipeline/BOARD_READ.json").read_bytes())["BoardRead.Anchor"]["custom_recognition_param"]
+        params = json.loads(Path("assets/resource/pipeline/BOARD_READ.json").read_bytes())["BoardRead.Anchor"]["custom_recognition_param"]
         operators = [(9, 4), (10, 4), (10, 5), (11, 4), (11, 5), (11, 6), (12, 4), (12, 5)]
         summons = {(9, 5), (12, 6)}
         model = Mock()

@@ -11,9 +11,11 @@ from copy import copy
 from functools import cached_property, lru_cache
 from pathlib import Path
 
+from .paths import ASSETS
+
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "data" / "catalog.json"
-NEWSIM_CATALOG = ROOT / "data" / "catalog-newsim.json"
+CATALOG = ASSETS / "data" / "catalog.json"
+NEWSIM_CATALOG = ASSETS / "data" / "catalog-newsim.json"
 NEWSIM_VERSION = "act3autochess@V3_1_1"
 NEWSIM_DATA_DIR = "data/versions/act3autochess-v3_1_1"
 MODE_ID = "mode_single_20"
