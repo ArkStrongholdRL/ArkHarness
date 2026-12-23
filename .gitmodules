@@ -1,0 +1,4 @@
+[submodule "test/ArkHarnessTestset"]
+	path = test/ArkHarnessTestset
+	url = https://github.com/ArkStrongholdRL/ArkHarnessTestset.git
+	update = none

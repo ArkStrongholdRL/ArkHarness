@@ -54,7 +54,7 @@ def main(argv):
             result = subprocess.run(command(module), cwd=ROOT.parent, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace",
                                     env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
-            status = "ok" if result.returncode == 0 else "FAIL"
+            status = "FAIL" if result.returncode else "skip" if result.stdout.startswith("skip") else "ok"
             print(f"{status:4} {module}  {time.monotonic() - start:.1f}s", flush=True)
             if result.returncode:
                 failed.append(module)

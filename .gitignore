@@ -1,10 +1,8 @@
 /samples/*
-!/samples/empty-board/
 !/samples/boss-right/
 *.png
 !/samples/boss-right/*.png
 !assets/resource/image/deploy/boss-right-*.png
-!/samples/empty-board/act3autochess_m[0-9][0-9].png
 !assets/resource/image/addon/*.png
 !assets/resource/image/entry/*.png
 !/assets/resource_pc/image/**/*.png
