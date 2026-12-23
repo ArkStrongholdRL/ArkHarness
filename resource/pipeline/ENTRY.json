@@ -263,7 +263,10 @@
     "recognition": "And", "all_of": ["Entry.SoloTab", "Entry.NewSoloText"]
   },
   "Entry.SavedMatch": {
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Entry.ResumeSoloText"]
+    "recognition": "And", "all_of": [
+      "Lifecycle.Entrance",
+      {"recognition": "Or", "any_of": ["Entry.ResumeSoloText", "Recovery.ResumeButton"]}
+    ]
   },
   "Entry.ResumeSoloText": {
     "recognition": "OCR", "roi": [978, 597, 291, 107], "expected": "当前回合\\s*[0-9]+"
@@ -423,7 +426,7 @@
     "recognition": "And",
     "all_of": [
       "Entry.SoloTab",
-      {"recognition": "OCR", "roi": [978, 597, 291, 107], "expected": "独立模拟|当前回合\\s*[0-9]+"}
+      {"recognition": "OCR", "roi": [978, 597, 291, 107], "expected": "独立模拟|当前回合\\s*[0-9]+|^断线重连$"}
     ]
   },
   "Lifecycle.Difficulty": {

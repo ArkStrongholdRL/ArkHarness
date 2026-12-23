@@ -2,7 +2,7 @@
   "Recovery.Notice": {
     "recognition": "OCR",
     "roi": [300, 295, 690, 75],
-    "expected": "请重新同步\\s*\\[TIME_OUT\\]"
+    "expected": ["请重新同步\\s*\\[TIME_OUT\\]", "^数据已更新[，,]即将进行同步$"]
   },
   "Recovery.Route": {
     "next": ["Recovery.Returned", "Recovery.Resume", "[JumpBack]Recovery.Acknowledge",
@@ -49,7 +49,7 @@
   "Recovery.Returned": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": {
       "screens": ["preparation", "battle", "settlement", "readyWaiting",
-                  "bountySelection", "equipmentSelection", "tacticSelection"]
+                  "bountySelection", "equipmentSelection", "tacticSelection", "matchCompleted", "matchInterrupted"]
     }
   }
 }
