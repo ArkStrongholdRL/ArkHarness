@@ -84,6 +84,19 @@ def screen_integer(frame: Frame, node: str, pattern: str = r"([0-9]+)", **overri
     return integer(text, pattern)
 
 
+def remaining_deployments(frame: Frame, *, expanded: bool) -> int | None:
+    node = "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed"
+    count = screen_integer(frame, node)
+    if count is not None:
+        return count
+    # A sprite behind the translucent HUD can obscure the isolated digit.
+    # Read the full label on the same frame, retaining the layout's vertical offset.
+    x, y, w, h = frame.roi("Screen.DeployLabel")
+    y += frame.roi(node)[1] - frame.roi("Screen.DeployCollapsed")[1]
+    text = frame.text("Screen.DeployLabel", roi=[x, y, w, h], min_score=0.95)
+    return integer(text, r"剩余可放置角色:([0-9]+)")
+
+
 def tier(text: str) -> int | None:
     label = clean(unicodedata.normalize("NFKC", text)).upper()
     number = integer(label)
@@ -577,7 +590,7 @@ class Reader:
         field = ("bossRight" if frame.hit("Screen.BossRight") else "bossLeft") if leader else "normal"
         own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
         if own["deployCount"] is None:
-            remaining = screen_integer(frame, "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed")
+            remaining = remaining_deployments(frame, expanded=expanded)
             if remaining is not None and 0 <= remaining <= cap:
                 own["deployCount"] = cap - remaining
 

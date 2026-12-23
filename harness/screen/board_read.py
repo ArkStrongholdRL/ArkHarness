@@ -13,7 +13,7 @@ from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
 from .board.field import ReviewHints, deployment_count, deployment_rows, field_observation, recognizer
 from .session import RunResult, run as run_task, run_sequence, task_recognition
-from .read import Reader, chess_identity, screen_integer
+from .read import Reader, chess_identity, remaining_deployments, screen_integer
 
 
 class BoardReadRecognition(CustomRecognition):
@@ -98,7 +98,7 @@ class BoardReadRecognition(CustomRecognition):
             expected = deployment_count(rows, self.points, self.deploy_cap, self.summons, params["occupancy"])
             self.inferred_remaining = expected is not None
             if expected is None:
-                remaining = screen_integer(frame, "Screen.DeployCollapsed")
+                remaining = remaining_deployments(frame, expanded=False)
                 if remaining is None or not 0 <= remaining <= self.deploy_cap:
                     self.scan_reason = f"Uncertain deployment count and invalid HUD remaining {remaining} on {self.stage}"
                     return None

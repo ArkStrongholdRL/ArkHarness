@@ -126,6 +126,12 @@
       {"recognition": "TemplateMatch", "template": "stage/stage-m12-normal-flowerbed.png", "roi": [841, 300, 109, 109], "threshold": 0.86}
     ]
   },
+  "Screen.DeployLabel": {
+    "recognition": "OCR",
+    "roi": [1106, 451, 168, 32],
+    "expected": "^剩余可放置角色[：:][0-9]+$",
+    "only_rec": true
+  },
   "Screen.DeployExpanded": {
     "recognition": "OCR",
     "roi": [1248, 377, 27, 27],
