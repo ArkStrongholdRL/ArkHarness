@@ -272,6 +272,10 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action == "ready-battle" and retry_ready:
         override["Battle.ClickReady"] = {"post_delay": 900}
         override["Scene.RetryReady"] = {"enabled": True}
+        # On the solo AVD, a short tap at the edge of the OCR box can
+        # leave the funds warning open. Submit the matched prompt once.
+        for node in ("Battle.ConfirmReady", "Battle.ResumeReady"):
+            override[node] = {"action": "LongPress", "target": [960, 485], "duration": 150}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
     if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect"):
