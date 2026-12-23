@@ -436,6 +436,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def apply_observation(self, state):
         if stage := state["match"].get("stageId"):
+            if self.state.holdings_round is not None and self.state.stage_id and self.state.stage_id != stage:
+                self.mark_holdings_dirty("board", "hand", "temp")
             self.state.stage_id = self.reader.stage_hint = stage
         elif self.state.stage_id and state["match"].get("round") is not None:
             # The terrain template is covered by operators standing on it; the map cannot change inside a match.
@@ -994,7 +996,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.flow(command)
 
     def io_recover(self):
-        self._hand_grant = None
+        self.invalidate_trade()
+        self._paid_shop = None
+        self.mark_holdings_dirty("board", "hand", "temp")
         self.state.reconnecting = True
         self.save()
         receipt = self.flow("recover-match", expected_round=self.state.round)
