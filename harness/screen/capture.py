@@ -14,6 +14,7 @@ from maa.define import MaaAdbInputMethodEnum, MaaAdbScreencapMethodEnum, OCRResu
 from maa.pipeline import JOCR
 from maa.resource import Resource
 from maa.tasker import Tasker
+from maa.toolkit import Toolkit
 from numpy import ndarray
 from PIL import Image
 
@@ -97,9 +98,21 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
     return ScreenSession(controller, tasker, reader)
 
 
+def mumu_instance(address: str) -> int:
+    """The index of the MuMu instance serving address. EmulatorExtras captures that instance."""
+    for device in Toolkit.find_adb_devices():
+        mumu = (device.config.get("extras") or {}).get("mumu") or {}
+        if device.address == address and "index" in mumu:
+            return mumu["index"]
+    # MuMu 12 gives instance n the port 16384 + 32 n.
+    port = address.rpartition(":")[2]
+    index, rest = divmod(int(port) - 16384, 32) if port.isdigit() else (0, 1)
+    return index if index >= 0 and not rest else 0
+
+
 def connect(adb_path: Path, address: str, *,
             input_methods: int = MaaAdbInputMethodEnum.AdbShell,
-            mumu: Path | None = None, mumu_index: int = 0) -> AdbController:
+            mumu: Path | None = None) -> AdbController:
     """Use ModAVD for both channels, MuMu for screenshots only, or standard ADB."""
     kwargs = {}
     if _device.controller == "modavd":
@@ -111,7 +124,7 @@ def connect(adb_path: Path, address: str, *,
                                                   "address": address}}}}
     elif mumu is not None:
         kwargs = {"screencap_methods": MaaAdbScreencapMethodEnum.EmulatorExtras,
-                  "config": {"extras": {"mumu": {"enable": True, "index": mumu_index, "path": str(mumu)}}}}
+                  "config": {"extras": {"mumu": {"enable": True, "index": mumu_instance(address), "path": str(mumu)}}}}
     controller = AdbController(adb_path, address, input_methods=input_methods, **kwargs)
     # The pipeline and touch targets share a 1280 x 720 coordinate system.
     if not controller.set_screenshot_target_long_side(1280):
