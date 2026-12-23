@@ -1,8 +1,11 @@
 """Find, download and stage hot updates for the portable build.
 
-A release that supports hot updates carries two assets next to the full package:
-  ArkHarness-<tag>-update.json  {"version", "base", "files": {path: sha256}}
+CNB is asked first, GitHub when CNB fails or has nothing newer.
+
+A release that supports hot updates carries two assets next to each full package:
+  ArkHarness-<tag>-update.json  {"version", "variant", "base", "files": {path: sha256}}
   ArkHarness-<tag>-update.zip   every app file listed in the manifest
+The full variant uses ArkHarness-<tag>-update-full.{json,zip}.
 A patch applies only to an installation whose version.json has the same base
 fingerprint (runtime, models, engines). tools/bootstrap.py installs the staged
 files on the next start.
@@ -10,6 +13,7 @@ files on the next start.
 
 import hashlib
 import json
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -18,6 +22,48 @@ from urllib.request import Request, urlopen
 from tools.bootstrap import PENDING, UPDATE, VERSION, patchable
 
 AGENT = {"User-Agent": "ArkHarness"}
+CNB = "https://cnb.cool/harcochen/ArkHarness/-/releases"
+GITHUB = "https://api.github.com/repos/ArkStrongholdRL/ArkHarness/releases/latest"
+
+
+def version_key(tag):
+    return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
+
+
+def cnb_release(token=None):
+    """The newest published CNB release, or None. The page answers JSON without a login; its API needs one."""
+    releases = [r for r in json.loads(fetch(CNB, timeout=8, headers={"Accept": "application/json"}))
+                if not r["draft"] and not r["prerelease"]]
+    release = max(releases, key=lambda r: version_key(r["tag_name"]), default=None)
+    return release and {**release, "html_url": f"{CNB}/tag/{release['tag_name']}"}
+
+
+def github_release(token=None):
+    headers = {"Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return json.loads(fetch(GITHUB, timeout=8, headers=headers))
+
+
+def check(current, token=None):
+    """Find a release newer than current and stage its patch. Returns (release, manifest), either may be None.
+
+    A source that cannot be reached, or whose patch fails to download or verify, falls through to the next one.
+    """
+    found = error = None
+    answered = False
+    for source in (cnb_release, github_release):
+        try:
+            release = source(token)
+            answered = True
+            if release and version_key(release["tag_name"]) > version_key(current):
+                found = found or release
+                return release, stage(release)
+        except Exception as problem:
+            error = problem
+    if error and (found or not answered):
+        raise error
+    return None, None
 
 
 def installed():
@@ -35,15 +81,15 @@ def staged():
         return None
 
 
-def fetch(url, timeout=20):
-    with urlopen(Request(url, headers=AGENT), timeout=timeout) as response:
+def fetch(url, timeout=20, headers=None):
+    with urlopen(Request(url, headers={**AGENT, **(headers or {})}), timeout=timeout) as response:
         return response.read()
 
 
-def assets(release):
-    tag = release["tag_name"]
+def assets(release, variant="portable"):
+    stem = f"ArkHarness-{release['tag_name']}-update" + ("-full" if variant == "full" else "")
     found = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", ())}
-    return found.get(f"ArkHarness-{tag}-update.json"), found.get(f"ArkHarness-{tag}-update.zip")
+    return found.get(stem + ".json"), found.get(stem + ".zip")
 
 
 def stage(release):
@@ -53,8 +99,10 @@ def stage(release):
     (source checkout, no patch assets, or a different runtime/model base).
     """
     local = installed()
-    manifest_url, archive_url = assets(release)
-    if local is None or not manifest_url or not archive_url:
+    if local is None:
+        return None
+    manifest_url, archive_url = assets(release, local.get("variant"))
+    if not manifest_url or not archive_url:
         return None
     manifest = json.loads(fetch(manifest_url))
     if manifest.get("base") != local.get("base"):

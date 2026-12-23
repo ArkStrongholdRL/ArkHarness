@@ -34,9 +34,6 @@ DANGER, DANGER_BG, DISABLED = "#ffab92", "#482d2e", "#788894"
 OUTLINE, FAINT = "#388d7d", "#56636f"
 
 
-RELEASES = "ArkStrongholdRL/ArkHarness"
-
-
 def is_admin():
     import ctypes
 
@@ -50,10 +47,6 @@ def relaunch_elevated():
     args = subprocess.list2cmdline(["-B", "-X", "utf8", "-m", "tools.launcher", *sys.argv[1:]])
     # ShellExecuteW returns a value above 32 on success.
     return ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, str(ROOT), 1) > 32
-
-
-def version_key(tag):
-    return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
 
 
 TOKEN_FILE = ROOT / "config/github_token"
@@ -88,21 +81,6 @@ def github_token():
     except OSError:
         saved = ""
     return saved or os.environ.get("GITHUB_TOKEN", "")
-
-
-def latest_release(token=None):
-    """Return the newest GitHub release if it is newer than this build, else None."""
-    from urllib.request import Request, urlopen
-
-    request = Request(
-        f"https://api.github.com/repos/{RELEASES}/releases/latest",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "ArkHarness"},
-    )
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    with urlopen(request, timeout=8) as response:
-        data = json.load(response)
-    return data if version_key(data["tag_name"]) > version_key(local_version()) else None
 
 
 def worker(agent_url=None):
@@ -998,7 +976,7 @@ def run_gui(*, prewarm=True):
         saved_token = ""
     github_token_var = field(
         prefs,
-        "GitHub Token（可选，避免 API 限流）",
+        "GitHub Token（可选，CNB 不可用时避免限流）",
         saved_token,
         link=("生成 Token", lambda: webbrowser.open("https://github.com/settings/personal-access-tokens/new")),
     )
@@ -1412,13 +1390,9 @@ def run_gui(*, prewarm=True):
 
         def fetch():
             try:
-                release = latest_release(token)
-                patch = None
-                if release:
-                    from tools.updater import stage
+                from tools.updater import check
 
-                    patch = stage(release)
-                found.put((release, patch))
+                found.put(check(local_version(), token))
             except Exception as exc:
                 found.put(exc)
 

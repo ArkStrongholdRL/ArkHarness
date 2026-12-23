@@ -272,13 +272,15 @@ uv sync --locked
 .\.venv\Scripts\python.exe tools/build_portable.py --variant full --release --strong ..\ArkHarness-engine\hyouv-strong-v070
 ```
 
-脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。同一运行环境的小版本可加 `--update-from 上一版的version.json`，仅在基础文件指纹一致时生成热更新包。
+脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
 
 构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
 [Release 工作流](../.github/workflows/release.yml) 分别生成 Source、Portable 和 Full 三个 ZIP 及其 SHA256。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，三个任务都通过才创建 GitHub Release 草稿，不自动公开。
+
+草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-release:rw`），且 CNB 仓库的 `main` 分支至少有一个提交。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
 首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
 
