@@ -25,6 +25,8 @@
 !assets/resource/image/board/hand-monstr-prosthesis.png
 !assets/resource/image/preparation/ready-checkbox.png
 !assets/resource/image/preparation/draft-ready.png
+!assets/resource/image/preparation/*-label.png
+!assets/resource/image/shop/*-label.png
 !assets/resource/image/prep-slots/*.png
 !assets/resource/image/commander-hud/band_*.png
 !assets/resource/image/board/board-operator-tier-[1-6].png

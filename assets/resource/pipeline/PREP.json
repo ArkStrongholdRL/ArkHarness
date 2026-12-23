@@ -23,12 +23,33 @@
     ]
   },
   "Rest.Text": {
+    "recognition": "Or", "any_of": ["Rest.Label", "Rest.TextOCR"]
+  },
+  "Rest.Label": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [619, 15, 86, 31],
+       "lower": [70, 95, 108], "upper": [102, 255, 255], "count": 90},
+      {"recognition": "TemplateMatch", "template": "preparation/rest-label.png",
+       "roi": [619, 15, 86, 31], "threshold": 0.92}
+    ], "box_index": 1
+  },
+  "Rest.TextOCR": {
     "recognition": "OCR",
     "roi": [617, 14, 85, 34],
     "only_rec": true,
     "expected": "^休息一下$"
   },
   "Prep.ReadyText": {
+    "recognition": "Or", "any_of": ["Prep.ReadyLabel", "Prep.ReadyTextOCR"]
+  },
+  "Prep.ReadyLabel": {
+    "recognition": "And", "all_of": [
+      "InScene.ReadyEnabled",
+      {"recognition": "TemplateMatch", "template": "preparation/ready-label.png",
+       "roi": [1158, 97, 90, 34], "threshold": 0.93}
+    ], "box_index": 1
+  },
+  "Prep.ReadyTextOCR": {
     "recognition": "OCR",
     "roi": [1115, 93, 148, 44],
     "expected": "准备就绪"

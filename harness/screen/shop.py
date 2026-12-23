@@ -14,7 +14,7 @@ from .recognition.shop_memory import PaidShop
 from .vision import recognize
 from .session import run as run_task, task_recognition
 from .read import (Reader, ScreenRecognition, expanded_shop_level, screen_integer, shop_frozen, shop_confirm_box,
-                   shop_reward_choices, shop_reward_phase, shop_upgrade_index, upgrade_index)
+                   shop_reward_choices, shop_reward_phase, shop_upgrade_index, shop_upgrade_pending, upgrade_index)
 
 
 CONTROLS = {"refresh": "Shop.RefreshText", "level": "Shop.LevelText", "freeze": "Shop.FreezeText"}
@@ -94,9 +94,20 @@ class ShopViewRecognition(CustomRecognition):
         if kind not in {"switch", "already"}:
             return None
         expanded = self.expanded if kind == "already" else not self.expanded
-        label = "Shop.CollapseText" if expanded else "Shop.ExpandText"
-        buttons = frame.rows(label)
-        if len(buttons) != 1 or (not expanded and frame.hit("Shop.Expanded")):
+        # The toggle occupies the same position in both views. A clear
+        # opposite label rules out this branch without an OCR pass.
+        if frame.hit("Shop.ExpandLabel" if expanded else "Shop.CollapseLabel"):
+            return None
+        label = "Shop.Collapse" if expanded else "Shop.Expand"
+        match = frame.node(label + "Label")
+        if match and match.hit:
+            box = match.box
+        else:
+            buttons = frame.rows(label + "Text")
+            if len(buttons) != 1:
+                return None
+            box = buttons[0].box
+        if not expanded and frame.hit("Shop.Expanded"):
             return None
         if not frame.hit("Rest.Text") or frame.scene() != "preparation" or frame.hit("Shop.DismissibleDetails"):
             return None
@@ -106,7 +117,7 @@ class ShopViewRecognition(CustomRecognition):
             return None
         state = {"round": current_round, "funds": funds, "expanded": expanded}
         if kind == "switch":
-            return self.AnalyzeResult(tuple(buttons[0].box), {"before": state})
+            return self.AnalyzeResult(tuple(box), {"before": state})
         return receipt({"before": state, "after": state, "clicked": False})
 
 
@@ -147,7 +158,7 @@ class BuyRecognition(CustomRecognition):
         status = shop_status(frame, self.reader.shop_level_hint)
         if status is None:
             return None
-        if frame.hit("Shop.ConfirmLevelText"):
+        if shop_upgrade_pending(frame):
             return reject("A shop upgrade is awaiting confirmation")
         if status[0] is None:
             status = (self.expected_round, *status[1:])
@@ -299,7 +310,7 @@ class ShopControlRecognition(CustomRecognition):
         status = shop_status(frame, known_level)
         if status is None:
             return None
-        if self.action != "level" and frame.hit("Shop.ConfirmLevelText"):
+        if self.action != "level" and shop_upgrade_pending(frame):
             return reject("A shop upgrade is awaiting confirmation")
         current_round, level, funds = status
         state = {"round": current_round, "level": level, "funds": funds}

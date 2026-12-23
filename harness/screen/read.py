@@ -115,6 +115,12 @@ def upgrade_index(level: int) -> int:
     return 2 if level == 1 else 1 if level <= 3 else 0
 
 
+def shop_upgrade_pending(frame: Frame) -> bool:
+    # The plain two-character label is centred at one of three fixed
+    # positions. A preview has a longer title, with the suffix shifted.
+    return not frame.hit("Shop.UpgradeLabel") and frame.hit("Shop.ConfirmLevelText")
+
+
 def shop_upgrade_index(frame: Frame) -> int | None:
     headings = frame.rows("Shop.LevelHeading")
     if len(headings) == 1:
@@ -779,7 +785,7 @@ class Reader:
         shop["maxLevel"] = mode.get("maxShopLevel")
         if not expanded:
             return False
-        if frame.hit("Shop.ConfirmLevelText"):
+        if shop_upgrade_pending(frame):
             shop["levelPreview"] = True
             return True
         shop["upgradePrice"] = self.control_price(frame, "level", shop["level"], round_no, mode)

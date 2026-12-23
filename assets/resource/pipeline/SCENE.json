@@ -199,7 +199,7 @@
     "action": "Click", "max_hit": 1, "pre_delay": 0, "post_delay": 600
   },
   "Scene.BoardVisible": {
-    "recognition": "And", "all_of": ["Shop.ExpandText", "Screen.PrepHud"],
+    "recognition": "And", "all_of": ["Shop.Folded", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.RackVisible": {

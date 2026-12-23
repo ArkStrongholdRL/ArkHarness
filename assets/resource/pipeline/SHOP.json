@@ -190,9 +190,42 @@
   "Shop.LevelHeading": {"recognition": "OCR", "roi": [0, 550, 443, 41], "expected": "^(LEVEL|LEVE|LEV|LV)$"},
   "Shop.LevelText": {"recognition": "OCR", "roi": [0, 630, 443, 71], "expected": "^升级$"},
   "Shop.ConfirmLevelText": {"recognition": "OCR", "roi": [0, 630, 443, 71], "expected": "^确认升级$"},
+  "Shop.UpgradeLabel": {
+    "recognition": "Or", "any_of": [
+      {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [38, 645, 50, 32], "threshold": 0.94},
+      {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [200, 645, 50, 32], "threshold": 0.94},
+      {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [362, 645, 50, 32], "threshold": 0.94}
+    ]
+  },
+  "Shop.ToggleColor": {
+    "recognition": "ColorMatch", "method": 40, "roi": [1154, 662, 64, 24],
+    "lower": [70, 80, 116], "upper": [104, 255, 255], "count": 75
+  },
+  "Shop.ExpandLabel": {
+    "recognition": "And", "box_index": 1, "all_of": [
+      "Shop.ToggleColor",
+      {"recognition": "TemplateMatch", "template": "shop/expand-label.png", "roi": [1167, 657, 52, 34], "threshold": 0.94}
+    ]
+  },
+  "Shop.CollapseLabel": {
+    "recognition": "And", "box_index": 1, "all_of": [
+      "Shop.ToggleColor",
+      {"recognition": "TemplateMatch", "template": "shop/collapse-label.png", "roi": [1153, 657, 52, 34], "threshold": 0.94}
+    ]
+  },
+  "Shop.RefreshLabel": {
+    "recognition": "And", "box_index": 1, "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [1190, 440, 56, 43],
+       "lower": [0, 0, 124], "upper": [179, 255, 255], "count": 600},
+      {"recognition": "TemplateMatch", "template": "shop/refresh-label.png", "roi": [1190, 440, 56, 43], "threshold": 0.93}
+    ]
+  },
+  "Shop.Folded": {
+    "recognition": "Or", "any_of": ["Shop.ExpandLabel", "Shop.ExpandText"]
+  },
   "Shop.Expanded": {
     "recognition": "Or",
-    "any_of": ["Shop.RefreshText", "Shop.CollapseText"]
+    "any_of": ["Shop.RefreshLabel", "Shop.CollapseLabel", "Shop.RefreshText", "Shop.CollapseText"]
   },
   "Screen.ShopButtons": {
     "recognition": "OCR",
