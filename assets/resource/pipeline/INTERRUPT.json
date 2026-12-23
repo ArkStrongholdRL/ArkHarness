@@ -97,7 +97,7 @@
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Interrupt.SavedRound", "Observe.Snapshot"]
   },
   "Interrupt.Home": {
-    "recognition": "And", "all_of": ["Scene.Home", "Observe.Snapshot"]
+    "recognition": "And", "all_of": ["Scene.IdleHome", "Observe.Snapshot"]
   },
   "Interrupt.NewEntrance": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Entry.NewSoloText", "Observe.Snapshot"]

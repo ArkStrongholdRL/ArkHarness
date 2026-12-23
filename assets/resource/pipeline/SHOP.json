@@ -43,8 +43,12 @@
     "recognition": "And", "all_of": ["Shop.ExpectedOffer"],
     "action": "Click",
     "pre_delay": 0, "post_delay": 450, "max_hit": 1,
-    "next": ["Shop.BuyPopup", "[JumpBack]Scene.ReopenPurchase"],
+    "next": ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]Scene.ReopenPurchase"],
     "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.PurchaseRefused", "Shop.ConfirmationUnavailable"]
+  },
+  "Shop.OfferTaken": {
+    "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "taken",
+    "pre_delay": 0, "post_delay": 0, "next": ["Shop.Submitted"]
   },
   "Shop.FullToast": {
     "recognition": "OCR", "roi": [440, 500, 400, 50], "expected": "已满|无法继续购买"

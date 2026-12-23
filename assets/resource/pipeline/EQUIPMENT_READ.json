@@ -25,7 +25,7 @@
     "recognition": "OCR", "roi": [821, 196, 309, 61], "expected": "装备已满"
   },
   "EquipChoice.ReplaceCarrier": {
-    "recognition": "OCR", "roi": [820, 171, 300, 30]
+    "recognition": "OCR", "roi": [820, 171, 300, 44]
   },
   "EquipChoice.ReplaceItem": {
     "recognition": "OCR", "only_rec": true
@@ -54,7 +54,7 @@
     "recognition": "And",
     "all_of": ["Scene.RackVisible", "Screen.BossLeft",
                {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
-                "custom_recognition_param": {"kind": "bare", "dx": 39, "occupancy": false}}],
+                "custom_recognition_param": {"kind": "bare", "dx": 41, "occupancy": false}}],
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlots": {
@@ -83,16 +83,16 @@
   "EquipmentRead.BareSlotLeft": {
     "recognition": "And",
     "all_of": ["Screen.BossLeft", {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
-                                   "custom_recognition_param": {"kind": "bareSlot", "dx": 39, "occupancy": false}}],
+                                   "custom_recognition_param": {"kind": "bareSlot", "dx": 41, "occupancy": false}}],
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.PickLeft": {
     "recognition": "And", "all_of": ["Screen.BossLeft", "Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],
-    "action": "TouchDown", "target_offset": [39, 0, 0, 0], "pre_delay": 0, "post_delay": 300,
+    "action": "TouchDown", "target_offset": [41, 0, 0, 0], "pre_delay": 0, "post_delay": 300,
     "next": ["EquipmentRead.LiftLeft"], "on_error": ["EquipmentRead.Cancel"]
   },
   "EquipmentRead.LiftLeft": {
-    "action": "TouchMove", "target_offset": [39, 0, 0, 0], "pre_delay": 0, "post_delay": 450,
+    "action": "TouchMove", "target_offset": [41, 0, 0, 0], "pre_delay": 0, "post_delay": 450,
     "next": ["EquipmentRead.Held", "EquipmentRead.Empty"], "timeout": 1500, "on_error": ["EquipmentRead.Cancel"]
   },
   "EquipmentRead.PickRight": {

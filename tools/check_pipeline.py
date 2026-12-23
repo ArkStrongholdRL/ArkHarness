@@ -36,9 +36,11 @@ RETRY_GUARDS = {
                               ["Lifecycle.Entrance", "Recovery.ResumeButton"], {"Recovery.Resume"}),
     "Multi.LaunchStalled": ("Multi.LaunchPrivate", "Multi.LaunchAgain", "Multi.LaunchLeft",
                             ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"], {"Multi.AfterLaunch"}),
+    "Battle.ReadyStalled": ("Battle.ClickReady", "Battle.ReadyAgain", "Battle.ReadyLeft",
+                            ["Rest.Active", "Prep.ReadyText"], {"Battle.ClickReady"}),
 }
 TIMEOUT_GROUPS = {
-    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled", "Multi.LaunchStalled"},
+    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled", "Multi.LaunchStalled", "Battle.ReadyStalled"},
     (2000, 3000): {
         "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
         "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",
@@ -97,9 +99,11 @@ def valid_retry(nodes, parent, guard):
                     for n in (initial, gate, click, cancel))
             and not any(n.get("inverse") for n in (initial, gate, click)) and cancel.get("inverse") is True
             and not gate.get("action") and not cancel.get("action")
-            and click.get("action") in ("Click", "LongPress") and click["action"] == initial.get("action")
+            and click.get("action") in ("Click", "LongPress", "LongPressKey") and click["action"] == initial.get("action")
             and click.get("duration") == initial.get("duration")
-            and click.get("target") is not None and click["target"] == initial.get("target")
+            # A retry repeats exactly the first input: the same key, or the same target.
+            and (aim := "key" if click["action"] == "LongPressKey" else "target")
+            and click.get(aim) is not None and click[aim] == initial.get(aim)
             and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
 
 
@@ -114,7 +118,10 @@ def valid_shop_reopen(nodes):
     gate = nodes.get(SHOP_REOPEN, {})
     tap = nodes.get(SHOP_OPEN_SLOT, {})
     confirm = nodes.get("Shop.BuyPopup", {})
-    return (initial.get("next") == ["Shop.BuyPopup", "[JumpBack]" + SHOP_REOPEN]
+    taken = nodes.get("Shop.OfferTaken", {})
+    return (initial.get("next") == ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]" + SHOP_REOPEN]
+            and taken.get("custom_recognition_param") == "taken" and not taken.get("action")
+            and taken.get("next") == ["Shop.Submitted"]
             and initial.get("all_of") == ["Shop.ExpectedOffer"] and initial.get("post_delay", 0) >= 400
             and all(nodes.get(key, {}).get("recognition") == "ColorMatch"
                     and nodes[key].get("roi") == "Shop.BuySlot" and not nodes[key].get("inverse")
