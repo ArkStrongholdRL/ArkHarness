@@ -229,6 +229,20 @@ class LiveRewardMixin:
         self.reward_slot = screen_slots[index]
         self.offer = shop["rewardOffer"]["slots"][index]
 
+    def _plain_equipment_reward(self, pending, offer, receipt):
+        """A known, non-merging choice replaces the consumed item without inspecting the rack."""
+        if (not pending or pending.get("effect") != "use_equip_spe_goods_equip"
+                or self.state.dirty_areas or self.state.projected_trade or self.state.reconnecting
+                or self.state.round != self.state.holdings_round or any(self.track.temp[TEMP:])
+                or not receipt.get("submitted") or receipt.get("pendingConfirmation")
+                or receipt.get("round") != self.state.round or receipt.get("slot") != self.reward_slot
+                or receipt.get("kind") != "item" or receipt.get("id") != offer.get("id")
+                or receipt.get("price") != 0 or self.track._handslot("item") < 0):
+            return False
+        key = offer["id"]
+        return bool(self.gd.item(key) and not self.track._completes_item_merge(key)
+                    and self.track._item_fusion_partner(key) is None)
+
     def io_reward_submit(self, decision, consume_target):
         from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
@@ -242,6 +256,8 @@ class LiveRewardMixin:
                                   kind=reward_kind)
             if pending and not self.track.destroy(pending["item"]):
                 self.mark_holdings_dirty("temp")
+            known_rack = (not consume_target and reward_kind == "item"
+                          and self._plain_equipment_reward(pending, offer, receipt))
             if consume_target:
                 self.track.destroy_chess(pending["target"])
                 self.mark_holdings_dirty(*areas)
@@ -252,7 +268,7 @@ class LiveRewardMixin:
                                             receipt=None if pending else receipt)):
                 self.invalidate_trade()
                 self.mark_holdings_dirty(*gain_areas)
-            if reward_kind == "item":
+            if reward_kind == "item" and not known_rack:
                 self.mark_holdings_dirty("temp")
             self.state.pending_equipment_reward = None
             self.reader.reward_kind_hint = None
