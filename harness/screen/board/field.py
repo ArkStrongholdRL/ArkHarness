@@ -269,10 +269,18 @@ def deployment_rows(model, reader, image, stage, points, params, *, view="normal
     return rows
 
 
+def other_operator(identity, carrier_id):
+    """Golden and normal forms are the same operator."""
+    return bool(carrier_id and identity.get("id") and identity["id"][:-2] != carrier_id[:-2])
+
+
 def field_observation(model, reader, image, stage, points, saved_ids, expected, params, saved_facings=None,
                       *, view="normal", field="normal", summons=frozenset(), reviewed=None, board=None, rows=None,
                       uncertain_tiles: set[tuple[int, int]] | None = None):
     """Return occupied tiles and resolved identities. A supplied set collects tiles that may be empty."""
+    reader.field_image = image  # the frame behind this read, for ledger disagreements
+    # Tiles whose operator carries equipment: another operator there is confirmed on the detail panel.
+    carriers = getattr(reader, "ledger_carriers", {})
     occupancy = params.get("occupancy", FIELD_CONFIDENCE)
     if rows is None:
         rows = field_rows(model, image, stage, points, params, view=view, field=field)
@@ -318,13 +326,14 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         facings[tile] = facing
         if not confident_operator(row, params["identity"]):
             cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}", image, view, points[tile])
-            if cached:
+            if cached and not other_operator(cached, carriers.get(tile)):
                 pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **cached)
                 continue
         if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
             continue
         identity = field_identity(reader, row)
-        if not identity or assist and saved_ids.get(tile) != identity["id"]:
+        if (not identity or assist and saved_ids.get(tile) != identity["id"]
+                or other_operator(identity, carriers.get(tile))):
             continue
         if isinstance(reviewed, ReviewHints) and reviewed.golden_bases.get(tile) == identity["id"]:
             continue

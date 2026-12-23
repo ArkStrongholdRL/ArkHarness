@@ -1,5 +1,6 @@
 """Reconcile visible holdings with persistent identities and equipment."""
 
+from base64 import b64encode
 from time import perf_counter
 
 from ..core.actions import ACT, TEMP
@@ -108,33 +109,93 @@ class LiveLedgerMixin(TradeLedger):
         return ()
 
     def tactic_chess_purchase(self, chess_id):
-        if chess_id and self.state.tactic_upgrades.get("chess") and not self.gd.is_golden(chess_id):
+        # A copy that completes a merge turns elite by itself and leaves the tactic unused.
+        if (chess_id and self.state.tactic_upgrades.get("chess") and not self.gd.is_golden(chess_id)
+                and not self.track._completes_chess_merge(chess_id)):
             return self.gd.golden_id_of(chess_id)
         return None
 
     def record_gain(self, action, st, chess_id, *, receipt=None):
-        """Apply a known gain, or leave the affected areas for visual reconciliation."""
-        if chess_id:
-            buying = ACT["BUY"] <= action < ACT["SELL"]
-            upgraded = self.tactic_chess_purchase(chess_id) if buying else None
-            if upgraded:
-                self.state.tactic_upgrades["chess"] -= 1
-            gained = upgraded or chess_id
-            sources = self.track.merge_chess_sources(gained)
-            projected = receipt and not upgraded and self.project_gain(action, st, gained, receipt, sources)
-            if projected:
-                return True
-            if not buying:
-                self.invalidate_trade()
-            hand_only = all(loc["area"] == "hand" and not loc["piece"].items for loc in sources)
-            if (buying and hand_only and not self.state.dirty_areas
-                    and self.track._handslot("chess") >= 0 and not any(self.track.temp[TEMP:])):
-                return self.track.apply(action, st, purchased_chess_id=gained)
-            for loc in sources:
-                self.track.reviews.pop(loc["piece"], None)
-            self.mark_holdings_dirty(*self.chess_gain_areas(gained))
+        """The ledger applies every known gain, merges included. Screen reads resolve only random rolls."""
+        if not chess_id:
+            return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
+        buying = ACT["BUY"] <= action < ACT["SELL"]
+        if buying and self.track._handslot("chess") < 0:
+            # The game sells no operator into a full hand, so the tracked hand is wrong.
+            self.mark_holdings_dirty("hand")
             return True
-        return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
+        upgraded = self.tactic_chess_purchase(chess_id) if buying else None
+        if upgraded:
+            self.state.tactic_upgrades["chess"] -= 1
+        gained = upgraded or chess_id
+        sources = self.track.merge_chess_sources(gained)
+        if receipt and not upgraded and self.project_gain(action, st, gained, receipt, sources):
+            return True
+        if not buying:
+            self.invalidate_trade()
+        # Live games keep the highest row then column. Offline simulation
+        # still uses its own default order when no tile is specified.
+        tiles = (loc["key"] for loc in sources if loc["area"] == "board")
+        tile = max(tiles, key=lambda key: tuple(map(int, key.split(","))), default=None)
+        return self.track._acquire_chess(gained, "buy" if buying else "reward", st, merge_tile=tile) is not None
+
+    def record_purchase(self, purchase):
+        """Enter a purchase into the ledger, merges included."""
+        st, i = purchase["state"], purchase["slot"]
+        offer = st["self"]["shop"]["slots"][i]
+        item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
+        consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
+        # These items take effect when equipped. A plain purchase just fills a known rack slot.
+        predictable_rack_slot = (consume_equip and not self.state.tactic_upgrades.get("item")
+                                 and self.track._handslot("item") >= 0
+                                 and not any(self.track.temp[TEMP:])
+                                 and not self.track._completes_item_merge(offer["id"])
+                                 and self.track._item_fusion_partner(offer["id"]) is None)
+        if not self.record_gain(ACT["BUY"] + i, st, offer["id"] if offer["kind"] == "chess" else None,
+                                receipt=purchase.get("receipt")):
+            self.note_uncertain_action(ACT["BUY"] + i, st)
+        if consume_equip and not predictable_rack_slot:
+            self.mark_holdings_dirty("temp")
+
+    @staticmethod
+    def purchase_landed(purchase, s):
+        """True or False as the shop observation shows it; None when it shows neither."""
+        own, i = s["self"], purchase["slot"]
+        shop = own["shop"]
+        if s["match"]["round"] != purchase["round"]:
+            return None
+        if purchase["merge"] and (shop.get("rewardPending") or shop.get("rewardOffer")):
+            return True
+        offers = shop.get("slots") or []
+        offer = offers[i] if i < len(offers) else None
+        if offer and offer.get("sold"):
+            return True
+        same = bool(offer) and offer.get("id") == purchase["state"]["self"]["shop"]["slots"][i]["id"]
+        if same and own.get("funds") == purchase["funds"]:
+            return False
+        if not same and purchase["price"] and own.get("funds") == purchase["funds"] - purchase["price"]:
+            return True
+        return None
+
+    def settle_purchase(self, s):
+        """Resolve the clicked purchase from the observation the next decision reads anyway."""
+        purchase = self.state.pending_purchase
+        if not purchase:
+            return
+        landed = self.purchase_landed(purchase, s)
+        if landed:
+            self.record_purchase(purchase)
+            self.note_track_gifts()
+            # A confirmed merge may start a projected chain of free choices.
+            if purchase.get("receipt") and self.state.projected_trade:
+                self.observe_trade(s)
+        elif landed is None:
+            self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
+        self.state.pending_purchase = None
+        self.save()
+        if not landed:
+            self.log({"screen": "preparation", "round": s["match"]["round"], "decision": "purchase not recorded",
+                      "result": {"slot": purchase["slot"], "landed": landed}})
 
     def apply_tactic_purchase(self, piece):
         remaining = self.state.tactic_upgrades.get(piece.kind, 0)
@@ -164,6 +225,17 @@ class LiveLedgerMixin(TradeLedger):
         if promotions:
             self.save()
             self.log({"screen": "preparation", "round": rnd, "decision": "Doctor Projection", "result": promotions})
+
+    def publish_disagreements(self, kept):
+        """Hook: where the ledger overruled a reading, publish both with the frame that was read."""
+        if not kept or not self.events.wants("ledger_mismatch"):
+            return
+        for area, attribute in (("board", "field_image"), ("hand", "bench_image")):
+            cells = [cell for cell in kept if cell["slot"].startswith(area)]
+            image = getattr(self.reader, attribute, None)
+            if cells and image is not None:
+                self.publish("ledger_mismatch", area=area, cells=cells, shape=image.shape,
+                             bgr=b64encode(image.tobytes()).decode("ascii"))
 
     def holdings_plan(self, s, *, force=False):
         rnd = s["match"]["round"]
@@ -383,6 +455,8 @@ class LiveLedgerMixin(TradeLedger):
             hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force, reused=carried)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
+            self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
+                                           for key, piece in self.track.board.items() if piece.items}
             if hand_slots:
                 # Resolve the random identity first. A missing card can mean a
                 # merge, so defer *all* ledger writes until the scope is known.
@@ -434,7 +508,8 @@ class LiveLedgerMixin(TradeLedger):
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
-            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "reusedIdentityAt") if rec.get(key)}
+            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "reusedIdentityAt", "kept", "droppedItems") if rec.get(key)}
+            self.publish_disagreements(rec.get("kept"))
             if not rec["applied"]:
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.

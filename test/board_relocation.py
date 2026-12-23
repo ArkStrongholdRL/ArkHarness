@@ -67,7 +67,7 @@ class BoardRelocation(TestCase):
         owner = track.board["10,5"] = track._new("chess", "chess_char_3_21_a")
         token = track.hand[9] = track._new("token", "token_10041_cathy_catsld", owner=owner.uid, count=2)
         elite = track.gd.golden_id_of(owner.id)
-        scan = dict(board=[dict(row=10, col=5, facing="UP", id=elite, candidateIds=[elite])],
+        scan = dict(board=[dict(row=10, col=5, facing="UP", id=elite, candidateIds=[elite], source="details")],
                     hand=None, temp=None, unreadTiles=[], remaining=7, round=11)
         result = reconcile_holdings(track, scan, deploy_cap=8)
         self.assertTrue(result["applied"], result)

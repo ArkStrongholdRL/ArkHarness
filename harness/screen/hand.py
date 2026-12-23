@@ -34,6 +34,7 @@ def bench_rows(reader, image, view):
     model = recognizer()
     if model is None:
         return []
+    reader.bench_image = image
     rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
     report_bench(reader, rows, view)
     if view == "shopExpanded":

@@ -15,6 +15,9 @@ def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=Fa
     if doctor.enabled:
         from .doctor import Doctor
         events.subscribe(Doctor(log_dir, doctor), "incident", shutdown_timeout=8)
+    if getattr(settings("live"), "ledger_samples", False):
+        from .ledger_samples import LedgerSamples
+        events.subscribe(LedgerSamples(log_dir), "ledger_mismatch", capacity=8)
     if recognition_overlay:
         try:
             from .recognition_overlay import RecognitionOverlay

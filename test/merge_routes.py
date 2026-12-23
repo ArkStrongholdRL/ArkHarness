@@ -98,13 +98,20 @@ class Roster(TestCase):
         offer = dict(kind="chess", id=BASE, price=2)
         live.observed = {"match": {"round": 2}, "self": {
             "funds": 5, "shop": {"slots": [offer, offer]}, "deployCount": 0, "deployCap": 8}}
+        live.save = live.log = Mock()
+
+        def shown(funds, *sold):
+            slots = [dict(offer, sold=i in sold) for i in range(2)]
+            return {"match": {"round": 2}, "self": {"funds": funds, "shop": {"slots": slots}}}
+
+        # The first click never lands: the next observation shows the offer and funds untouched.
         with patch("harness.screen.shop.buy_slot", side_effect=[
-                dict(fundsBefore=5), dict(fundsBefore=5, pendingConfirmation=True), dict(fundsBefore=3)]):
-            for n, slot in enumerate((0, 0, 1)):
-                live.state.actions = n
-                receipt = live._buy(ACT["BUY"] + slot, live.observed)
-                self.assertEqual(bool(receipt.get("alreadyTracked")), n == 1)
-                live.note_track_gifts()
+                dict(fundsBefore=5), dict(fundsBefore=5), dict(fundsBefore=3)]):
+            for slot, after in ((0, shown(5)), (0, shown(3, 0)), (1, shown(1, 0, 1))):
+                held = sum(map(bool, self.track.hand))
+                live._buy(ACT["BUY"] + slot, live.observed, observed_next=True)
+                self.assertEqual(sum(map(bool, self.track.hand)), held)
+                live.settle_purchase(after)
                 self.assertEqual(dispatch(live, "Prep.State", live.facts), "Live.Yield")
         self.assertEqual(live.io_decide.call_count, 3)
         self.assertEqual([i for i, p in enumerate(self.track.hand) if p], [8, 9])
@@ -147,12 +154,12 @@ class Roster(TestCase):
         self.assertEqual(snapshot_holdings(self.track), before)
         self.assertIn("hand", self.live.state.dirty_areas)
 
-    def test_submission_does_not_create_elite(self):
-        self.live.record_gain(ACT["BUY"], {}, BASE)
-        self.assertEqual(snapshot_holdings(self.track), self.before)
-        self.assertTrue({"hand", "board"} <= set(self.live.state.dirty_areas))
-        self.assertTrue(self.apply(self.observe(cell(6, "RIGHT"), cell(7, "LEFT", score=0.7546)), 2))
-        self.assertEqual(snapshot_holdings(self.track), self.before)
+    def test_board_merge_is_recorded_and_survives_a_normal_reading(self):
+        self.assertTrue(self.live.record_gain(ACT["BUY"], {}, BASE))
+        self.assertEqual({key: p.id for key, p in self.track.board.items()}, {"9,7": ELITE})
+        self.assertFalse(self.live.state.dirty_areas)
+        self.assertTrue(self.apply(self.observe(cell(7, "LEFT")), 1))
+        self.assertEqual(self.track.board["9,7"].id, ELITE)
 
     def test_elite_can_be_outside_the_old_pair(self):
         self.assertTrue(self.apply(self.observe(cell(5, "UP", gold=True)), 1))

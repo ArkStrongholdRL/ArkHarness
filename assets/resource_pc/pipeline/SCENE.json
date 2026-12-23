@@ -1,3 +1,5 @@
 {
+  "Scene.EquipmentCloseIcon": {"roi": [1221, 191, 30, 30], "count": 200},
+  "Scene.CloseEquipmentFull": {"target": [1235, 205]},
   "Scene.ReturnFromResult": {"post_delay": 1000}
 }

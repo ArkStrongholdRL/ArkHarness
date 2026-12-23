@@ -754,6 +754,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
+        self.settle_purchase(s)
         shop = s["self"]["shop"]
         pending = self.state.pending_mimic_recruit or {}
         self._collapsed = None

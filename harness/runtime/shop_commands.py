@@ -2,14 +2,13 @@
 
 from types import SimpleNamespace
 
-from ..core.actions import ACT, TEMP
+from ..core.actions import ACT, SHOP, TEMP
 from ..core.bond_derive import can_derive_bonds
 from ..core.execution import device_action
 from ..core.errors import Stop, Unsupported
 
 
 class ShopCommands:
-    _last_purchase = None
     _paid_shop = None
     _full_rows = {}  # row -> (game, round, pieces tracked when the game refused a purchase)
 
@@ -110,7 +109,8 @@ class ShopCommands:
     def io_buy(self):
         slot = self.command["slot"]
         local = self._paid_shop if self._predictable_purchase(slot) else None
-        receipt = self._submit_shop(lambda action, st: self._buy(action, st, slot=slot, paid_shop=local))
+        receipt = self._submit_shop(lambda action, st: self._buy(action, st, slot=slot, paid_shop=local,
+                                                                  observed_next=True))
         self.facts["purchaseLocal"] = False
         if receipt.get("shopChanged") or not self._paid_shop or not self._paid_shop.purchased(receipt):
             self._paid_shop = None
@@ -203,7 +203,8 @@ class ShopCommands:
     def io_freeze(self):
         self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
 
-    def _buy(self, a, st, *, slot=None, paid_shop=None):
+    def _buy(self, a, st, *, slot=None, paid_shop=None, observed_next=False):
+        """Click one offer. Settle from the next observation unless a plain purchase can be projected."""
         from ..screen import shop
         sh, rnd = st["self"]["shop"], st["match"]["round"]
         i = a - ACT["BUY"] if slot is None else slot
@@ -211,16 +212,7 @@ class ShopCommands:
         sl = slots[i] if i < len(slots) else None
         if not sl or not sl.get("id") or type(sl.get("price")) is not int:
             raise Stop(f"buy slot {i} does not have a verified ID and price")
-        item = (self.gd.item(sl["id"]) or {}) if sl.get("kind") == "item" else {}
-        consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
-        # These items take effect when equipped. A plain purchase just fills a known rack slot.
-        predictable_rack_slot = (consume_equip and not self.state.tactic_upgrades.get("item")
-                                 and self.track._handslot("item") >= 0
-                                 and not any(self.track.temp[TEMP:])
-                                 and not self.track._completes_item_merge(sl["id"])
-                                 and self.track._item_fusion_partner(sl["id"]) is None)
-        merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
-                 and self.track._completes_chess_merge(sl["id"]))
+        merge = sl.get("kind") == "chess" and self.track._completes_chess_merge(sl["id"])
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd, paid_shop=paid_shop)
         self.observe_balance(r.get("fundsBefore"))
@@ -233,17 +225,28 @@ class ShopCommands:
                 # The toast wins even when the read disagrees. A sale, deployment or equip lowers the count.
                 self._full_rows = {**self._full_rows, row: (self.state.game, rnd, sum(map(bool, held)))}
             return r
-        # A pending confirmation can complete the purchase already credited on the previous action.
-        key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
-        previous = self._last_purchase
-        self._last_purchase = (self.state.actions + 1, key)
-        if r.get("pendingConfirmation") and previous == (self.state.actions, key):
-            return {**r, "alreadyTracked": True}
         self.facts["purchaseMerge"] = merge
-        if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None, receipt=r):
-            r = self.uncertain_receipt(r, a, st)
-        elif (paid_shop is not None and r.get("submitted") and not r.get("pendingConfirmation")
-              and not self.state.projected_trade and not self.state.dirty_areas and not merge
+        offers = [None] * SHOP
+        offers[i] = {"id": sl["id"], "kind": sl["kind"]}
+        purchase = {"round": rnd, "slot": i, "price": sl["price"], "funds": r["fundsBefore"], "merge": merge,
+                    "state": {"self": {"shop": {"slots": offers}, "bonds": st["self"].get("bonds")}}}
+        if observed_next and (not paid_shop or r.get("pendingConfirmation") or r.get("shopChanged")):
+            # Keep the input for engine projection only when the chosen
+            # operator can merge or trigger a free refresh on acquisition.
+            if sl["kind"] == "chess" and r.get("submitted") and (merge or any(
+                    (self.gd.garrison(gid) or {}).get("effectKey") == "SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT"
+                    for gid in (self.gd.chess(sl["id"]) or {}).get("garrisonIds") or ())):
+                purchase["state"] = st
+                purchase["receipt"] = {k: r.get(k) for k in (
+                    "slot", "round", "submitted", "pendingConfirmation", "id", "kind", "price", "fundsBefore")}
+            self.state.pending_purchase = purchase
+        elif merge:
+            # Nothing will show whether the click landed, and a golden record never reverts: read the pieces.
+            self.note_uncertain_action(ACT["BUY"] + i, st)
+        else:
+            self.record_purchase(purchase)
+        if (paid_shop is not None and r.get("submitted") and not r.get("pendingConfirmation")
+              and not self.state.pending_purchase and not self.state.projected_trade and not self.state.dirty_areas and not merge
               and type(r.get("fundsBefore")) is int and r["fundsBefore"] == st["self"].get("funds")
               and r.get("id") == sl["id"] and r.get("price") == sl["price"]):
             # A local purchase may skip the next screen read. Check its expected
@@ -251,8 +254,6 @@ class ShopCommands:
             self.state.projected_trade = dict(
                 round=rnd, stage=st["match"].get("stageId"), funds=r["fundsBefore"] - sl["price"],
                 offers=0, areas=["temp" if sl["kind"] == "item" else "hand"])
-        if consume_equip and not predictable_rack_slot:
-            self.mark_holdings_dirty("temp")
         return r
 
     def _level(self, action, st):

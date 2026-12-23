@@ -43,6 +43,7 @@ class GameState:
     boss_timing: dict | None = None
     pending_equipment_reward: dict | None = None
     pending_mimic_recruit: dict | None = None
+    pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
     tactic_free_refreshes: int = 0
     refresh_counters: dict[str, int] = field(default_factory=dict)
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
