@@ -87,6 +87,15 @@
     "recognition": "Or", "any_of": ["Battle.MatchEnded", "Battle.Disconnected", "Battle.RestAfterBattle"],
     "pre_delay": 0, "post_delay": 0
   },
+  "InScene.ReadyEnabled": {
+    "recognition": "ColorMatch", "roi": [1120, 98, 134, 32], "method": 40,
+    "lower": [73, 140, 150], "upper": [92, 255, 255], "count": 1400
+  },
+  "Scene.RetryReady": {
+    "enabled": false, "max_hit": 1,
+    "recognition": "And", "all_of": ["InScene.ReadyEnabled", "Prep.ReadyText", "Battle.SameReadyRound"],
+    "action": "Click", "target": [1185, 114], "pre_delay": 0, "post_delay": 350
+  },
   "Scene.LeftPreparation": {
     "recognition": "Or", "any_of": [
       "Battle.Active", "Battle.LeaderActive", "Battle.MultiReadyWaiting",

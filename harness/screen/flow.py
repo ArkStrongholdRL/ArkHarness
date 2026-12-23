@@ -96,6 +96,7 @@ class NavigationRecognition(CustomRecognition):
         self.expected_round = expected_round
         self.bounty = bounty
         self.started_round = None
+        self.ready_round = None
         self.snapshot = None
         self.stage_id = None
         self.inspection = None
@@ -218,8 +219,14 @@ class NavigationRecognition(CustomRecognition):
             if not frame.hit("Screen.MatchInfoCross"):
                 return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
+        if kind == "sameReadyRound":
+            if not self.expected_round or self.ready_round != self.expected_round:
+                return None
+            snapshot = screen_snapshot(frame)
+            return hit if snapshot["canReady"] and snapshot["round"] == self.expected_round else None
         if kind == "rememberRound":
             current = integer(frame.text("Round.Number"), r"回合([0-9]+)")
+            self.ready_round = current
             return self.AnalyzeResult(hit, {"readyRound": current}) if current is not None else None
 
         if kind == "enemyPreviewScrolled":
@@ -257,11 +264,14 @@ class NavigationRecognition(CustomRecognition):
 
 
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int | None = None, *,
-                   entry: str | None = None, scroll_preview: bool = False) -> None:
+                   entry: str | None = None, scroll_preview: bool = False, retry_ready: bool = False) -> None:
     entry = entry or ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "Panel.InspectEnemiesScrolled"
     override = {}
+    if recognition.action == "ready-battle" and retry_ready:
+        override["Battle.ClickReady"] = {"post_delay": 900}
+        override["Scene.RetryReady"] = {"enabled": True}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
     if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect"):
@@ -402,7 +412,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             commander_fallbacks: tuple[str, ...] = (),
             expected_groups: list[list[str]] | None = None,
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
-            draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False) -> dict:
+            draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False,
+            retry_ready: bool = False) -> dict:
     buttons = slots["buttons"]
     if action == "close-panel":
         recognition = NavigationRecognition(buttons, action, None, None)
@@ -483,7 +494,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
     reader = (inspection_reader or Reader(catalog, slots)) if action in INSPECTIONS else None
     recognition = NavigationRecognition(buttons, action, bond, reader, before["round"])
     recognition.boss_timing = boss_timing
-    run_navigation(tasker, recognition, timeout_ms, scroll_preview=action == "inspect-enemies" and scroll_preview)
+    run_navigation(tasker, recognition, timeout_ms, retry_ready=retry_ready,
+                   scroll_preview=action == "inspect-enemies" and scroll_preview)
     after = recognition.snapshot
     if action == "open-entrance":
         return {"before": before, "after": after, "steps": recognition.steps}

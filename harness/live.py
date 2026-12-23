@@ -454,6 +454,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def flow(self, action, *, screen_tasks=None, **kw):
         from .screen.flow import execute
         tasker = self.tasker if screen_tasks is None else screen_tasks
+        if action == "ready-battle":
+            kw["retry_ready"] = settings("device").controller == "avd" and not self.a.multi
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
 
     def configure_encoder(self):
