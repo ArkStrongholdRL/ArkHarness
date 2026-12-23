@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -36,6 +37,16 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
           cd "$RUNNER_TEMP/release" && sha256sum --check *.sha256
+      # The tag must exist first, or CNB would create it on whatever its main points to.
+      - name: Push main and the tag to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          test -n "$CNB_TOKEN" || { echo "::error::Set the CNB_TOKEN secret"; exit 1; }
+          # No user name in the URL: curl would answer CNB's 401 with an empty password and get a 404.
+          git -c credential.helper= -c credential.helper='!f() { echo username=cnb; echo "password=$CNB_TOKEN"; }; f' \
+            push https://cnb.cool/harcochen/ArkHarness "refs/remotes/origin/main:refs/heads/main" "refs/tags/$TAG"
       - name: Upload to CNB
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}

@@ -280,7 +280,7 @@ uv sync --locked
 
 [Release 工作流](../.github/workflows/release.yml) 分别生成 Source、Portable 和 Full 三个 ZIP 及其 SHA256。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，三个任务都通过才创建 GitHub Release 草稿，不自动公开。
 
-草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-release:rw`），且 CNB 仓库的 `main` 分支至少有一个提交。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
+草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
 首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
 
