@@ -1,0 +1,6 @@
+{
+    "configs": {"name": "指针遮挡展开按钮", "controller": "Win32", "resource": "Official_CN", "imageRoot": "shop-view"},
+    "cases": [
+        {"image": "expand-under-pointer.png", "hits": ["Shop.ExpandText"]}
+    ]
+}

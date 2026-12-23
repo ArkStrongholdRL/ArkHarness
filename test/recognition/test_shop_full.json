@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "购买被拒提示", "controller": "Win32", "resource": "Official_CN", "imageRoot": "shop-full"},
+    "cases": [
+        {"image": "operators.png", "hits": ["Shop.FullToast", "Shop.PurchaseRefused"]},
+        {"image": "equipment.png", "hits": ["Shop.FullToast", "Shop.PurchaseRefused"]}
+    ]
+}
