@@ -46,10 +46,11 @@ def rack_roster(reader: "Reader", frame: Frame) -> dict:
     }
 
 
-def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=()):
+def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
-    A random grant also needs the expected formation in place.
+    Check the final destinations of a reward batch and any strong conflicts
+    elsewhere. A random grant also needs the expected formation in place.
     """
     from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
     from .hand import bench_rows
@@ -71,9 +72,20 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=()):
             return identity is not None and identity["id"] != piece.id
         return False
 
+    def corroborates(row, piece):
+        if row.get("fusedFrames") or row.get("p_empty") is None:
+            return False
+        if piece is None:
+            return (row.get("p_empty") or 0) >= FIELD_CONFIDENCE
+        if piece.kind != "chess" or not confident_operator(row):
+            return False
+        identity = field_identity(reader, row)
+        return bool(identity and identity["id"] == piece.id)
+
+    missing = {area: set(keys) for area, keys in (changed or {}).items() if keys}
     state, image = getattr(reader, "preparation_frame", (None, None))
     if state is not observation or image is None:
-        return set(areas) if skip_hand_slots else set()
+        return set(areas) if skip_hand_slots else set(missing)
     conflicts = set()
     cached = getattr(reader, "field_frame", None)
     if ("board" in areas and cached is not None and cached[0][1:3] == ("shopExpanded", "normal")
@@ -82,6 +94,8 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=()):
         for row in cached[2]:
             key = f"{row['row']},{row['col']}"
             piece = track.board.get(key)
+            if key in missing.get("board", ()) and corroborates(row, piece):
+                missing["board"].discard(key)
             if skip_hand_slots:
                 # The deployment count already agrees. An unlabelled sprite
                 # outside the formation can be a device, never a new identity.
@@ -107,9 +121,11 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=()):
         rows = bench_rows(reader, image, "shopExpanded")
         for row in rows:
             slot = row["slot"]
+            if slot in missing.get("hand", ()) and corroborates(row, track.hand[slot]):
+                missing["hand"].discard(slot)
             if slot not in skip_hand_slots and contradicts(row, track.hand[slot]):
                 conflicts.add("hand")
-    return conflicts
+    return conflicts.union(area for area, keys in missing.items() if keys)
 
 
 def recognize(reader: "Reader", frame: Frame, *, shop_update: tuple[dict, dict] | None = None,

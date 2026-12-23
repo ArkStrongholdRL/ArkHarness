@@ -375,9 +375,9 @@ class LiveLedgerMixin(TradeLedger):
         self.state.layout_step = self.state.layout_before = None
         self.save()
 
-    def refresh_dirty_holdings(self, s, *, shop_view=None, force=False):
+    def refresh_dirty_holdings(self, s, *, shop_view=None, force=False, keep_open=False):
         rnd = s["match"]["round"]
         holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]), shop_view=shop_view,
-                                         force=force, lazy_view=not force)
+                                         force=force, lazy_view=not (force or keep_open))
         self.log({"screen": "preparation", "round": rnd, "decision": "holdings refresh", "result": holdings})
         self.save()

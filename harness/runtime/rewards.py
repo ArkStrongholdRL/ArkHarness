@@ -207,6 +207,12 @@ class LiveRewardMixin:
         if self.observed is None:
             raise Stop(f"No {kind} reward entry")
 
+    def io_reward_holdings(self):
+        # A previous pick could not be projected. Resolve its changes before
+        # exposing this choice to the policy, restoring the active offer.
+        self.refresh_dirty_holdings(self.observed, keep_open=True)
+        self.facts["expanded"] = self._shop_open
+
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 
