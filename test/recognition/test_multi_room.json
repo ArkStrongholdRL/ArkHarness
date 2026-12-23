@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "多人房间与策略选择", "controller": "Win32", "resource": "Official_CN", "imageRoot": "multi-room"},
+    "cases": [
+        {"image": "private-host.png", "hits": ["Multi.HostRoom"]},
+        {"image": "strategy-select.png", "hits": ["Lifecycle.Strategy", "Multi.StrategyGridVisible"]}
+    ]
+}

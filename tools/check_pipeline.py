@@ -19,7 +19,7 @@ LIFECYCLE_INPUTS = {
     "Entry.Announcement", "Entry.OpenTerminal", "Entry.OpenRequestedEvent",
     "Entry.SwitchToSolo", "Entry.SwitchToMulti", "Recovery.Acknowledge",
     "Scene.ReturnFromResult", "Interrupt.ReturnHome", "Multi.OpenSearch",
-    "Scene.OpenAlliance",
+    "Scene.OpenAlliance", "Entry.ResumeTerminated",
 }
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {

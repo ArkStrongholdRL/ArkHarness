@@ -8,7 +8,7 @@
     "next": ["Recovery.Returned", "Recovery.Resume", "[JumpBack]Recovery.Acknowledge",
       "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance", "[JumpBack]Entry.DailySupply",
       "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
-      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal", "[JumpBack]Entry.ResumeTerminated"],
     "on_error": ["Observe.UnexpectedScreen"], "timeout": 30000, "rate_limit": 500
   },
   "Recovery.Acknowledge": {

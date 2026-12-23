@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "多人结算页", "controller": "Win32", "resource": "Official_CN", "imageRoot": "multi-result"},
+    "cases": [
+        {"image": "still-running.png", "hits": ["Multi.StillRunning", "Result.EndPanel"]},
+        {"image": "interrupted.png", "hits": ["Multi.Interrupted", "Result.EndPanel"]}
+    ]
+}

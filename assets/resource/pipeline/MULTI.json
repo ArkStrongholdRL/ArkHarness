@@ -64,7 +64,7 @@
   "Multi.Open": {
     "next": ["Lifecycle.Briefing", "Multi.StartSearch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
       "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
-      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+      "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal", "[JumpBack]Entry.ResumeTerminated"],
     "timeout": 8000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Multi.Tab": {
@@ -91,6 +91,9 @@
   },
   "Multi.ResultHome": {
     "recognition": "OCR", "roi": [854, 641, 124, 57], "expected": "^返回主页$"
+  },
+  "Multi.StillRunning": {
+    "recognition": "OCR", "roi": [1120, 650, 140, 55], "expected": "^返回主页$"
   },
   "Multi.Interrupted": {
     "recognition": "And", "all_of": [

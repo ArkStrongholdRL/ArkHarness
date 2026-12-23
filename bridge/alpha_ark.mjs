@@ -78,7 +78,11 @@ export async function predict(E, { m, ps }, req) {
     }).filter(({ act }) => {
       switch (act.kind) {
         case 'link': case 'skipOffer': return false;
-        case 'buy': return prices.has(ps.shop.slots[act.idx]);
+        case 'buy': {
+          // The game needs a free slot even when the purchase would merge; the generator allows that case.
+          const slot = ps.shop.slots[act.idx];
+          return prices.has(slot) && ps.handSlot(slot.kind) >= 0;
+        }
         case 'level': return Number.isFinite(shop.upgradePrice);
         case 'sell': {
           const loc = ps.find(act.uid);
