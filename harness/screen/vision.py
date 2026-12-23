@@ -46,50 +46,58 @@ def rack_roster(reader: "Reader", frame: Frame) -> dict:
     }
 
 
-def corroborated_areas(reader, image, stage, baseline):
-    """Accept whole clean regions only from complete evidence on this prep frame."""
-    from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
-    from .deploy import deployment_tiles
-    from .hand import bench_matches
+def rack_rows(reader, image):
+    from .equipment_read import equipment_recognizer
 
-    matched = set()
-    if "hand" in baseline:
-        rows = bench_matches(reader, image, view="shopExpanded")
-        hand = baseline["hand"]
-        if (sorted(row["screenSlot"] for row in rows) == list(range(len(hand)))
-                and all(row.get("id") == hand[row["screenSlot"]] for row in rows)):
-            matched.add("hand")
-    cached = getattr(reader, "field_frame", None)
-    if ("board" not in baseline or cached is None or cached[0][:3] != (stage, "shopExpanded", "normal")
-            or not np.array_equal(image, cached[1])):
-        return matched
-    board, rows = baseline["board"], cached[2]
-    tiles = deployment_tiles(reader.stages[stage], "normal")
-    # The HUD count already agrees. Require one fresh row per legal tile and
-    # an exact position, variant and direction match for every occupied tile.
-    if (not board.keys() <= tiles or len(rows) != len(tiles)
-            or {(r["row"], r["col"]) for r in rows} != tiles
-            or any(row.get("fusedFrames") for row in rows)):
-        return matched
+    if image is None:
+        return []
+    model = equipment_recognizer()
+    if model is None:
+        return []
+    centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
+    return model.recognize(image[:, :, ::-1], centers=centers)
+
+
+def rack_conflicts(reader, image, rack, *, unexpected=.005):
+    """Detect occupancy contradictions only. Equipment icons do not distinguish golden variants."""
+    rows = rack_rows(reader, image)
+    return [r["slot"] for r in rows if (r["p_empty"] >= .995 if rack[r["slot"]] else r["p_empty"] <= unexpected)]
+
+
+def stable_hand_gold(track, piece, predicted):
+    if not piece or piece.kind != "chess" or not track.gd.is_golden(piece.id):
+        return False
+    base = track.gd.base_id_of(piece.id)
+    return predicted == base and not any(
+        other and other is not piece and other.kind == "chess" and track.gd.base_id_of(other.id) == base
+        for other in (*track.hand, *track.board.values()))
+
+
+def round_hand_slots(reader, image, track):
+    """Cover both ends of a displaced card without revisiting unrelated slots."""
+    from .board.field import confident_operator, field_identity
+    from .hand import bench_rows
+
+    rows = bench_rows(reader, image, "shopExpanded")
+    if sorted(r["slot"] for r in rows) != list(range(len(track.hand))):
+        return None
+    slots = []
     for row in rows:
-        tile = row["row"], row["col"]
-        if not row.get("occupied", True):
-            if tile in board:
-                return matched
+        slot = row["slot"]
+        piece = track.hand[slot]
+        if row.get("fusedFrames") or row.get("p_empty") is None:
+            return None
+        if piece is None and row["p_empty"] >= .5:
             continue
-        # Use the corroborated identity threshold only with strong tier and
-        # direction evidence, never to establish a new piece or destination.
-        threshold = .7 if (row.get("tier_confidence") or 0) >= .95 else FIELD_CONFIDENCE
-        if (row.get("p_empty") is None or not confident_operator(row, threshold) or not row.get("dir")
-                or (row.get("dir_confidence") or 0) < FIELD_CONFIDENCE
-                or not (identity := field_identity(reader, row))
-                or board.get(tile) != (identity["id"], row["dir"])):
-            return matched
-    matched.add("board")
-    return matched
+        if piece and confident_operator(row):
+            identity = field_identity(reader, row)
+            if identity and (piece.id == identity["id"] or stable_hand_gold(track, piece, identity["id"])):
+                continue
+        slots.append(slot)
+    return sorted(slots) or None
 
 
-def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None):
+def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None, round_start=False):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
     Check the final destinations of a reward batch and any strong conflicts
@@ -109,10 +117,16 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), c
         if empty >= .95:
             return True
         # The bench model reports a tier and gold flag without a separate tier score.
-        if (empty <= .05 and confident_operator(row, .95) and row.get("tier") and type(row.get("gold")) is bool
+        if (empty <= .05 and confident_operator(row) and row.get("tier") and type(row.get("gold")) is bool
                 and row.get("tier_confidence", 1 if "slot" in row else 0) >= .95):
             identity = field_identity(reader, row)
-            return identity is not None and identity["id"] != piece.id
+            if identity and identity["id"] != piece.id:
+                same = track.gd.base_id_of(identity["id"]) == track.gd.base_id_of(piece.id)
+                if round_start and "slot" in row and same:
+                    # No round transition demotes an operator. A second copy
+                    # of the same base could have swapped into this slot.
+                    return not stable_hand_gold(track, piece, identity["id"])
+                return row["confidence"] >= .95
         return False
 
     def corroborates(row, piece):
@@ -134,11 +148,20 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), c
     if ("board" in areas and cached is not None and cached[0][1:3] == ("shopExpanded", "normal")
             and cached[0][0] == observation["match"].get("stageId") and np.array_equal(cached[1], image)):
         expected = set(track.board) if skip_hand_slots else set()
+        # A sprite can extend into the tile immediately above it. Require
+        # evidence of the lower occupant as well as a matching HUD count.
+        overlap = set()
+        if round_start and observation["self"].get("deployCount") == track.deployed_chess_count():
+            overlap = {(r["row"] + 1, r["col"]) for r in cached[2]
+                       if f"{r['row']},{r['col']}" in track.board and not r.get("fusedFrames")
+                       and r.get("p_empty") is not None and r["p_empty"] <= 1 - FIELD_CONFIDENCE}
         for row in cached[2]:
             key = f"{row['row']},{row['col']}"
             piece = track.board.get(key)
             if key in missing.get("board", ()) and corroborates(row, piece):
                 missing["board"].discard(key)
+            if not piece and not row.get("operator") and (row["row"], row["col"]) in overlap:
+                continue
             if skip_hand_slots:
                 # The deployment count already agrees. An unlabelled sprite
                 # outside the formation can be a device, never a new identity.
@@ -154,6 +177,11 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), c
                                  and (row.get("tier_confidence") or 0) < FIELD_CONFIDENCE)
                     if not piece.dir or uncertain:
                         conflicts.add("board")
+            # A swap or a failed turn can preserve the total deployment count.
+            if (round_start and piece and piece.kind == "chess" and piece.dir and row.get("dir")
+                    and row["dir"] != piece.dir and not row.get("fusedFrames")
+                    and (row.get("dir_confidence") or 0) >= .95 and confident_operator(row, .95)):
+                conflicts.add("board")
             if contradicts(row, piece):
                 conflicts.add("board")
         if expected:

@@ -438,6 +438,11 @@ class LiveOpeningMixin:
             receipt = self.flow("select-equipment", slot=offer["idx"], expected_id=offer["id"], expected_round=rnd,
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
+            clean = not self.state.dirty_areas
             self.mark_holdings_dirty("temp")
+            if (clean and receipt.get("submitted") is True and receipt.get("cardId") == offer["id"]
+                    and receipt.get("slot") == offer["idx"] and receipt["round"] == rnd):
+                # A restart loses this hint but retains the dirty rack checkpoint.
+                self._supply_hint = (self.state.game, rnd, offer["id"])
         self._draft_binding = (entry, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

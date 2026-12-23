@@ -510,6 +510,46 @@ def resume_holdings(tasker, *, interrupted=False, agent=False):
         read.assert_called_once()
 
 
+def carry_preparation(tasker):
+    """A settled round keeps its identities. A contradictory observation reopens only the affected area."""
+    live = Live.__new__(Live)
+    live.tasker, live.reader, live.facts = tasker, SimpleNamespace(), {}
+    live.a = SimpleNamespace(start="current")
+    live.gd = load(NEWSIM_CATALOG).for_mode("mode_single_20")
+    live.track = Track(live.gd, legacy_equip_snapshot=False)
+    live.state = GameState(round=2, holdings_round=1, stage_id="test", mode_id="mode_single_20", band_id="band_bonus")
+    live._shop_open = True
+    piece = live.track._new("chess", "chess_char_1_05_a", dir="RIGHT")
+    live.track.board["11,6"] = piece
+    board = dict(stageId="test")
+    obs = {"match": dict(round=2, stageId="test"), "self": dict(
+        deployCount=1, deployCap=8, funds=4, shop=dict(slots=[{}], rewardPhase=False))}
+    image = np.zeros((720, 1280, 3), dtype=np.uint8)
+    live.reader.preparation_frame = obs, image
+    with patch("harness.screen.holdings.scan_holdings", side_effect=AssertionError("unexpected scan")), \
+            patch("harness.screen.hand.bench_rows", return_value=[]), \
+            patch("harness.screen.vision.rack_conflicts", return_value=[]):
+        result = live.refresh_holdings(obs, board)
+    assert not result["reads"] and live.state.holdings_round == 2
+    assert live.track.board["11,6"] is piece and live.reader.preparation_frame == (None, None)
+
+    obs["match"]["round"] = live.state.round = 3
+    live.reader.preparation_frame = obs, image
+    live.reader.field_frame = (("test", "shopExpanded", "normal"), image,
+                               [dict(row=11, col=6, occupied=False, p_empty=.999)])
+    with patch("harness.screen.holdings.scan_holdings", side_effect=HoldingsFundsChanged("balance changed")) as scan, \
+            patch("harness.screen.hand.bench_rows", return_value=[]), \
+            patch("harness.screen.vision.rack_conflicts", return_value=[]):
+        try:
+            live.refresh_holdings(obs, board)
+        except HoldingsFundsChanged:
+            pass
+        else:
+            raise AssertionError("missed conflicting deployment")
+    assert scan.call_args.kwargs["areas"] == {"board"}
+    assert live.state.holdings_round == 2 and live.track.board["11,6"] is piece
+
+
 def draft_rounds():
     live = Live.__new__(Live)
     live.state = GameState(round=8, holdings_round=8, preview_round=8)
@@ -527,6 +567,7 @@ if __name__ == "__main__":
     controller.set_screenshot_use_raw_size(True)
     controller.post_connection().wait()
     screen = session(controller=controller, log_dir=Path("debug/live-state-machine").resolve())
+    carry_preparation(screen.tasker)
     preview_routes(screen.tasker)
     resume_holdings(screen.tasker)
     resume_holdings(screen.tasker, interrupted=True)

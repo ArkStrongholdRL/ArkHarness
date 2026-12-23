@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from ..core.track import AREAS, TEMP, Track, rightmost_free
+from ..core.track import AREAS, TEMP, Track
 
 
 CHESS_GRANTS = {"SERVER_POOL_CHAR", "SERVER_MOST_BOND"}
@@ -16,20 +16,70 @@ FIXED_GRANT = "preparation_start_gain_chess_from_round"
 PERIODIC_GRANT = "preparation_start_gain_chess_every_n_round"
 
 
-def scheduled_rack_slot(track: Track, band_id: str, current_round: int) -> tuple[int, str] | None:
-    """Locate a single known, nonmerging grant in the rightmost free rack slot."""
+def can_carry_roster(state, track, observation, board, previous, view, *, force):
+    """A contiguous, settled preparation may inherit all unmodified areas."""
+    match, own = observation["match"], observation["self"]
+    rnd, shop = match["round"], own["shop"]
+    return (not force and previous == rnd - 1 == state.holdings_round
+            and state.stage_id == match.get("stageId") == board["stageId"]
+            and board.get("deployField", "normal") == "normal"
+            and bool(track.gd.band(state.band_id))
+            and not (state.reconnecting or state.pending_action or state.layout_step or state.layout_before
+                     or state.projected_trade or state.pending_mimic_recruit or state.pending_equipment_reward
+                     or track.guessed or track.unpredicted or any(track.temp[TEMP:]))
+            and view is not None and view["expanded"] and shop.get("rewardPhase") is False
+            and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("levelPreview"))
+            and type(own.get("deployCount")) is int and own["deployCount"] == track.deployed_chess_count())
+
+
+def scheduled_gain(track: Track, band_id: str, rnd: int, area: str):
+    """Predict a single fixed addition. No hidden queue, fusion, promotion or on-gain side effects."""
     due = [buff for buff in (track.gd.band(band_id) or {}).get("buffs", [])
-           if buff.get("key") == FIXED_GRANT
-           and (buff.get("bb") or {}).get("round") == current_round
-           and (buff.get("bbStr") or {}).get("type") == "equip"]
-    if len(due) != 1 or (due[0]["bb"].get("count") or 1) != 1:
+           if buff.get("key") == FIXED_GRANT and (buff.get("bb") or {}).get("round") == rnd]
+    if len(due) != 1 or due[0]["bb"].get("count", 1) != 1 or any(track.temp[TEMP:]):
         return None
-    item_id = due[0]["bbStr"].get("chess")
-    item = track.gd.item(item_id)
-    if not item or item.get("mergeable") or item.get("canFuse"):
+    params = due[0].get("bbStr") or {}
+    key = params.get("chess")
+    if not key or track.legacy_equip_snapshot:
         return None
-    slot = rightmost_free(track.temp[:TEMP])
-    return (slot, item_id) if slot >= 0 else None
+    if area == "temp" and params.get("type") == "equip":
+        item = track.gd.item(key)
+        if not item or item.get("mergeable") or item.get("canFuse") or track._item_fusion_partner(key):
+            return None
+        kind = "item"
+    elif area == "hand" and params.get("type") == "char":
+        chess = track.gd.chess(key)
+        if not chess or track._completes_chess_merge(key) or any(
+                (track.gd.garrison(gid) or {}).get("eventType") in (None, "SERVER_GAIN")
+                for gid in chess.get("garrisonIds") or ()):
+            return None
+        kind = "chess"
+    else:
+        return None
+    slot = track._handslot(kind)
+    return (kind, slot, key) if slot >= 0 else None
+
+
+def rack_consistent(rack, empty):
+    """A missing row or a strong occupancy contradiction invalidates the batch."""
+    return all(i in empty and (empty[i] < .995 if piece else empty[i] > .05)
+               for i, piece in enumerate(rack[:TEMP]))
+
+
+def supply_gain(track, key, reader, frame):
+    """A submitted draft and an occupied destination must agree on a simple addition."""
+    from ..screen.vision import rack_rows
+
+    slot = track._handslot("item")
+    if (slot < 0 or track.legacy_equip_snapshot or any(track.temp[TEMP:]) or not track.gd.item(key)
+            or track._completes_item_merge(key) or track._item_fusion_partner(key)):
+        return None
+    empty = {row["slot"]: row["p_empty"] for row in rack_rows(reader, frame)}
+    expected = list(track.temp)
+    expected[slot] = key
+    if empty.get(slot, 1) > .05 or not rack_consistent(expected, empty):
+        return None
+    return "item", slot, key
 
 
 def prep_read_details(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,

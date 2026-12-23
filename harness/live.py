@@ -279,7 +279,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return None
 
     def resume(self, doc):
-        self._hand_grant = None
+        self._hand_grant = self._supply_hint = None
         saved = dict(doc["state"])
         # A previous agent's end command is not authorization for a new MCP session.
         # Preserve the interrupted layout for reconciliation before the next decision.
@@ -446,7 +446,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         shop = own["shop"]
         # A dialog may bypass holdings refresh and consume the next observation.
         if shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending"):
-            self._hand_grant = None
+            self._hand_grant = self._supply_hint = None
         if (self.reader.shop_level_hint is None and not shop.get("levelPreview")
                 and shop.get("slots") and type(shop.get("level")) is int):
             level, rnd = shop["level"], state["match"]["round"]
