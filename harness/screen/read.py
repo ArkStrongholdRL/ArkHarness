@@ -21,6 +21,7 @@ from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame,
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
 from .recognition.shop_memory import PaidShop
+from .recognition.shop_templates import ShopTemplates
 from .session import run as run_task, task_recognition
 from .recognition.shop_faces import aligned_shop_positions, card_identity
 
@@ -400,6 +401,7 @@ class Reader:
                         bucket = self.shop_by_tier_price[row.get("tier"), price]
                         bucket.setdefault(name, []).append((key, row))
         # Catalog keys can change between seasons. The model labels use stable character IDs.
+        self.templates = ShopTemplates(self.shop_catalog)
         self.face_keys = defaultdict(list)
         for key, row in self.shop_catalog["chess"].items():
             if row.get("charId"):
@@ -982,14 +984,23 @@ class Reader:
             price = None if paid_mode else screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
             if price == 0 and not frame.hit("Screen.ShopRewardBadge", roi=price_roi):
                 price = None
-        key, raw_name, score = card_identity(
-            frame, position["nameROI"], self.offer_expected,
-            face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys,
-            stand_ins=self.stand_in_faces)
+        face_roi = self.shop_face_roi(position, reward=reward_phase)
+        artwork = None
+        if paid_mode and not reward_phase and not reward_kind:
+            artwork = self.templates.identify(frame.image, face_roi, position.get("kind"), self.stand_ins)
+        matched = artwork is not None and artwork.accepted
+        if matched:
+            key, raw_name, score = artwork.key, "", None
+        else:
+            key, raw_name, score = card_identity(frame, position["nameROI"], self.offer_expected,
+                                                 face_roi=face_roi, faces=self.face_keys, stand_ins=self.stand_in_faces)
+        # A weak match alone cannot select a card. Independent agreement with
+        # the classifier can still avoid a redundant name read.
+        agreed = artwork and key == artwork.key and score is not None and score >= .95
         # A dim portrait can classify as a cheap item in a chess slot.
         # Upgrades can also shift real items, so resolve conflicts by name
         # on this frame. Reward rows have a different layout.
-        if key:
+        if key and not (matched or agreed):
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
             if conflict or (self.stand_in_slots and kind == "chess"):
@@ -1005,7 +1016,12 @@ class Reader:
                         key, raw_name, score = None, rows[0].text.strip(), None
         name = clean(raw_name)
         if key:
-            evidence.update(source="model", confidence=score, price=price)
+            if matched:
+                evidence.update(source="template", price=price)
+            else:
+                evidence.update(source="model", confidence=score, price=price)
+            if artwork and artwork.key == key:
+                evidence.update(similarity=artwork.similarity, margin=artwork.margin)
         elif name in self.stand_in_slots:
             # Similar portraits can represent distinct stand-ins. Prefer an
             # exact, confident title when available, then resolve the slot.

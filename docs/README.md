@@ -177,6 +177,16 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 首回合读到空场时，脚本把当前 1280 × 720 原图保存到 `samples/empty-board/<stageId>.png`。每张地图只留一张，已有文件不会覆盖。商店展开和收起时的棋盘坐标不同，做模板匹配时请先区分视角。
 
+### 持仓推演与商店识别
+
+普通商店先复用仍与当前卡面一致的商品。若本地有 Stronghold-Protocol 的资源目录，运行以下命令为移动端建立可选的干员立绘和装备图标索引。目录应包含 `char/portrait/` 和 `item/`。
+
+```sh
+python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
+```
+
+索引保存在 `.local/shop-templates.npz`，只在本机使用。更新资源后重新生成并重启运行进程。移走索引并重启即可停用。匹配器检查最佳相似度、与次佳候选的分差以及当前目录中的 ID 唯一性。命中时 `shopEvidence` 标注 `source=template`，其中 `similarity` 是图像相关系数。缺失索引、布局不匹配或存在歧义时继续使用分类模型。替补干员仍需结合品阶和盟约消歧，价格可能受折扣影响时读取画面。
+
 普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
 
 ### R4 单人规程 20
