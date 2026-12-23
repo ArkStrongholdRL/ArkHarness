@@ -507,8 +507,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         S.setdefault("personalChoice", None)
         shop = S["shop"]
         for row, (game, rnd, held) in self._full_rows.items():
-            pieces = S[row][:TEMP if row == "temp" else HAND]
-            if (game, rnd) == (self.state.game, M.get("round")) and sum(map(bool, pieces)) >= held:
+            count = sum(map(bool, S[row][:TEMP if row == "temp" else HAND]))
+            if (game, rnd) == (self.state.game, M.get("round")) and count >= held:
+                # The re-read finds the pieces the ledger missed. One fewer than that is a free slot.
+                self._full_rows[row] = (game, rnd, count)
                 for offer in shop.get("slots") or ():
                     if offer and offer.get("kind") == ("item" if row == "temp" else "chess"):
                         offer["sold"] = True
