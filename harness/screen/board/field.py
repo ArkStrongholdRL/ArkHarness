@@ -229,7 +229,8 @@ def report_field(reader, rows, stage, points, params, *, view="normal", board=No
 def deployment_count(rows, points, cap, summons=(), occupancy=FIELD_CONFIDENCE):
     """Count only when every non-summon position has an unambiguous occupancy prediction."""
     unseen = set(points).difference(summons)
-    count = 0
+    occupied_tiles = set()
+    unlabelled = set()
     for row in rows:
         tile = row["row"], row["col"]
         if tile in summons:
@@ -241,8 +242,15 @@ def deployment_count(rows, points, cap, summons=(), occupancy=FIELD_CONFIDENCE):
         confidence = 1 - row["p_empty"] if occupied else row["p_empty"]
         if not occupancy <= confidence <= 1:
             return None
-        count += int(occupied)
-    return count if points and not unseen and 0 <= count <= cap else None
+        if occupied:
+            occupied_tiles.add(tile)
+            if not row.get("operator"):
+                unlabelled.add(tile)
+    # A tall sprite can fill the cell above its own feet even at high
+    # occupancy confidence. Use the HUD count to disambiguate the pair.
+    if any((r - 1, c) in occupied_tiles for r, c in unlabelled):
+        return None
+    return len(occupied_tiles) if points and not unseen and len(occupied_tiles) <= cap else None
 
 
 def deployment_rows(model, reader, image, stage, points, params, *, view="normal", field="normal"):

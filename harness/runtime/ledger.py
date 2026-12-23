@@ -335,7 +335,7 @@ class LiveLedgerMixin(TradeLedger):
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
-            if scan["board"] is not None and s["self"].get("deployCount") is None:
+            if scan["board"] is not None and scan.get("remaining") is not None:
                 # The board scan just reconciled occupants with remaining
                 # slots. Carry that verified count into the same prep plan.
                 s["self"]["deployCount"] = s["self"]["deployCap"] - scan["remaining"]
