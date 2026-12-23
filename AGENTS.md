@@ -43,7 +43,7 @@
 
 - 截图放在私有子模块 `test/ArkHarnessTestset`，路径为 `<控制器>/<资源服>/<场景>/`。默认不拉取，有权限时运行 `git submodule update --init --checkout test/ArkHarnessTestset`。入库前遮掉 UID、昵称和聊天内容。
 - 用例写在 `test/recognition/test_*.json`，`hits` 列出该图应命中的节点，可用 `box` 限定识别框范围。同一文件里出现过的节点会在每张图上检查，没列出的必须不命中。
-- 用 `python -m test.node_hits` 运行，未拉取测试集时跳过。只测单帧识别，依赖 Python 自定义识别的节点不适用。
+- 用 `python -m test.node_hits` 运行，缺少测试集或 OCR 模型时跳过。OCR 模型用 `python tools/fetch_ocr.py` 下载。只测单帧识别，依赖 Python 自定义识别的节点不适用。
 - 先推送测试集，再在主仓库提交子模块指针和用例。
 
 已有插件测试在 `test/plugins/`，启动器、更新器和 Agent 工具测试在 `test/tools/`。这两组只由 PR 的 CI 运行，本地提交前不跑。
