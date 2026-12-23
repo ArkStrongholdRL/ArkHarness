@@ -241,18 +241,31 @@ class LiveLedgerMixin(TradeLedger):
         if previous == rnd - 1:
             self.track.replenish_summons()
         reuse = {}
-        if (not force and previous == self.state.holdings_round == rnd
+        if (not force and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
                 and self.state.stage_id == board["stageId"] and board.get("deployField", "normal") == "normal"
                 and self.state.mode_id == "mode_single_20" and not self.state.reconnecting
                 and not self.state.pending_action and not self.state.layout_step and not self.state.layout_before
                 and not any(self.track.temp[TEMP:]) and frame is not None and shop_view and shop_view["expanded"]
                 and shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")):
-            if "hand" in plan and all(not p or p.kind == "chess" for p in self.track.hand):
+            # Keep a baseline only for areas which can be corroborated on this
+            # very frame. Scheduled changes across rounds take the regular path.
+            eligible = set(plan) if previous == rnd else unchanged
+            if "hand" in eligible and "hand" in plan and all(not p or p.kind == "chess" for p in self.track.hand):
                 reuse["hand"] = [p.id if p else None for p in self.track.hand]
-            if ("board" in plan
+            if ("board" in eligible and "board" in plan and (previous == rnd or stable_board)
                     and all(p.kind == "chess" for p in self.track.board.values())):
                 reuse["board"] = {tuple(map(int, key.split(","))): (p.id, p.dir)
                                   for key, p in self.track.board.items()}
+        reused = set()
+        if (reuse and previous == rnd - 1 and stable_board and not self.state.projected_trade
+                and not self.state.dirty_areas and not self.state.pending_mimic_recruit
+                and not self.state.pending_equipment_reward and not self.track.guessed and not self.track.unpredicted):
+            from ..screen.vision import corroborated_areas
+            start = perf_counter()
+            reused = corroborated_areas(self.reader, frame, board["stageId"], reuse)
+            for area in reused:
+                del plan[area]
+            scan_ms += round((perf_counter() - start) * 1000)
         self.facts["holdingsApplied"] = True
         if plan:
             if "temp" in plan and rack_slots:
@@ -269,7 +282,7 @@ class LiveLedgerMixin(TradeLedger):
                 # Leader maps move the board tiles. The collapsed bench keeps its normal camera anchors.
                 eligible = {"hand", "board"} if board.get("deployField", "normal") == "normal" else {"hand"}
                 unchanged = eligible.difference(changes, self.state.dirty_areas)
-            hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force)
+            hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force, reused=reused)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             if hand_slots:
@@ -331,6 +344,8 @@ class LiveLedgerMixin(TradeLedger):
             if "board" in plan:
                 self.state.layout_step = None
             scan_ms += scan["totalMs"]
+        elif reused:
+            review_hints(self.track, rnd, board["stageId"], unchanged, reused=reused)
         self.state.dirty_areas.clear()
         self.state.dirty_rack_slots = None
         self.state.holdings_round = rnd
@@ -343,6 +358,7 @@ class LiveLedgerMixin(TradeLedger):
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
                 **({key: scan[key] for key in ("handSlots", "boardTiles", "reusedSlots", "inspectedTiles")
                     if scan.get(key) is not None and scan[key] != {}} if plan else {}),
+                **({"reusedAreas": sorted(reused)} if reused else {}),
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
 

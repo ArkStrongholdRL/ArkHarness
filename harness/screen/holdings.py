@@ -164,7 +164,7 @@ class HoldingsRead:
         self.phases.append(self.temp)
 
 
-def review_hints(track, rnd, stage, unchanged, *, force=False):
+def review_hints(track, rnd, stage, unchanged, *, force=False, reused=()):
     previous = {}
     if stage and track.review_round in (rnd - 1, rnd):
         for key, review in track.valid_reviews().items():
@@ -178,7 +178,10 @@ def review_hints(track, rnd, stage, unchanged, *, force=False):
         # A resume scan may use the sample, never an old ID to settle ambiguous OCR.
         track.reviews.clear()
     # Expire old IDs before reconciliation. An ambiguous panel cannot confirm a previous round's guess.
+    carried = {piece: replace(review, requires_match=True) for piece, review in track.reviews.items()
+               if review.key.partition(":")[0] in reused and previous.get(review.key) is review and review.appearance}
     hints = ReviewHints(track.reviewed_slots(rnd), previous)
+    track.reviews.update(carried)
     # A golden operator cannot become its normal copy in place. It could have
     # been replaced, so inspect the slot instead of trusting either variant.
     hints.golden_bases = {tuple(map(int, key.split(","))): track.gd.base_id_of(piece.id)
@@ -375,6 +378,13 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
         valid = track.valid_reviews()
         retained = {piece: valid[key] for key, piece in assigned.items()
                     if key in valid and old.get(key) is piece}
+        if hints:
+            # Carry the original sample through a skipped slot. It still needs
+            # a fresh appearance match before it can resolve an ambiguous ID.
+            for key, review in hints.previous.items():
+                if (key not in rows and key not in valid and key in assigned
+                        and old.get(key) is assigned[key] and review.appearance):
+                    retained[assigned[key]] = replace(review, requires_match=True)
         for key, (kind, row) in rows.items():
             if kind != "chess" or not row.get("id"):
                 continue

@@ -46,6 +46,49 @@ def rack_roster(reader: "Reader", frame: Frame) -> dict:
     }
 
 
+def corroborated_areas(reader, image, stage, baseline):
+    """Accept whole clean regions only from complete evidence on this prep frame."""
+    from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
+    from .deploy import deployment_tiles
+    from .hand import bench_matches
+
+    matched = set()
+    if "hand" in baseline:
+        rows = bench_matches(reader, image, view="shopExpanded")
+        hand = baseline["hand"]
+        if (sorted(row["screenSlot"] for row in rows) == list(range(len(hand)))
+                and all(row.get("id") == hand[row["screenSlot"]] for row in rows)):
+            matched.add("hand")
+    cached = getattr(reader, "field_frame", None)
+    if ("board" not in baseline or cached is None or cached[0][:3] != (stage, "shopExpanded", "normal")
+            or not np.array_equal(image, cached[1])):
+        return matched
+    board, rows = baseline["board"], cached[2]
+    tiles = deployment_tiles(reader.stages[stage], "normal")
+    # The HUD count already agrees. Require one fresh row per legal tile and
+    # an exact position, variant and direction match for every occupied tile.
+    if (not board.keys() <= tiles or len(rows) != len(tiles)
+            or {(r["row"], r["col"]) for r in rows} != tiles
+            or any(row.get("fusedFrames") for row in rows)):
+        return matched
+    for row in rows:
+        tile = row["row"], row["col"]
+        if not row.get("occupied", True):
+            if tile in board:
+                return matched
+            continue
+        # Use the corroborated identity threshold only with strong tier and
+        # direction evidence, never to establish a new piece or destination.
+        threshold = .7 if (row.get("tier_confidence") or 0) >= .95 else FIELD_CONFIDENCE
+        if (row.get("p_empty") is None or not confident_operator(row, threshold) or not row.get("dir")
+                or (row.get("dir_confidence") or 0) < FIELD_CONFIDENCE
+                or not (identity := field_identity(reader, row))
+                or board.get(tile) != (identity["id"], row["dir"])):
+            return matched
+    matched.add("board")
+    return matched
+
+
 def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
