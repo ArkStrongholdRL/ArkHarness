@@ -33,6 +33,23 @@ def _inventory(own):
             {(p["row"], p["col"]): piece(p) for p in own["board"]})
 
 
+def _trade_matches(before, trial, holdings):
+    """The simulator defaults missing facings to RIGHT. Do not persist this default."""
+    actual = _inventory(holdings)
+    projected = _inventory(trial.to_screen()["self"])
+    for tile, piece in projected[2].items():
+        if piece[-1] is not None or actual[2].get(tile) != (*piece[:-1], "RIGHT"):
+            continue
+        key = f"{tile[0]},{tile[1]}"
+        original = before.board.get(key)
+        current = trial.board[key]
+        if (original and original.dir is None and original.uid == current.uid and original.id == current.id
+                and original.kind == current.kind == "chess"
+                and [(p.uid, p.id) for p in original.items] == [(p.uid, p.id) for p in current.items]):
+            actual[2][tile] = piece
+    return actual == projected
+
+
 def _changed_slots(before, after, previous):
     """Accumulate destinations, including cards consumed again by a later merge."""
     left, right = before.move_position(), after.move_position()
@@ -284,7 +301,7 @@ class TradeLedger:
             return None
         if unknown_slot is not None:
             result["holdings"]["temp"][unknown_slot] = None
-        if _inventory(result["holdings"]) != _inventory(track.to_screen()["self"]):
+        if not _trade_matches(self.track, track, result["holdings"]):
             return None
         return result
 
