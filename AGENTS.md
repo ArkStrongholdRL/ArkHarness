@@ -39,6 +39,13 @@
 
 只允许为主状态机的关键状态转换、中断恢复和终止条件新增测试，优先复用已有用例。其他改动使用已有测试或本地临时回放验证，不新增测试文件、用例或参数化分支。接口或行为变化时可以同步调整已有测试。
 
+识别节点的截图回归不受上述限制，按下面的方式加入测试集，不写新的 Python 测试：
+
+- 截图放在私有子模块 `test/ArkHarnessTestset`，路径为 `<控制器>/<资源服>/<场景>/`。默认不拉取，有权限时运行 `git submodule update --init --checkout test/ArkHarnessTestset`。入库前遮掉 UID、昵称和聊天内容。
+- 用例写在 `test/recognition/test_*.json`，`hits` 列出该图应命中的节点，可用 `box` 限定识别框范围。同一文件里出现过的节点会在每张图上检查，没列出的必须不命中。
+- 用 `python -m test.node_hits` 运行，未拉取测试集时跳过。只测单帧识别，依赖 Python 自定义识别的节点不适用。
+- 先推送测试集，再在主仓库提交子模块指针和用例。
+
 已有插件测试在 `test/plugins/`，启动器、更新器和 Agent 工具测试在 `test/tools/`。这两组只由 PR 的 CI 运行，本地提交前不跑。
 
 日常迭代只跑受影响的测试。棋盘识别可用 `python -m unittest test.field_confidence test.board_relocation test.merge_routes`，导航可用 `python -m test.battle_nodes --group navigation`。用 `--help` 查看分组，可一次指定多组。

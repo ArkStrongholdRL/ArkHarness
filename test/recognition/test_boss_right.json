@@ -1,0 +1,9 @@
+{
+    "configs": {"name": "右侧首领场地识别", "controller": "ADB", "resource": "Official_CN", "imageRoot": "boss-right"},
+    "cases": [
+        {"image": "normal.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
+        {"image": "drag.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
+        {"image": "drag2.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
+        {"image": "shopExpanded.png", "hits": [{"node": "Screen.BossRight", "box": [737, 306, 47, 32]}]}
+    ]
+}
