@@ -30,7 +30,12 @@ def aligned_shop_positions(image, positions):
     rims = offsets[:-1][coverage >= 0.75]
     if len(rims) < 2 or not radius // 8 <= rims[-1] - rims[0] <= radius // 2:
         return positions
-    if np.median(upper.mean(axis=0), axis=0).max() < 0.25:
+    # A late reroll frame can already fill most of the upper third while
+    # the name and tier are still below their ROIs. Require the same gutters
+    # to reach the top of the tier strip before publishing the row.
+    top_edges = upper[:3, :, coverage >= 0.75]
+    if (np.median(upper.mean(axis=0), axis=0).max() < 0.25
+            or np.median(top_edges.mean(axis=0), axis=0).max() < 0.5):
         return None
     if rims[0] <= 0 <= rims[-1]:
         return positions
