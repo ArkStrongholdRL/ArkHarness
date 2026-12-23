@@ -958,9 +958,16 @@ class Reader:
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
             if conflict or (self.stand_in_slots and kind == "chess"):
-                displayed = frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE)
-                if displayed and (conflict or clean(displayed) in self.stand_in_slots):
-                    key, raw_name = None, displayed
+                rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
+                if rows and rows[0].score >= MIN_NAME_SCORE:
+                    displayed = clean(rows[0].text)
+                    # Bloom can swap two portraits of the same kind between the
+                    # decision and purchase frames. Prefer a unique, exact name.
+                    matches = self.offer_names.get(displayed, ())
+                    mismatch = (len(rows) == 1 and rows[0].score >= 0.95 and len(matches) == 1
+                                and matches[0][0] != key)
+                    if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
+                        key, raw_name = None, rows[0].text.strip()
         name = clean(raw_name)
         if key:
             evidence.update(source="model", confidence=score, price=price)
