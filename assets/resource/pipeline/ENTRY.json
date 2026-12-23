@@ -31,14 +31,27 @@
   },
   "Entry.HomeRoute": {
     "recognition": "Or", "any_of": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
-      "Entry.OpenRequestedEvent", "Entry.OpenTerminal"],
+      "Entry.OpenRequestedEvent", "Entry.OpenTerminal", "Entry.ResumeTerminated"],
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Entry.Access", "Entry.AnnouncementLoading", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar",
-      "[JumpBack]Entry.Announcement", "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+      "[JumpBack]Entry.Announcement", "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal", "[JumpBack]Entry.ResumeTerminated"],
     "timeout": 10000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.NetworkFeedback": {
     "recognition": "OCR", "roi": [260, 250, 760, 470], "expected": "提交反馈|反馈至神经"
+  },
+  "Entry.ResumeTerminated": {
+    "recognition": "And", "all_of": ["Multi.Tab", "Recovery.ResumeButton", "Entry.TerminatedText"], "box_index": 1,
+    "action": "Click", "max_hit": 1, "pre_delay": 0, "post_delay": 500,
+    "next": ["Entry.LeaveTerminated"], "timeout": 60000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Entry.TerminatedText": {
+    "recognition": "OCR", "roi": [1150, 625, 100, 40], "expected": "^已终止$"
+  },
+  "Entry.LeaveTerminated": {
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 400,
+    "timeout": 30000
   },
   "Entry.AnnouncementLoading": {
     "recognition": "And", "all_of": ["Entry.Announcement", "Entry.NetworkFeedback"],
@@ -49,7 +62,7 @@
     "recognition": "And", "all_of": ["Entry.NetworkFeedback"], "inverse": true,
     "pre_delay": 0, "post_delay": 300,
     "next": ["[Anchor]Entry.Access", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar",
-      "[JumpBack]Entry.Announcement", "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal"],
+      "[JumpBack]Entry.Announcement", "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal", "[JumpBack]Entry.ResumeTerminated"],
     "timeout": 10000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.StartScreen": {

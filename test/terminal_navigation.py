@@ -12,7 +12,7 @@ from harness.screen.session import run
 
 def frame(name, x, y):
     image = np.zeros((720, 1280, 3), dtype=np.uint8)
-    patch = np.asarray(Image.open(Path("resource/image/entry") / name).convert("RGB"))
+    patch = np.asarray(Image.open(Path("assets/resource/image/entry") / name).convert("RGB"))
     h, w = patch.shape[:2]
     image[y:y+h, x:x+w] = patch[:, :, ::-1]
     return image
@@ -22,7 +22,7 @@ def pc_home_popups(tasker, controller, entrance, destination):
     assert tasker.resource.post_bundle(PC_RESOURCE).wait().succeeded
     # Match the PC scale using the shipped title, plus the original failure frame when available.
     daily = np.zeros_like(entrance)
-    with Image.open("resource/image/entry/daily.png") as icon:
+    with Image.open("assets/resource/image/entry/daily.png") as icon:
         daily[36:155, 590:690] = np.asarray(icon.convert("RGB").resize((100, 119)))[:, :, ::-1]
     close = frame("close.png", 1130, 81)
     news = close | frame("news.png", 575, 120)

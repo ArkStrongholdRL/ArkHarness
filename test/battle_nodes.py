@@ -161,14 +161,14 @@ def title_cases(tasker, controller):
         controller.following = iter([{"arrived"}])
         controller.image.fill(0)
         if template:
-            with Image.open(f"resource/image/entry/{template}.png") as image:
+            with Image.open(f"assets/resource/image/entry/{template}.png") as image:
                 x, y = target[0] - image.width // 2, target[1] - image.height // 2
                 controller.image[y:y+image.height, x:x+image.width] = np.asarray(image.convert("RGB"))[:, :, ::-1]
         job = tasker.post_task("Replay.Title", overrides).wait()
         assert job.succeeded and controller.clicks == ([target] if target else []), (template, controller.clicks)
     # Reuse the START frame above until a simulated transition. Keep the PC
     # press and hit budget, shortening only the animation delay for replay.
-    pc = json.loads(Path("resource_pc/pipeline/ENTRY.json").read_text(encoding="utf-8"))["Entry.StartScreen"]
+    pc = json.loads(Path("assets/resource_pc/pipeline/ENTRY.json").read_text(encoding="utf-8"))["Entry.StartScreen"]
     overrides["Entry.StartScreen"] = {**pc, "post_delay": 0}
     for accepted in (1, 2, 3, None):
         controller.visible, controller.clicks = set(), []
@@ -329,7 +329,7 @@ def stalled_click_cases(tasker, controller):
 def interrupt_cases(tasker, controller):
     entrance = {"Lifecycle.Entrance", "Interrupt.SavedRound", "Interrupt.AbandonText"}
     prompt = {"Lifecycle.AbandonConfirm", "Interrupt.ConfirmText"}
-    overrides = json.loads(Path("resource_pc/pipeline/INTERRUPT.json").read_text(encoding="utf-8"))
+    overrides = json.loads(Path("assets/resource_pc/pipeline/INTERRUPT.json").read_text(encoding="utf-8"))
     overrides["Interrupt.ContinueToAbandon"] = {"timeout": 250}
     overrides["Interrupt.ConfirmAbandon"] = {"next": []}
     for name in entrance | prompt:
@@ -429,7 +429,7 @@ def main():
     parser.add_argument("--group", nargs="+", choices=groups, help="Run selected groups only (default: all)")
     selected = parser.parse_args().group or groups
     nodes = {}
-    for path in Path("resource/pipeline").glob("*.json"):
+    for path in Path("assets/resource/pipeline").glob("*.json"):
         nodes.update(json.loads(path.read_text(encoding="utf-8-sig")))
     navigation_policy_cases(nodes)
     leaves = {
@@ -479,7 +479,7 @@ def main():
     resource.register_custom_recognition("ArkNavigation", navigation)
     nodes["Replay.Probe"] = {"next": ["Screen.BossRight", "Replay.Miss"], "post_delay": 0}
     nodes["Replay.Miss"] = {"post_delay": 0}
-    assert resource.post_image(Path("resource/image").resolve()).wait().succeeded
+    assert resource.post_image(Path("assets/resource/image").resolve()).wait().succeeded
     with TemporaryDirectory() as folder:
         path = Path(folder) / "battle.json"
         path.write_text(json.dumps(nodes), encoding="utf-8")

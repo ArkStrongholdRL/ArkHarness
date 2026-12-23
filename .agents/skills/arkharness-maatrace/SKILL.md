@@ -45,13 +45,13 @@ CLI 退出码 0 仍可能有警告，1 表示记录无效，2 表示命令、路
 & $py -B -X utf8 "$skill/scripts/events.py" $session --node Holdings.Hand --tail 8
 & $py -B -X utf8 "$skill/scripts/events.py" $session --run run-5 --tail 20
 & $py -B -X utf8 "$skill/scripts/events.py" $session --start 382 --end 390 --raw
-rg -n -F 'Holdings.Hand' resource/pipeline harness
+rg -n -F 'Holdings.Hand' assets/resource/pipeline harness
 ```
 
 1. 从 `task.finished`、`node.finished` 看实际终态。优先取 `data.flow.executed_node_name`，需要时查 `data.enrichment.node.value.name`。开始事件可能写的是来源节点。按 `span_id` 配对起止，用 `elapsed_us` 差值算耗时，避免把嵌套任务时间重复相加。
 2. 从 `decision.finished` 的 `data.flow` 查看候选、`attempts`、`selected_candidate_index` 和 `selected_recognition_span_id`。候选识别 Failed 且 outcome 为 unknown 很常见，要看后续是否另有命中。区分 observed、inferred 和缺失关联。`jump_back` 恢复父级候选扫描，不能据此认定父动作重复执行。
 3. 对照 `recognition.finished`、`action.finished` 和 `controller_action.finished`。控制器事件可能没有 run_id，按 seq 邻域和 ctrl_id 查，别强行归属。动作成功只能证明框架报告执行成功。判断游戏是否响应还需当时已有的后续画面或其他独立证据。
-4. 用 `data.config.path` 或 `data.enrichment.effective_node.config_ref.path` 查实际配置，核对 `resource/pipeline/*.json`、`resource/default_pipeline.json` 与 `harness/screen/`、`harness/runtime/` 中的动态覆盖。动态 target 和 ROI 引用需要对照识别框、动作详情及控制器参数。只读 session 内的可信相对路径。图像用 `data.enrichment.image` 的状态和 artifact_id 定位。核对是不是当次识别输入，避免把 STOP 截图当作点击前的画面。
+4. 用 `data.config.path` 或 `data.enrichment.effective_node.config_ref.path` 查实际配置，核对 `assets/resource/pipeline/*.json`、`assets/resource/default_pipeline.json` 与 `harness/screen/`、`harness/runtime/` 中的动态覆盖。动态 target 和 ROI 引用需要对照识别框、动作详情及控制器参数。只读 session 内的可信相对路径。图像用 `data.enrichment.image` 的状态和 artifact_id 定位。核对是不是当次识别输入，避免把 STOP 截图当作点击前的画面。
 
 ## 记录一次复现
 

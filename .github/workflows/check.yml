@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 10
     env:
       ARK_HARNESS_CONFIG: config_example.yaml
+      TESTSET_SSH_KEY: ${{ secrets.TESTSET_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +42,36 @@ jobs:
         run: python -m test.battle_nodes
       - name: Solo briefing and M01 calibration
         run: python -m unittest test.low_difficulty
+      # The test set is private. Fork pull requests get no secret and skip it.
+      - name: Resolve test set revision
+        id: testset
+        if: env.TESTSET_SSH_KEY != ''
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD:test/ArkHarnessTestset)" >> "$GITHUB_OUTPUT"
+      - name: Check out test set
+        if: env.TESTSET_SSH_KEY != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ArkStrongholdRL/ArkHarnessTestset
+          ref: ${{ steps.testset.outputs.sha }}
+          ssh-key: ${{ secrets.TESTSET_SSH_KEY }}
+          path: test/ArkHarnessTestset
+          persist-credentials: false
+      - name: Cache OCR model
+        if: env.TESTSET_SSH_KEY != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/resource/model/ocr/det.onnx
+            assets/resource/model/ocr/rec.onnx
+            assets/resource/model/ocr/keys.txt
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
+      - name: Fetch and verify OCR model
+        if: env.TESTSET_SSH_KEY != ''
+        run: python tools/fetch_ocr.py
+      - name: Node hits on test set screenshots
+        shell: bash
+        run: python -m test.node_hits ${TESTSET_SSH_KEY:+--require}
 
   # Plugin and tool tests run on pull requests only; main business tests above run on every push.
   extras:

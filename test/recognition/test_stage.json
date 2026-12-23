@@ -1,0 +1,14 @@
+{
+    "configs": {"name": "空场地图识别", "controller": "ADB", "resource": "Official_CN", "imageRoot": "empty-board"},
+    "cases": [
+        {"image": "act3autochess_m02.png", "hits": ["Screen.StageM02", "Screen.StageM02Normal"]},
+        {"image": "act3autochess_m03.png", "hits": ["Screen.StageM03", "Screen.StageM03Normal"]},
+        {"image": "act3autochess_m04.png", "hits": ["Screen.StageM04", "Screen.StageM04Normal"]},
+        {"image": "act3autochess_m05.png", "hits": ["Screen.StageM05", "Screen.StageM05Normal"]},
+        {"image": "act3autochess_m06.png", "hits": ["Screen.StageM06"]},
+        {"image": "act3autochess_m09.png", "hits": ["Screen.StageM09", "Screen.StageM09Normal"]},
+        {"image": "act3autochess_m10.png", "hits": ["Screen.StageM10", "Screen.StageM10Normal"]},
+        {"image": "act3autochess_m11.png", "hits": ["Screen.StageM11", "Screen.StageM11Normal"]},
+        {"image": "act3autochess_m12.png", "hits": ["Screen.StageM12", "Screen.StageM12Expanded"]}
+    ]
+}

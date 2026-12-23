@@ -4,7 +4,7 @@
 //   route:    stage|templateId|gate|kind -> the most frequent routeIndex (random per match in the engine; live we take the
 //             most frequent one as fixed)
 //
-//   node tools/build_wave_tables.mjs <engine-root> [--matches 400] [--seed 9800000] [--config solo:ABYSS@20] [--out data/wave_tables.json]
+//   node tools/build_wave_tables.mjs <engine-root> [--matches 400] [--seed 9800000] [--config solo:ABYSS@20] [--out assets/data/wave_tables.json]
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 const root = resolve(process.argv[2] || '');
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const N = Number(arg('matches', 400)), seed = Number(arg('seed', 9800000)), config = arg('config', 'solo:ABYSS@20');
-const out = resolve(arg('out', resolve(dirname(fileURLToPath(import.meta.url)), '../data/wave_tables.json')));
+const out = resolve(arg('out', resolve(dirname(fileURLToPath(import.meta.url)), '../assets/data/wave_tables.json')));
 const { SPEnv } = await import(pathToFileURL(`${root}/tools/rl/env.mjs`).href);
 const { Encoder } = await import(pathToFileURL(`${root}/tools/rl/spec.mjs`).href);
 

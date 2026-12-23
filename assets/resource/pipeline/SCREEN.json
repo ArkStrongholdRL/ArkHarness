@@ -47,7 +47,7 @@
     "any_of": ["Recovery.Notice", "Lifecycle.Title", "Lifecycle.GameHome", "Lifecycle.Entrance", "Lifecycle.MultiEntrance",
       "Lifecycle.Difficulty", "Lifecycle.PrivateRoom", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
       "Lifecycle.LeaveConfirm", "Lifecycle.AbandonConfirm", "Lifecycle.Interrupted", "Lifecycle.Completed",
-      "Multi.Interrupted", "Multi.Completed"]
+      "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning"]
   },
   "Screen.OperatorDetailsVisible": {
     "recognition": "Or", "any_of": ["Screen.OperatorDetails", "HandSale.Button", "Withdraw.Icon"]

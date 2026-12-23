@@ -35,7 +35,7 @@ def main():
         if result != {"sample": True} or len(pad.clicks) != len(images) - 1:
             raise ValueError((entry, result, pad.clicks))
 
-    geometry = read_board(Path("calib/board.m02.bossRight.json"))
+    geometry = read_board(Path("assets/calib/board.m02.bossRight.json"))
     reader.stage_hint = geometry["stageId"]
     tiles = sorted(deployment_tiles(reader.stages[reader.stage_hint], geometry["deployField"]))[:2]
     view = dict(round=15, funds=11, expanded=False)

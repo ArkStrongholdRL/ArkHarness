@@ -5,7 +5,7 @@ description: 在 ArkHarness 编写、审查 MaaFramework Pipeline 节点、公�
 
 # ArkHarness Pipeline
 
-先读根目录 AGENTS.md。沿入口的 next、on_error、anchor 和调用方 override 查实际执行路径。检查 resource/pipeline 下的基础节点，再按加载顺序对照 resource_pc 和 resource_pc_keys。节点用 模块.PascalCase 命名，覆盖层只改差异字段。
+先读根目录 AGENTS.md。沿入口的 next、on_error、anchor 和调用方 override 查实际执行路径。检查 assets/resource/pipeline 下的基础节点，再按加载顺序对照 resource_pc 和 resource_pc_keys。节点用 模块.PascalCase 命名，覆盖层只改差异字段。
 
 ## 设计一次任务
 
@@ -23,6 +23,6 @@ description: 在 ArkHarness 编写、审查 MaaFramework Pipeline 节点、公�
 
 只允许为主状态机的关键转换、恢复和终止新增测试。其他节点用已有测试或本地临时回放验证。迭代时按改动选择回归组，例如 `python -m test.battle_nodes --group navigation recovery`。提交前运行 AGENTS.md 的三条完整检查。test/battle_cases.json 每行包含同帧可见信号和预期节点序列，入口 Battle.WaitBattle 省略。加入新识别时同步检查 test/battle_nodes.py 的 leaves。覆盖单独命中、多个候选同时出现、缺少必要条件、未知画面和导航点击次数。补点必须覆盖等待期间切屏、缺少任一锚点和耗尽次数后的失败出口。用 samples 下可发布的脱敏截图独立验证模板或 ROI。模拟信号只能证明路由行为。
 
-静态检查覆盖显式 next 和 on_error 边。动态锚点、条件可达性、自定义识别副作用和动作后核验仍需审查。修改调试入口时用 python tools/gen_interface.py 重新生成 interface.json。
+静态检查覆盖显式 next 和 on_error 边。动态锚点、条件可达性、自定义识别副作用和动作后核验仍需审查。修改调试入口时用 python tools/gen_interface.py 重新生成 assets/interface.json。
 
 参考 [MaaEnd v2 Pipeline Guide](https://github.com/MaaEnd/MaaEnd/blob/v2/.agents/skills/pipeline-guide/SKILL.md)。动作和等待规则以本仓库为准。

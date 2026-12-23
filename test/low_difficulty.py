@@ -26,7 +26,7 @@ class LowDifficulty(TestCase):
         self.reader.core_bonds = {key: [(key, {})] for key in "abcdefghij"}
         self.reader.bosses = {}
         self.frame = Mock(text_rois=None)
-        nodes = json.loads(Path("resource/pipeline/MATCH_INFO.json").read_text(encoding="utf8"))
+        nodes = json.loads(Path("assets/resource/pipeline/MATCH_INFO.json").read_text(encoding="utf8"))
         self.frame.attach.side_effect = lambda name: nodes[name]["attach"]
         self.frame.hit.side_effect = lambda name, roi: roi[0] < 445
 
@@ -111,7 +111,7 @@ class LowDifficulty(TestCase):
         tiles = json.loads(Path("bridge/normal-calibrations.json").read_text(encoding="utf-8"))[M01]
         self.assertEqual(len(tiles), 28)
         for suffix in ("", ".bossLeft", ".bossRight"):
-            board = read_board(Path(f"calib/board.m01{suffix}.json"))
+            board = read_board(Path(f"assets/calib/board.m01{suffix}.json"))
             self.assertEqual(board["stageId"], M01)
             for view in ("normal", "drag"):
                 for row, col in tiles:

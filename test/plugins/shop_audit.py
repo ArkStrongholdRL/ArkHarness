@@ -16,7 +16,7 @@ from harness.screen.recognition.shop_audit import report_shop
 
 
 def main():
-    reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, read_json(Path("calib/slots.json")))
+    reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, read_json(Path("assets/calib/slots.json")))
     warnings = []
     reader.shop_report = warnings.append
     shop = dict(level=1, refreshPrice=1, upgradePrice=5, frozen=False, slots=[

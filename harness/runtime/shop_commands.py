@@ -11,6 +11,7 @@ from ..core.errors import Stop, Unsupported
 class ShopCommands:
     _last_purchase = None
     _paid_shop = None
+    _full_rows = {}  # row -> (game, round, pieces tracked when the game refused a purchase)
 
     def io_shop(self, expanded):
         self.state.check_prep_time("shop")
@@ -208,11 +209,12 @@ class ShopCommands:
         self.observe_balance(r.get("fundsBefore"))
         self.facts["purchaseMerge"] = False
         if r.get("submitted") is False:
-            if r.get("reason") == "rackFull":
-                # The game refused the purchase, so the tracked rack is short of items: read it again.
-                self.mark_holdings_dirty("temp")
-                # The toast is the truth even when the rack read disagrees, e.g. under a boss camera shift.
-                self._rack_full = (self.state.game, rnd)
+            if r.get("reason") == "full":
+                # The game refused the purchase, so the tracked row is short of pieces: read it again.
+                row, held = ("temp", self.track.temp[:TEMP]) if sl.get("kind") == "item" else ("hand", self.track.hand)
+                self.mark_holdings_dirty(row)
+                # The toast wins even when the read disagrees. A sale, deployment or equip lowers the count.
+                self._full_rows = {**self._full_rows, row: (self.state.game, rnd, sum(map(bool, held)))}
             return r
         # A pending confirmation can complete the purchase already credited on the previous action.
         key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])

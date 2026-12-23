@@ -1,0 +1,6 @@
+{
+    "configs": {"name": "多人终止后重连入口", "controller": "Win32", "resource": "Official_CN", "imageRoot": "multi-entrance"},
+    "cases": [
+        {"image": "reconnect-terminated.png", "hits": ["Entry.ResumeTerminated"]}
+    ]
+}

@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-PIPELINE = Path(__file__).resolve().parents[1] / "resource/pipeline"
+PIPELINE = Path(__file__).resolve().parents[1] / "assets/resource/pipeline"
 # Each overlay inherits the base pipeline or an earlier device profile.
 OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
 ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
@@ -19,7 +19,7 @@ LIFECYCLE_INPUTS = {
     "Entry.Announcement", "Entry.OpenTerminal", "Entry.OpenRequestedEvent",
     "Entry.SwitchToSolo", "Entry.SwitchToMulti", "Recovery.Acknowledge",
     "Scene.ReturnFromResult", "Interrupt.ReturnHome", "Multi.OpenSearch",
-    "Scene.OpenAlliance",
+    "Scene.OpenAlliance", "Entry.ResumeTerminated",
 }
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {

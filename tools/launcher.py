@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 
+from harness.paths import assets
+
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "config/launcher.yaml"
 PROBE_TIMEOUT_MS = 60_000
@@ -32,9 +34,6 @@ DANGER, DANGER_BG, DISABLED = "#ffab92", "#482d2e", "#788894"
 OUTLINE, FAINT = "#388d7d", "#56636f"
 
 
-RELEASES = "ArkStrongholdRL/ArkHarness"
-
-
 def is_admin():
     import ctypes
 
@@ -48,10 +47,6 @@ def relaunch_elevated():
     args = subprocess.list2cmdline(["-B", "-X", "utf8", "-m", "tools.launcher", *sys.argv[1:]])
     # ShellExecuteW returns a value above 32 on success.
     return ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, str(ROOT), 1) > 32
-
-
-def version_key(tag):
-    return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
 
 
 TOKEN_FILE = ROOT / "config/github_token"
@@ -86,21 +81,6 @@ def github_token():
     except OSError:
         saved = ""
     return saved or os.environ.get("GITHUB_TOKEN", "")
-
-
-def latest_release(token=None):
-    """Return the newest GitHub release if it is newer than this build, else None."""
-    from urllib.request import Request, urlopen
-
-    request = Request(
-        f"https://api.github.com/repos/{RELEASES}/releases/latest",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "ArkHarness"},
-    )
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    with urlopen(request, timeout=8) as response:
-        data = json.load(response)
-    return data if version_key(data["tag_name"]) > version_key(local_version()) else None
 
 
 def worker(agent_url=None):
@@ -322,7 +302,7 @@ def run_gui(*, prewarm=True):
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ArkStrongholdRL.ArkHarness")
     app = tk.Tk()
     app.withdraw()
-    with Image.open(ROOT / "public/arkharness.ico") as artwork:
+    with Image.open(assets(ROOT) / "public/arkharness.ico") as artwork:
         icons = [ImageTk.PhotoImage(artwork.ico.getimage(size)) for size in sorted(artwork.ico.sizes())]
     app.iconphoto(True, *icons)
     app.iconphoto(False, *icons)
@@ -584,9 +564,9 @@ def run_gui(*, prewarm=True):
     tk.Frame(app, bg=LINE, width=1).pack(side="right", fill="y")
     left = tk.Frame(app, bg=BG)
     left.pack(side="left", expand=True, fill="both")
-    with Image.open(ROOT / "public/hero.png") as im:
+    with Image.open(assets(ROOT) / "public/hero.png") as im:
         art = im.copy()
-    with Image.open(ROOT / "public/hero-compact.png") as im:
+    with Image.open(assets(ROOT) / "public/hero-compact.png") as im:
         compact_art = im.copy()
     banner = tk.Label(left, bg=BG, bd=0, highlightthickness=0)
     banner.pack(fill="x")
@@ -996,7 +976,7 @@ def run_gui(*, prewarm=True):
         saved_token = ""
     github_token_var = field(
         prefs,
-        "GitHub Token（可选，避免 API 限流）",
+        "GitHub Token（可选，CNB 不可用时避免限流）",
         saved_token,
         link=("生成 Token", lambda: webbrowser.open("https://github.com/settings/personal-access-tokens/new")),
     )
@@ -1413,13 +1393,9 @@ def run_gui(*, prewarm=True):
 
         def fetch():
             try:
-                release = latest_release(token)
-                patch = None
-                if release:
-                    from tools.updater import stage
+                from tools.updater import check
 
-                    patch = stage(release)
-                found.put((release, patch))
+                found.put(check(local_version(), token))
             except Exception as exc:
                 found.put(exc)
 

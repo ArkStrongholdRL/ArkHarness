@@ -31,6 +31,7 @@ from .decision import checkpoint_backend, create_decision_backend, default_polic
 from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
+from .paths import ASSETS
 from .core.errors import HoldingsFundsChanged, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
@@ -195,7 +196,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if board is None:
                 raise Stop(f"no leader preparation calibration for {stage_id}")
             return board
-        directory = ROOT / "calib"
+        directory = ASSETS / "calib"
         for name in (f"board_{stage_id}.json", f"board.{stage_id.rsplit('_', 1)[-1]}.json", "board.json"):
             path = directory / name
             if path.is_file():
@@ -210,7 +211,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if stage_id not in self.stages:
             return None
         field = "bossRight" if getattr(self, "_observation", {}).get("bossRight") else "bossLeft"
-        path = ROOT / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.{field}.json"
+        path = ASSETS / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.{field}.json"
         if path.is_file():
             board = read_board(path)
             if board["stageId"] == stage_id and board.get("deployField") == field:
@@ -555,10 +556,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         M["spRound"] = bool(M.get("spRound"))
         S.setdefault("personalChoice", None)
         shop = S["shop"]
-        if getattr(self, "_rack_full", None) == (self.state.game, M.get("round")):
-            for offer in shop.get("slots") or ():
-                if offer and offer.get("kind") == "item":
-                    offer["sold"] = True
+        for row, (game, rnd, held) in self._full_rows.items():
+            count = sum(map(bool, S[row][:TEMP if row == "temp" else HAND]))
+            if (game, rnd) == (self.state.game, M.get("round")) and count >= held:
+                # The re-read finds the pieces the ledger missed. One fewer than that is a free slot.
+                self._full_rows[row] = (game, rnd, count)
+                for offer in shop.get("slots") or ():
+                    if offer and offer.get("kind") == ("item" if row == "temp" else "chess"):
+                        offer["sold"] = True
         if loadouts := getattr(self, "squad_loadouts", None):
             # An adapter can request a banned or unavailable operator. Only expose observed slots.
             rows = (S["hand"], S["board"], S["temp"], shop.get("slots"), (shop.get("rewardOffer") or {}).get("slots"))

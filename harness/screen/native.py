@@ -3,7 +3,6 @@
 import json
 import logging
 import re
-from pathlib import Path
 from statistics import median
 
 from maa.context import Context
@@ -11,8 +10,10 @@ from maa.controller import CustomController
 from maa.define import AndRecognitionResult, CustomRecognitionResult, OCRResult, OrRecognitionResult
 from numpy import ndarray
 
+from ..paths import ASSETS
 
-BOARD_PIPELINE = Path(__file__).resolve().parents[2] / "resource" / "pipeline" / "BOARD.json"
+
+BOARD_PIPELINE = ASSETS / "resource" / "pipeline" / "BOARD.json"
 LOG = logging.getLogger(__name__)
 STAGE_MARKERS = tuple((f"act3autochess_{node.removeprefix('Screen.Stage').lower()}", node)
                       for node in json.loads(BOARD_PIPELINE.read_text(encoding="utf-8"))

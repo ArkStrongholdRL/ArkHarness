@@ -12,7 +12,7 @@ from torch.nn import functional as F
 
 from tools.shop_samples import labeled_faces
 
-RESOURCE = Path(__file__).resolve().parents[1] / "resource"
+RESOURCE = Path(__file__).resolve().parents[1] / "assets/resource"
 
 
 def training_data():

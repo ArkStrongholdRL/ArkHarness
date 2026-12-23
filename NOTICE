@@ -2,7 +2,7 @@ ArkHarness 随附的第三方资源声明
 
 本项目自身的许可证见 LICENSE。下列第三方资源随便携包一起分发，按各自许可证使用。
 
-1. PP-OCRv6 small 文字检测与识别模型（resource/model/ocr/）
+1. PP-OCRv6 small 文字检测与识别模型（resource/model/ocr/，源码仓库位于 assets/ 下）
    - 来源：PaddleOCR，Copyright (c) 2016 PaddlePaddle Authors，
      Apache License 2.0。许可证全文见 licenses/Apache-2.0-PaddleOCR.txt。
    - 转换：由 MaaCommonAssets 的 OCR 目录通过 paddle2onnx 转为 ONNX，

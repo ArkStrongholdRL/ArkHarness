@@ -3,7 +3,7 @@
 ## 按任务选择指南
 
 - 调试 Win32 管理员窗口、IPC 连接或后台触控时读 [win32-ipc](.agents/skills/win32-ipc/SKILL.md)。普通权限运行客户端，仅管理员端 Provider 需要提权。
-- 修改或审查节点时读 [pipeline-guide](.agents/skills/pipeline-guide/SKILL.md)。基础资源在 resource/pipeline，PC 依次叠加 resource_pc 和按输入模式启用的 resource_pc_keys。
+- 修改或审查节点时读 [pipeline-guide](.agents/skills/pipeline-guide/SKILL.md)。基础资源在 assets/resource/pipeline，PC 依次叠加 resource_pc 和按输入模式启用的 resource_pc_keys。
 - 排查故障、采集和查询轨迹时读 [arkharness-maatrace](.agents/skills/arkharness-maatrace/SKILL.md)。
 - 新增场景按三层组织。`InScene.*` 只判断画面，`SCENE.json` 中的 `Scene.*` 提供公共导航接口，`__ScenePrivate.*` 实现内部跳转，仅供场景接口及其内部节点引用。业务节点通过公共接口导航，保留阶段专属条件、目标绑定和最终提交。Python 负责参数、复杂识别和消费结果。新增合法出口时优先修改公共场景，并做离线验证。
 
@@ -13,6 +13,11 @@
 - core 以钩子发布原始数据，如识别读数（top-k、置信度、坐标）、MaaFW 节点事件和阶段事件。钩子不带展示样式和业务结论。
 - core 不得导入插件，只有组装入口（`live.main`、`observe.run`）挂载插件。插件只拿只读钩子，不拿设备输入和决策后端。
 - 插件所需的帧随事件提供，禁止为采集、打标或诊断额外截图、点击或等待。
+
+## 目录
+
+- 静态资源放 `assets/`：interface.json、resource*、data、calib 和运行时图片。文档放 `docs/`。
+- 打包时 `assets/X` 落在发行包的 `X`。运行时代码用 `harness.paths` 的 `ASSETS` 定位，不直接拼根目录。
 
 ## MaaFramework Pipeline
 
@@ -33,6 +38,13 @@
 ## 提交检查
 
 只允许为主状态机的关键状态转换、中断恢复和终止条件新增测试，优先复用已有用例。其他改动使用已有测试或本地临时回放验证，不新增测试文件、用例或参数化分支。接口或行为变化时可以同步调整已有测试。
+
+识别节点的截图回归不受上述限制，按下面的方式加入测试集，不写新的 Python 测试：
+
+- 截图放在私有子模块 `test/ArkHarnessTestset`，路径为 `<控制器>/<资源服>/<场景>/`。默认不拉取，有权限时运行 `git submodule update --init --checkout test/ArkHarnessTestset`。入库前遮掉 UID、昵称和聊天内容。
+- 用例写在 `test/recognition/test_*.json`，`hits` 列出该图应命中的节点，可用 `box` 限定识别框范围。同一文件里出现过的节点会在每张图上检查，没列出的必须不命中。
+- 用 `python -m test.node_hits` 运行，缺少测试集或 OCR 模型时跳过。OCR 模型用 `python tools/fetch_ocr.py` 下载。只测单帧识别，依赖 Python 自定义识别的节点不适用。
+- 先推送测试集，再在主仓库提交子模块指针和用例。
 
 已有插件测试在 `test/plugins/`，启动器、更新器和 Agent 工具测试在 `test/tools/`。这两组只由 PR 的 CI 运行，本地提交前不跑。
 
