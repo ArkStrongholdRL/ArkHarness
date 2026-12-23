@@ -21,6 +21,7 @@ TEST = Path(__file__).resolve().parent
 TESTSET = TEST / "ArkHarnessTestset"
 OVERLAYS = {"ADB": (), "Win32": ("resource_pc",), "macOS": ("resource_macos",)}
 FETCH = "git submodule update --init --checkout test/ArkHarnessTestset"
+OCR = ASSETS / "resource/model/ocr"
 
 
 class Probe(CustomRecognition):
@@ -42,9 +43,7 @@ class Probe(CustomRecognition):
 
 def load(controller_name):
     resource, probe = Resource(), Probe()
-    ocr = ASSETS / "resource/model/ocr"
-    if (ocr / "det.onnx").is_file():
-        assert resource.post_ocr_model(ocr).wait().succeeded, ocr
+    assert resource.post_ocr_model(OCR).wait().succeeded, OCR
     for name in ("resource", *OVERLAYS[controller_name]):
         if (images := ASSETS / name / "image").is_dir():
             assert resource.post_image(images).wait().succeeded, images
@@ -91,10 +90,14 @@ def check(runtime, image, nodes, hits):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("files", nargs="*", type=Path, help="Case files (default: all)")
-    parser.add_argument("--require", action="store_true", help="Fail instead of skipping when the test set is missing")
+    parser.add_argument("--require", action="store_true", help="Fail instead of skipping when the test set or OCR model is missing")
     args = parser.parse_args()
     if not any(TESTSET.glob("*/*/*/*.png")):
         print(f"skip: test set not checked out ({FETCH})")
+        return int(args.require)
+    # Without the model every OCR node reports a miss, which reads like a recognition bug.
+    if not all((OCR / name).is_file() for name in ("det.onnx", "rec.onnx", "keys.txt")):
+        print("skip: OCR model missing (python tools/fetch_ocr.py)")
         return int(args.require)
     runtimes, count, failures = {}, 0, []
     for path in args.files or sorted((TEST / "recognition").glob("test_*.json")):

@@ -15,9 +15,11 @@ source .venv/bin/activate
 
 - `engines/newsim-lifted/`、`engines/alpha-ark/` 和 `models/alpha-ark/`
 - `assets/data/catalog.json` 和 `assets/data/catalog-newsim.json`
-- `integrations/field-recognition/` 和 `assets/resource/model/ocr/`（含 `digits/`）
+- `integrations/field-recognition/`
 - `assets/resource/image/commander/` 和 `assets/resource/image/commander-card/`
 - 如需运行复奏模型，另复制 `models/adapter/models/`
+
+OCR 模型不用复制，运行 `python tools/fetch_ocr.py` 下载。数字识别模型已在仓库中。
 
 ## 配置
 
