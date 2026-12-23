@@ -1,0 +1,53 @@
+name: Mirror to CNB
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to copy, such as v0.4.1"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: mirror-cnb
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and verify the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/release" && sha256sum --check *.sha256
+      # The tag must exist first, or CNB would create it on whatever its main points to.
+      - name: Push main and the tag to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          test -n "$CNB_TOKEN" || { echo "::error::Set the CNB_TOKEN secret"; exit 1; }
+          # No user name in the URL: curl would answer CNB's 401 with an empty password and get a 404.
+          git -c credential.helper= -c credential.helper='!f() { echo username=cnb; echo "password=$CNB_TOKEN"; }; f' \
+            push https://cnb.cool/harcochen/ArkHarness "refs/remotes/origin/main:refs/heads/main" "refs/tags/$TAG"
+      - name: Upload to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: python tools/mirror_cnb.py "$TAG" "$RUNNER_TEMP/release" --notes "$RUNNER_TEMP/notes.md"

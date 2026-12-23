@@ -269,7 +269,7 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def write_manifest(out, version):
+def write_manifest(out, version, variant):
     """Record app files and the base fingerprint that decides whether a hot patch fits."""
     sys.path.insert(0, str(ROOT))
     from tools.bootstrap import patchable
@@ -293,15 +293,15 @@ def write_manifest(out, version):
             base.append((name, sha256(path)))
     node = subprocess.check_output([out / "runtime/node.exe", "-v"], text=True).strip()
     identity = json.dumps({"python": sys.version.split()[0], "node": node, "files": base}, sort_keys=True)
-    manifest = {"version": version, "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
+    manifest = {"version": version, "variant": variant, "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
     (out / "version.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest
 
 
 def patch(out, manifest):
     """Release assets for hot updates: the manifest and every app file it lists."""
-    # Names must match tools/updater.assets: ArkHarness-<tag>-update.{json,zip}.
-    stem = f"ArkHarness-v{manifest['version']}-update"
+    # Names must match tools/updater.assets.
+    stem = f"ArkHarness-v{manifest['version']}-update" + ("-full" if manifest["variant"] == "full" else "")
     archive = DIST / f"{stem}.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         for name in manifest["files"]:
@@ -373,7 +373,8 @@ def main():
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
-    parser.add_argument("--update-from", type=Path, help="Create update assets only for a compatible previous version.json")
+    parser.add_argument("--update", action="store_true",
+                        help="Also create the hot update assets. Installations with another base ignore them.")
     args = parser.parse_args()
     if args.launcher_only:
         build_launcher(ROOT)
@@ -386,12 +387,10 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
         assemble(stage, args.engine, args.strong if args.variant == "full" else None, args.win32_dll)
-        manifest = write_manifest(stage, version)
+        manifest = write_manifest(stage, version, args.variant)
         check(stage, args.variant)
-        if args.update_from and json.loads(args.update_from.read_bytes())["base"] != manifest["base"]:
-            raise SystemExit("Runtime changed. Build without --update-from and distribute the full ZIP.")
         archive(stage, target, release=args.release, variant=args.variant)
-        if args.update_from:
+        if args.update:
             patch(stage, manifest)
         if args.seven_zip:
             archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release, variant=args.variant)
