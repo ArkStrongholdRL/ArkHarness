@@ -83,10 +83,22 @@ export async function predict(E, { m, ps }, req) {
         case 'link': case 'skipOffer': return false;
         case 'buy': {
           const slot = ps.shop.slots[act.idx];
-          return prices.has(slot) && slot.id !== COMMAND_DICE;
+          // The client checks capacity before merging the purchased copy.
+          return prices.has(slot) && slot.id !== COMMAND_DICE && ps.handSlot(slot.kind) >= 0;
         }
         case 'offer': return ps.offers[0].slots[act.idx].id !== COMMAND_DICE;
         case 'level': return Number.isFinite(shop.upgradePrice);
+        case 'equip': {
+          // A free recruit still needs a hand slot, even if it would merge.
+          // The beacon removes its target first, but the pager leaves it in place.
+          if (ps.handSlot('chess') >= 0) return true;
+          const item = ps.gd.item(ps.find(act.item).piece.id);
+          switch (item.buffs?.[0]?.key) {
+            case 'use_equip_spe_goods_first_bond': return false;
+            case 'equip_tier_recr_gift': return ps.find(act.target)?.area === 'hand';
+            default: return true;
+          }
+        }
         case 'sell': {
           const loc = ps.find(act.uid);
           return loc?.piece.kind === 'chess' && ['hand', 'board'].includes(loc.area);
