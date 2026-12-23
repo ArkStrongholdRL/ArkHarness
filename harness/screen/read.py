@@ -122,7 +122,14 @@ def expanded_shop_level(frame: Frame) -> int | None:
         return None
     # II and III share the same position. A narrow center strip distinguishes their printed strokes.
     if index == 1 and frame.hit("Screen.ShopLevelStroke.Left") and frame.hit("Screen.ShopLevelStroke.Right"):
-        return 3 if frame.hit("Screen.ShopLevelStroke.Center") else 2
+        # The upgrade flash can light the gap in II above the fixed brightness
+        # threshold. Measure stroke and gap brightness on this same badge.
+        x, y, _, h = frame.roi("Screen.ShopLevelStroke.Left")
+        right, _, w, _ = frame.roi("Screen.ShopLevelStroke.Right")
+        columns = frame.image[y:y + h, x:right + w].max(axis=2).mean(axis=0)
+        if columns.max() - columns.min() >= 20:
+            threshold = max(128, round((columns.max() + columns.min()) / 2))
+            return 3 if frame.hit("Screen.ShopLevelStroke.Center", lower=[0, 0, threshold]) else 2
     level = tier(frame.text(f"Screen.ShopLevelGlyph.{index}"))
     if level is None:
         # The wider crop can pick up neighboring strokes on the level III badge.
