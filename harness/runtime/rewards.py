@@ -79,7 +79,7 @@ class LiveRewardMixin:
     def io_equip_consume(self):
         e = self._equipment
         effect = e.execution.effect
-        grant = self.single_hand_grant(e)
+        grant = self.hand_grant(e)
         e.facts["consumed"] = self.track.destroy(e.item)
         if not e.facts["consumed"]:
             self.mark_holdings_dirty(*(e.areas if effect in PROJECTIONS else ("temp",)))

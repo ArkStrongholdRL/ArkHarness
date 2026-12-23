@@ -56,7 +56,9 @@ class LiveLedgerMixin(TradeLedger):
 
     def note_track_gifts(self):
         item_gifts = []
-        for _, effect, _ in self.track.unpredicted + self.track.guessed:
+        for source, effect, _ in self.track.unpredicted + self.track.guessed:
+            if source == "sell" and effect == "SERVER_MOST_BOND":
+                continue  # io_sold already invalidated all areas and saved its one-frame hint.
             if effect in ITEM_GRANTS:
                 item_gifts.append(effect)
             else:
@@ -215,7 +217,7 @@ class LiveLedgerMixin(TradeLedger):
                 and shop_view and shop_view["expanded"] and set(self.state.dirty_areas) == {"board", "hand", "temp"}):
             start = perf_counter()
             if self.hand_grant_matches(grant, s, board):
-                hand_slots = [grant.slot]
+                hand_slots = list(grant.slots)
             scan_ms = round((perf_counter() - start) * 1000)
         self.reader.preparation_frame = (None, None)
         rack_slots = (self.state.dirty_rack_slots if not force and "temp" not in plan
@@ -281,8 +283,8 @@ class LiveLedgerMixin(TradeLedger):
                     raise Retry("preparation round changed during recruit read")
                 if scan["funds"] != funds:
                     raise HoldingsFundsChanged("Funds changed during recruit read")
-                if grant.accepts(scan, s["self"]):
-                    plan = {"hand": "single operator grant"}
+                if grant.accepts(scan, s["self"], self.track):
+                    plan = {"hand": "single operator grant" if len(hand_slots) == 1 else "operator grants"}
                 else:
                     hand_slots = None
                     scan_ms += scan["totalMs"]

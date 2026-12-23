@@ -1,5 +1,6 @@
 """Predict deterministic trades. The game supplies every actual reward choice."""
 
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
@@ -37,16 +38,32 @@ class HandGrant:
     game: int
     round: int
     stage: str
-    slot: int
+    slots: tuple[int, ...]
     candidates: frozenset[str]
 
-    def accepts(self, scan, own):
-        if scan.get("handSlots") != [self.slot] or len(scan["hand"] or ()) != 1:
+    def accepts(self, scan, own, track):
+        rows = scan["hand"] or ()
+        if (scan.get("handSlots") != list(self.slots)
+                or sorted(row["screenSlot"] for row in rows) != list(self.slots)
+                or scan["remaining"] != own["deployCap"] - own["deployCount"]):
             return False
-        row = scan["hand"][0]
-        return (row.get("screenSlot") == self.slot and row.get("status") == "occupied"
-                and row.get("kind", "chess") == "chess" and row.get("id") in self.candidates
-                and scan["remaining"] == own["deployCap"] - own["deployCount"])
+        if any(row.get("status") != "occupied" or row.get("kind", "chess") != "chess"
+               or row.get("id") not in self.candidates for row in rows):
+            return False
+        # Two individually harmless rolls can merge together.
+        counts = Counter(track.gd.base_id_of(p.id) for p in track._all_chess() if not track.gd.is_golden(p.id))
+        for row in rows:
+            base = track.gd.base_id_of(row["id"])
+            counts[base] += 1
+            if counts[base] >= track.gd.merge_count(base) > 1:
+                return False
+        return True
+
+
+def grant_slots(hand, count):
+    """The game fills free bench slots from the right. Reads use screen order."""
+    free = [i for i, piece in enumerate(hand) if piece is None]
+    return tuple(free[-count:]) if 0 < count <= len(free) else ()
 
 
 class TradeLedger:
@@ -54,46 +71,71 @@ class TradeLedger:
     # interruption, including a reward dialog, always takes the wide read path.
     _hand_grant: HandGrant | None = None
 
-    def single_hand_grant(self, equipment):
-        """Constrain a random recruit to plain additions. Never sample the roll."""
+    def hand_grant(self, equipment=None, *, sold_id=None):
+        """Bound the possible rolls without choosing a random outcome."""
         state = self.state
-        effect = equipment.execution.effect
-        if (effect not in {"equip_destory_first_bond_char", "use_equip_take_shop"}
-                or equipment.params.get("count") != 1 or state.mode_id != "mode_single_20"
+        if sold_id:
+            effect, count = "SERVER_MOST_BOND", 1
+            if self.track.unpredicted != [("sell", effect, sold_id)]:
+                return None
+        else:
+            effect, count = equipment.execution.effect, equipment.params.get("count")
+            if (effect not in {"equip_destory_first_bond_char", "use_equip_take_shop"}
+                    or type(count) is not int or count not in (1, 2) or self.track.unpredicted):
+                return None
+        if (state.mode_id != "mode_single_20"
                 or state.round != state.holdings_round or state.round != state.prep_round
                 or not state.stage_id or state.dirty_areas or state.projected_trade or state.reconnecting
                 or state.command_price_unknown or state.shop_level_uncertain or state.tactic_upgrades.get("chess")
                 or state.pending_mimic_recruit or state.pending_equipment_reward
-                or any(self.track.temp[TEMP:]) or self.track.guessed or self.track.unpredicted):
+                or any(self.track.temp[TEMP:]) or self.track.guessed):
             return None
-        slot = self.track._handslot("chess")
+        slots = grant_slots(self.track.hand, count)
         ending = getattr(self, "end", None) if state.end_round == state.round else None
         model = ending.st if ending else getattr(self, "model_state", None)
         if not model or model["match"].get("round") != state.round or model["match"].get("stageId") != state.stage_id:
             return None
         own = model["self"]
         shop = own["shop"]
-        if (slot < 0 or not self.newsim or not self._generic_trade_supported(own)
+        if (not slots or not self.newsim or not self._generic_trade_supported(own)
                 or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")):
             return None
-        if effect == "use_equip_take_shop":
+        if sold_id:
+            # Tied bonds, pool stock and the random draw are not observable.
+            # Check only the tier cap and exclusion, then read the actual ID.
+            level = shop.get("level")
+            if type(level) is not int:
+                return None
+            pool = {cid for cid in self.gd.raw["chess"]
+                    if self.gd.base_id_of(cid) != self.gd.base_id_of(sold_id)
+                    and 0 < self.gd.tier_of(cid) <= level}
+        elif effect == "use_equip_take_shop":
             pool = {card.get("id") for card in shop.get("slots") or ()
                     if card and card.get("kind") == "chess" and not card.get("sold")}
         else:
             carrier = equipment.piece
             bonds = (self.gd.chess(carrier.id) or {}).get("bonds")
             level = shop.get("level")
-            if not bonds or type(level) is not int or carrier.items:
+            if not bonds or type(level) is not int or equipment.replace is not None:
                 return None
             pool = {cid for cid, row in self.gd.raw["chess"].items()
                     if bonds[0] in (row.get("bonds") or ()) and self.gd.tier_of(cid) <= level}
 
         def plain(cid):
             chess = self.gd.chess(cid)
-            if not chess or self.gd.is_golden(cid) or self.track.merge_chess_sources(cid):
+            if not chess or self.gd.is_golden(cid) or chess.get("isHidden"):
                 return False
-            if any((self.gd.bond(bid) or {}).get("countMode") != "BOARD" for bid in chess.get("bonds") or ()):
-                return False
+            # A deck bond may change the economy (read on the next normal
+            # observation). Never narrow a gift that could alter other pieces.
+            for bid in chess.get("bonds") or ():
+                bond = self.gd.bond(bid) or {}
+                if bond.get("countMode") == "BOARD":
+                    continue
+                if bond.get("countMode") != "BOARD_AND_DECK" or any(
+                        m.get("effect") not in {"bond_layer_gain_coin", "bond_goods_disc_tier2",
+                                                "bond_layer_shop_same_tier", "bond_layer_char_garrison_bonus"}
+                        for m in bond.get("layerMilestones") or ()):
+                    return False
             for gid in chess.get("garrisonIds") or ():
                 trait = self.gd.garrison(gid)
                 if not trait or not trait.get("eventType"):
@@ -104,7 +146,7 @@ class TradeLedger:
 
         candidates = frozenset(cid for cid in pool if cid and plain(cid))
         if candidates:
-            return HandGrant(state.game, state.round, state.stage_id, slot, candidates)
+            return HandGrant(state.game, state.round, state.stage_id, slots, candidates)
 
     def hand_grant_matches(self, grant, observation, board):
         """Only the next normal preparation frame can narrow the dirty areas."""
@@ -115,10 +157,10 @@ class TradeLedger:
                 or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")
                 or self.state.reconnecting or self.state.pending_action or type(own.get("deployCap")) is not int
                 or own.get("deployCount") != self.track.deployed_chess_count()
-                or self.track._handslot("chess") != grant.slot):
+                or grant_slots(self.track.hand, len(grant.slots)) != grant.slots):
             return False
         from ..screen.vision import roster_conflicts
-        return not roster_conflicts(self.reader, observation, self.track, ("board", "hand"), skip_hand_slot=grant.slot)
+        return not roster_conflicts(self.reader, observation, self.track, ("board", "hand"), skip_hand_slots=grant.slots)
 
     def observe_balance(self, funds):
         """Use the balance already attached to the next command's input frame."""

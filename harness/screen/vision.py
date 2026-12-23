@@ -46,13 +46,12 @@ def rack_roster(reader: "Reader", frame: Frame) -> dict:
     }
 
 
-def roster_conflicts(reader, observation, track, areas, *, skip_hand_slot=None):
+def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=()):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
-    Only positive contradictions invalidate a region. A model abstention is
-    not evidence that an operator left the formation.
+    A random grant also needs the expected formation in place.
     """
-    from .board.field import confident_operator, field_identity
+    from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
     from .hand import bench_rows
 
     def contradicts(row, piece):
@@ -74,17 +73,42 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slot=None):
 
     state, image = getattr(reader, "preparation_frame", (None, None))
     if state is not observation or image is None:
-        return set()
+        return set(areas) if skip_hand_slots else set()
     conflicts = set()
     cached = getattr(reader, "field_frame", None)
     if ("board" in areas and cached is not None and cached[0][1:3] == ("shopExpanded", "normal")
             and cached[0][0] == observation["match"].get("stageId") and np.array_equal(cached[1], image)):
-        if any(contradicts(row, track.board.get(f"{row['row']},{row['col']}")) for row in cached[2]):
+        expected = set(track.board) if skip_hand_slots else set()
+        for row in cached[2]:
+            key = f"{row['row']},{row['col']}"
+            piece = track.board.get(key)
+            if skip_hand_slots:
+                # The deployment count already agrees. An unlabelled sprite
+                # outside the formation can be a device, never a new identity.
+                if not piece and not row.get("operator"):
+                    continue
+                if (row.get("occupied", True) and row.get("p_empty") is not None
+                        and 1 - row["p_empty"] >= FIELD_CONFIDENCE):
+                    expected.discard(key)
+                # An ambiguous variant can hide a previous merge. Resolve it
+                # with the normal read before retaining an ordinary copy.
+                if piece and piece.kind == "chess":
+                    uncertain = (not track.gd.is_golden(piece.id) and row.get("operator")
+                                 and (row.get("tier_confidence") or 0) < FIELD_CONFIDENCE)
+                    if not piece.dir or uncertain:
+                        conflicts.add("board")
+            if contradicts(row, piece):
+                conflicts.add("board")
+        if expected:
             conflicts.add("board")
+    elif skip_hand_slots and track.board:
+        conflicts.add("board")
     if "hand" in areas:
         rows = bench_rows(reader, image, "shopExpanded")
-        if any(contradicts(row, track.hand[row["slot"]]) for row in rows if row["slot"] != skip_hand_slot):
-            conflicts.add("hand")
+        for row in rows:
+            slot = row["slot"]
+            if slot not in skip_hand_slots and contradicts(row, track.hand[slot]):
+                conflicts.add("hand")
     return conflicts
 
 

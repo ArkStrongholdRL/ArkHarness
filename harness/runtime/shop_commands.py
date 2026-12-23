@@ -71,6 +71,8 @@ class ShopCommands:
     def io_sold(self):
         r = self._removal
         index = next(i for i, piece in enumerate(self.track._owned()) if piece is r.piece)
+        # A hidden piece could refill the vacated slot before the sale gift.
+        can_narrow = r.project and not r.equipped and not any(self.track.temp[TEMP:])
         returned = list(r.piece.items)
         bounded = (returned and not any(self.track.temp[TEMP:])
                    and self.track.temp[:TEMP].count(None) >= len(returned))
@@ -82,10 +84,13 @@ class ShopCommands:
                 self.mark_rack_slots(slots)
             else:
                 self.mark_holdings_dirty("temp")
-        if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
-            self.mark_holdings_dirty("hand", "board", "temp")
         if r.project:
             self.observe_balance(r.receipt["before"].get("funds"))
+        if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
+            grant = self.hand_grant(sold_id=r.piece.id) if can_narrow else None
+            self.mark_holdings_dirty("hand", "board", "temp")
+            self._hand_grant = grant
+        if r.project:
             self.facts["saleLocal"] = not r.equipped and self.project_sale(r.piece, r.loc["area"], r.receipt)
 
     def _submit_shop(self, send):
