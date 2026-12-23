@@ -12,10 +12,17 @@
   },
   "Hand.Inspect": {
     "pre_delay": 0, "post_delay": 0,
-    "next": ["Hand.Pick", "Scene.ActionBoundary",
+    "next": ["Hand.ReadSummon", "Hand.Pick", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Hand.ReadSummon": {
+    "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "summon",
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Hand.MonstrProsthesis": {
+    "recognition": "TemplateMatch", "template": "board/hand-monstr-prosthesis.png", "threshold": 0.88
   },
   "Hand.CloseToken": {
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "token",

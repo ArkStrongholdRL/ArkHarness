@@ -7,6 +7,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..planning.layout import MONSTR_PROSTHESIS
 from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
@@ -94,6 +95,11 @@ class HandRecognition(CustomRecognition):
             return None
         kind = json.loads(argv.custom_recognition_param)
         frame = Frame(context, argv.image)
+        if kind == "summon":
+            # The prosthesis has no detail panel and a different scale on the bench.
+            x, y = self.center
+            if not frame.hit("Hand.MonstrProsthesis", roi=[x - 36, y - 43, 72, 73]):
+                return None
         if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         board_details = frame.hit("Withdraw.Icon")
@@ -141,6 +147,8 @@ class HandRecognition(CustomRecognition):
             return None
         if kind == "bare":
             return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud, reviewed=self.reviewed))
+        if kind == "summon":
+            return self.AnalyzeResult(hit, hud)
         if kind == "pick":
             # Nested Maa tasks expose the parent history, not this slot's pick.
             self.anchor = hud
@@ -193,12 +201,17 @@ class HandRead:
             recognition.center, recognition.anchor = centers[slot], self.anchor
             job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
-            result = completed_data(nodes, "Hand.ReadDetails")
-            self.anchor = completed_data(nodes, "Hand.Pick")
+            self.anchor = completed_data(nodes, "Hand.Pick", "Hand.ReadSummon")
+            if job.last == "Hand.ReadSummon":
+                token = MONSTR_PROSTHESIS
+                result = dict(status="occupied", kind="token", name="重构体", id=token, baseId=token, candidateIds=[token])
+            else:
+                result = completed_data(nodes, "Hand.ReadDetails")
             if not job.succeeded or result is None or self.anchor is None:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")
             result = resolve_hand_details(result, self.variants.get(slot))
-            self.observations.append({"screenSlot": slot, "source": "details", **result})
+            source = "bench" if job.last == "Hand.ReadSummon" else "details"
+            self.observations.append({"screenSlot": slot, "source": source, **result})
 
         run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
                      name="Hand.InspectSequence")
