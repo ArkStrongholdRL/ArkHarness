@@ -1,6 +1,7 @@
 """Choose which holdings need a screen read at the start of regulation prep."""
 
 from collections import Counter
+from copy import deepcopy
 
 from ..core.track import AREAS, TEMP, Track
 
@@ -58,6 +59,95 @@ def scheduled_gain(track: Track, band_id: str, rnd: int, area: str):
         return None
     slot = track._handslot(kind)
     return (kind, slot, key) if slot >= 0 else None
+
+
+def scheduled_pool(track: Track, band_id: str):
+    """Only narrow a single direct draw with no competing gifts."""
+    for buff in (track.gd.band(band_id) or {}).get("buffs") or ():
+        if buff.get("key") in {FIXED_GRANT, PERIODIC_GRANT, "prep_start_random_equip_in_round",
+                               "prep_start_gain_chess_from_pool_in_round", "gain_bond_char_per_round"}:
+            return None
+    effects = []
+    for piece in track.board.values():
+        for gid in (track.gd.chess(piece.id) or {}).get("garrisonIds") or ():
+            effect = track.gd.garrison(gid) or {}
+            if effect.get("eventType") != "SERVER_PREP_START":
+                continue
+            key = effect.get("effectKey") or effect.get("effectType")
+            if key == "SERVER_POOL_EQUIP":
+                effects.append(effect)
+            elif key in ITEM_GRANTS or key in TRIGGER_GAIN:
+                return None
+    return effects[0] if len(effects) == 1 else None
+
+
+def scheduled_pool_slots(track: Track, band_id: str):
+    effect = scheduled_pool(track, band_id)
+    if not effect or any(track.temp[TEMP:]):
+        return None
+    # On a bare rack even a merge with equipped gear can only populate
+    # the rightmost count slots. Occupied racks may also lose a partner.
+    if any(track.temp) and track._pool_gift_rack_slot(effect) is None:
+        return None
+    count = (effect.get("bb") or {}).get("count", 1)
+    free = [i for i, item in enumerate(track.temp[:TEMP]) if not item]
+    return free[-count:] if type(count) is int and 0 < count <= len(free) else None
+
+
+def pool_draws(track, band_id, reader, frame):
+    """Resolve a complete batch on a trial ledger before committing any draw."""
+    from ..screen.recognition.rack_templates import rack_glow, rack_icon
+    from ..screen.vision import rack_rows
+
+    effect = scheduled_pool(track, band_id)
+    if not effect or track.legacy_equip_snapshot or any(track.temp[TEMP:]):
+        return None
+    params = effect.get("bbStr") or {}
+    count = (effect.get("bb") or {}).get("count", 1)
+    if (params.get("conditionkey") not in (None, "character_target_inboard")
+            or type(count) is not int or not 1 <= count <= track.temp[:TEMP].count(None)):
+        return None
+    pool = (track.gd.raw.get("choices", {}).get("pools") or {}).get(params.get("pool")) or {}
+    candidates = set(pool.get("items") or ())
+    candidates.update(row[0] for row in pool.get("weighted") or () if row)
+    by_icon = {}
+    for key in candidates:
+        item = track.gd.item(key) or {}
+        label = item.get("iconId")
+        if not label or label in by_icon or item.get("isGolden") or item.get("canFuse"):
+            return None
+        by_icon[label] = key
+    if not by_icon:
+        return None
+
+    centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
+    trial = deepcopy(track, {id(track.gd): track.gd})
+    draws = []
+    for _ in range(count):
+        slot = trial._handslot("item")
+        if slot < 0:
+            return None
+        center = centers[slot]
+        label = rack_icon(frame, center, by_icon)
+        if not label:
+            return None
+        key = by_icon[label]
+        # A consumed rack copy can change the destination or hide an earlier
+        # draw. The final frame alone cannot establish the original sequence.
+        if trial._completes_item_merge(key) and any(
+                loc["area"] != "equipped" for loc in trial._item_locs(key)):
+            return None
+        result = trial._acquire_item(key)
+        if not result or trial.temp[slot] is not result or trial.gd.item(result.id).get("iconId") != label:
+            return None
+        draw = dict(slot=slot, id=key, result=result.id)
+        if trial.gd.is_golden(result.id) != rack_glow(frame, center):
+            return None
+        draws.append(draw)
+    empty = {row["slot"]: row["p_empty"] for row in rack_rows(reader, frame)}
+    if not rack_consistent(trial.temp, empty):
+        return None
+    return draws
 
 
 def rack_consistent(rack, empty):

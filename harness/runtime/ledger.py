@@ -4,8 +4,8 @@ from time import perf_counter
 
 from ..core.actions import ACT, TEMP
 from ..core.errors import HoldingsFundsChanged, Retry, Stop
-from .prep_holdings import (ITEM_GRANTS, can_carry_roster, prep_read_details, scheduled_gain,
-                            supply_gain)
+from .prep_holdings import (ITEM_GRANTS, can_carry_roster, pool_draws, prep_read_details, scheduled_gain,
+                            scheduled_pool_slots, supply_gain)
 from .trades import TradeLedger
 
 
@@ -215,12 +215,26 @@ class LiveLedgerMixin(TradeLedger):
             if gain:
                 self.track._acquire_item(supply)
                 plan.clear()
-                return unchanged, gain, None
+                return unchanged, gain, None, None
         rack_slots = None
-        if "temp" not in plan:
-            rack_slots = rack_conflicts(self.reader, frame, self.track.temp) or None
-            if rack_slots:
+        if not self.state.dirty_areas and plan.get("temp") == "equipment effect at prep start":
+            if len(plan) == 1:
+                draws = pool_draws(self.track, self.state.band_id, self.reader, frame)
+                if draws:
+                    for draw in draws:
+                        self.track._acquire_item(draw["id"])
+                    plan.clear()
+                    return unchanged, None, None, draws
+            rack_slots = scheduled_pool_slots(self.track, self.state.band_id)
+        if "temp" not in plan or rack_slots:
+            # A predicted draw can mask other new slots if the tracked
+            # source was promoted. Check the rest of the rack as well.
+            suspect = rack_conflicts(self.reader, frame, self.track.temp, unexpected=.05 if rack_slots else .005)
+            if "temp" not in plan and suspect:
                 plan["temp"] = "visible conflict with projected rack"
+                rack_slots = suspect
+            elif rack_slots and set(suspect).difference(rack_slots):
+                rack_slots = None
         # Only credit a fixed grant if no other reconciliation could fail and
         # cause this round to be entered again with a partially updated ledger.
         gain = None
@@ -236,12 +250,12 @@ class LiveLedgerMixin(TradeLedger):
                         expected[slot] = key
                         if rack_conflicts(self.reader, frame, expected):
                             plan[area] = "fixed equipment conflicts with visible rack"
-                            return unchanged - conflicts, None, None
+                            return unchanged - conflicts, None, None, None
                         self.track._acquire_item(key)
                     else:
                         self.track._acquire_chess(key, "prep", observation)
                     del plan[area]
-        return unchanged - conflicts, gain, rack_slots
+        return unchanged - conflicts, gain, rack_slots, None
 
     def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
         """Advance the ledger, then reconcile only its unresolved areas."""
@@ -283,12 +297,12 @@ class LiveLedgerMixin(TradeLedger):
                         and self.state.pending_action is None and not self.state.layout_step
                         and not self.state.layout_before
                         and s["self"].get("deployCount") == self.track.deployed_chess_count())
-        carried, gain = set(), None
+        carried, gain, draws = set(), None, None
         if previous == rnd - 1:
             self.track.replenish_summons()
         if frame is not None and can_carry_roster(self.state, self.track, s, board, previous, shop_view, force=force):
             start = perf_counter()
-            carried, gain, rack_slots = self._carry_round(s, frame, plan, unchanged, grants, supply)
+            carried, gain, rack_slots, draws = self._carry_round(s, frame, plan, unchanged, grants, supply)
             scan_ms += round((perf_counter() - start) * 1000)
         elif previous != rnd:
             # Leader maps, gaps and recovery lack a continuous normal-field baseline.
@@ -409,6 +423,7 @@ class LiveLedgerMixin(TradeLedger):
                 **({key: scan[key] for key in ("handSlots", "boardTiles", "reusedSlots", "inspectedTiles")
                     if scan.get(key) is not None and scan[key] != {}} if plan else {}),
                 **({"carriedAreas": sorted(carried)} if carried else {}),
+                **({"projectedPool": draws} if draws else {}),
                 **({"projectedGrant": dict(kind=gain[0], slot=gain[1], id=gain[2])} if gain else {}),
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
