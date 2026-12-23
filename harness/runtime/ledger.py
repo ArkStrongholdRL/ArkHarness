@@ -42,7 +42,17 @@ class LiveLedgerMixin(TradeLedger):
         self._hand_grant = None
         self.state.dirty_areas = sorted(set(self.state.dirty_areas).union(areas))
         if "temp" in areas:
-            self.state.dirty_rack_slot = None
+            self.state.dirty_rack_slots = None
+
+    def mark_rack_slots(self, slots):
+        """Union known destinations without narrowing an earlier unbounded change."""
+        state = self.state
+        if "temp" in state.dirty_areas and state.dirty_rack_slots is None:
+            return
+        previous = state.dirty_rack_slots or ()
+        self.mark_holdings_dirty("temp")
+        if slots and all(type(i) is int and 0 <= i < TEMP for i in slots):
+            state.dirty_rack_slots = sorted(set(previous).union(slots))
 
     def note_track_gifts(self):
         item_gifts = []
@@ -53,14 +63,11 @@ class LiveLedgerMixin(TradeLedger):
                 self.mark_holdings_dirty("hand")
         if not item_gifts:
             return
-        rack_was_clean = "temp" not in self.state.dirty_areas
-        previous_slot = self.state.dirty_rack_slot
-        self.mark_holdings_dirty("temp")
         slots = self.track.gift_rack_slots
         if item_gifts == ["SERVER_POOL_EQUIP"] and len(slots) == 1:
-            slot = slots[0]
-            if rack_was_clean or previous_slot == slot:
-                self.state.dirty_rack_slot = slot
+            self.mark_rack_slots(slots)
+        else:
+            self.mark_holdings_dirty("temp")
 
     def chess_gain_areas(self, chess_id):
         areas = {"hand"}
@@ -211,7 +218,8 @@ class LiveLedgerMixin(TradeLedger):
                 hand_slots = [grant.slot]
             scan_ms = round((perf_counter() - start) * 1000)
         self.reader.preparation_frame = (None, None)
-        rack_slot = self.state.dirty_rack_slot if not force and "temp" not in plan else None
+        rack_slots = (self.state.dirty_rack_slots if not force and "temp" not in plan
+                      and previous == rnd == self.state.holdings_round and not self.state.reconnecting else None)
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
         unchanged = set()
@@ -230,12 +238,23 @@ class LiveLedgerMixin(TradeLedger):
                 plan.setdefault("board", "round roster")
         if previous == rnd - 1:
             self.track.replenish_summons()
-        rack_slots = None
+        reuse = {}
+        if (not force and previous == self.state.holdings_round == rnd
+                and self.state.stage_id == board["stageId"] and board.get("deployField", "normal") == "normal"
+                and self.state.mode_id == "mode_single_20" and not self.state.reconnecting
+                and not self.state.pending_action and not self.state.layout_step and not self.state.layout_before
+                and not any(self.track.temp[TEMP:]) and frame is not None and shop_view and shop_view["expanded"]
+                and shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")):
+            if "hand" in plan and all(not p or p.kind == "chess" for p in self.track.hand):
+                reuse["hand"] = [p.id if p else None for p in self.track.hand]
+            if ("board" in plan
+                    and all(p.kind == "chess" for p in self.track.board.values())):
+                reuse["board"] = {tuple(map(int, key.split(","))): (p.id, p.dir)
+                                  for key, p in self.track.board.items()}
         self.facts["holdingsApplied"] = True
         if plan:
-            if "temp" in plan and rack_slot is not None:
-                rack_slots = [rack_slot]
-                plan["temp"] = "single equipment grant"
+            if "temp" in plan and rack_slots:
+                plan["temp"] = "specific equipment slots"
             elif plan.get("temp") == "scheduled fixed equipment":
                 scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
                 if scheduled is not None:
@@ -282,7 +301,7 @@ class LiveLedgerMixin(TradeLedger):
                                      known_summons=known_summons,
                                      shop_view=shop_view, keep_shop_open=shop_view is not None,
                                      shop_frame=frame, deployed=s["self"].get("deployCount"),
-                                     deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
+                                     deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view, reuse=reuse)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
             if scan["round"] != rnd:
@@ -296,7 +315,7 @@ class LiveLedgerMixin(TradeLedger):
             if not rec["applied"]:
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.
-                self.state.dirty_areas = sorted(set(self.state.dirty_areas).union(plan))
+                self.mark_holdings_dirty(*plan)
                 self.save()
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
@@ -311,7 +330,7 @@ class LiveLedgerMixin(TradeLedger):
                 self.state.layout_step = None
             scan_ms += scan["totalMs"]
         self.state.dirty_areas.clear()
-        self.state.dirty_rack_slot = None
+        self.state.dirty_rack_slots = None
         self.state.holdings_round = rnd
         self._fresh_opening = False
         self.track.guessed.clear()
@@ -320,7 +339,8 @@ class LiveLedgerMixin(TradeLedger):
         return {"scanMs": scan_ms, "boardSource": scan["boardSource"] if plan else "track",
                 **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
-                **({"handSlots": hand_slots} if hand_slots is not None else {}),
+                **({key: scan[key] for key in ("handSlots", "boardTiles", "reusedSlots", "inspectedTiles")
+                    if scan.get(key) is not None and scan[key] != {}} if plan else {}),
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
 

@@ -8,7 +8,7 @@ from maa.tasker import Tasker
 from ..core.errors import HoldingsFundsChanged
 from ..core.track import AREAS, HAND, TEMP, DetailReview, Track
 from .board.field import ReviewHints, deployment_rows, field_observation, recognizer
-from .board_read import read_board_tiles
+from .board_read import inspect_board_positions, read_board_tiles
 from .deploy import deployment_tiles, tile_point
 from .equipment_read import read_equipment_slots
 from .hand import bench_matches, read_hand
@@ -28,6 +28,11 @@ class HoldingsRead:
         self.lazy_view = lazy_view
         self.reviewed = None
         self.hand_slots = None
+        self.reuse = {}
+        self.bench_rows = []
+        self.missing_hand = None
+        self.board_patch = None
+        self.reused = {}
         self.saved_ids = saved_ids
         self.bare = None
         self.saved_facings = saved_facings
@@ -59,12 +64,28 @@ class HoldingsRead:
             self.facts["board"] = self.field is None
         if self.facts["hand"]:
             slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
-            selected = range(HAND) if self.hand_slots is None else self.hand_slots
-            if self.hand_slots is not None:
-                slots = [row for row in slots if row["screenSlot"] in selected]
-            if sorted(row["screenSlot"] for row in slots) == sorted(selected):
-                self.hand = dict(hud, slots=slots)
+            selected = list(range(HAND)) if self.hand_slots is None else self.hand_slots
+            visible = [row for row in slots if row["screenSlot"] in selected]
+            found = {row["screenSlot"]: row for row in visible}
+            if len(found) != len(visible):
+                return  # Duplicate slot evidence cannot establish a partial read.
+            if "hand" in self.reuse and self.hand_slots is None:
+                # Reuse only exact matches from this frame. An absent prediction
+                # is unresolved, never an empty slot.
+                saved = self.reuse["hand"]
+                same = [i for i, row in found.items()
+                        if (row["status"] == "empty" and saved[i] is None
+                            or row.get("id") and row["id"] == saved[i])]
+                if same:
+                    self.reused["hand"] = sorted(same)
+                    selected = self.hand_slots = sorted(set(selected).difference(same))
+            self.missing_hand = [i for i in selected if i not in found]
+            self.bench_rows = [found[i] for i in selected if i in found]
+            if not self.missing_hand:
+                self.hand = dict(hud, slots=self.bench_rows) if selected else None
                 self.facts["hand"] = False
+            elif "hand" not in self.reuse:
+                self.bench_rows, self.missing_hand = [], None
         # The collapsed view only needs to resolve areas missing from this frame.
         self.facts["frameComplete"] = not (self.facts["board"] or self.facts["hand"])
 
@@ -79,10 +100,36 @@ class HoldingsRead:
         result = field_observation(model, self.reader, self.shop_frame, stage, points,
                                    self.saved_ids or {}, self.deployed, params, self.saved_facings,
                                    view=view, reviewed=self.reviewed, board=self.board, rows=rows)
-        if result is None or len(result[1]) != self.deployed:
+        if result is None:
             return None
-        pieces = list(result[1].values())
-        return dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+        facings, pieces = result
+        if len(pieces) != self.deployed:
+            # A complete occupancy map permits targeted details. A displaced
+            # operator, missing tile, or ambiguous facing needs the normal scan.
+            if ("board" not in self.reuse or not pieces or self.deployed - len(pieces) > 2
+                    or points.keys() != tiles
+                    or len(facings) != self.deployed or any(direction is None for direction in facings.values())
+                    or any(row.get("fusedFrames") for row in rows)):
+                return None
+            from .board.field import deployment_count
+            if deployment_count(rows, points, self.deploy_cap, occupancy=params["occupancy"]) == self.deployed:
+                self.board_patch = (hud, facings, pieces)
+            return None
+        return dict(hud, pieces=list(pieces.values()), fieldIdentities=len(pieces),
+                    facingSource="field", unreadTiles=[])
+
+    def _inspect_missing(self):
+        hud, facings, pieces = self.board_patch
+        missing = sorted(facings.keys() - pieces.keys())
+        details = inspect_board_positions(self.tasker, self.reader, self.board, missing,
+                                          (hud["round"], hud["funds"], hud["remaining"]))
+        if any(not details.get(tile) or details[tile].get("kind", "chess") != "chess"
+               or not details[tile].get("id") for tile in missing):
+            return None
+        observed = [dict(details[tile], row=tile[0], col=tile[1], facing=facings[tile], source="details")
+                    for tile in missing]
+        return dict(hud, pieces=[*pieces.values(), *observed], fieldIdentities=len(pieces),
+                    facingSource="field", unreadTiles=[], inspectedTiles=missing)
 
     def io_view(self, expanded):
         transition = set_shop_open(self.tasker, expanded)
@@ -92,11 +139,19 @@ class HoldingsRead:
                           restore=not self.lazy_view and (self.facts["restore"] or transition["clicked"]))
 
     def io_hand(self):
-        self.hand = read_hand(self.tasker, self.reader, indices=self.hand_slots, skip_bare=True, known_summons=self.summons,
+        indices = self.missing_hand if self.missing_hand is not None else self.hand_slots
+        self.hand = read_hand(self.tasker, self.reader, indices=indices, skip_bare=True, known_summons=self.summons,
                               bare=self.bare, reviewed=self.reviewed)
+        if self.bench_rows:
+            self.hand["slots"] = sorted(self.bench_rows + self.hand["slots"], key=lambda row: row["screenSlot"])
         self.phases.append(self.hand)
 
     def io_board(self):
+        if self.board_patch:
+            self.field = self._inspect_missing()
+            if self.field is not None:
+                self.phases.append(self.field)
+                return
         self.field = read_board_tiles(self.tasker, self.reader, self.board,
                                       saved_ids=self.saved_ids, saved_facings=self.saved_facings, reviewed=self.reviewed,
                                       board_summons=self.board_summons, include_hand=self.facts["hand"])
@@ -139,7 +194,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   hand_slots: list[int] | None = None, known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
                   keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None,
-                  lazy_view: bool = False) -> dict:
+                  lazy_view: bool = False, reuse: dict | None = None) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
     if not areas or not areas <= set(AREAS):
@@ -150,6 +205,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                            shop_frame, deployed, deploy_cap, lazy_view=lazy_view and "temp" not in areas)
     request.reviewed = reviewed
     request.hand_slots = hand_slots
+    request.reuse = reuse or {}
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
@@ -159,10 +215,23 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         raise HoldingsFundsChanged("Funds changed during the holdings scan")
     if hand and (hand["stageId"] != board["stageId"] or field and hand["remaining"] != field["remaining"]):
         raise RuntimeError("The hand and board were read from different preparation states")
+    board_tiles = None
+    if field and "board" in request.reuse and not field["unreadTiles"]:
+        # Scope the update by actual occupied coordinates, including disappearances
+        # and new destinations outside a predicted merge pair.
+        before = request.reuse["board"]
+        seen = {(p["row"], p["col"]): p for p in field["pieces"]}
+        same = {key for key, p in seen.items() if p.get("id") and p.get("facing")
+                and (p["id"], p["facing"]) == before.get(key) and p.get("source") not in ("details", "previousReview")}
+        if same and len(seen) == len(field["pieces"]):
+            request.reused["board"] = sorted(same)
+            board_tiles = sorted((before.keys() | seen.keys()) - same)
+            field["pieces"] = [seen[key] for key in board_tiles if key in seen]
     return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],
             "remaining": field["remaining"] if field else hand["remaining"] if hand else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
-            "rackSlots": rack_slots, "handSlots": hand_slots,
+            "rackSlots": rack_slots, "handSlots": request.hand_slots, "boardTiles": board_tiles,
+            "reusedSlots": request.reused, "inspectedTiles": field.get("inspectedTiles") if field else None,
             "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
             "unreadTiles": field["unreadTiles"] if field else [], "boardSource": "screen" if field else "track",
@@ -204,7 +273,15 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
 
     if scan["unreadTiles"]:
         issues.append("board: some deployment tiles are uncalibrated")
-    if scan["board"] is not None and scan["remaining"] != deploy_cap - sum(
+    retained_count = 0
+    if scan["board"] is not None and scan.get("boardTiles") is not None:
+        keys = {f"board:{r},{c}" for r, c in scan["boardTiles"]}
+        partial["board"] = keys
+        if len(keys) != len(scan["boardTiles"]) or any(
+                f"board:{p['row']},{p['col']}" not in keys for p in scan["board"]):
+            issues.append("board: invalid tile selection")
+        retained_count = sum(p.kind == "chess" and f"board:{k}" not in keys for k, p in track.board.items())
+    if scan["board"] is not None and scan["remaining"] != deploy_cap - retained_count - sum(
             p.get("kind", "chess") == "chess" for p in scan["board"]):
         issues.append("board: observed occupants disagree with the deployment count")
     for piece in scan["board"] or []:

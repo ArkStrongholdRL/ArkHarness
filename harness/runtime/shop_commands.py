@@ -71,10 +71,17 @@ class ShopCommands:
     def io_sold(self):
         r = self._removal
         index = next(i for i, piece in enumerate(self.track._owned()) if piece is r.piece)
+        returned = list(r.piece.items)
+        bounded = (returned and not any(self.track.temp[TEMP:])
+                   and self.track.temp[:TEMP].count(None) >= len(returned))
         if not self.track._sell(index):
             raise Stop(f"Cannot record sale of UID {r.piece.uid}")
         if r.equipped:
-            self.mark_holdings_dirty("temp")
+            slots = [i for i, item in enumerate(self.track.temp[:TEMP]) if item in returned]
+            if bounded and len(slots) == len(returned):
+                self.mark_rack_slots(slots)
+            else:
+                self.mark_holdings_dirty("temp")
         if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
             self.mark_holdings_dirty("hand", "board", "temp")
         if r.project:

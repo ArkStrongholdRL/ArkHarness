@@ -301,7 +301,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             doc = {**doc, "track": pending_pairs[0]["before"]}
         if saved.pop("pending_sale_grant", None) is not None or pending_pairs:
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
-            saved["dirty_rack_slot"] = None
+        # An interrupted game can have refilled other cells. Keep the area,
+        # not a pre-interruption subset (including legacy single-slot hints).
+        saved.pop("dirty_rack_slot", None)
+        saved.pop("dirty_rack_slots", None)
         self.state = GameState(**saved)
         # The UI could have advanced during an interruption, including between
         # two free picks. Keep the projected pieces as hints until calibration.

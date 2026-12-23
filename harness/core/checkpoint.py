@@ -59,7 +59,7 @@ class GameState:
     layout_rng: dict | None = None
     holdings_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
-    dirty_rack_slot: int | None = None
+    dirty_rack_slots: list[int] | None = None
     reconnecting: bool = False
     pending_opening: dict | None = None
     stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match

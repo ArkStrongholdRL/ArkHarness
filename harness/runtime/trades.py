@@ -208,7 +208,7 @@ class TradeLedger:
             if unknown_slot is None or track.temp[unknown_slot] is not None:
                 return None
         if state.dirty_areas and not (trade["name"] == "reward" and state.dirty_areas == ["temp"]
-                                      and unknown_slot is not None and state.dirty_rack_slot == unknown_slot):
+                                      and unknown_slot is not None and state.dirty_rack_slots == [unknown_slot]):
             return None
         try:
             result = self.sc.request("projectTrade", st, trade=trade,
