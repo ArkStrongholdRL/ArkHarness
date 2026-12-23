@@ -64,6 +64,18 @@ class HandSaleRecognition(CustomRecognition):
         return {"round": current_round, "funds": screen_integer(frame, "Screen.Funds")}
 
     def sell_button(self, frame: Frame, buttons: list) -> tuple | None:
+        if not buttons:
+            # The detector can split the label into two overlapping glyphs.
+            # Require a single adjacent pair and confirm its union as one word.
+            parts = sorted((row for row in frame.rows("HandSale.Button", fallback_unfiltered=True)
+                            if row.text in {"出", "售"} and row.score >= 0.95), key=lambda row: row.box[0])
+            if [row.text for row in parts] == ["出", "售"]:
+                x, y, w, h = parts[0].box
+                right, top, width, height = parts[1].box
+                if abs(right - x - w) <= w / 2 and abs(top - y) <= min(h, height) / 3:
+                    roi = [x - 2, min(y, top) - 2, right + width - x + 4, max(y + h, top + height) - min(y, top) + 4]
+                    buttons = [row for row in frame.rows("HandSale.Button", roi=roi, only_rec=True)
+                               if row.score >= 0.95 and row.text == "出售"]
         if len(buttons) != 1:
             self.reason = f"Expected one hand sale button, found {len(buttons)}"
             return None
