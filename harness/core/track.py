@@ -115,11 +115,12 @@ class Track:
                 if start <= round_number < start + card["rounds"]]
 
     # ---------- basics ----------
-    def can_promote(self, piece_id):
-        """Whether one more copy, unseen by the ledger, could merge this normal operator into its golden form."""
-        base = self.gd.base_id_of(piece_id)
-        owned = sum(loc["piece"].id == base for loc in self._chess_locs())
-        return owned >= self.gd.merge_count(base) - 1
+    def same_but_golden(self, a, b):
+        """Whether two IDs are the normal and golden forms of one operator or equipment."""
+        if self.gd.chess(a):
+            return self.gd.base_id_of(a) == self.gd.base_id_of(b)
+        return any((self.gd.item(x) or {}).get(key) == y for x, y in ((a, b), (b, a))
+                   for key in ("upgradeChessId", "goldenId"))
 
     def reviewed_slots(self, rnd):
         if self.review_round != rnd:
@@ -334,8 +335,9 @@ class Track:
         elite = self._new("chess", golden)
         deployed = [l for l in consumed if l["area"] == "board"]
         if deployed:
-            # mergeTile: column ascending, then row descending; the copies are all legal on their tiles
-            tile = min(deployed, key=lambda l: (int(l["key"].split(",")[1]), -int(l["key"].split(",")[0])))
+            # Live games put the elite on the copy with the highest row, then the highest column (13 of 13 logged
+            # merges). newsim assumes another order.
+            tile = max(deployed, key=lambda l: tuple(map(int, l["key"].split(","))))
             elite.dir = tile["piece"].dir
             self.board[tile["key"]] = elite
             where = "board"

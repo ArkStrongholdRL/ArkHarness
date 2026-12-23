@@ -2,13 +2,12 @@
 
 from types import SimpleNamespace
 
-from ..core.actions import ACT, TEMP
+from ..core.actions import ACT, SHOP, TEMP
 from ..core.execution import device_action
 from ..core.errors import Stop, Unsupported
 
 
 class ShopCommands:
-    _last_purchase = None
     _full_rows = {}  # row -> (game, round, pieces tracked when the game refused a purchase)
 
     def io_shop(self, expanded):
@@ -85,7 +84,7 @@ class ShopCommands:
         self._receipt(receipt)
 
     def io_buy(self):
-        self._submit_shop(lambda action, st: self._buy(action, st, slot=self.command["slot"]))
+        self._submit_shop(lambda action, st: self._buy(action, st, slot=self.command["slot"], observed_next=True))
 
     def io_sell(self):
         loc = self.track._loc_by_uid(self.command["uid"])
@@ -106,7 +105,8 @@ class ShopCommands:
     def io_freeze(self):
         self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
 
-    def _buy(self, a, st, *, slot=None):
+    def _buy(self, a, st, *, slot=None, observed_next=False):
+        """Click one offer. With a shop observation coming, the ledger waits for it before recording the piece."""
         from ..screen import shop
         sh, rnd = st["self"]["shop"], st["match"]["round"]
         i = a - ACT["BUY"] if slot is None else slot
@@ -114,16 +114,7 @@ class ShopCommands:
         sl = slots[i] if i < len(slots) else None
         if not sl or not sl.get("id") or type(sl.get("price")) is not int:
             raise Stop(f"buy slot {i} does not have a verified ID and price")
-        item = (self.gd.item(sl["id"]) or {}) if sl.get("kind") == "item" else {}
-        consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
-        # These items take effect when equipped. A plain purchase just fills a known rack slot.
-        predictable_rack_slot = (consume_equip and not self.state.tactic_upgrades.get("item")
-                                 and self.track._handslot("item") >= 0
-                                 and not any(self.track.temp[TEMP:])
-                                 and not self.track._completes_item_merge(sl["id"])
-                                 and self.track._item_fusion_partner(sl["id"]) is None)
-        merge = (sl.get("kind") == "chess" and not self.tactic_chess_purchase(sl["id"])
-                 and self.track._completes_chess_merge(sl["id"]))
+        merge = sl.get("kind") == "chess" and self.track._completes_chess_merge(sl["id"])
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd)
         self.facts["purchaseMerge"] = False
@@ -135,17 +126,18 @@ class ShopCommands:
                 # The toast wins even when the read disagrees. A sale, deployment or equip lowers the count.
                 self._full_rows = {**self._full_rows, row: (self.state.game, rnd, sum(map(bool, held)))}
             return r
-        # A pending confirmation can complete the purchase already credited on the previous action.
-        key = (self.state.game, rnd, i, sl["id"], r["fundsBefore"])
-        previous = self._last_purchase
-        self._last_purchase = (self.state.actions + 1, key)
-        if r.get("pendingConfirmation") and previous == (self.state.actions, key):
-            return {**r, "alreadyTracked": True}
         self.facts["purchaseMerge"] = merge
-        if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None):
-            r = self.uncertain_receipt(r, a, st)
-        if consume_equip and not predictable_rack_slot:
-            self.mark_holdings_dirty("temp")
+        offers = [None] * SHOP
+        offers[i] = {"id": sl["id"], "kind": sl["kind"]}
+        purchase = {"round": rnd, "slot": i, "price": sl["price"], "funds": r["fundsBefore"], "merge": merge,
+                    "state": {"self": {"shop": {"slots": offers}, "bonds": st["self"].get("bonds")}}}
+        if observed_next:
+            self.state.pending_purchase = purchase
+        elif merge:
+            # Nothing will show whether the click landed, and a golden record never reverts: read the pieces.
+            self.note_uncertain_action(ACT["BUY"] + i, st)
+        else:
+            self.record_purchase(purchase)
         return r
 
     def _level(self, action, st):

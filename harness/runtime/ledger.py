@@ -94,28 +94,79 @@ class LiveLedgerMixin:
         return ()
 
     def tactic_chess_purchase(self, chess_id):
-        if chess_id and self.state.tactic_upgrades.get("chess") and not self.gd.is_golden(chess_id):
+        # A copy that completes a merge turns elite by itself and leaves the tactic unused.
+        if (chess_id and self.state.tactic_upgrades.get("chess") and not self.gd.is_golden(chess_id)
+                and not self.track._completes_chess_merge(chess_id)):
             return self.gd.golden_id_of(chess_id)
         return None
 
     def record_gain(self, action, st, chess_id):
-        """Resolve hand-only purchases locally. Observe ambiguous board and equipment changes."""
-        if chess_id:
-            buying = ACT["BUY"] <= action < ACT["SELL"]
-            upgraded = self.tactic_chess_purchase(chess_id) if buying else None
-            if upgraded:
-                self.state.tactic_upgrades["chess"] -= 1
-            gained = upgraded or chess_id
-            sources = self.track.merge_chess_sources(gained)
-            hand_only = all(loc["area"] == "hand" and not loc["piece"].items for loc in sources)
-            if (buying and hand_only and not self.state.dirty_areas
-                    and self.track._handslot("chess") >= 0 and not any(self.track.temp[TEMP:])):
-                return self.track.apply(action, st, purchased_chess_id=gained)
-            for loc in sources:
-                self.track.reviews.pop(loc["piece"], None)
-            self.mark_holdings_dirty(*self.chess_gain_areas(gained))
+        """The ledger applies every known gain, merges included. Screen reads resolve only random rolls."""
+        if not chess_id:
+            return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
+        buying = ACT["BUY"] <= action < ACT["SELL"]
+        if buying and self.track._handslot("chess") < 0:
+            # The game sells no operator into a full hand, so the tracked hand is wrong.
+            self.mark_holdings_dirty("hand")
             return True
-        return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
+        upgraded = self.tactic_chess_purchase(chess_id) if buying else None
+        if upgraded:
+            self.state.tactic_upgrades["chess"] -= 1
+        return self.track._acquire_chess(upgraded or chess_id, "buy" if buying else "reward", st) is not None
+
+    def record_purchase(self, purchase):
+        """Enter a purchase into the ledger, merges included."""
+        st, i = purchase["state"], purchase["slot"]
+        offer = st["self"]["shop"]["slots"][i]
+        item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
+        consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
+        # These items take effect when equipped. A plain purchase just fills a known rack slot.
+        predictable_rack_slot = (consume_equip and not self.state.tactic_upgrades.get("item")
+                                 and self.track._handslot("item") >= 0
+                                 and not any(self.track.temp[TEMP:])
+                                 and not self.track._completes_item_merge(offer["id"])
+                                 and self.track._item_fusion_partner(offer["id"]) is None)
+        if not self.record_gain(ACT["BUY"] + i, st, offer["id"] if offer["kind"] == "chess" else None):
+            self.note_uncertain_action(ACT["BUY"] + i, st)
+        if consume_equip and not predictable_rack_slot:
+            self.mark_holdings_dirty("temp")
+
+    @staticmethod
+    def purchase_landed(purchase, s):
+        """True or False as the shop observation shows it; None when it shows neither."""
+        own, i = s["self"], purchase["slot"]
+        shop = own["shop"]
+        if s["match"]["round"] != purchase["round"]:
+            return None
+        if purchase["merge"] and (shop.get("rewardPending") or shop.get("rewardOffer")):
+            return True
+        offers = shop.get("slots") or []
+        offer = offers[i] if i < len(offers) else None
+        if offer and offer.get("sold"):
+            return True
+        same = bool(offer) and offer.get("id") == purchase["state"]["self"]["shop"]["slots"][i]["id"]
+        if same and own.get("funds") == purchase["funds"]:
+            return False
+        if not same and purchase["price"] and own.get("funds") == purchase["funds"] - purchase["price"]:
+            return True
+        return None
+
+    def settle_purchase(self, s):
+        """Resolve the clicked purchase from the observation the next decision reads anyway."""
+        purchase = self.state.pending_purchase
+        if not purchase:
+            return
+        landed = self.purchase_landed(purchase, s)
+        if landed:
+            self.record_purchase(purchase)
+            self.note_track_gifts()
+        elif landed is None:
+            self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
+        self.state.pending_purchase = None
+        self.save()
+        if not landed:
+            self.log({"screen": "preparation", "round": s["match"]["round"], "decision": "purchase not recorded",
+                      "result": {"slot": purchase["slot"], "landed": landed}})
 
     def apply_tactic_purchase(self, piece):
         remaining = self.state.tactic_upgrades.get(piece.kind, 0)

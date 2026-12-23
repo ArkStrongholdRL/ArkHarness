@@ -136,11 +136,11 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
 
 
 def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
-    """The ledger outranks a golden flag the rules cannot produce. The detail panel outranks the ledger."""
-    if (prior is None or prior.kind != "chess" or read == prior.id or row.get("source", "").startswith("details")
-            or track.gd.base_id_of(read) != track.gd.base_id_of(prior.id)):
+    """Golden is ledger state. It never reverts; only the detail panel can report a promotion the ledger missed."""
+    if (prior is None or read == prior.id or not track.same_but_golden(prior.id, read)
+            or not track.gd.is_golden(prior.id) and row.get("source", "").startswith("details")):
         return read
-    return prior.id if track.gd.is_golden(prior.id) or not track.can_promote(prior.id) else read
+    return prior.id
 
 
 def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
@@ -203,7 +203,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         if exact is None or not lookup(exact):
             issues.append(f"{key}: exact identity unresolved")
             continue
-        if kind == "chess" and (held := ledger_identity(track, old.get(key), row, exact)) != exact:
+        if kind != "token" and (held := ledger_identity(track, old.get(key), row, exact)) != exact:
             kept.append({"slot": key, "ledger": held, "read": exact, "source": row.get("source")})
             exact = held
         identities[key] = (kind, exact, row.get("facing"))
