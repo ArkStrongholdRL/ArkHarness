@@ -1063,6 +1063,13 @@ class ScreenRecognition(CustomRecognition):
         hit = (0, 0, 1, 1)
         try:
             frame = Frame(context, argv.image, rack_visible=self.rack_visible)
+            # Rack controls settle before the cards. Reject a moving row before
+            # spending the preparation scene's time budget on HUD and bond OCR.
+            level = getattr(self.reader, "shop_level_hint", None)
+            if self.rack_visible and level is not None:
+                mode = self.reader.mode_records.get(self.reader.mode_id_hint, {})
+                if self.reader.shop_positions(mode, level, image=frame.image) is None:
+                    return None
             result = recognize(self.reader, frame, shop_update=self.shop_update, paid_shop=self.paid_shop,
                                wait_for_phase=not self.waited_for_phase)
             if result.route == "wait_phase":
