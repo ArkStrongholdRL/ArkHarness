@@ -72,7 +72,7 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 ### 3. 准备识别资源
 
-把 PP-OCRv6 small 的 `det.onnx`、`rec.onnx`、`keys.txt` 放进 `assets/resource/model/ocr/`，然后导出游戏数据目录。
+运行 `python tools/fetch_ocr.py`，从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/` 并校验，然后导出游戏数据目录。
 
 ```powershell
 & $run -X utf8 -m harness.catalog

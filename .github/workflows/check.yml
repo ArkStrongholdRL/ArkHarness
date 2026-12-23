@@ -57,6 +57,18 @@ jobs:
           ssh-key: ${{ secrets.TESTSET_SSH_KEY }}
           path: test/ArkHarnessTestset
           persist-credentials: false
+      - name: Cache OCR model
+        if: env.TESTSET_SSH_KEY != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/resource/model/ocr/det.onnx
+            assets/resource/model/ocr/rec.onnx
+            assets/resource/model/ocr/keys.txt
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
+      - name: Fetch and verify OCR model
+        if: env.TESTSET_SSH_KEY != ''
+        run: python tools/fetch_ocr.py
       - name: Node hits on test set screenshots
         shell: bash
         run: python -m test.node_hits ${TESTSET_SSH_KEY:+--require}
