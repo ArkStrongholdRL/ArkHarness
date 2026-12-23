@@ -1019,7 +1019,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         rnd = self.state.round
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
-        receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
+        receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd),
+                                     solo=self.state.mode_id in LIVE_MODES)
         if receipt is None:
             self.save()
             return

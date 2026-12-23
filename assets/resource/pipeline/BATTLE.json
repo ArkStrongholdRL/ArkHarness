@@ -29,9 +29,9 @@
   "Battle.LeaderActive": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [454, 19, 73, 30], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"},
-      "Battle.LeaderHud"
-    ]
+      "Battle.LeaderHud",
+      {"recognition": "OCR", "roi": [454, 19, 73, 30], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"}
+    ], "box_index": 1
   },
   "Battle.LeaderHud": {
     "recognition": "ColorMatch", "roi": [545, 20, 26, 27], "method": 40,
