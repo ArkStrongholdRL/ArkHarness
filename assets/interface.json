@@ -2,7 +2,7 @@
   "interface_version": 2,
   "name": "ArkHarness",
   "label": "ArkHarness 卫戍协议读屏",
-  "version": "v0.4.0",
+  "version": "v0.5.0",
   "description": "ArkHarness 的 MaaFramework 资源包，仅供调试（MaaDebugger 等）查看节点识别结果。harness 本身在 Python 里加载 resource/ 并注册自定义识别，不经过本文件。基准分辨率 1280×720（原始尺寸截图）。",
   "controller": [
     {

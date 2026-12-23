@@ -1,6 +1,6 @@
 [project]
 name = "arkharness"
-version = "0.4.0"
+version = "0.5.0"
 description = "Windows automation for Arknights Stronghold Protocol with MaaFramework"
 readme = "README.md"
 license = "GPL-3.0-only"
