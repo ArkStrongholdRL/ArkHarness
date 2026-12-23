@@ -287,7 +287,15 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
                 labels = {clean(r.text) for r in frame.rows("Board.OperatorBonds")
                           if r.score >= MIN_NAME_SCORE} & reader.bonds.keys()
                 if labels:
-                    exact = [(key, row) for key, row in exact if labels <= reader.card_bonds(row)]
+                    native = {key: reader.card_bonds(row) for key, row in exact}
+                    matches = [(key, row) for key, row in exact if labels <= native[key]]
+                    # Equipment may append one bond. Only accept a complete
+                    # native set plus a bond foreign to every candidate.
+                    if not matches:
+                        extras = labels.difference(*native.values())
+                        if len(extras) == 1:
+                            matches = [(key, row) for key, row in exact if native[key] == labels - extras]
+                    exact = matches
         else:
             description = item_description(frame.rows("EquipmentRead.Description"))
             exact = [entry for entry in candidates if description and
