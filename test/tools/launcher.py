@@ -62,7 +62,7 @@ def exercise(window):
             ) + command
         return original([sys.executable, "-c", command], **options)
 
-    devices = {"emulator-5554": ["AVD", sys.executable, None]}
+    devices = {"emulator-5554": ["AVD", sys.executable, None, None]}
     launch, resume = buttons["开始新局"], buttons["继续对局"]
     commander = next(w for w in widgets if w.winfo_name() == "commander")
     bond = next(w for w in widgets if w.winfo_name() == "bond")
@@ -142,7 +142,22 @@ def exercise(window):
         assert not any(isinstance(w, tk.Entry) for w in descendants(buttons["复制 Prompt"].master))
         assert any(isinstance(w, tk.Entry) and w.get() == "emulator-5554" for w in widgets)
         buttons["MuMu"].invoke()
-        assert manual.winfo_manager() and not buttons["手动配置"].winfo_manager()
+        deadline = time.monotonic() + 2
+        while not manual.winfo_manager():  # No MuMu instance found: the manual fields open.
+            assert time.monotonic() < deadline
+            window.update()
+            time.sleep(0.02)
+        assert not buttons["手动配置"].winfo_manager()
+        devices["emulator-5554"][3] = str(launcher.ROOT)
+        buttons["ADB"].invoke()
+        buttons["MuMu"].invoke()
+        deadline = time.monotonic() + 2
+        while not combo.get().startswith("emulator-5554"):
+            assert time.monotonic() < deadline
+            window.update()
+            time.sleep(0.02)
+        assert not manual.winfo_manager() and buttons["手动配置"].winfo_manager()
+        assert any(isinstance(w, tk.Entry) and w.get() == str(launcher.ROOT) for w in widgets)
         for title in ("Strong", "联合模拟", "连续开局"):
             buttons[title].invoke()
         for title in ("检查连接", "开始新局", "继续对局", "检查连接"):
