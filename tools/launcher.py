@@ -1083,6 +1083,8 @@ def run_gui(*, prewarm=True):
         from tools.adb_discovery import scan
 
         nonlocal scan_id
+        if "--smoke" in sys.argv:
+            return  # The smoke test closes at once, and a scan process would keep its folder open.
         scan_id += 1
         current = scan_id
         previous = (adb.get(), address.get(), modavd.get(), mumu.get())
