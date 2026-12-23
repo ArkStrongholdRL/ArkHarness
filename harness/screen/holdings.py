@@ -5,6 +5,7 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
+from ..core.errors import HoldingsFundsChanged
 from ..core.track import AREAS, HAND, TEMP, DetailReview, Track
 from .board.field import ReviewHints, deployment_rows, field_observation, recognizer
 from .board_read import read_board_tiles
@@ -152,8 +153,10 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
-    if len({(part["round"], part["funds"]) for part in phases}) != 1:
-        raise RuntimeError("Round or funds changed during the holdings scan")
+    if len({part["round"] for part in phases}) != 1:
+        raise RuntimeError("Round changed during the holdings scan")
+    if len({part["funds"] for part in phases}) != 1:
+        raise HoldingsFundsChanged("Funds changed during the holdings scan")
     if hand and (hand["stageId"] != board["stageId"] or field and hand["remaining"] != field["remaining"]):
         raise RuntimeError("The hand and board were read from different preparation states")
     return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],

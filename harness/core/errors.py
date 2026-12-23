@@ -11,3 +11,7 @@ class Unsupported(Stop):
 
 class Retry(RuntimeError):
     """Resume dispatch from a fresh screen observation."""
+
+
+class HoldingsFundsChanged(Retry):
+    """An uncommitted holdings scan spans two balances in the same round."""

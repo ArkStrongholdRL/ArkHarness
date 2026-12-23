@@ -31,7 +31,7 @@ from .decision import checkpoint_backend, create_decision_backend, default_polic
 from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
-from .core.errors import Stop
+from .core.errors import HoldingsFundsChanged, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
@@ -1037,6 +1037,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
         layout_recoveries = {}
+        last_funds_change = None
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -1061,6 +1062,22 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 self._step_started = time.time()
                 try:
                     self.facts["previous"] = dispatch(self, "Live.Step", self.facts)
+                except HoldingsFundsChanged as error:
+                    # A delayed debit can straddle the scan. Discard the entire
+                    # observation before reconciliation, at most once per round.
+                    state = self.state
+                    key = (state.game, state.round)
+                    if (last_funds_change == key or self.facts["screen"] != "preparation"
+                            or state.pending_action or state.pending_equipment_reward
+                            or state.layout_step or state.layout_before or state.end_round == state.round):
+                        raise
+                    last_funds_change = key
+                    self.invalidate_trade()
+                    self._paid_shop = None
+                    self.reader.preparation_frame = (None, None)
+                    self.facts.update(previous=None, collected=False, fullScan=False)
+                    self.log({"screen": "preparation", "round": state.round, "decision": "discard holdings scan",
+                              "error": str(error)})
                 except LayoutUnverified as error:
                     # Never replay a gesture. Return to the scene dispatcher with
                     # the interrupted step intact so Recovery can reconcile it.

@@ -3,7 +3,7 @@
 from time import perf_counter
 
 from ..core.actions import ACT, TEMP
-from ..core.errors import Retry, Stop
+from ..core.errors import HoldingsFundsChanged, Retry, Stop
 from .prep_holdings import ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 from .trades import TradeLedger
 
@@ -258,8 +258,10 @@ class LiveLedgerMixin(TradeLedger):
                                      reviewed=hints, shop_view=shop_view, keep_shop_open=True, shop_frame=frame,
                                      deployed=s["self"]["deployCount"], deploy_cap=s["self"]["deployCap"],
                                      lazy_view=lazy_view)
-                if (scan["round"], scan["funds"]) != (rnd, funds):
-                    raise Retry("preparation round or funds changed during recruit read")
+                if scan["round"] != rnd:
+                    raise Retry("preparation round changed during recruit read")
+                if scan["funds"] != funds:
+                    raise HoldingsFundsChanged("Funds changed during recruit read")
                 if grant.accepts(scan, s["self"]):
                     plan = {"hand": "single operator grant"}
                 else:
@@ -283,8 +285,10 @@ class LiveLedgerMixin(TradeLedger):
                                      deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
-            if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
-                raise Retry("preparation round or funds changed during holdings refresh")
+            if scan["round"] != rnd:
+                raise Retry("preparation round changed during holdings refresh")
+            if scan["funds"] != s["self"]["funds"]:
+                raise HoldingsFundsChanged("Funds changed during holdings refresh")
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.

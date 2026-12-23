@@ -11,7 +11,7 @@ from harness.adapters.mcp import McpDecisionBackend
 from harness.catalog import NEWSIM_CATALOG, load
 from harness.core.checkpoint import GameState, snapshot_holdings
 from harness.core.actions import HAND, TEMP
-from harness.core.errors import Stop
+from harness.core.errors import HoldingsFundsChanged, Stop
 from harness.live import Live
 from harness.screen.capture import session
 from harness.screen.flow import execute
@@ -314,6 +314,31 @@ def finite_batch(tasker):
     assert live._completed == 2 and not live.facts["loop"]
 
 
+def interrupted_scan(tasker):
+    """One fresh snapshot is allowed. A second unstable balance stops the round."""
+    live = Live.__new__(Live)
+    live.tasker, live.mode, live.resume_doc = tasker, "auto", None
+    live.a = SimpleNamespace(start="current", multi=False, loop=False)
+    live.state = GameState(round=7, prep_round=7, dirty_areas=["hand"])
+    live.reader = SimpleNamespace(preparation_frame=(object(), object()))
+    live._paid_shop = object()
+    live.save, live.stop_frame, live.report_incident = Mock(), Mock(), Mock()
+    decisions = []
+    live.log = lambda row: decisions.append(row["decision"])
+
+    def snapshot():
+        if decisions:
+            assert live.facts["previous"] is None and live._paid_shop is None
+            assert live.reader.preparation_frame == (None, None)
+            assert live.state.dirty_areas == ["hand"]
+        live.facts.update(screen="preparation", previous="Prep.RefreshNext")
+        raise HoldingsFundsChanged("balance changed")
+
+    live.io_snapshot = snapshot
+    assert live.run(1) == 2
+    assert decisions == ["discard holdings scan", "stop"]
+
+
 def cutoff_routes(tasker):
     for cutoff in (SceneBoundary("changed"), PrepCutoff("expired")):
         live = Live.__new__(Live)
@@ -514,6 +539,7 @@ if __name__ == "__main__":
     transition_route(screen.tasker)
     decision_route(screen.tasker, controller)
     finite_batch(screen.tasker)
+    interrupted_scan(screen.tasker)
     cutoff_routes(screen.tasker)
     equipment(screen.tasker)
     print("Live routing passed, including 6 waits, 2 preparation cutoffs and a device-side decision click")
