@@ -67,9 +67,23 @@
     "next": ["Battle.ClickReady"]
   },
   "Battle.ClickReady": {
+    "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"], "max_hit": 1,
     "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350,
-    "next": ["Battle.ReadySubmitted", "Battle.ConfirmReady"],
+    "next": ["Battle.ReadySubmitted", "Battle.ConfirmReady", "[JumpBack]Battle.ReadyStalled"],
     "timeout": 30000, "rate_limit": 250, "on_error": ["Battle.WaitExpired"]
+  },
+  "Battle.ReadyStalled": {
+    "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"],
+    "pre_delay": 0, "post_delay": 4000, "max_hit": 2,
+    "next": ["Battle.ReadyAgain", "Battle.ReadyLeft"], "timeout": 0
+  },
+  "Battle.ReadyAgain": {
+    "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"],
+    "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350
+  },
+  "Battle.ReadyLeft": {
+    "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0
   },
   "Battle.ReadyPrompt": {
     "recognition": "And", "all_of": [

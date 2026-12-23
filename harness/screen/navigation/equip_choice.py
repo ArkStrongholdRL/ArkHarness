@@ -11,8 +11,8 @@ from ..read import clean, integer
 from ..session import run as run_task, task_recognition
 
 REPLACEMENT_COLUMNS = (
-    ([824, 301, 142, 42], [748, 575, 218, 41]),
-    ([1100, 301, 139, 42], [1015, 575, 218, 41]),
+    ([824, 301, 142, 42], [748, 545, 240, 71]),
+    ([1100, 301, 139, 42], [1015, 545, 240, 71]),
 )
 
 
@@ -74,8 +74,7 @@ class EquipmentChoice(CustomRecognition):
             if selection is not None:
                 buttons = frame.rows("EquipChoice.ReplaceConfirm", roi=selection["buttonROI"])
                 if len(buttons) == 1:
-                    x, _, _, _ = selection["buttonROI"]
-                    return (x + 132, 596, 1, 1)
+                    return tuple(buttons[0].box)
             return None
         if kind != "pick" or clean(frame.text("EquipChoice.ReplaceCarrier", min_score=0.70)) != self.replace_on:
             return None
@@ -89,7 +88,7 @@ class EquipmentChoice(CustomRecognition):
         item_id, button_roi = matches[0]
         buttons = frame.rows("EquipChoice.ReplaceButton", roi=button_roi)
         if len(buttons) == 1:
-            return self.AnalyzeResult((button_roi[0] + 132, 596, 1, 1), {"id": item_id, "buttonROI": button_roi})
+            return self.AnalyzeResult(tuple(buttons[0].box), {"id": item_id, "buttonROI": button_roi})
         return None
 
 

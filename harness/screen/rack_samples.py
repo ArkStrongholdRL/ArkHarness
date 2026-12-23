@@ -28,9 +28,12 @@ class RackSamples:
             if (not frame.hit("Shop.Expanded") or frame.hit("Equip.DragHint")
                     or frame.hit("Shop.DismissibleDetails")):
                 return None
-            meta = dict(schema=1, capturedNs=time_ns(), game=live.state.game, round=rnd, funds=funds,
+            # The boss rounds pan the camera. Record where the rack is in this frame, as the Pipeline branches do.
+            shift = -229 if frame.hit("Screen.BossRight") else 41 if frame.hit("Screen.BossLeft") else 0
+            meta = dict(schema=1, rackShift=shift, capturedNs=time_ns(), game=live.state.game, round=rnd, funds=funds,
                         mode=live.state.mode_id, stage=live.state.stage_id, source=source,
-                        centers=live.reader.slots["equipment"]["centersByView"]["shopExpanded"],
+                        centers=[[x + shift, y] for x, y in
+                                 live.reader.slots["equipment"]["centersByView"]["shopExpanded"]],
                         state={"self": {"temp": temp}}, tempSource="ledger", tempDirty=dirty,
                         itemSlot=slot, intendedName=name)
             return live.game_dir() / "rack-samples", frame.image.copy(), meta, key
