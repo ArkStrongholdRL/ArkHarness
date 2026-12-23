@@ -135,6 +135,14 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 
+def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
+    """The ledger outranks a golden flag the rules cannot produce. The detail panel outranks the ledger."""
+    if (prior is None or prior.kind != "chess" or read == prior.id or row.get("source", "").startswith("details")
+            or track.gd.base_id_of(read) != track.gd.base_id_of(prior.id)):
+        return read
+    return prior.id if track.gd.is_golden(prior.id) or not track.can_promote(prior.id) else read
+
+
 def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
@@ -175,6 +183,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         identities.update({f"temp:{i}": (piece.kind, piece.id, None)
                            for i, piece in enumerate(track.temp[:TEMP]) if piece and i not in scan["rackSlots"]})
     inferred = []
+    kept = []
     rnd = scan.get("round")
     reviewed = track.reviewed_slots(rnd) if rnd is not None else {}
     for key, (kind, row) in rows.items():
@@ -194,6 +203,9 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         if exact is None or not lookup(exact):
             issues.append(f"{key}: exact identity unresolved")
             continue
+        if kind == "chess" and (held := ledger_identity(track, old.get(key), row, exact)) != exact:
+            kept.append({"slot": key, "ledger": held, "read": exact, "source": row.get("source")})
+            exact = held
         identities[key] = (kind, exact, row.get("facing"))
     if issues:
         return {"applied": False, "issues": issues, "reusedIdentityAt": inferred}
@@ -219,6 +231,10 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
             if len(matches) == 1 and not any(p.kind == "item" and p.id == exact for p in unmatched):
                 assigned[key] = matches[0]
                 returned.remove(matches[0])
+
+    # Equipment that leaves the ledger here was neither sold, merged nor seen back in the rack.
+    dropped = [{"id": piece.id, "items": [item.id for item in piece.items if item in returned]}
+               for piece in unmatched if piece.kind == "chess" and any(item in returned for item in piece.items)]
 
     token_owners = {}
     for key, (kind, exact, _) in identities.items():
@@ -259,4 +275,4 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     if scan["board"] is not None:
         track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
     return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created,
-            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched]}
+            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched], "kept": kept, "droppedItems": dropped}

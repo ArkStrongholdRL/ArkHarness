@@ -1,5 +1,7 @@
 """Reconcile visible holdings with persistent identities and equipment."""
 
+from base64 import b64encode
+
 from ..core.actions import ACT, TEMP
 from ..core.errors import Retry, Stop
 from .prep_holdings import ITEM_GRANTS, prep_read_details, scheduled_rack_slot
@@ -144,6 +146,17 @@ class LiveLedgerMixin:
             self.save()
             self.log({"screen": "preparation", "round": rnd, "decision": "Doctor Projection", "result": promotions})
 
+    def publish_disagreements(self, kept):
+        """Hook: where the ledger overruled a reading, publish both with the frame that was read."""
+        if not kept or not self.events.wants("ledger_mismatch"):
+            return
+        for area, attribute in (("board", "field_image"), ("hand", "bench_image")):
+            cells = [cell for cell in kept if cell["slot"].startswith(area)]
+            image = getattr(self.reader, attribute, None)
+            if cells and image is not None:
+                self.publish("ledger_mismatch", area=area, cells=cells, shape=image.shape,
+                             bgr=b64encode(image.tobytes()).decode("ascii"))
+
     def holdings_plan(self, s, *, force=False):
         rnd = s["match"]["round"]
         previous = self.state.holdings_round or self.state.preview_round
@@ -215,6 +228,8 @@ class LiveLedgerMixin:
                 self.track.reviews.clear()
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
+            self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
+                                           for key, piece in self.track.board.items() if piece.items}
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
                                  reviewed=self.track.reviewed_slots(rnd),
                                  saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
@@ -234,7 +249,8 @@ class LiveLedgerMixin:
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"])
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
-            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing") if rec.get(key)}
+            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems") if rec.get(key)}
+            self.publish_disagreements(rec.get("kept"))
             if not rec["applied"]:
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.
