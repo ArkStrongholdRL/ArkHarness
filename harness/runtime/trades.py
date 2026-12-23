@@ -67,13 +67,24 @@ class HandGrant:
     stage: str
     slots: tuple[int, ...]
     candidates: frozenset[str]
+    pool_gifts: tuple[tuple[str, str], ...] = ()
+    returned: tuple[int, ...] = ()
+    hand_sale: bool = False
 
     def accepts(self, scan, own, track):
+        """Check the hand and any returns. A linked pool draw still needs independent evidence."""
         rows = scan["hand"] or ()
         if (scan.get("handSlots") != list(self.slots)
                 or sorted(row["screenSlot"] for row in rows) != list(self.slots)
                 or scan["remaining"] != own["deployCap"] - own["deployCount"]):
             return False
+        if self.returned:
+            items = scan.get("temp") or ()
+            if (scan.get("rackSlots") != list(self.returned)
+                    or sorted(row["screenSlot"] for row in items) != list(self.returned)
+                    or any(row.get("status") != "occupied" or not track.temp[row["screenSlot"]]
+                           or row.get("id") != track.temp[row["screenSlot"]].id for row in items)):
+                return False
         if any(row.get("status") != "occupied" or row.get("kind", "chess") != "chess"
                or row.get("id") not in self.candidates for row in rows):
             return False
@@ -98,7 +109,7 @@ class TradeLedger:
     # interruption, including a reward dialog, always takes the wide read path.
     _hand_grant: HandGrant | None = None
 
-    def hand_grant(self, equipment=None, *, sold_id=None):
+    def hand_grant(self, equipment=None, *, sold_id=None, returned=(), hand_sale=False):
         """Bound the possible rolls without choosing a random outcome."""
         state = self.state
         if sold_id:
@@ -148,7 +159,11 @@ class TradeLedger:
             pool = {cid for cid, row in self.gd.raw["chess"].items()
                     if bonds[0] in (row.get("bonds") or ()) and self.gd.tier_of(cid) <= level}
 
-        def plain(cid):
+        pool_gifts = []
+        single_draw = (sold_id and not returned and not self.track.legacy_equip_snapshot
+                       and self.track._invest_repeat(model) == 1 and self.track._handslot("item") >= 0)
+
+        def supported(cid):
             chess = self.gd.chess(cid)
             if not chess or self.gd.is_golden(cid) or chess.get("isHidden"):
                 return False
@@ -163,31 +178,41 @@ class TradeLedger:
                                                 "bond_layer_shop_same_tier", "bond_layer_char_garrison_bonus"}
                         for m in bond.get("layerMilestones") or ()):
                     return False
+            draws = []
             for gid in chess.get("garrisonIds") or ():
                 trait = self.gd.garrison(gid)
                 if not trait or not trait.get("eventType"):
                     return False
                 if trait["eventType"] == "SERVER_GAIN" and trait.get("effectKey") != "SERVER_ADD_BOND":
-                    return False
-            return True
+                    if (not single_draw or trait.get("effectKey") != "SERVER_POOL_EQUIP"
+                            or (trait.get("bb") or {}).get("count", 1) != 1):
+                        return False
+                    draws.append(gid)
+            if len(draws) == 1:
+                pool_gifts.append((cid, draws[0]))
+            return len(draws) <= 1
 
-        candidates = frozenset(cid for cid in pool if cid and plain(cid))
+        candidates = frozenset(cid for cid in pool if cid and supported(cid))
         if candidates:
-            return HandGrant(state.game, state.round, state.stage_id, slots, candidates)
+            return HandGrant(state.game, state.round, state.stage_id, slots, candidates,
+                             tuple(sorted(pool_gifts)), tuple(returned), hand_sale)
 
     def hand_grant_matches(self, grant, observation, board):
-        """Only the next normal preparation frame can narrow the dirty areas."""
+        """A hand sale on a leader map can use bench evidence but never board coordinates."""
         own, match = observation["self"], observation["match"]
         shop = own["shop"]
+        field = board.get("deployField", "normal")
+        leader_sale = grant.hand_sale and field in ("bossLeft", "bossRight")
         if ((grant.game, grant.round, grant.stage) != (self.state.game, match["round"], board["stageId"])
-                or match.get("stageId") != grant.stage or board.get("deployField", "normal") != "normal"
+                or match.get("stageId") != grant.stage or (field != "normal" and not leader_sale)
                 or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")
                 or self.state.reconnecting or self.state.pending_action or type(own.get("deployCap")) is not int
                 or own.get("deployCount") != self.track.deployed_chess_count()
                 or grant_slots(self.track.hand, len(grant.slots)) != grant.slots):
             return False
         from ..screen.vision import roster_conflicts
-        return not roster_conflicts(self.reader, observation, self.track, ("board", "hand"), skip_hand_slots=grant.slots)
+        areas = ("hand",) if leader_sale else ("board", "hand")
+        return not roster_conflicts(self.reader, observation, self.track, areas, skip_hand_slots=grant.slots)
 
     def observe_balance(self, funds):
         """Use the balance already attached to the next command's input frame."""

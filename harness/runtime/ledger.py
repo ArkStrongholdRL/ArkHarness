@@ -257,6 +257,40 @@ class LiveLedgerMixin(TradeLedger):
                     del plan[area]
         return unchanged - conflicts, gain, rack_slots, None
 
+    def _grant_draws(self, grant, scan, board, frame, shop_view):
+        """Return confirmed extra draws, [] for a plain grant, or None to widen the read."""
+        from ..screen.holdings import scan_holdings
+
+        gid = dict(grant.pool_gifts).get(scan["hand"][0]["id"])
+        if not gid:
+            return []
+        if scan["shopView"] is not shop_view:
+            return None
+        effect = self.gd.garrison(gid)
+        if not effect:
+            return None
+        draws = pool_draws(self.track, self.state.band_id, self.reader, frame, gift=effect)
+        if not draws:
+            return None
+        draw, = draws
+        if not draw.pop("needsDetails", False):
+            return draws
+        # Use the detail as evidence only. Replaying the draw after the
+        # hand reconciles also consumes any equipped merge partner.
+        extra = scan_holdings(self.tasker, self.reader, board, areas={"temp"}, rack_slots=[draw["slot"]],
+                              shop_view=shop_view, keep_shop_open=True)
+        if extra["round"] != scan["round"]:
+            raise Retry("preparation round changed during gift read")
+        if extra["funds"] != scan["funds"]:
+            raise HoldingsFundsChanged("Funds changed during gift read")
+        scan["shopView"] = extra["shopView"]
+        items = extra["temp"] or ()
+        if (len(items) != 1 or items[0]["screenSlot"] != draw["slot"]
+                or items[0]["status"] != "occupied" or items[0].get("id") != draw["result"]):
+            return None
+        scan["rackSlots"] = [draw["slot"]]
+        return draws
+
     def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
         """Advance the ledger, then reconcile only its unresolved areas."""
         from ..screen.holdings import reconcile_holdings, review_hints, scan_holdings
@@ -352,7 +386,10 @@ class LiveLedgerMixin(TradeLedger):
             if hand_slots:
                 # Resolve the random identity first. A missing card can mean a
                 # merge, so defer *all* ledger writes until the scope is known.
-                scan = scan_holdings(self.tasker, self.reader, board, areas={"hand"}, hand_slots=hand_slots,
+                rack_slots = list(grant.returned) or None
+                areas = {"hand", "temp"} if rack_slots else {"hand"}
+                scan = scan_holdings(self.tasker, self.reader, board, areas=areas, hand_slots=hand_slots,
+                                     rack_slots=rack_slots,
                                      reviewed=hints, shop_view=shop_view, keep_shop_open=True, shop_frame=frame,
                                      deployed=s["self"]["deployCount"], deploy_cap=s["self"]["deployCap"],
                                      lazy_view=lazy_view)
@@ -361,9 +398,16 @@ class LiveLedgerMixin(TradeLedger):
                 if scan["funds"] != funds:
                     raise HoldingsFundsChanged("Funds changed during recruit read")
                 if grant.accepts(scan, s["self"], self.track):
+                    start = perf_counter()
+                    draws = self._grant_draws(grant, scan, board, frame, shop_view)
+                    scan_ms += round((perf_counter() - start) * 1000)
+                if draws is not None:
                     plan = {"hand": "single operator grant" if len(hand_slots) == 1 else "operator grants"}
+                    rack_slots = scan.get("rackSlots")
+                    if rack_slots:
+                        plan["temp"] = "returned equipment" if grant.returned else "gift equipment variant"
                 else:
-                    hand_slots = None
+                    hand_slots = rack_slots = None
                     scan_ms += scan["totalMs"]
                     # A view transition invalidates the original shop pixels.
                     if scan["shopView"] is not shop_view:
@@ -399,6 +443,9 @@ class LiveLedgerMixin(TradeLedger):
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
+            if hand_slots and draws:
+                for draw in draws:
+                    self.track._acquire_item(draw["id"])
             if scan["board"] is not None and scan.get("remaining") is not None:
                 # The board scan just reconciled occupants with remaining
                 # slots. Carry that verified count into the same prep plan.

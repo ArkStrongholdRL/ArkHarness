@@ -94,16 +94,18 @@ def scheduled_pool_slots(track: Track, band_id: str):
     return free[-count:] if type(count) is int and 0 < count <= len(free) else None
 
 
-def pool_draws(track, band_id, reader, frame):
+def pool_draws(track, band_id, reader, frame, *, gift=None):
     """Resolve a complete batch on a trial ledger before committing any draw."""
     from ..screen.recognition.rack_templates import rack_glow, rack_icon
     from ..screen.vision import rack_rows
 
-    effect = scheduled_pool(track, band_id)
+    effect = gift if gift is not None else scheduled_pool(track, band_id)
     if not effect or track.legacy_equip_snapshot or any(track.temp[TEMP:]):
         return None
     params = effect.get("bbStr") or {}
     count = (effect.get("bb") or {}).get("count", 1)
+    if gift is not None and (count != 1 or params.get("conditionkey")):
+        return None
     if (params.get("conditionkey") not in (None, "character_target_inboard")
             or type(count) is not int or not 1 <= count <= track.temp[:TEMP].count(None)):
         return None
@@ -142,9 +144,14 @@ def pool_draws(track, band_id, reader, frame):
             return None
         draw = dict(slot=slot, id=key, result=result.id)
         if trial.gd.is_golden(result.id) != rack_glow(frame, center):
-            return None
+            if gift is None:
+                return None
+            # The icon names the item, but only its details can settle the variant.
+            draw["needsDetails"] = True
         draws.append(draw)
     empty = {row["slot"]: row["p_empty"] for row in rack_rows(reader, frame)}
+    if gift is not None and empty.get(draws[0]["slot"], 1) > .05:
+        return None
     if not rack_consistent(trial.temp, empty):
         return None
     return draws

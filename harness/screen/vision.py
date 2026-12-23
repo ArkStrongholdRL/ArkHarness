@@ -186,7 +186,7 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), c
                 conflicts.add("board")
         if expected:
             conflicts.add("board")
-    elif skip_hand_slots and track.board:
+    elif "board" in areas and skip_hand_slots and track.board:
         conflicts.add("board")
     if "hand" in areas:
         rows = bench_rows(reader, image, "shopExpanded")

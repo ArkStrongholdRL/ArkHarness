@@ -72,24 +72,29 @@ class ShopCommands:
         r = self._removal
         index = next(i for i, piece in enumerate(self.track._owned()) if piece is r.piece)
         # A hidden piece could refill the vacated slot before the sale gift.
-        can_narrow = r.project and not r.equipped and not any(self.track.temp[TEMP:])
+        can_narrow = r.project and not self.state.dirty_areas and not any(self.track.temp[TEMP:])
         returned = list(r.piece.items)
         bounded = (returned and not any(self.track.temp[TEMP:])
                    and self.track.temp[:TEMP].count(None) >= len(returned))
         if not self.track._sell(index):
             raise Stop(f"Cannot record sale of UID {r.piece.uid}")
-        if r.equipped:
-            slots = [i for i, item in enumerate(self.track.temp[:TEMP]) if item in returned]
-            if bounded and len(slots) == len(returned):
-                self.mark_rack_slots(slots)
-            else:
-                self.mark_holdings_dirty("temp")
+        slots = [i for i, item in enumerate(self.track.temp[:TEMP]) if item in returned]
+        intact = bounded and len(slots) == len(returned)
         if r.project:
             self.observe_balance(r.receipt["before"].get("funds"))
         if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
-            grant = self.hand_grant(sold_id=r.piece.id) if can_narrow else None
+            # A returned item can share the narrow read only if it survived
+            # the sale, has a unique destination and did not fuse or overflow.
+            grant = None
+            if can_narrow and (not r.equipped or intact):
+                grant = self.hand_grant(sold_id=r.piece.id, returned=slots, hand_sale=r.loc["area"] == "hand")
             self.mark_holdings_dirty("hand", "board", "temp")
             self._hand_grant = grant
+        elif r.equipped:
+            if intact:
+                self.mark_rack_slots(slots)
+            else:
+                self.mark_holdings_dirty("temp")
         if r.project:
             self.facts["saleLocal"] = not r.equipped and self.project_sale(r.piece, r.loc["area"], r.receipt)
 
