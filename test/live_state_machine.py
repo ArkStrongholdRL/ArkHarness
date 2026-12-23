@@ -295,6 +295,25 @@ def decision_route(tasker, controller):
     assert controller.clicks == [(1240, 360)], controller.clicks
 
 
+def finite_batch(tasker):
+    """A counted result opens one more match and stops at the requested limit."""
+    live = Live.__new__(Live)
+    live.tasker = tasker
+    live.a = SimpleNamespace(loop=False)
+    live.state = GameState(round=15)
+    live._games, live._completed = 2, 0
+    live._observation = {"result": {"outcome": "completed"}}
+    live.facts = dict(start="current", loop=False, multi=False, screen="matchEnded", counted=False)
+    live.screenshot, live.log, live.publish = Mock(), Mock(), Mock()
+    live.io_phase_entry = lambda entry: live.facts.update(phaseNode=entry)
+    assert dispatch(live, "Live.End", live.facts) == "Live.Yield"
+    assert live._completed == 1 and live.facts["loop"]
+    live.io_begin()
+    assert not live.facts["loop"]
+    assert dispatch(live, "Live.End", live.facts) == "Live.Done"
+    assert live._completed == 2 and not live.facts["loop"]
+
+
 def cutoff_routes(tasker):
     for cutoff in (SceneBoundary("changed"), PrepCutoff("expired")):
         live = Live.__new__(Live)
@@ -484,6 +503,7 @@ if __name__ == "__main__":
     scene_routes(screen.tasker)
     transition_route(screen.tasker)
     decision_route(screen.tasker, controller)
+    finite_batch(screen.tasker)
     cutoff_routes(screen.tasker)
     equipment(screen.tasker)
     print("Live routing passed, including 6 waits, 2 preparation cutoffs and a device-side decision click")
