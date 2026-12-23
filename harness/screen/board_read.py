@@ -66,10 +66,10 @@ class BoardReadRecognition(CustomRecognition):
             return None
         if kind == "read":
             identity = chess_identity(self.reader, frame, token_panel=not details)
-            if not details and identity.get("kind") != "token":
-                return None
             if not identity.get("candidateIds"):
-                if not self.allow_missing:
+                # Stage devices can show a name without operator controls.
+                # Consume their panel before the empty-tile branch can win.
+                if not (self.allow_missing or self.inferred_remaining):
                     return None
                 devices = self.reader.stages[self.stage].get("devices", [])
                 names = sorted({device["name"] for device in devices if device.get("name")})
@@ -79,6 +79,8 @@ class BoardReadRecognition(CustomRecognition):
                 if name not in names:
                     return None
                 identity = {"kind": "device", "name": name, "candidateIds": []}
+            elif not details and identity.get("kind") != "token":
+                return None
             return self.AnalyzeResult(hit, identity)
         if details or (self.reader.stage_hint or frame.stage_id()) != self.stage:
             if kind == "field":
