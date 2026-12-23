@@ -136,6 +136,14 @@ class GameData:
                 return value
         return None
 
+    def equip_slots(self, i) -> int:
+        """engine equipmentCapacity: the operator's own slot count, else the mode's, else 2."""
+        economy = (self.raw.get("config") or {}).get("economy") or {}
+        for n in ((self.chess(i) or {}).get("equipSlotNum"), economy.get("equipPerChess")):
+            if type(n) is int and n > 0:
+                return n
+        return 2
+
     def merge_count(self, i):
         c = self.chess(i)
         if not c or c.get("isGolden"):

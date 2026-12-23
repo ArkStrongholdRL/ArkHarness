@@ -30,6 +30,7 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None)
     model = recognizer()
     if model is None:
         return []
+    reader.bench_image = image
     matches = []
     rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
     report_bench(reader, rows, view)

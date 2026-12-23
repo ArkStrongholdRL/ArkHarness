@@ -27,6 +27,9 @@ class LiveRewardMixin:
             replace = next((it for it in carrier.items if it.uid == requested), None)
             if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
                 raise Unsupported("The equipment to replace is not uniquely identified")
+        elif len(carrier.items) >= self.gd.equip_slots(carrier.id):
+            # The game always asks on a full carrier. Policies that do not pick get the rules' default: the oldest.
+            replace = carrier.items[0]
         record = self.gd.item(item.id) or {}
         kind = record.get("kind") or ""
         params = record.get("params") or {}
@@ -236,8 +239,7 @@ class LiveRewardMixin:
             if consume_target:
                 self.track.destroy_chess(pending["target"])
                 self.mark_holdings_dirty(*areas)
-            elif (not pending and "board" in self.state.dirty_areas
-                    or not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None)):
+            elif not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None):
                 self.mark_holdings_dirty(*gain_areas)
             if reward_kind == "item":
                 self.mark_holdings_dirty("temp")
