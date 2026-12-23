@@ -214,10 +214,17 @@ def item_description(rows) -> str:
             lines.append([])
             line_center, line_height = center, height
         lines[-1].append(row)
-    # A bench tier badge can appear below the description on the
-    # translucent panel. Keep inline numbers and all effect text intact.
-    while (len(lines) > 1 and len(lines[-1]) == 1
-           and normalize_item_description(lines[-1][0].text) in {"I", "II", "III", "IV", "V", "VI"}):
+    # The bench can bleed through the translucent panel. A tier badge
+    # sometimes reads as a stray glyph far below the last effect line.
+    while len(lines) > 1 and len(lines[-1]) == 1:
+        tail = lines[-1][0]
+        bottom = max(r.box[1] + r.box[3] for r in lines[-2])
+        # A sprite can produce a very tall box starting near the text.
+        # Its center, unlike its top, is well outside normal line spacing.
+        detached = tail.box[1] + tail.box[3] / 2 - bottom > 2 * max(r.box[3] for r in lines[-2])
+        if (normalize_item_description(tail.text) not in {"I", "II", "III", "IV", "V", "VI"}
+                and not (detached and len(clean(tail.text)) == 1 and tail.score < MIN_NAME_SCORE)):
+            break
         lines.pop()
     text = "".join(row.text for line in lines for row in sorted(line, key=lambda r: r.box[0]))
     return normalize_item_description(text)
