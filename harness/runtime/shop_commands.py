@@ -237,6 +237,15 @@ class ShopCommands:
         self.facts["purchaseMerge"] = merge
         if not self.record_gain(ACT["BUY"] + i, st, sl["id"] if sl["kind"] == "chess" else None, receipt=r):
             r = self.uncertain_receipt(r, a, st)
+        elif (paid_shop is not None and r.get("submitted") and not r.get("pendingConfirmation")
+              and not self.state.projected_trade and not self.state.dirty_areas and not merge
+              and type(r.get("fundsBefore")) is int and r["fundsBefore"] == st["self"].get("funds")
+              and r.get("id") == sl["id"] and r.get("price") == sl["price"]):
+            # A local purchase may skip the next screen read. Check its expected
+            # balance on the next real input/observation, never the projected row.
+            self.state.projected_trade = dict(
+                round=rnd, stage=st["match"].get("stageId"), funds=r["fundsBefore"] - sl["price"],
+                offers=0, areas=["temp" if sl["kind"] == "item" else "hand"])
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")
         return r
