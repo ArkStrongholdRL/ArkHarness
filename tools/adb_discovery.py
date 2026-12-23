@@ -19,6 +19,7 @@ def discover(configured):
                 device.name,
                 str(device.adb_path),
                 extras.get("modavd", {}).get("path"),
+                extras.get("mumu", {}).get("path"),
             ]
     paths = [configured, shutil.which("adb.exe")]
     for var in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
@@ -26,7 +27,7 @@ def discover(configured):
             paths.append(Path(os.environ[var]) / "platform-tools/adb.exe")
     if os.environ.get("LOCALAPPDATA"):
         paths.append(Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk/platform-tools/adb.exe")
-    seen = {Path(path) for _, path, _ in devices.values()}
+    seen = {Path(path) for _, path, *_ in devices.values()}
     for path in map(Path, filter(None, paths)):
         if path in seen or not path.is_file() or path.name.lower() != "adb.exe":
             continue
@@ -46,7 +47,7 @@ def discover(configured):
         for line in result.stdout.splitlines():
             parts = line.split()
             if len(parts) == 2 and parts[1] == "device":
-                devices.setdefault(parts[0], ["ADB", str(path), None])
+                devices.setdefault(parts[0], ["ADB", str(path), None, None])
     return devices
 
 
