@@ -220,11 +220,13 @@ def item_description(rows) -> str:
     while len(lines) > 1 and len(lines[-1]) == 1:
         tail = lines[-1][0]
         bottom = max(r.box[1] + r.box[3] for r in lines[-2])
-        # A sprite can produce a very tall box starting near the text.
-        # Its center, unlike its top, is well outside normal line spacing.
-        detached = tail.box[1] + tail.box[3] / 2 - bottom > 2 * max(r.box[3] for r in lines[-2])
+        # A sprite can produce several spurious characters in a single box.
+        # Use line spacing and confidence, independent of the OCR string length.
+        height = max(r.box[3] for r in lines[-2])
+        detached = tail.box[1] + tail.box[3] / 2 - bottom > 2 * height
+        oversized = tail.box[3] > 2 * height
         if (normalize_item_description(tail.text) not in {"I", "II", "III", "IV", "V", "VI"}
-                and not (detached and len(clean(tail.text)) == 1 and tail.score < MIN_NAME_SCORE)):
+                and not (detached and (oversized or tail.score < MIN_NAME_SCORE))):
             break
         lines.pop()
     text = "".join(row.text for line in lines for row in sorted(line, key=lambda r: r.box[0]))
