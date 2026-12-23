@@ -44,10 +44,11 @@ def aligned_shop_positions(image, positions):
              for key, value in slot.items()} for slot in positions]
 
 
-def card_identity(frame, name_roi, expected, *, face_roi, faces):
+def card_identity(frame, name_roi, expected, *, face_roi, faces, stand_ins=None):
     nodes = {}
     labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
-    allowed = [i for i, label in enumerate(labels) if i and len(faces.get(label, ())) == 1]
+    allowed = [i for i, label in enumerate(labels)
+               if i and (len(faces.get(label, ())) == 1 or (stand_ins and label in stand_ins))]
     if allowed:
         nodes["Shop.Face"] = {"enabled": True, "roi": face_roi, "expected": allowed}
     else:
@@ -59,6 +60,9 @@ def card_identity(frame, name_roi, expected, *, face_roi, faces):
         for child in result.best_result.sub_results:
             if child.name == "Shop.Face" and child.hit and child.best_result is not None:
                 prediction = child.best_result
+                # A stand-in label describes the portrait, not a unique shop ID.
+                if stand_ins and prediction.label in stand_ins:
+                    return None, stand_ins[prediction.label], prediction.score
                 return faces[prediction.label][0], "", prediction.score
             if child.name == "Screen.ShopCardName":
                 rows = child.filtered_results or child.all_results

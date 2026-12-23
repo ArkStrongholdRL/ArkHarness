@@ -206,7 +206,20 @@
       "chess_item_6_02_e_a",
       "chess_item_6_03_e_a",
       "chess_item_6_07_e_a",
-      "chess_item_6_09_e_a"
+      "chess_item_6_09_e_a",
+      "char_600_cpione",
+      "char_601_cguard",
+      "char_602_cdfend",
+      "char_604_ccast",
+      "char_608_acpion",
+      "char_609_acguad",
+      "char_610_acfend",
+      "char_611_acnipe",
+      "char_612_accast",
+      "char_613_acmedc",
+      "char_614_acsupo",
+      "char_615_acspec",
+      "char_617_sharp2"
     ],
     "expected": [
       1,
@@ -410,7 +423,20 @@
       199,
       200,
       201,
-      202
+      202,
+      203,
+      204,
+      205,
+      206,
+      207,
+      208,
+      209,
+      210,
+      211,
+      212,
+      213,
+      214,
+      215
     ]
   }
 }

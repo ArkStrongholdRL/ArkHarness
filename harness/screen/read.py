@@ -409,10 +409,13 @@ class Reader:
         backups = catalog / "backups.json"
         units = read_json(backups).get("units", {}) if backups.is_file() else {}
         self.stand_in_slots = defaultdict(set)
-        for unit in units.values():
+        self.stand_in_faces = {}
+        for face_id, unit in units.items():
             name = clean(unit.get("name") or "")
             if name and name not in self.shop_names and unit.get("standsIn"):
                 self.stand_in_slots[name].update(unit["standsIn"])
+                if face_id not in self.face_keys:
+                    self.stand_in_faces[face_id] = name
         self.bond_labels = {key: clean(row["name"]) for key, row in bonds.items() if row.get("name")}
         self.offer_expected = expected_names(self.offer_names.keys() | self.stand_in_slots.keys())
         self.chess_detail_names.update(self.stand_in_slots)
@@ -981,7 +984,8 @@ class Reader:
                 price = None
         key, raw_name, score = card_identity(
             frame, position["nameROI"], self.offer_expected,
-            face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys)
+            face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys,
+            stand_ins=self.stand_in_faces)
         # A dim portrait can classify as a cheap item in a chess slot.
         # Upgrades can also shift real items, so resolve conflicts by name
         # on this frame. Reward rows have a different layout.
@@ -998,12 +1002,23 @@ class Reader:
                     mismatch = (len(rows) == 1 and rows[0].score >= 0.95 and len(matches) == 1
                                 and matches[0][0] != key)
                     if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
-                        key, raw_name = None, rows[0].text.strip()
+                        key, raw_name, score = None, rows[0].text.strip(), None
         name = clean(raw_name)
         if key:
             evidence.update(source="model", confidence=score, price=price)
         elif name in self.stand_in_slots:
-            evidence.update(source="ocr", text=raw_name, price=price)
+            # Similar portraits can represent distinct stand-ins. Prefer an
+            # exact, confident title when available, then resolve the slot.
+            if score is not None:
+                rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
+                if len(rows) == 1 and rows[0].score >= MIN_NAME_SCORE:
+                    title = clean(rows[0].text)
+                    if title in self.stand_in_slots and title != name:
+                        name, score = title, None
+            if score is None:
+                evidence.update(source="ocr", text=name, price=price)
+            else:
+                evidence.update(source="model", text=name, confidence=score, price=price)
             key = self.stand_in_slot(frame, name, position)
             if not key:
                 return None
