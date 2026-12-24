@@ -365,6 +365,7 @@ class Reader:
     stage_hint: str | None = None
     shop_level_hint: int | None = None
     shop_state = None
+    right_field_at: tuple[int, str, int] | None = None
     preparation_frame = (None, None)
     field_frame = None
     bench_frame = None
@@ -665,7 +666,15 @@ class Reader:
         own["deployCap"] = cap
         mode = mode or self.mode_records.get(self.mode_id_hint, {})
         leader = rnd is not None and rnd in (mode.get("bossRound"), mode.get("hiddenRound"))
-        field = ("bossRight" if frame.hit("Screen.BossRight") else "bossLeft") if leader else "normal"
+        field = "normal"
+        if leader:
+            # The field is fixed during a preparation. A later overlay can
+            # obscure the base, and the entry snapshot can predate its reveal.
+            key = (self.shop_state.game, stage_id, rnd) if self.shop_state is not None else None
+            right = frame.hit("Screen.BossRight")
+            if right and key is not None:
+                self.right_field_at = key
+            field = "bossRight" if right or (key is not None and self.right_field_at == key) else "bossLeft"
         own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
         if own["deployCount"] is None:
             remaining = remaining_deployments(frame, expanded=expanded)

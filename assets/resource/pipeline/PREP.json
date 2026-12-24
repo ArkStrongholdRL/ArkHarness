@@ -63,8 +63,9 @@
   },
   "Screen.BossRight": {
     "recognition": "TemplateMatch", "roi": [720, 285, 155, 165],
-    "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
-    "threshold": 0.82
+    "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png",
+                 "deploy/leader-marker.png", "deploy/leader-marker-expanded.png"],
+    "threshold": [0.82, 0.82, 0.86, 0.86]
   },
   "Screen.BossLeft": {
     "recognition": "OCR",

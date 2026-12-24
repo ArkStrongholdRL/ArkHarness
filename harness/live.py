@@ -210,7 +210,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
         if stage_id not in self.stages:
             return None
-        field = "bossRight" if getattr(self, "_observation", {}).get("bossRight") else "bossLeft"
+        # Use the same side as the preparation reader, even if the initial
+        # snapshot missed the base or a decision panel replaced that snapshot.
+        key = (self.state.game, stage_id, self.state.round)
+        seen_right = getattr(self.reader, "right_field_at", None) == key
+        field = "bossRight" if seen_right or getattr(self, "_observation", {}).get("bossRight") else "bossLeft"
         path = ASSETS / "calib" / f"board.{stage_id.rsplit('_', 1)[-1]}.{field}.json"
         if path.is_file():
             board = read_board(path)
