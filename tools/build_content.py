@@ -152,15 +152,20 @@ def assemble(out, engine):
         "schemas/*.json",
     )
     default_policy = bundle_alpha(out)
+    write_config(out, default_policy)
+
+
+def write_config(out, policy):
+    """The example settings with the engine and models inside the application folder."""
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
         "engine": ENGINE.as_posix(),
         "newsim_engine": ENGINE.as_posix(),
         "models": "models",
         "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
-        "fallback_policy": default_policy,
+        "fallback_policy": policy,
     }
-    cfg["live"].update(policy=default_policy, restart=False, loop=False, multi=False, games=1)
+    cfg["live"].update(policy=policy, restart=False, loop=False, multi=False, games=1)
     cfg["recording"] = {"enabled": False}
     cfg["hud"] = {"enabled": False, "danmaku_room": None}
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf8")

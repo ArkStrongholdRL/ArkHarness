@@ -102,8 +102,6 @@ jobs:
           python tools/fetch_ocr.py
           python tools/fetch_field_models.py
       - name: Download AlphaArk
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: python tools/install_alpha_ark.py
       - name: Build content
         run: python tools/build_content.py --engine build/engines/newsim-lifted

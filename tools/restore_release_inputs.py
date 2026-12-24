@@ -1,4 +1,4 @@
-"""Restore the simulation engine from a pinned Full ZIP into a clean CI checkout.
+"""Restore the simulation engine from a pinned release ZIP.
 
 The engine is the only build input left without its own source. It goes away once ArkGuardRL-Core replaces Node.
 """
@@ -12,19 +12,19 @@ from pathlib import Path
 from build_content import BUILD, ENGINE, sha256
 
 
-def restore(archive, digest):
+def restore(archive, digest, out=BUILD):
     if not re.fullmatch("[a-fA-F0-9]{64}", digest) or sha256(archive) != digest.lower():
-        raise ValueError("Full ZIP SHA256 mismatch")
+        raise ValueError("Release ZIP SHA256 mismatch")
     prefix = f"ArkHarness/{ENGINE.as_posix()}/"
     with zipfile.ZipFile(archive) as bundle:
         members = [item for item in bundle.infolist() if item.filename.startswith(prefix) and not item.is_dir()]
         if not members:
-            raise ValueError(f"Full ZIP does not contain {ENGINE}")
+            raise ValueError(f"Release ZIP does not contain {ENGINE}")
         for item in members:
             name = item.filename.removeprefix("ArkHarness/")
             if "\\" in name or ":" in name or any(part in ("", ".", "..") for part in name.split("/")):
                 raise ValueError(f"Invalid archive member: {name}")
-            path = BUILD / name
+            path = out / name
             path.parent.mkdir(parents=True, exist_ok=True)
             with bundle.open(item) as src, path.open("xb") as dst:
                 shutil.copyfileobj(src, dst)

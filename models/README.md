@@ -6,14 +6,9 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## AlphaArk
 
-发行包已内置，默认选用 AlphaArk。源码版需要项目 Python 环境、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
+发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。
 
-```powershell
-uv sync --locked
-.\.venv\Scripts\python.exe -B tools/install_alpha_ark.py
-```
-
-安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和站位生成器 `placement-v0.2.0.genrs` 并校验 SHA-256。脚本遇到旧版源码目录时会停止并保留原目录。升级前请将旧目录移到备份位置。
+安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和站位生成器 `placement-v0.2.0.genrs` 并校验 SHA-256。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
 
 重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
 

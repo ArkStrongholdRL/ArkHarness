@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from fetch_field_models import download
 from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, RELEASE, REVISION
 
 REPO = "Archettto/alpha-ark"
@@ -38,9 +39,8 @@ def install():
                 raise SystemExit(f"Unexpected digest for {dest}. Existing file preserved.")
             continue
         with TemporaryDirectory(dir=WEIGHTS) as temp:
-            subprocess.run(["gh", "release", "download", RELEASE, "-R", REPO,
-                            "--pattern", name, "--dir", temp], check=True)
             path = Path(temp) / name
+            path.write_bytes(download(f"https://github.com/{REPO}/releases/download/{RELEASE}/{name}"))
             if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 raise SystemExit(f"Invalid digest for {name}")
             path.rename(dest)
