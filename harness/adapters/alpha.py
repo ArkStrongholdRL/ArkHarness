@@ -1,4 +1,4 @@
-"""AlphaArk v0.3.0 attention economy on the simulator shadow match."""
+"""AlphaArk v0.3.2 attention economy on the simulator shadow match."""
 import hashlib
 import json
 import os
@@ -12,7 +12,7 @@ from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from .alpha_assets import DIGESTS, alpha_source
+from .alpha_assets import DIGESTS, RELEASE, alpha_source
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
 SOURCE = alpha_source(ROOT)
@@ -136,7 +136,7 @@ class AlphaBackend(DecisionBackend):
         return self.policy.checkpoint
 
     def probe_info(self):
-        return {"backend": "Archettto/alpha-ark-v0.3.0", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}
+        return {"backend": f"Archettto/alpha-ark-{RELEASE}", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}
 
     def action_name(self, action):
         return {MOVE: "move", EQUIP: "equip"}.get(action) or action_name(action)

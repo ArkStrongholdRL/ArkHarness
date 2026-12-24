@@ -1,4 +1,4 @@
-// AlphaArk v0.3.0. Use the upstream tokenizer and candidate set on the live shadow seat.
+// AlphaArk v0.3.2. Use the upstream tokenizer and candidate set on the live shadow seat.
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';

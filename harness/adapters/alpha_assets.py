@@ -1,10 +1,10 @@
 """Pinned upstream inference inputs shared by setup, packaging and runtime."""
-ALPHA_WEIGHT = "econ-v0.3.0"
-REVISION = "393a6cae23bc9e83455260c50568ac8325348459"
+RELEASE = "v0.3.2"
+ALPHA_WEIGHT = f"econ-{RELEASE}"
+REVISION = "7fe74d65d6de1d714be5e34b2bdf54d84c04758b"
 UPSTREAM = {
-    "placement-v0.1.0.pt": "137889334e32c96b2c5f6e82a3cedc6b6600778ccf8b012e2b3cdd3ab75a93e3",
-    "placement-scorer-v0.1.0.pt": "554dba3c8ffb33b0ad1f213b6f7b8313c8a0bdd89970c0b4758463195257364a",
-    ALPHA_WEIGHT: "ada427681431824c859ba67b968232b29745b1d8f49114aec7ba2be34098b131",
+    "placement-v0.2.0.pt": "b5784964118a66db122afc436fba0849502b654c4b9832cf8330fe92deebf162",
+    ALPHA_WEIGHT: "2e51dfd217980aad5158dc97c5221c68218aa0aa0d561cb1267a8db8915aa41c",
     ALPHA_WEIGHT + ".json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
 }
 
@@ -12,8 +12,7 @@ UPSTREAM = {
 DIGESTS = {
     ALPHA_WEIGHT: UPSTREAM[ALPHA_WEIGHT],
     ALPHA_WEIGHT + ".json": UPSTREAM[ALPHA_WEIGHT + ".json"],
-    "placement.onnx": "2a8cbd5a327059b07c864c7ef94925bb5dc3fdd83dd8a3096151ce5ee5e6184e",
-    "scorer.onnx": "b1d909bf976b12d7bd31765ad46097e35778e9d2510d5cb2f205a117e49f2723",
+    "placement.onnx": "22876ee8148012ac36d79f60dc6f1078b8fb7e1fd3e3e63c2c7598b1012beb1b",
 }
 
 

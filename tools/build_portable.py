@@ -28,7 +28,6 @@ ENGINE = Path("engines/newsim-lifted")
 STRONG = Path("engines/hyouv-strong-v070")
 STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
 POLICIES = ("fuzou-latest",)
-DEFAULT_POLICY = "models/alpha-ark/econ-v0.3.0"
 OCR_FILES = ("resource/model/ocr/keys.txt", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx")
 
 
@@ -120,7 +119,7 @@ def build_launcher(out):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import DIGESTS, REVISION
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION
 
     src = ROOT / ".local/alpha-ark"
     # Export only tracked upstream files from the pinned commit.
@@ -140,6 +139,7 @@ def bundle_alpha(out):
         copy(ROOT / weight, out / weight)
     helper = Path("training/train/gen/online_numpy.py")
     copy(src / helper, out / "engines/alpha-ark" / helper)
+    return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
 def assemble(out, engine, strong, patched):
@@ -230,7 +230,7 @@ def assemble(out, engine, strong, patched):
         "tools/versions/*.mjs",
         "schemas/*.json",
     )
-    bundle_alpha(out)
+    default_policy = bundle_alpha(out)
     if strong is not None:
         copy(ROOT / STRONG_WEIGHT, out / STRONG_WEIGHT)
         files(
@@ -255,9 +255,9 @@ def assemble(out, engine, strong, patched):
         "newsim_engine": ENGINE.as_posix(),
         "models": "models",
         "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
-        "fallback_policy": DEFAULT_POLICY,
+        "fallback_policy": default_policy,
     }
-    cfg["live"].update(policy=DEFAULT_POLICY, restart=False, loop=False, multi=False, games=1)
+    cfg["live"].update(policy=default_policy, restart=False, loop=False, multi=False, games=1)
     cfg["recording"] = {"enabled": False}
     cfg["hud"] = {"enabled": False, "danmaku_room": None}
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf8")
