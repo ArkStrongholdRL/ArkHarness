@@ -1062,10 +1062,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def run(self, games: int | None, *, stop_event=None):
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
+        from .screen.withdraw import WithdrawMismatch
         from .screen.device.hud import AVD, MACOS
         from .screen.live_bridge import dispatch
         layout_recoveries = {}
         last_funds_change = None
+        stale_board = None
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -1106,6 +1108,22 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     self.facts.update(previous=None, collected=False, fullScan=False)
                     self.log({"screen": "preparation", "round": state.round, "decision": "discard holdings scan",
                               "error": str(error)})
+                except WithdrawMismatch as error:
+                    # The input was never issued. Abandon this decision and let
+                    # normal scene acquisition rebuild the roster before planning.
+                    key = (self.state.game, self.state.round)
+                    if (not self.a.multi or key == stale_board or self.state.pending_action
+                            or self.state.layout_step or self.state.end_round == self.state.round):
+                        raise
+                    stale_board = key
+                    self.invalidate_trade()
+                    self.mark_holdings_dirty("board", "hand")
+                    self._paid_shop = None
+                    self.reader.preparation_frame = (None, None)
+                    self.facts.update(previous=None, collected=False, fullScan=False)
+                    self.save()
+                    self.log({"screen": "preparation", "round": self.state.round,
+                              "decision": "discard stale withdrawal", "error": str(error)})
                 except LayoutUnverified as error:
                     # Never replay a gesture. Return to the scene dispatcher with
                     # the interrupted step intact so Recovery can reconcile it.

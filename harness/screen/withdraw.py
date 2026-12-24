@@ -16,10 +16,15 @@ class WithdrawNotSent(RuntimeError):
     """The withdrawal click never ran."""
 
 
+class WithdrawMismatch(WithdrawNotSent):
+    """A different named operator occupies the source. Discard the stale board."""
+
+
 class WithdrawRecognition(CustomRecognition):
     def __init__(self, name: str):
         super().__init__()
         self.name = name
+        self.mismatch = False
         self.reason = "The preparation board was not verified"
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -34,6 +39,7 @@ class WithdrawRecognition(CustomRecognition):
         if observed != self.name and len(self.name) == 1:
             observed = short_operator(frame) or observed
         if observed != self.name:
+            self.mismatch = bool(observed)
             self.reason = f"Expected board operator {self.name}, read {observed or 'no name'}"
             return None
         result = frame.node("Withdraw.Icon")
@@ -56,6 +62,7 @@ def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int
         job = run_task(tasker, "Withdraw.Board", {"Withdraw.Pick": {"target": list(source)}})
     if not job.finished("Withdraw.Click"):
         if not any(node.name == "Withdraw.Click" and node.action is not None for node in job.nodes):
-            raise WithdrawNotSent(f"Withdraw was not sent: {recognition.reason}")
+            error = WithdrawMismatch if recognition.mismatch else WithdrawNotSent
+            raise error(f"Withdraw was not sent: {recognition.reason}")
         raise RuntimeError(f"Withdraw input did not complete: {recognition.reason}")
     return {"stageId": stage, "name": name, "row": row, "col": col, "handSlot": hand_slot, "submitted": True}
