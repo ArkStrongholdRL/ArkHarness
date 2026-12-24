@@ -10,7 +10,7 @@
   },
   "Draft.MultiPhase": {
     "next": ["Scene.Preparation", "Scene.LeftPreparation",
-             "Scene.PendingMultiBounty", "Scene.PendingTactic", "Scene.PendingSupply",
+             "Scene.PendingMultiBounty", "Scene.PendingMultiTactic", "Scene.PendingMultiSupply",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
     "timeout": 60000, "rate_limit": 300, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   },
@@ -112,7 +112,17 @@
     "next": ["Supply.ConfirmSlot", "Supply.ClickSlot"], "timeout": 4000
   },
   "Supply.Submit": {
-    "next": ["Supply.ConfirmSlot", "Supply.ClickSlot"], "timeout": 4000
+    "next": ["Supply.MultiResumeConfirm", "Supply.MultiClick"], "timeout": 600
+  },
+  "Supply.MultiClick": {
+    "recognition": "And", "all_of": ["Multi.SupplyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
+    "next": ["Bounty.MultiConfirm"], "timeout": 3500
+  },
+  "Supply.MultiResumeConfirm": {
+    "recognition": "And", "all_of": ["Multi.SupplyTurn", "Bounty.MultiConfirm"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Draft.Submitted"]
   },
   "Supply.ClickSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedOffer"], "box_index": 1,

@@ -42,6 +42,7 @@ ENTRIES = {
     "select-tactic": "Tactic.Select",
     "recover-match": "Recovery.Route",
 }
+MULTI_DRAFT_ENTRIES = ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit")
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
 
 
@@ -71,11 +72,12 @@ def draft_binding(source, slot):
     """Encode the selected card layout for the device task. No default confirmation."""
     node = {
         "Bounty.Select": "Scene.PendingBounty", "Bounty.MultiSelect": "Scene.PendingMultiBounty",
-        "Tactic.Select": "Scene.PendingTactic", "Supply.Select": "Scene.PendingSupply",
-        "Supply.Submit": "Scene.PendingSupply",
+        "Tactic.Select": "Scene.PendingTactic", "Tactic.MultiSelect": "Scene.PendingMultiTactic",
+        "Supply.Select": "Scene.PendingSupply",
+        "Supply.Submit": "Scene.PendingMultiSupply",
     }[source]
     override = {node: {"enabled": True}}
-    if source == "Bounty.MultiSelect":
+    if source in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(slot)}
     return override
 
@@ -291,12 +293,12 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
             override["Result.HomeButton"] = {"any_of": ["Interrupt.HomeText"]}
             if recognition.boss_timing is None:
                 override["Battle.Wave"] = {"rate_limit": 2500}
-    if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect"):
+    if entry in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
         override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
-    if recognition.action == "select-equipment":
+    if recognition.action == "select-equipment" and entry == "Supply.Select":
         override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
@@ -481,7 +483,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") else len(BOUNTY_SLOTS)
+        capacity = MULTI_SLOTS if draft_entry in MULTI_DRAFT_ENTRIES else len(BOUNTY_SLOTS)
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

@@ -275,9 +275,19 @@
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
+  "Scene.PendingMultiTactic": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Multi.TacticTurn", "Bounty.MultiConfirm"],
+    "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
   "Scene.PendingTactic": {
     "enabled": false,
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"],
+    "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.PendingMultiSupply": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Multi.SupplyTurn", "Bounty.MultiConfirm"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingSupply": {

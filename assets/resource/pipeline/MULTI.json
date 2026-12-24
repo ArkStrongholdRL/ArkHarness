@@ -146,13 +146,25 @@
     "recognition": "OCR", "roi": [927, 14, 175, 48], "expected": "^请选择策略$"
   },
   "Multi.WaitBountyTurn": {
-    "next": ["Multi.BountyTurn", "Multi.TacticTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
+    "next": ["Multi.BountyTurn", "Multi.TacticTurn", "Multi.SupplyTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
     "timeout": 120000, "rate_limit": 300
   },
   "Multi.BountyTurn": {
     "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"]
   },
   "Multi.TacticTurn": {
-    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"]
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.DraftVisible"],
+    "timeout": 2500, "rate_limit": 200
+  },
+  "Multi.SupplyTurn": {
+    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.MultiTurn"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.DraftVisible"],
+    "timeout": 2500, "rate_limit": 200
+  },
+  "Multi.DraftVisible": {
+    "recognition": "And", "inverse": true, "all_of": [
+      {"recognition": "OCR", "roi": [500, 347, 279, 77], "expected": "轮到你选"}
+    ]
   }
 }

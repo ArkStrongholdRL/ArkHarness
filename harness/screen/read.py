@@ -520,7 +520,8 @@ class Reader:
                     if enemy_key := boss.get("enemyKey"):
                         state["enemyKinds"] = sorted({*state["enemyKinds"], enemy_key})
         elif scene == "equipmentSelection":
-            state["equipmentOffers"] = [offer[0] for slot in range(len(BOUNTY_SLOTS))
+            capacity = MULTI_SLOTS if frame.hit("Bounty.MultiTurn") else len(BOUNTY_SLOTS)
+            state["equipmentOffers"] = [offer[0] for slot in range(capacity)
                                         if (offer := self.equipment_offer(frame, slot))]
         elif scene in ("bountySelection", "tacticSelection"):
             match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
@@ -561,8 +562,13 @@ class Reader:
         return candidates[0][1], tuple(rows[0].box)
 
     def equipment_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        suffix = BOUNTY_SLOTS[slot]
-        rows = sorted(frame.rows(f"Bounty.Name{suffix}"), key=lambda row: (row.box[1], row.box[0]))
+        multi = frame.hit("Bounty.MultiTurn")
+        if not 0 <= slot < (MULTI_SLOTS if multi else len(BOUNTY_SLOTS)):
+            return None
+        if multi and frame.hit(f"Bounty.MultiTaken{slot}"):
+            return None
+        node = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"
+        rows = sorted(frame.rows(node), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
