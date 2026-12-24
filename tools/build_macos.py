@@ -5,6 +5,7 @@ Everything outside runtime/ is platform independent, so only the runtime, launch
 
 import argparse
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -67,10 +68,46 @@ def configure(out):
     path.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
-def check(out):
-    """Start the package once: the window must load, then the default model and engine."""
+def bundle(app):
+    """A small native shell. It carries no version, so an unchanged shell keeps its privacy permissions."""
+    contents = app / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    (contents / "Resources").mkdir()
+    subprocess.run(["clang", "-Os", "-Wall", "-Werror", "-arch", "arm64", "-mmacosx-version-min=13.0",
+                    "-framework", "CoreFoundation", "-o", contents / "MacOS/ArkHarness",
+                    ROOT / "packaging/ArkHarness.c"], check=True)
+    icons = app / "ArkHarness.iconset"
+    icons.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            subprocess.run(["sips", "-z", str(size * scale), str(size * scale), ROOT / "docs/images/arkharness.png",
+                            "--out", icons / f"icon_{size}x{size}{suffix}.png"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["iconutil", "-c", "icns", icons, "-o", contents / "Resources/ArkHarness.icns"], check=True)
+    shutil.rmtree(icons)
+    (contents / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "com.arkstrongholdrl.arkharness",
+        "CFBundleName": "ArkHarness",
+        "CFBundleDisplayName": "ArkHarness",
+        "CFBundleExecutable": "ArkHarness",
+        "CFBundleIconFile": "ArkHarness",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1",
+        "CFBundleDevelopmentRegion": "zh_CN",
+        "LSMinimumSystemVersion": "13.0",
+        "LSApplicationCategoryType": "public.app-category.utilities",
+        "NSHighResolutionCapable": True,
+        "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+    }))
+    subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+
+
+def check(package):
+    """Start the extracted package once: the window must load, then the default model and engine."""
     env = {**os.environ, "PATH": "/usr/bin:/bin"}
-    subprocess.run([out / "ArkHarness.command", "--smoke"], env=env, check=True, timeout=120)
+    subprocess.run([package / "ArkHarness.app/Contents/MacOS/ArkHarness", "--smoke"], env=env, check=True, timeout=120)
+    subprocess.run(["codesign", "--verify", "--strict", package / "ArkHarness.app"], check=True)
+    out = package / "app"
     code = ("from harness.config import settings; from harness.decision import checkpoint_backend; "
             "from harness.sidecar import Sidecar; import maa.tasker; "
             "checkpoint_backend(settings('live').policy); sc = Sidecar(); sc.request('capabilities', {}); sc.close()")
@@ -91,16 +128,19 @@ def main():
     BUILD.mkdir(exist_ok=True)
     target = DIST / f"ArkHarness-v{version}-macos-arm64.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
-        out = Path(temp) / "ArkHarness"
-        extract(args.portable, out)
+        unpacked = Path(temp) / "portable/ArkHarness"
+        extract(args.portable, unpacked)
+        package = Path(temp) / "ArkHarness"
+        package.mkdir()
+        out = unpacked.rename(package / "app")
         runtime(out / "runtime")
         configure(out)
         copy(ROOT / "tools/launcher_app.py", out / "tools/launcher_app.py")
-        copy(ROOT / "packaging/README-macos.md", out / "使用说明.md")
-        shutil.copy2(ROOT / "packaging/ArkHarness.command", out / "ArkHarness.command")
+        bundle(package / "ArkHarness.app")
+        copy(ROOT / "packaging/README-macos.md", package / "使用说明.md")
         # ditto keeps symlinks and executable bits, which zipfile drops.
         pending = Path(temp) / target.name
-        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", out, pending], check=True)
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", package, pending], check=True)
         if args.release:
             moved = Path(temp) / "解压 测试"
             subprocess.run(["ditto", "-x", "-k", pending, moved], check=True)

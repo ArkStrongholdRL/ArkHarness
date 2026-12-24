@@ -122,7 +122,7 @@
           <Options title="连接方式" choices={[{ name: 'Mac 客户端' }]} bind:value={transport} disabled={run.running} />
           <p class="hint">打开《明日方舟》，停在「卫戍协议 → 个人模拟」入口。</p>
           <p class="note">使用 16:9 窗口，运行时请勿最小化、切换桌面或调整大小。</p>
-          <p class="note">首次使用请在「系统设置 → 隐私与安全性」中，为「终端」开启「屏幕录制」和「辅助功能」，再完全退出终端并重新打开启动器。</p>
+          <p class="note">首次使用需要「屏幕录制」和「辅助功能」权限。缺少时会自动打开系统设置，允许 ArkHarness 后退出并重新打开启动器。</p>
         {:else}
           <div class="heading"><h3>更新</h3><small>当前 {info.version}</small></div>
           <div class="field">

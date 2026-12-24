@@ -26,10 +26,25 @@ PROBE_TIMEOUT = 60
 TITLES = {"--probe": "正在检查连接", "--new": "正在开始新局", "--resume": "正在继续对局"}
 
 
+def require_permissions(control):
+    """Let macOS ask for missing permissions. It lists the app that started this process, not Python."""
+    from maa.define import MaaMacOSPermissionEnum as Permission
+    from maa.toolkit import Toolkit
+
+    needed = [("屏幕录制", Permission.ScreenCapture)] + [("辅助功能", Permission.Accessibility)] * control
+    missing = [(name, permission) for name, permission in needed if not Toolkit.macos_check_permission(permission)]
+    if missing:
+        name, permission = missing[0]
+        Toolkit.macos_request_permission(permission)
+        Toolkit.macos_reveal_permission_settings(permission)
+        raise SystemExit(f"STOP: 缺少「{name}」权限。请在系统设置中允许 ArkHarness，再退出并重新打开启动器。")
+
+
 def worker():
     from harness.launch import parse_launch
 
     launch = parse_launch(live=True)
+    require_permissions(launch.start != "probe")
     from harness.live import main
 
     if launch.start == "probe":

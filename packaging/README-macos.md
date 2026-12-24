@@ -4,10 +4,10 @@
 
 ## 首次使用
 
-1. 解压到「文稿」以外的固定目录，例如 `~/ArkHarness`。
-2. 本软件没有 Apple 开发者签名，直接打开会被系统拦截。打开「终端」，输入 `xattr -dr com.apple.quarantine `（末尾有空格），把解压出的 ArkHarness 文件夹拖进终端，按回车。
-3. 双击 `ArkHarness.command`。
-4. 在「系统设置 → 隐私与安全性」中，为「终端」开启「屏幕录制」和「辅助功能」，然后完全退出终端，再重新打开启动器。
+1. 解压到固定目录。`ArkHarness.app` 和 `app` 文件夹要放在一起，不要单独移动。
+2. 本软件没有 Apple 开发者签名，直接打开会被系统拦截。打开「终端」，输入 `xattr -dr com.apple.quarantine `（末尾有空格），把解压出的 ArkHarness 文件夹拖进终端，按回车。只需执行一次。
+3. 双击 `ArkHarness.app`。
+4. 点击「检查连接」和「开始新局」时，缺少的「屏幕录制」或「辅助功能」权限会自动打开对应的系统设置。允许 ArkHarness 后，退出并重新打开启动器。
 
 ## 使用
 
@@ -16,8 +16,8 @@
 3. 点击「开始新局」。中断后保持模型和游戏现场不变，点击「继续对局」。
 4. 点击「停止」会在当前操作结束后退出。运行时不要最小化游戏、切换桌面或调整窗口大小。
 
-启动器会提示新版本，但 Mac 版需要下载完整包更新。保留 `config` 和 `logs` 文件夹即可沿用设置和存档。
+启动器会提示新版本。更新时下载并解压新包，再把旧的 `app/config` 和 `app/logs` 移到新的 `app` 文件夹，即可沿用设置和存档。如果更新后权限失效，在系统设置的权限列表中移除旧的 ArkHarness，再重新允许。
 
-设置在 `config/launcher.yaml`，对局日志及存档在 `logs/live`。分享日志前请清除个人信息。
+设置在 `app/config/launcher.yaml`，对局日志及存档在 `app/logs/live`。分享日志前请清除个人信息。
 
-AlphaArk 权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。项目许可见 LICENSE。Python 和 Node.js 许可见 `runtime`。
+AlphaArk 权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。项目许可见 LICENSE。Python 和 Node.js 许可见 `app/runtime`。
