@@ -48,12 +48,9 @@ def piece_features(record: dict) -> dict:
 
 
 def build_layout_state(track: Track, screen: dict, selected_uids: list[int], *,
-                       boss_template: str | None = None, side: str | None = None,
-                       resolved_records: dict[int, dict] | None = None,
-                       tracked_bonds: list[dict] | None = None, require_bonds: bool = True) -> dict:
+                       side: str | None = None) -> dict:
     """Use the caller's chosen lineup and the current match/seat facts."""
     match, own = screen["match"], screen["self"]
-    boss_template = boss_template or match.get("bossTemplate")
     stage_id, current_round = match.get("stageId"), match.get("round")
     stage = track.gd.stage(stage_id)
     lp, cap = own.get("lp"), own.get("deployCap")
@@ -62,33 +59,23 @@ def build_layout_state(track: Track, screen: dict, selected_uids: list[int], *,
     if (len(selected_uids) != len(set(selected_uids)) or len(selected_uids) > cap
             or any(type(uid) is not int for uid in selected_uids)):
         raise ValueError("Selected UIDs must be unique integers within deployment capacity")
-    bonds = None
-    if require_bonds:
-        bond_view = tracked_bonds if tracked_bonds is not None else own.get("bonds")
-        if bond_view is None:
-            raise ValueError("Layout needs the current bond view from screen and bookkeeping")
-        bonds = [[bond.get(key) for key in ("bondId", "count", "tier", "layers")] for bond in bond_view]
-        if any(not bond_id or any(type(value) is not int for value in values) for bond_id, *values in bonds):
-            raise ValueError("Layout needs complete bond IDs, counts, tiers and layers")
-
     config = screen.get("config") or {}
     leader_rounds = (config.get("bossRound") or track.gd.boss_round,
                      config.get("hiddenRound") or track.gd.hidden_round)
     view = "normal"
     if current_round in leader_rounds:
         side = side or "L"
-        if side not in {"L", "R"} or not boss_template:
-            raise ValueError("Leader layout needs its template and a valid field side")
+        if side not in {"L", "R"}:
+            raise ValueError("Leader layout needs a valid field side")
         view = "bossLeft" if side == "L" else "bossRight"
 
-    records = resolved_records or {}
     pieces = []
     for uid in selected_uids:
         loc = track._loc_by_uid(uid)
         if loc is None or loc["area"] not in {"hand", "board"} or loc["piece"].kind != "chess":
             raise ValueError(f"UID {uid} is not an operator available in hand or on the board")
         piece = loc["piece"]
-        record = records.get(uid) or track.gd.chess(piece.id)
+        record = track.gd.chess(piece.id)
         if record is None:
             raise ValueError(f"No operator record for UID {uid}")
         pieces.append({"uid": uid, "id": piece.id, "golden": track.gd.is_golden(piece.id),
@@ -98,8 +85,7 @@ def build_layout_state(track: Track, screen: dict, selected_uids: list[int], *,
     for key, piece in track.board.items():
         if piece.id == MONSTR_PROSTHESIS and piece.owner in selected_uids:
             tiles.pop(key, None)
-    return {"pieces": pieces, "map": tiles, "bonds": bonds,
-            "bossTemplate": boss_template, "lp": lp, "deployCap": cap, "side": side}
+    return {"pieces": pieces, "map": tiles, "lp": lp, "deployCap": cap, "side": side}
 
 
 @dataclass(frozen=True)

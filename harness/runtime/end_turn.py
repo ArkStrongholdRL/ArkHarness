@@ -242,8 +242,7 @@ class LiveEndTurnMixin:
 
         result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final]}
         state = build_layout_state(self.track, st, [p["uid"] for p in final],
-                                   side="R" if board.get("deployField") == "bossRight" else None,
-                                   boss_template=self.state.leader_template, require_bonds=False)
+                                   side="R" if board.get("deployField") == "bossRight" else None)
         plan_layout(self.track, state, result, calibrated_layout_tiles(board))
         return state, result
 
