@@ -8,16 +8,18 @@
 
 ## 首次准备
 
-从源码运行需要 Windows、Python 3.12、uv 和 Node.js。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。
+从源码运行需要 Windows、Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Node.js 22 或更高版本，Python 3.12 由 uv 自动安装。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。Mac 见 [macOS 说明](macos/README.md)。
 
-### 1. 安装依赖
+### 1. 准备工作区
 
 ```powershell
-uv sync --locked
+uv run tools/setup_workspace.py
 $run = '.\.venv\Scripts\python.exe'
 ```
 
-首次同步会创建项目虚拟环境，按 [uv.lock](../uv.lock) 安装 Windows x64、Python 3.12 对应的依赖，包含 CPU 版 PyTorch 和 HUD。已有自行安装的依赖需要保留时，使用 `uv sync --locked --inexact`。
+uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk、模拟引擎，并生成 `config.yaml`。引擎取自 v0.5.0 便携包，需要下载约 240 MB。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型、引擎和配置不会被覆盖。
+
+已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
 ### 从工作区启动
 
@@ -52,7 +54,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 副屏位于主屏左侧或上方时，后台触控需要 maafw 6.1.0rc1 或更高版本（[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/pull/1691)），不必再手动替换 DLL。
 
-默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
+默认读取项目根目录的 `config.yaml`。准备脚本会从 [config_example.yaml](../config_example.yaml) 生成它，请按本机安装位置修改设备的盘符和地址。
 
 | 设置 | 用途 |
 | --- | --- |
@@ -68,15 +70,11 @@ $run = '.\.venv\Scripts\python.exe'
 | 观战手动识别 | 游戏窗口在前台时按 `Ctrl+Alt+F9` 暂停自动观战并识别当前棋盘。切换队友后再次按下重拍，按 `Ctrl+Alt+F10` 返回。开启采集后，原图、棋盘预测和手动标注单独保存到 `logs/observe/<会话>/others/gameXX/` |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
-仓库配置使用 AlphaArk。引擎、游戏数据、OCR 文件和权重需要另行准备，见[决策模型](../models/README.md)。
+模型说明见[决策模型](../models/README.md)。
 
-### 3. 准备识别资源
+### 3. 识别资源
 
-运行 `python tools/fetch_ocr.py`，从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/` 并校验。游戏数据目录和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里，先拉取：
-
-```powershell
-git submodule update --init assets/static
-```
+准备脚本从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
 
 切换引擎或数据版本后运行 `python -m harness.catalog` 重新导出，在子模块里提交，再更新主仓库的子模块指向。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
 

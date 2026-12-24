@@ -45,26 +45,22 @@ def sha256(path):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION, SOURCE_FILES
 
     src = ROOT / ".local/alpha-ark"
     # Export only tracked upstream files from the pinned commit.
     paths = subprocess.check_output(
-        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--",
-         "LICENSE", "NOTICE.md", "README.md", "training", "data/pool", "engine/tables_v3_1_1.json"],
-        text=True,
+        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--", *SOURCE_FILES], text=True,
     ).splitlines()
     subprocess.run(["git", "-C", src, "diff", "--exit-code", REVISION, "--", *paths], check=True)
     for name in paths:
-        if name == "LICENSE" or name.endswith((".md", ".mjs", ".py", ".json")):
+        if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
     for name, digest in DIGESTS.items():
         weight = Path("models/alpha-ark") / name
         if sha256(ROOT / weight) != digest:
             raise ValueError(f"Invalid AlphaArk weight: {name}")
         copy(ROOT / weight, out / weight)
-    helper = Path("training/train/gen/online_numpy.py")
-    copy(src / helper, out / "engines/alpha-ark" / helper)
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
@@ -156,15 +152,20 @@ def assemble(out, engine):
         "schemas/*.json",
     )
     default_policy = bundle_alpha(out)
+    write_config(out, default_policy)
+
+
+def write_config(out, policy):
+    """The example settings with the engine and models inside the application folder."""
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
         "engine": ENGINE.as_posix(),
         "newsim_engine": ENGINE.as_posix(),
         "models": "models",
         "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
-        "fallback_policy": default_policy,
+        "fallback_policy": policy,
     }
-    cfg["live"].update(policy=default_policy, restart=False, loop=False, multi=False, games=1)
+    cfg["live"].update(policy=policy, restart=False, loop=False, multi=False, games=1)
     cfg["recording"] = {"enabled": False}
     cfg["hud"] = {"enabled": False, "danmaku_room": None}
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf8")

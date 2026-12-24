@@ -3,9 +3,10 @@
 Keep discovery independent of torch, MaaFramework and the worker's config.
 """
 from dataclasses import dataclass
+from importlib.util import find_spec
 from pathlib import Path
 
-from .alpha_assets import ALPHA_WEIGHT, alpha_source
+from .alpha_assets import ALPHA_WEIGHT, PLACEMENT, alpha_source
 
 BAND = "band_bonus"
 ALPHA_MULTI = "alpha-multi.zip"
@@ -61,11 +62,8 @@ def installed_profiles(root):
         path = Path(profile.path)
         if name == ALPHA_WEIGHT and not (root / path.with_name(name + ".json")).is_file():
             continue
-        if name in ALPHA_NAMES and not all((root / file).is_file() for file in (
-            alpha_source(root) / "training/econ/full/attn/attn.mjs",
-            Path("models/alpha-ark/placement.onnx"),
-            alpha_source(root) / "training/train/gen/online_numpy.py",
-        )):
+        if name in ALPHA_NAMES and not (find_spec("arkguardrl_core") and all((root / file).is_file() for file in (
+            alpha_source(root) / "engine/diy_v3_1_1_all.json", Path("models/alpha-ark") / PLACEMENT))):
             continue
         if (root / path).is_file():
             installed[profile.label] = profile

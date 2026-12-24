@@ -6,24 +6,19 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## AlphaArk
 
-发行包已内置，默认选用 AlphaArk。源码版导出时准备项目 Python 环境、CPU 版 PyTorch、Node.js 22 或更高版本、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
+发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。
 
-```powershell
-uv sync --locked --group ocr
-.\.venv\Scripts\python.exe -B tools/install_alpha_ark.py
-```
-
-安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和 `placement-v0.2.0.pt` 并校验 SHA-256，再导出 `placement.onnx`。脚本遇到旧版源码目录时会停止并保留原目录。升级前请将旧目录移到备份位置。
+安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和站位生成器 `placement-v0.2.0.genrs` 并校验 SHA-256。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
 
 重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
 
-推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济推理使用上游 JS 实现并开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济决策和站位都由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内计算，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
 
-普通和首领回合均使用上游网页评估的贪心站位模式。ONNX Runtime 执行生成器，NumPy 按每一步的站位计算叠层特征。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
+普通和首领回合均使用上游网页评估的贪心站位模式。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
 
 升级后，旧配置和存档中的默认路径 `models/alpha-ark/econ-v0.3.0` 在读取时映射到 `econ-v0.3.2`，即便旧文件仍在。配置和存档不会被改写。独立的多指挥官权重包继续使用自己的经济权重。
 
-[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及转换后的站位生成器，仅供非商业使用。
+[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及站位生成器，仅供非商业使用。
 
 ## 引擎负责什么
 

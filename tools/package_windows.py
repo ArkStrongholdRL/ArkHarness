@@ -23,7 +23,7 @@ def runtime(out):
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
     subprocess.run(
-        ["uv", "sync", "--locked", "--no-dev", "--no-group", "torch",
+        ["uv", "sync", "--locked", "--no-dev",
          "--link-mode", "copy", "--python", sys.executable],
         cwd=ROOT,
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)},

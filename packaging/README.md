@@ -59,7 +59,7 @@
 
 游戏客户端以管理员权限运行，选择 Win32 时启动器会提示以管理员身份重启，否则点击无效。前台（推荐）用 Seize，会接管鼠标，用 FramePool 截图。后台（实验）用 PostMessage-WindowPos，不占用鼠标，点击时游戏窗口会短暂移动，用 PrintWindow 截图。两种都请留意购买、部署拖拽和朝向选择，反馈时附上输入方式。
 
-AlphaArk 来自 https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2 ，站位权重已转换为 ONNX。权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。
+AlphaArk 来自 https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2 ，由 https://github.com/ArkStrongholdRL/ArkGuardRL-Core 执行。权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。
 包含 ArkHarness、AlphaArk、Stronghold Protocol 引擎及本地推理和识别资源。
 项目许可见 LICENSE。
 引擎上游 https://github.com/sganggs/Stronghold-Protocol ，本包包含适配后的运行源码。

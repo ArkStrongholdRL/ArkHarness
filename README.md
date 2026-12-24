@@ -51,7 +51,7 @@ macOS 使用方法可参照 [Mac 使用指南](docs/macos/README.md)。
 
 | 模型 | 训练与设计 |
 | --- | --- |
-| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由 ONNX 生成器按贪心策略选取。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
+| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由生成器按贪心策略选取，两者都由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 计算。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
 
 <img src="docs/images/credits.svg" alt="05 特别感谢" width="100%">
 

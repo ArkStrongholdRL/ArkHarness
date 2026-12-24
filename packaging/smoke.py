@@ -114,9 +114,9 @@ for profile in profiles.values():
                                     for key, t in (("enemy_1007_slime", 3), ("enemy_10043_sailor", 12))])
             state = dict(config={"modeId": "mode_single_20"}, self=own,
                          match=dict(stageId="act3autochess_m11", round=1, disabledBonds=[], bossId="boss_13"))
-            result = backend.policy.predict(sc, state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
+            result = backend.policy.predict(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
             assert result["action"]["kind"]
-            assert backend.plan_end(sc, state)["adapterLayout"]["candidates"] > 0
+            assert not backend.plan_end(sc, state)["adapterLayout"]["fallback"]
         print("OK", backend.probe_info(), flush=True)
     finally:
         sc.close()
