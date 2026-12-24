@@ -10,7 +10,7 @@ from maa.tasker import Tasker
 from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
-from .read import Reader, chess_identity, screen_integer
+from .read import DetailReads, Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
 from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_operator, field_identity, recognizer,
                           reviewed_identity)
@@ -71,7 +71,9 @@ class HandRecognition(CustomRecognition):
         self.reader = reader
         self.reviewed = None
         self.center = None
+        self.hint = None
         self.anchor = None
+        self.details = DetailReads()
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -94,7 +96,10 @@ class HandRecognition(CustomRecognition):
         if kind == "read":
             if board_details or (not hand_details and token is None):
                 return None
-            return self.AnalyzeResult(hit, {"status": "occupied", **(token or chess_identity(self.reader, frame))})
+            result = {"status": "occupied", **(token or chess_identity(self.reader, frame))}
+            exact = bool(resolve_hand_details(result, self.hint).get("id"))
+            result = self.details.settle(tuple(self.center), result, exact)
+            return self.AnalyzeResult(hit, result) if result else None
         if details:
             return None
         hud = {
@@ -162,6 +167,7 @@ class HandRead:
 
         def inspect_slot(screen_tasks, slot):
             recognition.center, recognition.anchor = centers[slot], self.anchor
+            recognition.hint = self.variants.get(slot)
             job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
             result = completed_data(nodes, "Hand.ReadDetails")

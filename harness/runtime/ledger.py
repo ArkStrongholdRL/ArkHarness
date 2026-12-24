@@ -162,6 +162,8 @@ class LiveLedgerMixin:
             self.note_track_gifts()
         elif landed is None:
             self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
+        else:
+            self.backend.purchase_failed(self.state.game, purchase["round"])
         self.state.pending_purchase = None
         self.save()
         if not landed:
