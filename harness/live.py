@@ -56,6 +56,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     SEED = 0
     _fresh_opening = False
     _prep_timer = None
+    _saw_battle = False  # this process watched the battle before the current preparation
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
 
     @property
@@ -675,6 +676,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.state.mode_id in MULTI_MODES:
             seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
             previous = self.state.prep_expires_at
+            # Joined mid-preparation (resume or reconnect) with no saved expiry: the time left is unknown.
+            if not (self._saw_battle or self._fresh_opening) and (self.state.clock_round != rnd or previous is None):
+                self.state.disarm_prep_clock()
+                return
             self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds)
             if previous != self.state.prep_expires_at:
                 self.save()
@@ -874,7 +879,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def low_prep_time(self) -> bool:
         deadline = self.state._deadline
-        return deadline is not None and deadline - time.perf_counter() < 12 + 3 * len(self.deferred())
+        if deadline is None:
+            return self.state.mode_id in MULTI_MODES  # a timed round with an unknown clock: field right away
+        return deadline - time.perf_counter() < 12 + 3 * len(self.deferred())
 
     def defer_move(self) -> bool:
         """Apply a move to the policy's view only, when nothing on screen has to change for it."""
@@ -998,6 +1005,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_recover(self):
         self.state.reconnecting = True
+        self._saw_battle = self._fresh_opening = False
         self.save()
         receipt = self.flow("recover-match", expected_round=self.state.round)
         self.state.reconnecting = False
@@ -1013,6 +1021,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                      leader=rnd is not None and rnd in (self.gd.boss_round, self.gd.hidden_round))
 
     def io_battle(self):
+        self._saw_battle = True
         self.state.disarm_prep_clock()
         rnd = self.state.round
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})

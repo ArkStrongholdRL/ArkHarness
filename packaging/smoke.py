@@ -143,6 +143,7 @@ assert screen.reader.face_keys
 assert not (root / "resource/image/portrait").exists()
 for bundle in ("resource", "resource_pc"):
     assert any((root / bundle / "image/commander-card").glob("*.png"))
+assert (root / "resource_macos/pipeline/DEPLOY.json").is_file()
 assert recognizer() is not None and equipment_recognizer() is not None
 assert any((root / "resource/image/commander").glob("*.png"))
 print("OK field + equipment + commander portraits", flush=True)

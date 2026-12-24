@@ -86,6 +86,7 @@ def assemble(out, engine, strong):
         "resource_pc/pipeline/*.json",
         "resource_pc/image/**/*.png",
         "resource_pc_keys/pipeline/*.json",
+        "resource_macos/pipeline/*.json",
         "data/catalog-newsim.json",
         "data/catalog.json",
         "data/wave_tables.json",
@@ -129,8 +130,11 @@ def assemble(out, engine, strong):
         copy(ASSETS / path, out / path)
     field = Path("integrations/field-recognition")
     for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
-                 "equip_infer.py", "item_meta.json", "item_model.onnx", "item_gold.onnx"):
+                 "equip_infer.py", "item_meta.json", "item_model.onnx"):
         copy(ROOT / field / name, out / field / name)
+    # Without the golden model the harness settles golden copies from the ledger and the detail panel.
+    if (ROOT / field / "item_gold.onnx").is_file():
+        copy(ROOT / field / "item_gold.onnx", out / field / "item_gold.onnx")
     for policy in POLICIES:
         for suffix in (".onnx", ".spec.json"):
             name = policy + suffix
