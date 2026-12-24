@@ -30,7 +30,7 @@ device:
   controller: macos
 ```
 
-v0.4.0 便携包默认使用 AlphaArk，`live.policy` 指向 `models/alpha-ark/econ-v0.3.0`。这里的 v0.3.0 是模型版本。沿用旧配置时，检查 `live.policy` 和 `paths.fallback_policy` 是否指向要使用的模型。也可以用 `--config 文件路径` 指定独立配置。
+当前便携包默认使用 AlphaArk，`live.policy` 指向 `models/alpha-ark/econ-v0.3.2`。这里的 v0.3.2 是模型版本。沿用旧配置时，检查 `live.policy` 和 `paths.fallback_policy` 是否指向要使用的模型。也可以用 `--config 文件路径` 指定独立配置。
 
 保持 `live.games` 为 1，将 `live.use_mumu` 设为 `false`，关闭多人、连打、自动重开、规则覆盖和录制。
 
