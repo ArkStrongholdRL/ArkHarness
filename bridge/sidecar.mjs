@@ -198,7 +198,7 @@ export function buildShadow(E, s, opts = {}) {
     const bot = ps.isBot;
     ps.isBot = false;
     try {
-      if (!ps.setLoadout(S.loadout ?? soloLoadout, S.ops ?? {})) throw new Error('Invalid solo 20 skill preset');
+      if (!ps.setLoadout(S.loadout ?? opts.loadout ?? soloLoadout, S.ops ?? {})) throw new Error('Invalid solo 20 skill preset');
     } finally { ps.isBot = bot; }
   }
   ps.lp = S.lp ?? ps.lp; ps.funds = S.funds ?? 0; ps.bandId = S.bandId ?? ps.bandId;
@@ -620,15 +620,17 @@ async function main() {
         const operators = Object.entries(data.backups.diy.operators);
         const records = {};
         const picks = {};
+        const trained = req.adapter === 'alpha-ark' ? (await import('./alpha_ark.mjs')).trainedSquad() : {};
         for (const [index, name] of req.names.entries()) {
           const matches = operators.filter(([, op]) => op.name === name);
           if (matches.length !== 1) continue;
           // Fixed policy slots follow declaration order, independent of lobby position or bans.
           const slot = `chess_char_5_diy${index + 1}_a`;
           const [charId] = matches[0];
-          // Same first available skill convention as the engine's ownedPick.
-          for (const skillIndex of [0, 1, 2]) {
-            const pick = { charId, skillIndex, uniEquipId: null };
+          // Without a trained preset, use the first available skill like the engine's ownedPick.
+          const options = trained[charId] ? [trained[charId]]
+            : [0, 1, 2].map((skillIndex) => ({ charId, skillIndex, uniEquipId: null }));
+          for (const pick of options) {
             const normal = diyRecord(slot, pick, { data });
             const golden = diyRecord(slot, pick, { data, elite: true });
             if (!normal || !golden) continue;
@@ -637,6 +639,7 @@ async function main() {
             picks[slot] = pick;
             break;
           }
+          if (trained[charId] && !picks[slot]) throw new Error(`AlphaArk preset for ${name} is not in the engine data`);
         }
         out({ id: req.id, ok: true, records, picks });
         continue;
@@ -689,6 +692,9 @@ async function main() {
       const rngState = req.rngState ?? req.state?.rngState;
       const opts = {};
       if (req.op === 'strongFrame' || req.op === 'alphaArk') opts.encodingOnly = true;
+      if (req.op === 'alphaArk' || req.op === 'alphaLayout') {
+        opts.loadout = (await import('./alpha_ark.mjs')).trainedLoadout();
+      }
       if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
