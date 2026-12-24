@@ -91,6 +91,14 @@ jobs:
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
           python tools/restore_release_inputs.py $zip $env:FULL_SHA256
+      - name: Cache OCR model
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/resource/model/ocr/det.onnx
+            assets/resource/model/ocr/rec.onnx
+            assets/resource/model/ocr/keys.txt
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
       - name: Fetch and verify recognition models
         shell: bash
         run: |

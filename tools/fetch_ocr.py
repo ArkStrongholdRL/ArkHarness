@@ -2,6 +2,7 @@
 
 import hashlib
 import sys
+import time
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -15,6 +16,18 @@ FILES = {
 }
 
 
+def download(url, attempts=5):
+    # Shared CI addresses are often rate limited (HTTP 429), so wait longer each time.
+    for attempt in range(1, attempts + 1):
+        try:
+            with urlopen(url, timeout=60) as response:
+                return response.read()
+        except OSError as error:
+            if attempt == attempts:
+                sys.exit(f"Download failed: {url}: {error}")
+            time.sleep(5 * 2**attempt)
+
+
 def main():
     TARGET.mkdir(parents=True, exist_ok=True)
     for name, digest in FILES.items():
@@ -25,8 +38,7 @@ def main():
                 sys.exit(f"{path} differs from the pinned model. Remove it to download again.")
             print(f"ok       {name}")
             continue
-        with urlopen(URL + name, timeout=60) as response:
-            data = response.read()
+        data = download(URL + name)
         if hashlib.sha256(data).hexdigest() != digest:
             sys.exit(f"Checksum mismatch: {URL + name}")
         pending = path.with_suffix(".tmp")
