@@ -25,7 +25,42 @@ def facing_outline_center(image, estimate: tuple[int, int]) -> tuple[int, int] |
     brightness = image.min(axis=2)
     # Resampling can dim the thin outline. Prefer the original high-contrast edges.
     return (_outline_center(brightness >= 238, estimate)
-            or _outline_center(brightness >= 220, estimate))
+            or _outline_center(brightness >= 220, estimate)
+            or _clipped_outline_center(brightness >= 220, estimate))
+
+
+def _clipped_outline_center(white, estimate):
+    """At the left edge the horizontal vertex may be off-screen. Use the two vertical tips."""
+    x, y = estimate
+    height, width = white.shape
+    if x > 270 or not white[max(0, y - 125):y + 125, :3].any():
+        return None
+    # Perspective shifts the bottom tip towards the edge. Both diagonals must
+    # meet at each tip, with sustained white edges at several distances.
+    tips = []
+    steps = np.array([6, 12, 18, 24, 30, 36])
+    offsets = np.rint(np.arange(0.6, 1.71, 0.05)[:, None] * steps).astype(int)
+    for sign in (-1, 1):
+        ys = y + sign * np.arange(145, 256)
+        ys = ys[(ys >= 0) & (ys < height)]
+        left = max(0, x - 175)
+        rows, cols = np.nonzero(white[ys, left:x + 70])
+        if not len(rows):
+            return None
+        xx = (cols + left)[:, None, None, None]
+        yy = ys[rows, None, None, None] - sign * steps[None, None, :, None]
+        for side in (-1, 1):
+            xs = xx + side * offsets[None, :, :, None] + np.arange(-2, 3)
+            hits = white[yy, np.clip(xs, 0, width - 1)]
+            valid = hits.any(axis=-1).all(axis=-1).any(axis=-1)
+            xx, yy = xx[valid], yy[valid]
+        if not len(xx):
+            return None
+        tips.append((int(np.median(xx)), int(np.median(yy[..., 0, 0])) + sign * int(steps[0])))
+    (tx, ty), (bx, by) = tips
+    if not 0 <= tx - bx <= 150 or not 300 <= by - ty <= 480:
+        return None
+    return (tx + bx) // 2, (ty + by) // 2
 
 
 def _outline_center(white, estimate):
