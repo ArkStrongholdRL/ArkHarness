@@ -78,7 +78,7 @@ class PaidShop:
             if card.get("sold"):
                 # A receipt predicts a sale. A live card on the next row still
                 # needs identification, even if it occupies the same position.
-                if dst.get("soldROI") and frame.hit("Screen.ShopSold", roi=dst["soldROI"]):
+                if dst.get("soldROI") and frame.shop_sold(dst["soldROI"]):
                     known[dst["engineIndex"]] = dict(card)
                 continue
             kind, key = card.get("kind"), card.get("id")

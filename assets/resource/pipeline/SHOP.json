@@ -319,5 +319,9 @@
     "recognition": "ColorMatch", "method": 40,
     "lower": [67, 70, 125], "upper": [104, 255, 255], "count": 20
   },
+  "Screen.ShopSoldLabel": {
+    "recognition": "TemplateMatch", "template": "shop/sold-label.png", "threshold": 0.30,
+    "attach": {"confirmed": 0.86}
+  },
   "Screen.ShopSold": {"recognition": "OCR", "only_rec": true, "expected": "NO\\s*INFO"}
 }

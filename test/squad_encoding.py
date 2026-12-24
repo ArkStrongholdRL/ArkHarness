@@ -35,7 +35,7 @@ class SquadEncoding(TestCase):
         reader.band_id_hint = "band_bonus"
         position = next(p for p in reader.shop_positions(gd.mode, 4) if p["kind"] == "chess")
         frame = Mock(shop_evidence={})
-        frame.hit.return_value = False
+        frame.hit.return_value = frame.shop_sold.return_value = False
         for i, (name, bond) in enumerate(zip(names, ("yanShip", "victoriaShip"), strict=True), 1):
             key = f"chess_char_5_diy{i}_a"
             self.assertFalse(base.chess(key).get("charId"))

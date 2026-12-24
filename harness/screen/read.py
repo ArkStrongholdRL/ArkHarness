@@ -1002,7 +1002,7 @@ class Reader:
         if hasattr(frame, "shop_evidence"):
             frame.shop_evidence[str(position["engineIndex"])] = evidence
         price_roi = position["priceROI"]
-        if position.get("soldROI") and frame.hit("Screen.ShopSold", roi=position["soldROI"]):
+        if position.get("soldROI") and frame.shop_sold(position["soldROI"]):
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
         if reward_phase:
             price = 0

@@ -82,7 +82,7 @@ def main():
     item = next(p for p in positions if p["kind"] == "item")
     chess = next(p for p in positions if p["kind"] == "chess")
     frame = Mock()
-    frame.hit.return_value = False
+    frame.hit.return_value = frame.shop_sold.return_value = False
     frame.shop_evidence = {}
     with (patch("harness.screen.read.card_identity") as identity,
           patch("harness.screen.read.shop_confirm_box", return_value=None),
@@ -98,6 +98,11 @@ def main():
         assert reader.read_shop_slot(frame, item, paid_mode=mode)["price"] == 1
         ocr.assert_called_once_with(frame, "Screen.ShopCardPrice", roi=item["priceROI"])
         frame.text.assert_not_called()
+        frame.shop_sold.return_value = True
+        identity.reset_mock()
+        sold = reader.read_shop_slot(frame, chess, paid_mode=mode)
+        assert sold["sold"] and sold["id"] is None and sold["price"] is None
+        identity.assert_not_called()
     print("Fixed, reward and dynamic shop prices passed")
 
 

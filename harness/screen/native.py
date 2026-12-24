@@ -144,6 +144,18 @@ class Frame:
                 return child.name
         return None
 
+    def shop_sold(self, roi: list[int]) -> bool:
+        """Read the striped NO INFO card. Ambiguous matches still use OCR."""
+        from .device.hud import AVD
+        if AVD:
+            label = self.node("Screen.ShopSoldLabel", roi=roi)
+            if label is not None:
+                if not label.hit:
+                    return False
+                if label.best_result.score >= self.attach("Screen.ShopSoldLabel")["confirmed"]:
+                    return True
+        return self.hit("Screen.ShopSold", roi=roi)
+
     def stage_id(self) -> str | None:
         matches = [key for key, node in STAGE_MARKERS if self.hit(node)]
         return matches[0] if len(matches) == 1 else None
