@@ -970,7 +970,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.facts["start"] == "resume" and settings("device").controller == "macos":
             raise Stop("游戏入口没有可恢复的对局。若要开始新局，请使用 --new。")
         self._match_start_owed = True
-        self.facts["start"] = "current"
+        self.facts.update(start="current", loop=self.a.loop)
 
     def io_phase_entry(self, entry, override=None):
         from .screen.session import run
@@ -1041,7 +1041,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({"screen": "matchEnded", "round": self.state.round, "decision": "match end", "result": outcome})
         self._completed += 1
         self._match_start_owed = True
-        self.facts.update(limit=self._games is not None and self._completed >= self._games, start="current")
+        # A finite batch may start another match only after a counted result.
+        # io_begin restores the usual reconnect behavior for the new match.
+        limit = self._games is not None and self._completed >= self._games
+        self.facts.update(limit=limit, loop=not limit, start="current")
         self.publish("match_result", result=outcome)
 
     def io_watch(self, entry, message=None):
