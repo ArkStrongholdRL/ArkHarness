@@ -101,6 +101,8 @@ jobs:
           key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
       - name: Fetch and verify recognition models
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python tools/fetch_ocr.py
           python tools/fetch_field_models.py

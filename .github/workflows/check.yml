@@ -64,6 +64,8 @@ jobs:
           key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
       - name: Fetch and verify OCR model
         if: env.TESTSET_SSH_KEY != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python tools/fetch_ocr.py
       - name: Node hits on test set screenshots
         shell: bash
