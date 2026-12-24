@@ -90,6 +90,8 @@ jobs:
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
           python tools/restore_release_inputs.py $zip $env:FULL_SHA256 full
+      - name: Fetch and verify recognition models
+        run: python tools/fetch_field_models.py
       - name: Export verified AlphaArk weights
         shell: pwsh
         env:

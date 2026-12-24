@@ -120,7 +120,9 @@ config.yaml
 /ArkHarness.exe
 /engines/
 /assets/resource/model/ocr/
-/integrations/field-recognition/
+/integrations/field-recognition/*
+!/integrations/field-recognition/field_infer.py
+!/integrations/field-recognition/field_geom.json
 /config/github_token
 
 # Launcher page

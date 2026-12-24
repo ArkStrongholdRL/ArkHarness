@@ -1,4 +1,7 @@
-"""Restore only non-Git build inputs from a pinned Full ZIP into a clean CI checkout."""
+"""Restore only non-Git build inputs from a pinned Full ZIP into a clean CI checkout.
+
+The recognition models are not among them: tools/fetch_field_models.py downloads them.
+"""
 
 import argparse
 import re
@@ -25,8 +28,6 @@ def destination(name, full):
         return "assets/" + name
     if name in OCR_FILES:
         return "assets/" + name
-    if name.startswith("integrations/field-recognition/"):
-        return name
     for policy in POLICIES:
         if name in (f"models/adapter/models/{policy}.onnx", f"models/adapter/models/{policy}.spec.json"):
             return name.replace("/models/", "/onnx/")
