@@ -9,7 +9,7 @@ from maa.tasker import Tasker
 from ..core.execution import SaleNotSent
 from .native import CHECK_NUMBER_BELOW, Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import clean, integer, screen_integer, short_operator
+from .read import clean, detail_name, integer, screen_integer, short_operator
 
 
 class HandSaleRecognition(CustomRecognition):
@@ -79,7 +79,12 @@ class HandSaleRecognition(CustomRecognition):
         if len(buttons) != 1:
             self.reason = f"Expected one hand sale button, found {len(buttons)}"
             return None
-        names = [clean(row.text) for row in frame.rows("Board.CarriedName")]
+        names = [detail_name(row.text) for row in frame.rows("Board.CarriedName")]
+        # The detector can box just the first glyph. Require the entire line
+        # to match at high confidence on the same frame before allowing a sale.
+        if (len(self.name) > 1 and len(names) == 1 and len(names[0]) == 1
+                and self.name.startswith(names[0])):
+            names = [detail_name(frame.text("Board.CarriedName", only_rec=True, min_score=0.95))]
         if self.name not in names and len(self.name) == 1 and short_operator(frame) == self.name:
             names.append(self.name)
         if self.name not in names:

@@ -10,7 +10,7 @@ from ..core.execution import SaleNotSent
 from .deploy import tile_point
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import clean, integer, screen_integer
+from .read import clean, detail_name, integer, screen_integer
 
 
 class SellRecognition(CustomRecognition):
@@ -45,7 +45,7 @@ class SellRecognition(CustomRecognition):
         if not frame.hit("Withdraw.Icon"):
             self.reason = "Board operator details were not recognized"
             return None
-        names = [clean(row.text) for row in frame.rows("Board.CarriedName")]
+        names = [detail_name(row.text) for row in frame.rows("Board.CarriedName")]
         if self.name not in names:
             self.identity_mismatch |= any(names)
             self.reason = f"Expected {self.name} in board details, read {names}"

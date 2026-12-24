@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from collections import Counter, defaultdict, deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -241,6 +242,27 @@ def item_description(rows) -> str:
     return normalize_item_description(text)
 
 
+@lru_cache(maxsize=1)
+def detail_aliases() -> dict[str, str]:
+    """Only map unique catalogue appellations on the operator detail panel."""
+    from ..catalog import NEWSIM_CATALOG, load
+
+    raw = load(NEWSIM_CATALOG).raw
+    names = {clean(row["name"]) for row in raw["chess"].values() if row.get("name")}
+    names.update(clean(row["name"]) for row in raw.get("tokens", {}).values() if row.get("name"))
+    aliases = defaultdict(set)
+    for row in raw["chess"].values():
+        alias = clean(row.get("appellation") or "")
+        if len(alias) > 1 and alias not in names and row.get("name"):
+            aliases[alias].add(clean(row["name"]))
+    return {alias: next(iter(targets)) for alias, targets in aliases.items() if len(targets) == 1}
+
+
+def detail_name(text: str) -> str:
+    name = clean(text)
+    return detail_aliases().get(name, name)
+
+
 def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
     """Only accept an isolated glyph if two tighter crops agree on an uncertain line."""
     if any(row.score >= MIN_NAME_SCORE for row in frame.rows(node)):
@@ -258,7 +280,7 @@ def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
 def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> dict:
     if kind == "chess":
         rows = frame.rows(node, expected=reader.chess_detail_expected)
-        names = {clean(row.text) for row in rows if row.score >= MIN_NAME_SCORE}
+        names = {detail_name(row.text) for row in rows if row.score >= MIN_NAME_SCORE}
         names.intersection_update(reader.chess_detail_names)
         if not names:
             candidate = short_operator(frame, node)
@@ -429,7 +451,8 @@ class Reader:
         self.bond_labels = {key: clean(row["name"]) for key, row in bonds.items() if row.get("name")}
         self.offer_expected = expected_names(self.offer_names.keys() | self.stand_in_slots.keys())
         self.chess_detail_names.update(self.stand_in_slots)
-        self.chess_detail_expected = expected_names(self.chess_detail_names)
+        aliases = {key for key, value in detail_aliases().items() if value in self.chess_detail_names}
+        self.chess_detail_expected = expected_names(self.chess_detail_names | aliases)
         self.stand_in_names = {}
         self.stand_ins = {}
         raw_cards = read_json(catalog / "choices.json")["cards"]
@@ -1083,7 +1106,7 @@ class Reader:
         evidence.update(source="ocr", text=raw_name, price=price)
         names = self.offer_names
         if name not in names and shop_confirm_box(frame, position):
-            detail = {clean(row.text) for row in frame.rows("Board.CarriedName") if row.score >= MIN_NAME_SCORE}
+            detail = {detail_name(row.text) for row in frame.rows("Board.CarriedName") if row.score >= MIN_NAME_SCORE}
             detail.intersection_update(names)
             if len(detail) == 1:
                 name = detail.pop()
