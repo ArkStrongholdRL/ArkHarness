@@ -33,8 +33,12 @@ class EquipRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         if kind == "handHighlight":
-            if any(frame.hit("Equip.TargetHighlight", roi=roi)
-                   for roi in (self.highlight_roi, self.hand_second_highlight_roi)):
+            # The detail panel can shade the slot under the pointer. Only
+            # accept a dim glow inside a matching equipment slot frame.
+            slots = (self.highlight_roi, self.hand_second_highlight_roi)
+            if any(frame.hit("Equip.TargetHighlight", roi=roi) for roi in slots) or any(
+                    frame.hit("Equip.DimSlot", roi=roi) and frame.hit("Equip.DimHighlight", roi=roi)
+                    for roi in slots):
                 return (0, 0, 1, 1)
             return None
         if kind == "expandedHandHighlight":
