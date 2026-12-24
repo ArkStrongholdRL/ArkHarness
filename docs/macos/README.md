@@ -14,7 +14,7 @@ uv pip install 'torch==2.15.0'
 
 ## 复制基础资源
 
-解压 [ArkHarness v0.4.0 Windows x64 Portable 包](https://github.com/ArkStrongholdRL/ArkHarness/releases/tag/v0.4.0)，将 `pkg` 改成解压后含 `config.yaml` 的目录。**只复制基础资源**。包内的 `engines/alpha-ark/` 和 `models/alpha-ark/` 属于 AlphaArk v0.3.0，不能用于当前版本。
+从 [ArkHarness Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases/latest) 下载最新的 Windows x64 Portable 包并解压。将 `pkg` 改为解压后包含 `config.yaml` 的目录。**只复制下列基础资源**，跳过包内的 `engines/alpha-ark/` 和 `models/alpha-ark/`。下一步会单独安装与当前源码匹配的 AlphaArk 引擎和模型。
 
 ```sh
 pkg="$HOME/Downloads/ArkHarness"
