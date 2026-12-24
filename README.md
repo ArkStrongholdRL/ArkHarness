@@ -51,7 +51,7 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。使用本机
 
 | 模型 | 训练与设计 |
 | --- | --- |
-| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，Portable 默认推荐。经济决策使用注意力网络，站位由生成器和打分器给出，支持多名指挥官，可在局中接管。ArkHarness 将站位部分转换为 ONNX 运行。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
+| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，Portable 默认推荐。经济决策使用注意力网络，站位由 ONNX 生成器按贪心策略选取。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
 | [**Lifted**](models/lifted/README.md) | 我自己训练的模型，以多层感知机（MLP）为主干，搭配指挥官和盟约适配器。 |
 | [**Strong**](https://github.com/hyouv/strong) | hyouv 训练的模型。作者报告了很高的胜率，他的标准操作流程（SOP）也很值得我学习。 |
 

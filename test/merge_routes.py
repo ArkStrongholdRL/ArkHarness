@@ -38,6 +38,7 @@ class Roster(TestCase):
 
     def setUp(self):
         self.live = live = Live.__new__(Live)
+        live.backend = Mock()
         live.tasker, live.gd, live.state = self.tasker, self.gd, GameState(round=2, prep_round=2)
         live.track = self.track = Track(self.gd)
         self.track.board = {"9,6": self.track._new("chess", BASE, dir="RIGHT"),

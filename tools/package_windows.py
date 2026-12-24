@@ -1,4 +1,4 @@
-"""Assemble a local, self-contained Windows x64 archive from the working tree."""
+"""Package built content (tools/build_content.py) as a self-contained Windows x64 archive."""
 
 import argparse
 import hashlib
@@ -13,37 +13,12 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-import yaml
+from build_content import ASSETS, BUILD, CONTENT, DIST, ROOT, copy, files, sha256, take, version
 
-ROOT = Path(__file__).resolve().parents[1]
-# Packaged without the prefix: assets/X ships as X.
-ASSETS = ROOT / "assets"
-BUILD = ROOT / "build"
 ENV = BUILD / "portable-env"
-DIST = ROOT / "dist"
 WIN32_DLL = Path("Lib/site-packages/maa/bin/MaaWin32ControlUnit.dll")
 STOCK_SHA = "17ea2e0b854a3845e7072b1fa1dcb8346edc29f2cbc55c703b8e29dc73ca0b27"
 PATCHED_SHA = "fe7e7ba0d7fa11ed0ede4d19f8d1e1b6fa10b7b83584f43ea153193f5ef7132f"
-ENGINE = Path("engines/newsim-lifted")
-STRONG = Path("engines/hyouv-strong-v070")
-STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
-POLICIES = ("fuzou-latest",)
-DEFAULT_POLICY = "models/alpha-ark/econ-v0.3.0"
-OCR_FILES = ("resource/model/ocr/keys.txt", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx")
-
-
-def copy(src, dest):
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dest)
-
-
-def files(src, dest, *patterns):
-    for pattern in patterns:
-        for path in src.glob(pattern):
-            if src in (ROOT, ASSETS) and {"tmp", "portrait", "commander-masked", "commander-card"}.intersection(path.relative_to(src).parts):
-                continue
-            if path.is_file() and "__pycache__" not in path.parts:
-                copy(path, dest / path.relative_to(src))
 
 
 def runtime(out, full, patched):
@@ -58,7 +33,7 @@ def runtime(out, full, patched):
         check=True,
     )
     dest = out / "runtime"
-    files(base, dest, "python*.dll", "python*.exe", "LICENSE.txt")
+    files(base, dest, "python*.dll", "python.exe", "pythonw.exe", "LICENSE.txt")
     skip = shutil.ignore_patterns(
         "__pycache__", "*.pyc", "*.pyo", "site-packages", "idlelib", "ensurepip", "test", "tests"
     )
@@ -118,155 +93,13 @@ def build_launcher(out):
     )
 
 
-def bundle_alpha(out):
-    sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import DIGESTS, REVISION
-
-    src = ROOT / ".local/alpha-ark"
-    # Export only tracked upstream files from the pinned commit.
-    paths = subprocess.check_output(
-        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--",
-         "LICENSE", "NOTICE.md", "README.md", "training", "data/pool", "engine/tables_v3_1_1.json"],
-        text=True,
-    ).splitlines()
-    subprocess.run(["git", "-C", src, "diff", "--exit-code", REVISION, "--", *paths], check=True)
-    for name in paths:
-        if name == "LICENSE" or name.endswith((".md", ".mjs", ".py", ".json")):
-            copy(src / name, out / "engines/alpha-ark" / name)
-    for name, digest in DIGESTS.items():
-        weight = Path("models/alpha-ark") / name
-        if sha256(ROOT / weight) != digest:
-            raise ValueError(f"Invalid AlphaArk weight: {name}")
-        copy(ROOT / weight, out / weight)
-    helper = Path("training/train/gen/online_numpy.py")
-    copy(src / helper, out / "engines/alpha-ark" / helper)
-
-
-def assemble(out, engine, strong, patched):
-    runtime(out, strong is not None, patched)
-    files(
-        ASSETS,
-        out,
-        "calib/*.json",
-        "calib/pc/*.json",
-        "resource/default_pipeline.json",
-        "resource/model/classify/shop_faces.onnx",
-        "resource/pipeline/*.json",
-        "resource/image/**/*.png",
-        "resource_pc/pipeline/*.json",
-        "resource_pc/image/**/*.png",
-        "resource_pc_keys/pipeline/*.json",
-        "data/catalog-newsim.json",
-        "data/catalog.json",
-        "data/wave_tables.json",
-        "data/stages-act3-hazard.json",
-        "public/hero.png",
-        "public/hero-compact.png",
-        "public/arkharness.ico",
-    )
-    files(
-        ROOT,
-        out,
-        "harness/**/*.py",
-        "harness/**/*.html",
-        "bridge/*.mjs",
-        "bridge/*.json",
-        "package.json",
-        "LICENSE",
-        "NOTICE",
-        "licenses/*.txt",
-        "tools/obs_hud.py",
-        "tools/obs_hud.html",
-        "tools/launcher.py",
-        "tools/launcher_log.py",
-        "tools/bootstrap.py",
-        "tools/updater.py",
-        "tools/hotkey.py",
-        "tools/agent_bridge.py",
-        "tools/agent_mcp.py",
-        "tools/adb_discovery.py",
-        "tools/guide_rag/guide_mcp.py",
-        "tools/guide_rag/guide_rag.py",
-        "tools/guide_rag/guide_index.json",
-        "packaging/Launcher.cs",
-        "packaging/smoke.py",
-        "packaging/README.md",
-        "pyproject.toml",
-        "uv.lock",
-    )
-    # The table generator records its local engine checkout in the metadata.
-    table = out / "data/wave_tables.json"
-    waves = json.loads(table.read_bytes())
-    waves["source"].pop("engine", None)
-    table.write_text(json.dumps(waves, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
-    for path in (*OCR_FILES, "resource/model/ocr/digits/keys.txt", "resource/model/ocr/digits/rec.onnx"):
-        copy(ASSETS / path, out / path)
-    field = Path("integrations/field-recognition")
-    for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
-                 "equip_infer.py", "item_meta.json", "item_model.onnx"):
-        copy(ROOT / field / name, out / field / name)
-    for policy in POLICIES:
-        for suffix in (".onnx", ".spec.json"):
-            name = policy + suffix
-            copy(ROOT / "models/adapter/onnx" / name, out / "models/adapter/models" / name)
-    files(
-        engine,
-        out / ENGINE,
-        "package.json",
-        "LICENSE*",
-        "NOTICE*",
-        "server/**/*.js",
-        "shared/**/*.js",
-        "server/**/*.json",
-        "shared/**/*.json",
-        "tools/rl/**/*.json",
-        "server/**/*.mjs",
-        "shared/**/*.mjs",
-        "data/*.json",
-        "data/versions/act3autochess-v3_1/*.json",
-        "data/versions/act3autochess-v3_1_1/*.json",
-        "tools/rl/**/*.mjs",
-        "tools/rl/py/model*.py",
-        "tools/versions/*.mjs",
-        "schemas/*.json",
-    )
-    bundle_alpha(out)
-    if strong is not None:
-        copy(ROOT / STRONG_WEIGHT, out / STRONG_WEIGHT)
-        files(
-            strong,
-            out / STRONG,
-            "LICENSE",
-            "NOTICE",
-            "stronghold_rl/**/*.py",
-            "stronghold_sim/**/*.py",
-            "config/regulation.json",
-            "simulator/js/*.mjs",
-            "simulator/engine/LICENSE",
-            "simulator/engine/*NOTICE*",
-            "simulator/engine/package.json",
-            "simulator/engine/server/**/*.js",
-            "simulator/engine/shared/**/*.js",
-            "simulator/engine/data/versions/act3autochess-v3_1/*.json",
-        )
-    cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
-    cfg["paths"] = {
-        "engine": ENGINE.as_posix(),
-        "newsim_engine": ENGINE.as_posix(),
-        "models": "models",
-        "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
-        "fallback_policy": DEFAULT_POLICY,
-    }
-    cfg["live"].update(policy=DEFAULT_POLICY, restart=False, loop=False, multi=False, games=1)
-    cfg["recording"] = {"enabled": False}
-    cfg["hud"] = {"enabled": False, "danmaku_room": None}
-    (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf8")
+def assemble(out, content, full, patched):
+    take(content, out)
+    files(ASSETS, out, "public/arkharness.ico")
+    files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py",
+          "packaging/Launcher.cs", "packaging/smoke.py", "packaging/README.md")
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
-
-
-def sha256(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    runtime(out, full, patched)
 
 
 def write_manifest(out, version, variant):
@@ -355,10 +188,7 @@ def archive(stage, target, seven_zip=None, *, release=False, variant):
                 bundle.extractall(destination)
         check(destination / "ArkHarness", variant)
     pending.replace(target)
-    with target.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    target.with_suffix(target.suffix + ".sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
-    print(target, target.stat().st_size, digest, flush=True)
+    print(target, target.stat().st_size, sha256(target), flush=True)
 
 
 def main():
@@ -366,9 +196,8 @@ def main():
     parser.add_argument(
         "--launcher-only", action="store_true", help="Build ArkHarness.exe in the checkout using .venv"
     )
-    parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
     parser.add_argument("--variant", choices=["portable", "full"], default="portable")
-    parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
+    parser.add_argument("--content", type=Path, help="Built content folder (default: build/content/<variant>)")
     parser.add_argument("--win32-dll", type=Path, default=Path(sys.prefix) / WIN32_DLL)
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
@@ -382,12 +211,11 @@ def main():
         return
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["project"]["version"]
-    target = DIST / f"ArkHarness-v{version}-windows-x64-{args.variant}.zip"
+    target = DIST / f"ArkHarness-v{version()}-windows-x64-{args.variant}.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.engine, args.strong if args.variant == "full" else None, args.win32_dll)
-        manifest = write_manifest(stage, version, args.variant)
+        assemble(stage, args.content or CONTENT / args.variant, args.variant == "full", args.win32_dll)
+        manifest = write_manifest(stage, version(), args.variant)
         check(stage, args.variant)
         archive(stage, target, release=args.release, variant=args.variant)
         if args.update:

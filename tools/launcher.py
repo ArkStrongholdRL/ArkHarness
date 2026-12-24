@@ -1060,7 +1060,7 @@ def run_gui(*, prewarm=True):
     def show_manual(expanded):
         manual.pack_forget()
         manual_button.pack_forget()
-        if discovered and transport.get() in ("ADB", avd, mod):
+        if discovered and transport.get() != desktop:
             manual_button.configure(text="收起配置" if expanded else "手动配置")
             manual_button.pack(anchor="e", pady=(px(4), 0))
         if expanded:
@@ -1076,15 +1076,19 @@ def run_gui(*, prewarm=True):
             adb.set(choice[1])
             if transport.get() == mod and choice[2]:
                 modavd.set(choice[2])
+            if transport.get() == "MuMu":
+                mumu.set(choice[3])
             show_manual(False)
 
     def search_adb():
         from tools.adb_discovery import scan
 
         nonlocal scan_id
+        if "--smoke" in sys.argv:
+            return  # The smoke test closes at once, and a scan process would keep its folder open.
         scan_id += 1
         current = scan_id
-        previous = (adb.get(), address.get(), modavd.get())
+        previous = (adb.get(), address.get(), modavd.get(), mumu.get())
         found.configure(values=())
         found.set("正在搜索设备…")
         discovered.clear()
@@ -1103,7 +1107,7 @@ def run_gui(*, prewarm=True):
     def scan_results():
         while not scans.empty():
             current, previous, results = scans.get_nowait()
-            if current != scan_id or transport.get() not in ("ADB", avd, mod):
+            if current != scan_id or transport.get() == desktop:
                 continue
             if proc:
                 found.set("运行期间暂停搜索")
@@ -1113,23 +1117,23 @@ def run_gui(*, prewarm=True):
                 found.set("搜索失败，可手动填写" if results is None else "未发现设备，可手动填写")
                 show_manual(True)
                 continue
-            for serial, (name, path, root) in results.items():
-                if transport.get() == mod and not root:
+            for serial, (name, path, root, mumu_root) in results.items():
+                if transport.get() == mod and not root or transport.get() == "MuMu" and not mumu_root:
                     continue
-                if transport.get() == avd and (root or not serial.startswith("emulator-")):
+                if transport.get() == avd and (root or mumu_root or not serial.startswith("emulator-")):
                     continue
-                discovered[f"{serial}  ·  {name}"] = (serial, path, root)
+                discovered[f"{serial}  ·  {name}"] = (serial, path, root, mumu_root)
             if not discovered:
                 found.set("未发现设备，可手动填写")
                 show_manual(True)
                 continue
             found.configure(values=list(discovered))
             found.set("请选择设备")
-            if previous != (adb.get(), address.get(), modavd.get()):
+            if previous != (adb.get(), address.get(), modavd.get(), mumu.get()):
                 show_manual(True)
                 continue
             show_manual(False)
-            for title, (serial, _, _) in discovered.items():
+            for title, (serial, *_) in discovered.items():
                 if len(discovered) == 1 or serial == previous[1]:
                     found.set(title)
                     pick_device()
@@ -1262,14 +1266,12 @@ def run_gui(*, prewarm=True):
             pc.pack(fill="x")
             refresh()
         else:
+            auto_row.pack(fill="x")
             if transport.get() == "MuMu":
                 mumu_row.pack(fill="x")
-                show_manual(True)
-            else:
-                auto_row.pack(fill="x")
-                if transport.get() == mod:
-                    mod_row.pack(fill="x")
-                search_adb()
+            elif transport.get() == mod:
+                mod_row.pack(fill="x")
+            search_adb()
             android.pack(fill="x")
 
     transport.trace_add("write", switch)
@@ -1582,6 +1584,7 @@ def run_gui(*, prewarm=True):
                     mumu.get().strip() and Path(mumu.get().strip()).is_dir()
                 ):
                     show(devices)
+                    show_manual(True)
                     raise ValueError("请填写 MuMu 安装目录。")
                 if (
                     transport.get() == mod

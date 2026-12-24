@@ -1,10 +1,10 @@
-// AlphaArk v0.3.0. Use the upstream tokenizer and candidate set on the live shadow seat.
+// AlphaArk v0.3.2. Use the upstream tokenizer and candidate set on the live shadow seat.
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// ad-hoc: AlphaArk can equip 投机骰子 but cannot resolve the resulting command draft.
-const COMMAND_DICE = 'chess_item_5_06_e_a';
+// Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
+const isDice = item => item?.id?.startsWith('chess_item_5_06');
 
 let model, modelPath;
 
@@ -69,7 +69,7 @@ export async function predict(E, { m, ps }, req) {
       limits: m.gd.diyBringLimits || {} });
   } else if (phase === 'card') {
     const cards = state.match.sp.cards;
-    const available = cards.flatMap((c, i) => c && !c.soldOut && c.id !== COMMAND_DICE ? [i] : []);
+    const available = cards.flatMap((c, i) => c && !c.soldOut && !isDice(c) ? [i] : []);
     candidates = C.enumerate(m, ps, ctx, phase, { cards, available,
       killChance: card => m.wave ? E.bot.bountyKillChance(m, ps, card) : 0.5 });
   } else {
@@ -84,15 +84,17 @@ export async function predict(E, { m, ps }, req) {
         case 'buy': {
           const slot = ps.shop.slots[act.idx];
           // The client checks capacity before merging the purchased copy.
-          return prices.has(slot) && slot.id !== COMMAND_DICE && ps.handSlot(slot.kind) >= 0;
+          return prices.has(slot) && !isDice(slot) && ps.handSlot(slot.kind) >= 0;
         }
-        case 'offer': return ps.offers[0].slots[act.idx].id !== COMMAND_DICE;
+        case 'offer': return !isDice(ps.offers[0].slots[act.idx]);
         case 'level': return Number.isFinite(shop.upgradePrice);
         case 'equip': {
+          const piece = ps.find(act.item).piece;
+          if (isDice(piece)) return false;
           // A free recruit still needs a hand slot, even if it would merge.
           // The beacon removes its target first, but the pager leaves it in place.
           if (ps.handSlot('chess') >= 0) return true;
-          const item = ps.gd.item(ps.find(act.item).piece.id);
+          const item = ps.gd.item(piece.id);
           switch (item.buffs?.[0]?.key) {
             case 'use_equip_spe_goods_first_bond': return false;
             case 'equip_tier_recr_gift': return ps.find(act.target)?.area === 'hand';

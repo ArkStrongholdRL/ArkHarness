@@ -1,4 +1,4 @@
-"""AlphaArk CPU placement worker. NumPy port of upstream model.geometry, policy.decode and scorer_ref.rate."""
+"""AlphaArk CPU placement worker. NumPy port of upstream model.geometry, greedy policy.decode."""
 import json
 import sys
 from pathlib import Path
@@ -50,64 +50,31 @@ def inputs(f):
                 route=route, geo=geometry(f, route), xmask=xmask)
 
 
-def batch(data, count):
-    return {name: np.repeat(np.asarray(value)[None], count, 0) for name, value in data.items()}
-
-
-def sample(log_probs, rng):
-    cdf = np.exp(log_probs.astype(np.float64)).cumsum(1)
-    return (cdf <= rng.random((len(cdf), 1)) * cdf[:, -1:]).sum(1)
-
-
-def decode(session, data, count, rng=None):
-    feed = batch(data, count)
-    for _ in data["fsl"]:
-        piece, place, selectable = session.run(None, feed)
-        rows = np.flatnonzero(selectable.any(1))
-        if not rows.size:
-            break
-        if rng is None:
-            joint = piece[rows, :, None] + place[rows]
-            index = np.where(selectable[rows, :, None], joint, -np.inf).reshape(len(rows), -1).argmax(1)
-            selected, target = divmod(index, place.shape[-1])
-        else:
-            selected = sample(piece[rows], rng)
-            target = sample(place[rows, selected], rng)
-        slots = data["fsl"][selected]
-        feed["cur_t"][rows, slots], feed["cur_d"][rows, slots] = divmod(target, 4)
-    return zip(feed["cur_t"], feed["cur_d"])
-
-
-def rate(session, state, plans):
-    st = C.Fe.encode_state(state)
-    feed = batch(dict(sid=st["sid"].astype(np.int64), sf=st["sf"], mask=st["smask"], gl=st["gl"],
-                      ecnt=np.log1p(st["ecnt"]), stage=int(st["stage"]), boss=int(st["boss_id"])), len(plans))
-    encoded = [C.Fe.encode_cand(st, plan) for plan in plans]
-    for key, values in zip(("tile", "dirs", "front", "behind", "geo"), zip(*encoded)):
-        feed[key] = np.asarray(values, np.float32 if key == "geo" else np.int64)
-    feed["tile"] %= C.G + 1
-    normal, _ = session.run(None, feed)
-    active = C._active(state)
-    pos = np.array([C.prep_positional(state, plan, active) for plan in plans], np.float32)
-    return -10 * normal[:, 0] + C.LAM * (20 * normal[:, 1] + 10 * normal[:, 2] + pos)
-
-
-def generate(state, generator, scorer):
+def generate(state, generator):
     f, reason = online.feats(state)
     if f is None:
         raise ValueError(reason)
-    data = inputs(f)
-    candidates = [[[p["uid"], p["at"], p["d"]] for p in state["pieces"] if p["at"]]]
-    for count, rng in [(1, None), (16, np.random.default_rng(state["round"]))]:
-        for tiles, dirs in decode(generator, data, count, rng):
-            plan = online.plan_of(state, f["kind"], f["tiles"], tiles, dirs)
-            if plan and not online.plan_legal(state, plan) and plan not in candidates:
-                candidates.append(plan)
-        if state["boss"]:
-            return dict(plan=candidates[-1], candidates=len(candidates))
-    scores = rate(scorer, state, candidates)
-    best = int(scores.argmax())
-    return dict(plan=candidates[best], candidates=len(candidates), score=float(scores[best]))
+    feed = {key: np.asarray(value)[None] for key, value in inputs(f).items()}
+    tiles, dirs = feed["cur_t"], feed["cur_d"]
+    # Use the same per-step layer potentials as the upstream Torch generator.
+    lf = online.LF
+    for _ in f["fsl"]:
+        feed["layer_grid"], feed["layer_slots"] = lf.lp_step(
+            lf.NX, f["lpv"][None], f["lpk"][None], feed["fsl"], feed["fval"],
+            feed["tiles"], tiles, dirs, *lf.slot_lut_np(feed["tiles"], tiles))
+        piece, place, selectable = generator.run(None, feed)
+        if not selectable.any():
+            break
+        joint = np.where(selectable[:, :, None], piece[:, :, None] + place, -np.inf)
+        selected, target = divmod(joint.argmax(), place.shape[-1])
+        slot = f["fsl"][selected]
+        tiles[0, slot], dirs[0, slot] = divmod(target, 4)
+
+    start = [[p["uid"], p["at"], p["d"]] for p in state["pieces"] if p["at"]]
+    plan = online.plan_of(state, f["kind"], f["tiles"], tiles[0], dirs[0])
+    if not plan or online.plan_legal(state, plan):
+        return dict(plan=start, candidates=1)
+    return dict(plan=plan, candidates=1 + (plan != start))
 
 
 def main():
@@ -118,11 +85,11 @@ def main():
     C = online.C
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
-    sessions = [ort.InferenceSession(str(weights / name), options, providers=["CPUExecutionProvider"])
-                for name in ("placement.onnx", "scorer.onnx")]
+    generator = ort.InferenceSession(str(weights / "placement.onnx"), options, providers=["CPUExecutionProvider"])
+    online.LPTAB = json.loads(generator.get_modelmeta().custom_metadata_map["lptab"])
     for line in sys.stdin:
         try:
-            result = generate(json.loads(line), *sessions)
+            result = generate(json.loads(line), generator)
             print(json.dumps(result, allow_nan=False), flush=True)
         except Exception as error:
             print(json.dumps({"error": repr(error)}), flush=True)

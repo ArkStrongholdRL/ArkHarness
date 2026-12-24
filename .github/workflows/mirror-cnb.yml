@@ -36,7 +36,9 @@ jobs:
           test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
-          cd "$RUNNER_TEMP/release" && sha256sum --check *.sha256
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | (.digest | ltrimstr("sha256:")) + "  " + .name' > "$RUNNER_TEMP/digests"
+          cd "$RUNNER_TEMP/release" && sha256sum --check "$RUNNER_TEMP/digests"
       # The tag must exist first, or CNB would create it on whatever its main points to.
       - name: Push main and the tag to CNB
         env:

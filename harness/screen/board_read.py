@@ -13,7 +13,7 @@ from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
 from .board.field import ReviewHints, deployment_count, deployment_rows, field_observation, recognizer
 from .session import RunResult, run as run_task, run_sequence, task_recognition
-from .read import Reader, chess_identity, remaining_deployments, screen_integer
+from .read import DetailReads, Reader, chess_identity, remaining_deployments, screen_integer
 
 
 class BoardReadRecognition(CustomRecognition):
@@ -40,6 +40,7 @@ class BoardReadRecognition(CustomRecognition):
         self.board = None
         self.include_hand = False
         self.bare = None
+        self.details = DetailReads()
         self.scan_reason = "The preparation board was not visible"
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -81,7 +82,8 @@ class BoardReadRecognition(CustomRecognition):
                 identity = {"kind": "device", "name": name, "candidateIds": []}
             elif not details and identity.get("kind") != "token":
                 return None
-            return self.AnalyzeResult(hit, identity)
+            identity = self.details.settle(self.tile, identity, bool(identity.get("id")) or identity.get("kind") == "device")
+            return self.AnalyzeResult(hit, identity) if identity else None
         if details or (self.reader.stage_hint or frame.stage_id()) != self.stage:
             if kind == "field":
                 self.scan_reason = "Operator details were still open" if details else "Stage was not recognized"

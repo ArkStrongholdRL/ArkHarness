@@ -138,7 +138,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if expected_version and self.engine_info["version"] != expected_version:
                 raise Stop(f"Sidecar version {self.engine_info['version']} differs from catalog {expected_version}")
             names = self.backend.capabilities.squad_picks
-            squad = self.sc.request("squadCatalog", {}, names=names) if names else {}
+            squad = self.sc.request("squadCatalog", {}, names=names,
+                                    adapter=self.backend.capabilities.adapter) if names else {}
             self.squad_records = squad.get("records", {})
             self.squad_loadouts = squad.get("picks", {})
             self.gd = self.gd.with_squad(self.squad_records)

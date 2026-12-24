@@ -4,7 +4,7 @@
 
 ## 下载说明
 
-请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 查找以 `-windows-x64-portable.zip` 结尾的便携包。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。以 `-source.zip` 结尾的源码包和仓库的「Download ZIP」都需要自行配置环境和资源。
+请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 查找以 `-windows-x64-portable.zip` 结尾的便携包。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。仓库的「Download ZIP」只有源码，需要自行配置环境和资源。
 
 ## 首次准备
 
@@ -24,7 +24,7 @@ $run = '.\.venv\Scripts\python.exe'
 在 Windows 上可直接执行 `& $run -B -X utf8 -m tools.launcher`。如果想双击启动，在项目根目录执行一次下面的命令，生成本地 `ArkHarness.exe`。
 
 ```powershell
-& $run -B tools/build_portable.py --launcher-only
+& $run -B tools/package_windows.py --launcher-only
 ```
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
@@ -286,28 +286,33 @@ doctor:
 ```powershell
 uv sync --locked
 # 同步后确认 .venv 中的 MaaWin32ControlUnit.dll 已替换为项目补丁版
-.\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --release
+cd ui; npm ci; npm run build; cd ..
+.\.venv\Scripts\python.exe tools/build_content.py --engine ..\ArkHarness-engine\newsim-lifted
+.\.venv\Scripts\python.exe tools/package_windows.py --release
 # Full 还需准备 models/strong/distill_run02_abyss_best.pt 和 Strong v0.7.0
-.\.venv\Scripts\python.exe tools/build_portable.py --variant full --release --strong ..\ArkHarness-engine\hyouv-strong-v070
+.\.venv\Scripts\python.exe tools/build_content.py --variant full --strong ..\ArkHarness-engine\hyouv-strong-v070
+.\.venv\Scripts\python.exe tools/package_windows.py --variant full --release
 ```
 
 脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
 
-构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP 和 SHA256 校验文件。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content/portable` 或 `full`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 分别生成 Source、Portable 和 Full 三个 ZIP 及其 SHA256。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，三个任务都通过才创建 GitHub Release 草稿，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次 Portable 和 Full 的公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出两种完整包和热更新包，macOS 目前只输出 Portable，不参与热更新。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
+
+更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
 草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
 首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
 
 - `RELEASE_FULL_URL` 指向已验证的 Full ZIP，后续可以用已发布版本的 GitHub Release 附件直链。
-- `RELEASE_FULL_SHA256` 填写本地同名 .sha256 文件中的 64 位哈希值。
+- `RELEASE_FULL_SHA256` 填写构建时打印的 64 位哈希值，已发布的附件也可在 Release 页面查看。
 
 也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、识别和决策模型及补丁 DLL。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。模型、引擎、目录数据或补丁变更时，先在本地重建 Full，再同时更新地址和哈希。
 
-源码包可单独运行 `python tools/build_release.py` 从已提交的源码生成。干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
+干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../assets/resource/image/) · [MaaFW Pipeline](../assets/resource/pipeline/)

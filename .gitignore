@@ -30,6 +30,7 @@
 !assets/resource/image/shop/*-label.png
 !assets/resource/image/prep-slots/*.png
 !assets/resource/image/commander-hud/band_*.png
+!assets/resource/image/bounty-portrait/enemy_*.png
 !assets/resource/image/board/board-operator-tier-[1-6].png
 !assets/resource/image/shop/shop-level-[1-6]-*.png
 !assets/resource/image/video/video-shop-empty-slot.png
@@ -59,6 +60,7 @@ config/maa_pi_config.json
 !/guide/alpha-rust-mac.md
 !/.agents/skills/*/SKILL.md
 !README.md
+!/packaging/README-macos.md
 !LICENSE.md
 !LICENCE.md
 
@@ -124,3 +126,7 @@ config.yaml
 /assets/resource/model/ocr/
 /integrations/field-recognition/
 /config/github_token
+
+# Launcher page
+node_modules/
+/assets/ui/
