@@ -16,12 +16,9 @@ from pathlib import Path
 from build_content import ASSETS, BUILD, CONTENT, DIST, ROOT, copy, files, sha256, take, version
 
 ENV = BUILD / "portable-env"
-WIN32_DLL = Path("Lib/site-packages/maa/bin/MaaWin32ControlUnit.dll")
-STOCK_SHA = "17ea2e0b854a3845e7072b1fa1dcb8346edc29f2cbc55c703b8e29dc73ca0b27"
-PATCHED_SHA = "fe7e7ba0d7fa11ed0ede4d19f8d1e1b6fa10b7b83584f43ea153193f5ef7132f"
 
 
-def runtime(out, full, patched):
+def runtime(out, full):
     base = Path(sys.base_prefix)
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
@@ -47,10 +44,6 @@ def runtime(out, full, patched):
             "tests", "*.lib", "*.pdb", "protoc.exe",
         ),
     )
-    # uv sync installs the stock wheel. Only overlay the verified Win32 build.
-    if sha256(dest / WIN32_DLL) != STOCK_SHA or sha256(patched) != PATCHED_SHA:
-        raise SystemExit(f"Unexpected MaaFW build. Check the stock wheel and patched {patched}")
-    copy(patched, dest / WIN32_DLL)
     (dest / "python312._pth").write_text(
         ".\nDLLs\nLib\nLib/site-packages\n..\nimport site\n", encoding="ascii"
     )
@@ -93,13 +86,13 @@ def build_launcher(out):
     )
 
 
-def assemble(out, content, full, patched):
+def assemble(out, content, full):
     take(content, out)
     files(ASSETS, out, "public/arkharness.ico")
     files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py",
           "packaging/Launcher.cs", "packaging/smoke.py", "packaging/README.md")
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
-    runtime(out, full, patched)
+    runtime(out, full)
 
 
 def write_manifest(out, version, variant):
@@ -114,8 +107,6 @@ def write_manifest(out, version, variant):
             continue
         if patchable(name):
             app[name] = sha256(path)
-        elif name == (Path("runtime") / WIN32_DLL).as_posix():
-            base.append((name, sha256(path)))
         elif name == "uv.lock":
             # Only third-party packages define the runtime; our own version bumps every release.
             lock = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -144,8 +135,6 @@ def patch(out, manifest):
 
 
 def check(out, variant):
-    if sha256(out / "runtime" / WIN32_DLL) != PATCHED_SHA:
-        raise SystemExit("Missing patched MaaWin32ControlUnit.dll")
     env = dict(os.environ)
     env.pop("ARK_HARNESS_CONFIG", None)
     env["PATH"] = os.pathsep.join(
@@ -198,7 +187,6 @@ def main():
     )
     parser.add_argument("--variant", choices=["portable", "full"], default="portable")
     parser.add_argument("--content", type=Path, help="Built content folder (default: build/content/<variant>)")
-    parser.add_argument("--win32-dll", type=Path, default=Path(sys.prefix) / WIN32_DLL)
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
@@ -214,7 +202,7 @@ def main():
     target = DIST / f"ArkHarness-v{version()}-windows-x64-{args.variant}.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.content or CONTENT / args.variant, args.variant == "full", args.win32_dll)
+        assemble(stage, args.content or CONTENT / args.variant, args.variant == "full")
         manifest = write_manifest(stage, version(), args.variant)
         check(stage, args.variant)
         archive(stage, target, release=args.release, variant=args.variant)

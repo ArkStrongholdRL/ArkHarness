@@ -10,12 +10,9 @@ import zipfile
 from pathlib import Path
 
 from build_content import ENGINE, OCR_FILES, POLICIES, ROOT, STRONG, STRONG_WEIGHT, sha256
-from package_windows import PATCHED_SHA, WIN32_DLL
 
 
 def destination(name, full):
-    if name == "runtime/" + WIN32_DLL.as_posix():
-        return "build/MaaWin32ControlUnit.dll"
     if name.startswith(ENGINE.as_posix() + "/"):
         return "build/" + name
     if full and name.startswith(STRONG.as_posix() + "/"):
@@ -52,8 +49,6 @@ def restore(archive, digest, full):
             path.parent.mkdir(parents=True, exist_ok=True)
             with bundle.open(item) as src, path.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
-    if sha256(ROOT / "build/MaaWin32ControlUnit.dll") != PATCHED_SHA:
-        raise ValueError("Full ZIP does not contain the expected Win32 patch")
     if full and not (ROOT / STRONG_WEIGHT).is_file():
         raise ValueError("Full ZIP is missing Strong")
 
