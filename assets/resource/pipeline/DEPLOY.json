@@ -61,9 +61,9 @@
   },
   "Board.FacingCancelIcon": {
     "recognition": "TemplateMatch",
-    "template": ["deploy/facing-cancel.png", "deploy/facing-cancel-alt.png"],
-    "roi": [200, 40, 880, 500],
-    "threshold": 0.72,
+    "template": ["deploy/facing-cancel.png", "deploy/facing-cancel-alt.png", "deploy/facing-cancel-edge.png"],
+    "roi": [0, 40, 1080, 500],
+    "threshold": [0.72, 0.72, 0.86],
     "attach": {"pickerCenter": [166, 143]}
   },
   "Board.PlacementWithoutSwipe": {
