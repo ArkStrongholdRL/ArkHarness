@@ -1,5 +1,8 @@
 {
   "Screen.EnemyPreviewButton": {"roi": [886, 14, 54, 30]},
+  "Screen.EnemyPanel": {
+    "any_of": ["Screen.EnemyPanelIcon", "Screen.EnemyPanelFrame", "Screen.EnemyPanelHeader", "Screen.EnemyPanelVariant", "Screen.EnemyPanelScrolled"]
+  },
   "Screen.EnemyPanelFrame": {
     "all_of": [
       "Screen.EnemyPreviewButton",
