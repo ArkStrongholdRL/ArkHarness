@@ -315,7 +315,7 @@ def finite_batch(tasker):
 
 
 def interrupted_scan(tasker):
-    """One fresh snapshot is allowed. A second unstable balance stops the round."""
+    """Each new action can invalidate a scan, but the same action cannot loop."""
     live = Live.__new__(Live)
     live.tasker, live.mode, live.resume_doc = tasker, "auto", None
     live.a = SimpleNamespace(start="current", multi=False, loop=False)
@@ -331,12 +331,14 @@ def interrupted_scan(tasker):
             assert live.facts["previous"] is None and live._paid_shop is None
             assert live.reader.preparation_frame == (None, None)
             assert live.state.dirty_areas == ["hand"]
+            if len(decisions) == 1:
+                live.state.actions += 1  # A second consumable in this round.
         live.facts.update(screen="preparation", previous="Prep.RefreshNext")
         raise HoldingsFundsChanged("balance changed")
 
     live.io_snapshot = snapshot
     assert live.run(1) == 2
-    assert decisions == ["discard holdings scan", "stop"]
+    assert decisions == ["discard holdings scan", "discard holdings scan", "stop"]
 
 
 def cutoff_routes(tasker):

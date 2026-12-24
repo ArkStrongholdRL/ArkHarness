@@ -1085,10 +1085,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 try:
                     self.facts["previous"] = dispatch(self, "Live.Step", self.facts)
                 except HoldingsFundsChanged as error:
-                    # A delayed debit can straddle the scan. Discard the entire
-                    # observation before reconciliation, at most once per round.
+                    # Each trade or consumable can animate the balance. A fresh
+                    # observation is allowed only once without another action.
                     state = self.state
-                    key = (state.game, state.round)
+                    key = (state.game, state.round, state.actions)
                     if (last_funds_change == key or self.facts["screen"] != "preparation"
                             or state.pending_action or state.pending_equipment_reward
                             or state.layout_step or state.layout_before or state.end_round == state.round):
