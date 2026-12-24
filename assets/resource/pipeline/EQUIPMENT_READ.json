@@ -41,7 +41,13 @@
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareField": {
-    "next": ["EquipmentRead.BareSlotsRight", "EquipmentRead.BareSlotsLeft", "EquipmentRead.BareSlots"], "pre_delay": 0, "post_delay": 0
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "next": ["EquipmentRead.BareSlotsRight", "EquipmentRead.BareSlotsLeft", "EquipmentRead.BareSlots",
+             "EquipmentRead.FundsChanged"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
+  },
+  "EquipmentRead.FundsChanged": {
+    "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "fundsChanged",
+    "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlotsRight": {
     "recognition": "And",
@@ -68,7 +74,8 @@
   },
   "EquipmentRead.Visible": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
-    "next": ["EquipmentRead.BareSlotRight", "EquipmentRead.BareSlotLeft", "EquipmentRead.BareSlot", "EquipmentRead.PickRight", "EquipmentRead.PickLeft", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
+    "next": ["EquipmentRead.BareSlotRight", "EquipmentRead.BareSlotLeft", "EquipmentRead.BareSlot", "EquipmentRead.PickRight", "EquipmentRead.PickLeft", "EquipmentRead.Pick",
+             "EquipmentRead.FundsChanged"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlot": {
     "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bareSlot",

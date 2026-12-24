@@ -86,12 +86,13 @@ def movement(tasker):
 def slot_routes(tasker):
     from harness.screen.hand import read_hand
     from harness.screen.equipment_read import read_equipment_slots
+    from harness.core.errors import HoldingsFundsChanged
 
     centers = [(100, 100), (200, 100)]
     reader = SimpleNamespace(slots={"hand": {"centersByView": {"normal": centers}},
                                     "equipment": {"centersByView": {"shopExpanded": centers}, "liftOffset": (0, -10)}})
     hud = dict(round=1, funds=3, stageId="map", remaining=5)
-    job = SimpleNamespace(succeeded=True, nodes=())
+    job = SimpleNamespace(succeeded=True, nodes=(), finished=lambda *names: False)
     with (patch("harness.screen.hand.run_task", return_value=job) as run,
           patch("harness.screen.hand.completed_data", return_value=dict(hud=hud, empty=[0, 1]))):
         result = read_hand(tasker, reader, skip_bare=True)
@@ -111,6 +112,14 @@ def slot_routes(tasker):
                 raise
         else:
             raise ValueError("Missing rack entry continued into per-slot reads")
+        job.succeeded = True
+        job.finished = lambda *names: "EquipmentRead.FundsChanged" in names
+        try:
+            read_equipment_slots(tasker, reader, skip_bare=True, expanded_hud=(1, 3))
+        except HoldingsFundsChanged:
+            assert run.call_count == 3 and view.call_count == 3
+        else:
+            raise ValueError("Rack scan accepted stale funds")
 
 
 if __name__ == "__main__":

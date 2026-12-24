@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.errors import HoldingsFundsChanged
 from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .read import ROOT, Reader, catalog_identity, screen_integer
@@ -73,7 +74,13 @@ class EquipmentReadRecognition(CustomRecognition):
         if kind == "name":
             identity = catalog_identity(self.reader, frame, "EquipmentRead.Name", "item")
             return self.AnalyzeResult(hit, {"status": "occupied", **identity})
-        if hud_status(frame) != self.expected_hud or frame.hit("Equip.DragHint"):
+        hud = hud_status(frame)
+        if kind == "fundsChanged":
+            if (hud and hud[0] == self.expected_hud[0] and hud[1] != self.expected_hud[1]
+                    and not frame.hit("Equip.DragHint") and not frame.hit("Shop.DismissibleDetails")):
+                return hit
+            return None
+        if hud != self.expected_hud or frame.hit("Equip.DragHint"):
             return None
         if kind in {"bare", "bareSlot"}:
             if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
@@ -118,6 +125,8 @@ class RackRead:
         recognition = EquipmentReadRecognition(self.reader, self.hud)
         with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
             job = run_task(self.tasker, "EquipmentRead.ScanBare")
+        if job.finished("EquipmentRead.FundsChanged"):
+            raise HoldingsFundsChanged("Funds changed during equipment scan")
         scan = completed_data(job.nodes, "EquipmentRead.BareSlots", "EquipmentRead.BareSlotsRight",
                               "EquipmentRead.BareSlotsLeft")
         if not job.succeeded or scan is None:
@@ -145,6 +154,8 @@ class RackRead:
                 "EquipmentRead.PickLeft": {"target": [x, y]},
                 "EquipmentRead.LiftLeft": {"target": [x + dx, y + dy]},
             })
+            if job.finished("EquipmentRead.FundsChanged"):
+                raise HoldingsFundsChanged("Funds changed during equipment scan")
             result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight",
                                     "EquipmentRead.BareSlotLeft", "EquipmentRead.Held", "EquipmentRead.Empty")
             if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight",
