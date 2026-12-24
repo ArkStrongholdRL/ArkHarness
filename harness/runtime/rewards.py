@@ -21,15 +21,6 @@ class LiveRewardMixin:
             raise Unsupported("equipment requires a visible rack source and operator")
         item, carrier = source["piece"], target["piece"]
         name = self.name(item.id)
-        replace = None
-        if operation.get("replace") is not None:
-            requested = operation.get("replace")
-            replace = next((it for it in carrier.items if it.uid == requested), None)
-            if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
-                raise Unsupported("The equipment to replace is not uniquely identified")
-        elif len(carrier.items) >= self.gd.equip_slots(carrier.id):
-            # The game always asks on a full carrier. Policies that do not pick get the rules' default: the oldest.
-            replace = carrier.items[0]
         record = self.gd.item(item.id) or {}
         kind = record.get("kind") or ""
         params = record.get("params") or {}
@@ -39,6 +30,15 @@ class LiveRewardMixin:
         reward_kind, gain_range, consumes = execution.reward, execution.gain_range, execution.consumes
         if kind.startswith("consume_on_equip") and not execution.supported:
             raise Unsupported(f"equipment effect for {name}")
+        replace = None
+        if not consumes and operation.get("replace") is not None:
+            requested = operation.get("replace")
+            replace = next((it for it in carrier.items if it.uid == requested), None)
+            if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
+                raise Unsupported("The equipment to replace is not uniquely identified")
+        elif not consumes and len(carrier.items) >= self.gd.equip_slots(carrier.id):
+            # A consumable leaves no attachment. Only a persistent item needs a free slot.
+            replace = carrier.items[0]
         mimic = None
         if effect == MIMIC_RECRUIT:
             mimic = mimic_recruitment(self.gd, (loc["piece"].id for loc in self.track._chess_locs()),
@@ -135,8 +135,6 @@ class LiveRewardMixin:
         if not e.execution.reward:
             known = e.options["gain_range"] is None and not e.options["expected_gain"]
             e.receipt["after"] = e.receipt["before"] if known else None
-        if e.execution.consumes:
-            e.piece.items.remove(e.replace)
 
     def io_mimic_expired(self):
         self.state.pending_mimic_recruit = None
