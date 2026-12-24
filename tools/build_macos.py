@@ -68,15 +68,21 @@ def configure(out):
 
 
 def check(out):
-    env = {**os.environ, "PATH": f"{out / 'runtime/bin'}:/usr/bin:/bin"}
-    env.pop("ARK_HARNESS_CONFIG", None)
-    subprocess.run([out / "runtime/bin/python3.12", "-B", "-X", "utf8", "packaging/smoke.py", "portable"],
-                   cwd=out, env=env, check=True, timeout=300)
+    """Start the package once: the window must load, then the default model and engine."""
+    env = {**os.environ, "PATH": "/usr/bin:/bin"}
+    subprocess.run([out / "ArkHarness.command", "--smoke"], env=env, check=True, timeout=120)
+    code = ("from harness.config import settings; from harness.decision import checkpoint_backend; "
+            "from harness.sidecar import Sidecar; import maa.tasker; "
+            "checkpoint_backend(settings('live').policy); sc = Sidecar(); sc.request('capabilities', {}); sc.close()")
+    env["PATH"] = f"{out / 'runtime/bin'}:/usr/bin:/bin"
+    subprocess.run([out / "runtime/bin/python3.12", "-B", "-X", "utf8", "-c", code], cwd=out, env=env, check=True,
+                   timeout=120)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("portable", type=Path, help="ArkHarness-v*-windows-x64-portable.zip")
+    parser.add_argument("--release", action="store_true", help="Start the extracted package once before accepting it")
     args = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     if args.portable.name != f"ArkHarness-v{version}-windows-x64-portable.zip":
@@ -89,16 +95,16 @@ def main():
         extract(args.portable, out)
         runtime(out / "runtime")
         configure(out)
-        copy(ROOT / "tools/launcher_mac.py", out / "tools/launcher_mac.py")
+        copy(ROOT / "tools/launcher_app.py", out / "tools/launcher_app.py")
         copy(ROOT / "packaging/README-macos.md", out / "使用说明.md")
         shutil.copy2(ROOT / "packaging/ArkHarness.command", out / "ArkHarness.command")
         # ditto keeps symlinks and executable bits, which zipfile drops.
         pending = Path(temp) / target.name
         subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", out, pending], check=True)
-        # Smoke a relocated extraction, so the archive itself never contains generated files.
-        moved = Path(temp) / "解压 测试"
-        subprocess.run(["ditto", "-x", "-k", pending, moved], check=True)
-        check(moved / "ArkHarness")
+        if args.release:
+            moved = Path(temp) / "解压 测试"
+            subprocess.run(["ditto", "-x", "-k", pending, moved], check=True)
+            check(moved / "ArkHarness")
         pending.replace(target)
     print(target, target.stat().st_size, sha256(target), flush=True)
 

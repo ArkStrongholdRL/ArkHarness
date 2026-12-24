@@ -143,6 +143,8 @@ def bundle_alpha(out):
 
 
 def assemble(out, engine, strong, patched):
+    if not (ASSETS / "ui/index.html").is_file():
+        raise SystemExit("Build the launcher page first: npm ci && npm run build in ui/")
     runtime(out, strong is not None, patched)
     files(
         ASSETS,
@@ -160,6 +162,7 @@ def assemble(out, engine, strong, patched):
         "data/catalog.json",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
+        "ui/**/*",
         "public/hero.png",
         "public/hero-compact.png",
         "public/arkharness.ico",

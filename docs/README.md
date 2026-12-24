@@ -278,7 +278,7 @@ uv sync --locked
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再生成 Portable、Full、热更新包和 macOS 包。macOS 包由 `tools/build_macos.py` 从同次构建的 Portable 包换上 Mac 运行环境得到，不参与热更新。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再生成 Portable、Full、热更新包和 macOS 包。启动器页面源码在 `ui/`，本地打包或运行 Mac 启动器前先在该目录执行 `npm ci && npm run build`。macOS 包由 `tools/build_macos.py` 从同次构建的 Portable 包换上 Mac 运行环境得到，不参与热更新。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
