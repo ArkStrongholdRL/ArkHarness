@@ -9,9 +9,8 @@
 安装 Git、GitHub CLI（`gh`）、uv、Python 3.12 和 Node.js 22 或以上版本。确保 `gh` 可以下载 GitHub Release 附件，首次使用可运行 `gh auth login`。以下命令在源码仓库根目录执行。
 
 ```sh
-uv sync --locked --no-default-groups --group ocr
+uv sync --locked --no-default-groups
 source .venv/bin/activate
-uv pip install 'torch==2.15.0'
 ```
 
 ## 复制基础资源
@@ -38,10 +37,10 @@ python tools/fetch_ocr.py
 如果之前装过 AlphaArk，请先将仓库内已有的 `engines/alpha-ark/`、`.local/alpha-ark/` 和 `models/alpha-ark/` 移到仓库外备份。运行时优先加载 `engines/alpha-ark/`，旧文件会遮住新安装的源码。
 
 ```sh
-python -B -X utf8 tools/install_alpha_ark.py --engine engines/newsim-lifted
+python -B -X utf8 tools/install_alpha_ark.py
 ```
 
-脚本将固定版本的 AlphaArk 源码装到 `.local/alpha-ark/`，下载 `econ-v0.3.2`、`econ-v0.3.2.json` 和 `placement-v0.2.0.pt`，导出 `models/alpha-ark/placement.onnx`。看到 `AlphaArk v0.3.2 verified` 表示校验通过。PyTorch 仅用于导出，之后可运行 `uv sync --locked --no-default-groups` 恢复运行环境。
+脚本将固定版本的 AlphaArk 源码装到 `.local/alpha-ark/`，下载 `econ-v0.3.2`、`econ-v0.3.2.json` 和 `placement-v0.2.0.genrs`。看到 `AlphaArk v0.3.2 verified` 表示校验通过。
 
 ## 配置
 

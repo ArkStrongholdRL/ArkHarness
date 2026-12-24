@@ -48,26 +48,22 @@ def sha256(path):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION, SOURCE_FILES
 
     src = ROOT / ".local/alpha-ark"
     # Export only tracked upstream files from the pinned commit.
     paths = subprocess.check_output(
-        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--",
-         "LICENSE", "NOTICE.md", "README.md", "training", "data/pool", "engine/tables_v3_1_1.json"],
-        text=True,
+        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--", *SOURCE_FILES], text=True,
     ).splitlines()
     subprocess.run(["git", "-C", src, "diff", "--exit-code", REVISION, "--", *paths], check=True)
     for name in paths:
-        if name == "LICENSE" or name.endswith((".md", ".mjs", ".py", ".json")):
+        if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
     for name, digest in DIGESTS.items():
         weight = Path("models/alpha-ark") / name
         if sha256(ROOT / weight) != digest:
             raise ValueError(f"Invalid AlphaArk weight: {name}")
         copy(ROOT / weight, out / weight)
-    helper = Path("training/train/gen/online_numpy.py")
-    copy(src / helper, out / "engines/alpha-ark" / helper)
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
