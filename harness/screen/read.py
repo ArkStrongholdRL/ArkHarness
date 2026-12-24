@@ -3,10 +3,11 @@
 import json
 import re
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
@@ -353,6 +354,7 @@ class Reader:
 
     def __init__(self, catalog: Path, slots: dict, *, squad_records=None):
         self.slots = slots
+        self._bond_layouts = deque(maxlen=4)
         config = read_json(catalog / "config.json")
         self.mode_records = config["modes"]
         self.refresh_base = config.get("economy", {}).get("refreshPrice", 1)
@@ -571,6 +573,24 @@ class Reader:
         key, item = items[0]
         return {"idx": slot, "id": key, "name": name, "tier": item.get("tier"), "kind": item.get("kind")}, tuple(rows[0].box)
 
+    def bond_boxes(self, frame: Frame, *, leader: bool = False) -> list[list[int]]:
+        if leader:
+            return frame.bond_boxes(leader=True)
+        # Match the white lettering, ignoring the animated map behind the strip.
+        # Only reuse positions. Names and stack counts still come from this frame.
+        x, y, w, h = frame.roi("Screen.BondNameRow")
+        row = frame.image[y:y + h, x:x + w]
+        if row.shape != (h, w, 3):
+            return frame.bond_boxes()
+        lettering = np.maximum(row.min(axis=2), 120).astype(np.int16)
+        for template, boxes in self._bond_layouts:
+            if template.shape == lettering.shape and np.max(np.abs(template - lettering)) <= 18:
+                return boxes
+        boxes = frame.bond_boxes()
+        if boxes and lettering.max() >= 160:
+            self._bond_layouts.appendleft((lettering, boxes))
+        return boxes
+
     def read_bonds(self, frame: Frame, scene: str, *, leader: bool = False) -> list[dict] | None:
         detail = scene == "bondDetail"
         prefix = "Leader" if leader else "Screen"
@@ -578,7 +598,7 @@ class Reader:
             records = [(frame.text("Screen.BondDetailName", min_score=MIN_NAME_SCORE), None)]
         else:
             records = [(frame.text(f"{prefix}.BondName", roi=box, min_score=MIN_NAME_SCORE), box)
-                       for box in frame.bond_boxes(leader=leader)]
+                       for box in self.bond_boxes(frame, leader=leader)]
         bonds = []
         for name, box in records:
             entries = self.bonds.get(match_name(clean(name), self.bonds), [])

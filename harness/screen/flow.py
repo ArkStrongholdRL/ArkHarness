@@ -158,7 +158,7 @@ class NavigationRecognition(CustomRecognition):
         if self.reader is None:
             return None
         ring = frame.attach("Screen.BondRing")
-        candidates = [box[0] + ring["centerOffset"] for box in frame.bond_boxes()
+        candidates = [box[0] + ring["centerOffset"] for box in self.reader.bond_boxes(frame)
                       if match_name(clean(frame.text("Screen.BondName", roi=box, min_score=MIN_NAME_SCORE)),
                                     self.reader.bonds) == self.bond]
         return (candidates[0], ring["clickY"], 1, 1) if len(candidates) == 1 else None
