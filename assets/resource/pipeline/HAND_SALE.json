@@ -41,7 +41,15 @@
     "timeout": 2000
   },
   "HandSale.Visible": {
-    "recognition": "And", "all_of": ["HandSale.ButtonColor", "HandSale.Button"], "box_index": 1
+    "recognition": "And", "all_of": ["HandSale.ButtonColor", {
+      "recognition": "Or", "any_of": [
+        {"recognition": "TemplateMatch", "template": "board/hand-sale.png", "roi": [530, 215, 240, 145], "threshold": 0.82},
+        {"recognition": "And", "all_of": [
+          {"recognition": "TemplateMatch", "template": "board/hand-sale-icon.png", "roi": [530, 215, 240, 145], "threshold": 0.64},
+          "HandSale.Button"
+        ], "box_index": 1}
+      ]
+    }], "box_index": 1
   },
   "HandSale.ButtonColor": {
     "recognition": "ColorMatch", "roi": [530, 215, 240, 145], "method": 40,
