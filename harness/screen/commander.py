@@ -72,6 +72,8 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
         pattern = "|".join(map(re.escape, remaining[:1] if multiplayer else remaining))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
         if multiplayer:
+            # Other players can still be choosing when we reconnect at the grid.
+            override["Commander.Pick"] = {"timeout": 45000, "rate_limit": 300}
             override["Commander.GridEntry"] = {"all_of": ["Multi.StrategyTurn"]}
         for slot, candidate in enumerate(cards):
             override[f"Commander.Portrait.{slot}"] = {"template": card_template(candidate)}

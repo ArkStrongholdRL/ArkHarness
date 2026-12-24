@@ -962,6 +962,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_multi_launch(self, entry):
         from .screen.session import run
         job = run(self.tasker, entry)
+        if job.finished("Lifecycle.Briefing"):
+            self.facts["screen"] = "briefing"
+            return
         if not job.finished("Lifecycle.MultiEntrance"):
             raise Stop(f"Multiplayer entrance stopped at {job.last or entry}")
         self.facts["screen"] = "entrance"

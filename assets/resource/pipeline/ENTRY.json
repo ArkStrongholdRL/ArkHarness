@@ -12,7 +12,7 @@
     "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.SoloLanding"}, "next": ["Entry.Navigate"]
   },
   "Entry.NavigateMultiEntrance": {
-    "anchor": {"Entry.Access": "Scene.EventAccess", "Entry.Landing": "Entry.MultiLanding"}, "next": ["Entry.Navigate"]
+    "anchor": {"Entry.Access": "Scene.OpeningAccess", "Entry.Landing": "Entry.MultiLanding"}, "next": ["Entry.Navigate"]
   },
   "Entry.StartGame": {
     "action": "StartApp", "package": "com.hypergryph.arknights",
@@ -125,7 +125,7 @@
     "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.MultiLanding": {
-    "next": ["Lifecycle.MultiEntrance", "[JumpBack]Entry.SwitchToMulti"],
+    "next": ["Lifecycle.Briefing", "Lifecycle.MultiEntrance", "[JumpBack]Entry.SwitchToMulti"],
     "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.SoloTab": {
