@@ -730,11 +730,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             return
         if self._prep_timer is None or self._prep_timer[0] != key:
             self._prep_timer = (key, entered_at)
-        if self.state.mode_id in MULTI_MODES:
+        # A joint draft has its own turn timer. Keep its elapsed time in the
+        # profile, but only arm the deployment deadline on the preparation HUD.
+        if self.state.mode_id in MULTI_MODES and self.facts.get("screen") not in (
+                "specialSelection", "tacticSelection", "equipmentSelection"):
             seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
             previous = self.state.prep_expires_at
             observed_end = entered_at + remaining if remaining is not None else None
-            self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds, observed_end=observed_end)
+            self.state.arm_prep_clock(rnd, entered_at, seconds, observed_end=observed_end)
             if previous != self.state.prep_expires_at:
                 self.save()
 
