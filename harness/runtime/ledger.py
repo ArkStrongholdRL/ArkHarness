@@ -1,14 +1,17 @@
 """Reconcile visible holdings with persistent identities and equipment."""
 
 from base64 import b64encode
+from collections import Counter
 
 from ..core.actions import ACT, TEMP
 from ..core.errors import Retry, Stop
-from .prep_holdings import ITEM_GRANTS, prep_read_details, scheduled_rack_slot
+from .prep_holdings import effect_rack_slots, ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 
 
 class LiveLedgerMixin:
     """Prepare inventory inputs and consume the observations selected by Pipeline."""
+
+    _probe_slots = frozenset()
 
     @staticmethod
     def single_tactic_grant_bond(buffs):
@@ -40,25 +43,75 @@ class LiveLedgerMixin:
     def mark_holdings_dirty(self, *areas):
         self.state.dirty_areas = sorted(set(self.state.dirty_areas).union(areas))
         if "temp" in areas:
-            self.state.dirty_rack_slot = None
+            self.state.dirty_rack_slots = []
+        if "hand" in areas:
+            self.state.dirty_hand_slots = []
+
+    def mark_rack_slots(self, slots):
+        """Rescan only these rack slots. A whole-rack scan already owed stays whole."""
+        whole = "temp" in self.state.dirty_areas and not self.state.dirty_rack_slots
+        earlier = set(self.state.dirty_rack_slots)
+        self.mark_holdings_dirty("temp")
+        if slots and not whole:
+            self.state.dirty_rack_slots = sorted(earlier.union(slots))
+
+    def merging_operators(self, count):
+        """Owned operators that ``count`` random recruits could complete a merge with."""
+        owned = [(area, piece) for area, pieces in (("hand", self.track.hand), ("board", self.track.board.values()))
+                 for piece in pieces if piece and piece.kind == "chess" and not self.gd.is_golden(piece.id)]
+        copies = Counter(piece.id for _, piece in owned)
+        return [(area, piece) for area, piece in owned if copies[piece.id] + count >= self.gd.merge_count(piece.id) > 0]
+
+    def free_hand_slots(self, count):
+        """Recruits fill the rightmost free hand slots. None when there are too few."""
+        free = [i for i in range(len(self.track.hand) - 1, -1, -1) if self.track.hand[i] is None][:count]
+        return sorted(free) if count > 0 and len(free) == count else None
+
+    def recruit_slots(self, count):
+        """The slots that describe the whole change, when no owned copy could merge with a recruit."""
+        return None if self.merging_operators(count) else self.free_hand_slots(count)
+
+    def merge_hidden_by(self, slots, scan):
+        """A recruit that completed a merge leaves its slot empty or turns up elite. A slot the ledger has
+        since filled with a later gain proves nothing, since that gain lands there when the recruit merged away."""
+        seen = {row["screenSlot"]: row for row in scan["hand"] or ()}
+        return bool(self.merging_operators(len(slots))) and any(
+            self.track.hand[slot] is not None
+            or (row := seen.get(slot, {})).get("status") != "occupied" or self.gd.is_golden(row.get("id"))
+            for slot in slots)
+
+    def mark_random_operators(self, count=1):
+        """The one rule for random recruits, whatever granted them."""
+        whole = "hand" in self.state.dirty_areas and not self.state.dirty_hand_slots
+        earlier = set(self.state.dirty_hand_slots)
+        free = self.free_hand_slots(count)
+        if free and not whole:
+            # A recruit seen in its slot proves nothing merged, so read that first and widen only if it is not there.
+            self.mark_holdings_dirty("hand")
+            self.state.dirty_hand_slots = sorted(earlier.union(free))
+            return
+        merging = self.merging_operators(count)
+        areas = {"hand"} | {area for area, _ in merging}
+        if any(piece.items for _, piece in merging):
+            areas.add("temp")
+        self.mark_holdings_dirty(*areas)
 
     def note_track_gifts(self):
-        item_gifts = []
-        for _, effect, _ in self.track.unpredicted + self.track.guessed:
+        item_gifts, recruits = [], 0
+        for event, effect, _ in self.track.unpredicted + self.track.guessed:
             if effect in ITEM_GRANTS:
                 item_gifts.append(effect)
+            elif event == "sell" and effect == "SERVER_MOST_BOND":
+                recruits += 1
             else:
-                self.mark_holdings_dirty("hand")
+                self.mark_holdings_dirty("hand")  # How many an on-gain effect grants is not tracked.
+        if recruits:
+            self.mark_random_operators(recruits)
         if not item_gifts:
             return
-        rack_was_clean = "temp" not in self.state.dirty_areas
-        previous_slot = self.state.dirty_rack_slot
-        self.mark_holdings_dirty("temp")
         slots = self.track.gift_rack_slots
-        if item_gifts == ["SERVER_POOL_EQUIP"] and len(slots) == 1:
-            slot = slots[0]
-            if rack_was_clean or previous_slot == slot:
-                self.state.dirty_rack_slot = slot
+        single = item_gifts == ["SERVER_POOL_EQUIP"] and len(slots) == 1 and slots[0] is not None
+        self.mark_rack_slots(slots if single else None)
 
     def chess_gain_areas(self, chess_id):
         areas = {"hand"}
@@ -187,10 +240,6 @@ class LiveLedgerMixin:
             self.track._recompute()
             self.state.tactic_upgrades[piece.kind] = remaining - 1
 
-    def io_roster_changed(self):
-        self.mark_holdings_dirty("board", "hand")
-        self.facts.update(boardDirty=True, dirty=True)
-
     def apply_round_promotions(self, rnd):
         if type(rnd) is not int:
             return
@@ -221,8 +270,18 @@ class LiveLedgerMixin:
             previous = 0
             if fresh_checkpoint:
                 self.state.dirty_areas = []
+        self._item_effects = []
         plan, grants = prep_read_details(self.track, self.state.band_id, rnd, previous, deployed,
-                                         force=force)
+                                         force=force, item_effects=self._item_effects)
+        self._probe_slots = set()
+        if (self.gd.mode.get("type") == "MULTI" and previous is not None and previous < rnd and "hand" not in plan
+                and ("hand" not in self.state.dirty_areas or self.state.dirty_hand_slots)):
+            # A teammate's beacon puts operators into our hand, which no command of ours records.
+            owed = set(self.state.dirty_hand_slots)
+            self._probe_slots = {i for i, piece in enumerate(self.track.hand) if piece is None} - owed
+            if self._probe_slots:
+                self.mark_holdings_dirty("hand")
+                self.state.dirty_hand_slots = sorted(owed | self._probe_slots)
         return previous, plan, grants
 
     def io_read_plan(self):
@@ -245,9 +304,30 @@ class LiveLedgerMixin:
             grants += count
         self._read_plan = (rnd - 1, areas, grants)
 
+    def confirm_promotions(self, scan, doubted, board, shop_view):
+        """Read the doubted slots again with model identities withheld, so their detail panels are opened."""
+        from ..screen.holdings import scan_holdings
+        areas = {key.split(":")[0] for key in doubted}
+        slots = sorted(int(key.split(":")[1]) for key in doubted if key.startswith("hand:"))
+        view = scan.get("shopView") or shop_view
+        self.reader.doubted = doubted
+        try:
+            again = scan_holdings(self.tasker, self.reader, board, areas=areas, hand_slots=slots or None,
+                                  shop_view=view, keep_shop_open=shop_view is not None)
+        finally:
+            self.reader.doubted = frozenset()
+        if "hand" in areas:
+            rows = {row["screenSlot"]: row for row in again["hand"]}
+            scan["hand"] = [rows.get(row["screenSlot"], row) for row in scan["hand"]]
+        if "board" in areas:
+            scan["board"] = again["board"]
+        scan["totalMs"] += again["totalMs"]
+        if again.get("shopView"):
+            scan["shopView"] = again["shopView"]
+
     def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
         """Build the round roster from the screen and refresh changed areas between decisions."""
-        from ..screen.holdings import reconcile_holdings, scan_holdings
+        from ..screen.holdings import reconcile_holdings, scan_holdings, unconfirmed_promotions
 
         rnd = s["match"]["round"]
         funds = s["self"]["funds"]
@@ -258,32 +338,46 @@ class LiveLedgerMixin:
         if (shop_view is None and (self._shop_open or frame is not None) and type(funds) is int
                 and (shop.get("slots") or shop.get("rewardPending"))):
             shop_view = {"round": rnd, "funds": funds, "expanded": True}
-        previous, plan, _ = read_plan if read_plan is not None else self.holdings_plan(s, force=force)
+        previous, plan, grants = read_plan if read_plan is not None else self.holdings_plan(s, force=force)
+        scheduled_hand, scheduled_temp = plan.get("hand"), plan.get("temp")
         for area in self.state.dirty_areas:
             plan[area] = "uncertain change in this area"
-        if previous != rnd:
-            plan.setdefault("hand", "round roster")
-            plan.setdefault("board", "round roster")
         if previous == rnd - 1:
             self.track.replenish_summons()
         scan_ms = 0
-        rack_slots = None
+        rack_slots = hand_slots = None
+        if not force and "hand" in plan:
+            if "hand" in self.state.dirty_areas:
+                if scheduled_hand is None:
+                    hand_slots = self.state.dirty_hand_slots or None
+            elif scheduled_hand in {"operator grant at prep start", "scheduled squad operator"}:
+                hand_slots = self.recruit_slots(grants)
         self.facts["holdingsApplied"] = True
         if plan:
-            if not force and "temp" in plan and self.state.dirty_rack_slot is not None:
-                rack_slots = [self.state.dirty_rack_slot]
-                plan["temp"] = "single equipment grant"
-            elif plan.get("temp") == "scheduled fixed equipment":
-                scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
-                if scheduled is not None:
-                    rack_slots = [scheduled[0]]
+            owed_whole = "temp" in self.state.dirty_areas and not self.state.dirty_rack_slots
+            if not force and "temp" in plan and not owed_whole:
+                granted = []
+                if scheduled_temp == "scheduled fixed equipment":
+                    scheduled = scheduled_rack_slot(self.track, self.state.band_id, rnd)
+                    granted = None if scheduled is None else [scheduled[0]]
+                elif scheduled_temp == "equipment effect at prep start":
+                    granted = effect_rack_slots(self.track, self._item_effects)
+                elif scheduled_temp is not None:
+                    granted = None
+                if granted is not None:
+                    rack_slots = sorted({*granted, *self.state.dirty_rack_slots}) or None
+                    if rack_slots:
+                        plan["temp"] = "known rack slots"
             if force:
                 self.track.reviews.clear()
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
             self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
                                            for key, piece in self.track.board.items() if piece.items}
+            self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
+            self.reader.ledger_completes_merge = self.track._completes_item_merge
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
+                                 hand_slots=hand_slots,
                                  reviewed=self.track.reviewed_slots(rnd),
                                  saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
                                             if p.kind == "chess" and previous == rnd and not force},
@@ -295,16 +389,34 @@ class LiveLedgerMixin:
                                  shop_view=shop_view, keep_shop_open=shop_view is not None,
                                  shop_frame=frame, deployed=s["self"].get("deployCount"),
                                  deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
+            # A probed slot that stays empty is the normal case; only an owed recruit can have merged away.
+            expected = [slot for slot in hand_slots or () if slot not in self._probe_slots]
+            if expected and self.merge_hidden_by(expected, scan):
+                self.mark_holdings_dirty("hand", "board", "temp")
+                view = scan.get("shopView") or shop_view
+                if view:
+                    self._shop_open = view["expanded"]
+                result = self.refresh_holdings(s, board, shop_view=shop_view and view, read_plan=read_plan,
+                                               force=force, lazy_view=lazy_view)
+                return {**result, "scanMs": result["scanMs"] + scan["totalMs"]}
+            if doubted := unconfirmed_promotions(self.track, scan):
+                self.confirm_promotions(scan, doubted, board, shop_view)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
             if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
                 raise Retry("preparation round or funds changed during holdings refresh")
-            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"])
+            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
+                                     lenient=self.a.lenient)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
-            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems") if rec.get(key)}
+            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved") if rec.get(key)}
             self.publish_disagreements(rec.get("kept"))
-            if not rec["applied"]:
+            if not rec["applied"] and self.a.lenient:
+                # Keep the previous ledger and play on instead of stopping on one unreadable slot.
+                self.facts["holdingsApplied"] = True
+                self.log({"screen": "preparation", "round": rnd, "decision": "calibration ignored",
+                          "result": {**rec, "reads": plan}})
+            elif not rec["applied"]:
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.
                 self.state.dirty_areas = sorted(set(self.state.dirty_areas).union(plan))
@@ -316,7 +428,8 @@ class LiveLedgerMixin:
                 self.state.layout_step = None
             scan_ms += scan["totalMs"]
         self.state.dirty_areas.clear()
-        self.state.dirty_rack_slot = None
+        self.state.dirty_rack_slots = []
+        self.state.dirty_hand_slots = []
         self.state.holdings_round = rnd
         self._fresh_opening = False
         self.track.guessed.clear()
@@ -326,6 +439,7 @@ class LiveLedgerMixin:
                 **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
+                **({"handSlots": hand_slots} if hand_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
 
     def io_layout(self):
@@ -334,23 +448,34 @@ class LiveLedgerMixin:
         self._pending_step = step if step and "uid" in step else None
         scope = self._pending_step or baseline or step
         if (scope.get("stageId"), scope.get("round")) != (stage, rnd):
-            raise Stop(f"Round {rnd}: interrupted layout belongs to round {scope.get('round')} on {scope.get('stageId')}")
+            if not self.a.lenient:
+                raise Stop(f"Round {rnd}: interrupted layout belongs to round {scope.get('round')} on {scope.get('stageId')}")
+            self.mark_holdings_dirty("hand", "board", "temp")
+            baseline = self._pending_step = None
         self.facts.update(layoutBaseline=baseline is not None, layoutPending=self._pending_step is not None,
                           layoutDirty="board" in self.state.dirty_areas,
                           layoutDelta=self.observed["self"].get("deployCount") != self.track.deployed_chess_count())
 
+    def recover_or_rescan(self, recover, board, first, second):
+        """Lenient mode replaces an unexplained layout with a full read of the screen."""
+        try:
+            return recover(self.tasker, self.reader, board, self.track, first, self.observed, second)
+        except (RuntimeError, ValueError) as error:
+            if not self.a.lenient:
+                raise
+            self.mark_holdings_dirty("hand", "board", "temp")
+            return {"applied": False, "rescan": str(error)}
+
     def io_layout_batch(self):
         from .layout_recovery import recover_layout_batch
         board = self.board_calibration(self.observed["match"]["stageId"])
-        result = recover_layout_batch(self.tasker, self.reader, board, self.track, self.state.layout_before,
-                                      self.observed, self._pending_step)
+        result = self.recover_or_rescan(recover_layout_batch, board, self.state.layout_before, self._pending_step)
         self.log({"screen": "preparation", "round": self.state.round, "decision": "layout recovery", "result": result})
 
     def io_layout_step(self):
         from .layout_recovery import recover_layout_step
         board = self.board_calibration(self.observed["match"]["stageId"])
-        result = recover_layout_step(self.tasker, self.reader, board, self.track, self._pending_step,
-                                     self.observed, self.state.layout_before)
+        result = self.recover_or_rescan(recover_layout_step, board, self._pending_step, self.state.layout_before)
         self.log({"screen": "preparation", "round": self.state.round, "decision": "layout step recovery", "result": result})
 
     def io_layout_clear(self):

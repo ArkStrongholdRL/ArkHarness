@@ -6,6 +6,7 @@ import time
 import numpy as np
 
 from ..contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
+from ...config import settings
 from ...core.actions import ACT, Ctx, action_name as base_action_name
 from .dynamic_upper import encode_dynamic
 from .encoder import Encoder, FC
@@ -185,7 +186,7 @@ class LocalPolicyBackend(DecisionBackend):
                telemetry=None, overrides: bool = False, preferred_fn=None,
                only: slice | None = None, selected_uid: str | None = None):
         failed_layers = [b["bondId"] for b in (st["self"].get("bonds") or []) if b.get("layerReadFailed")]
-        if failed_layers:
+        if failed_layers and not settings("live").lenient:
             raise Retry(f"Unverified bond layers: {', '.join(failed_layers)}")
         t0 = time.perf_counter()
         training_mask = np.zeros(self.enc.A, np.uint8) if self.beta else None

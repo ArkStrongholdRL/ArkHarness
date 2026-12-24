@@ -29,6 +29,8 @@ class GameState:
     prep_expires_at: float | None = None
     actions: int = 0
     move_history: list[dict] = field(default_factory=list)
+    # {"round", "units": {uid: [row, col, dir]}}: fielded for the policy, still in the hand on screen
+    deferred_field: dict | None = None
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     start_uids: list = field(default_factory=list)
@@ -56,14 +58,15 @@ class GameState:
     layout_rng: dict | None = None
     holdings_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
-    dirty_rack_slot: int | None = None
+    dirty_rack_slots: list[int] = field(default_factory=list)  # empty: the whole rack
+    dirty_hand_slots: list[int] = field(default_factory=list)  # empty: the whole hand
     reconnecting: bool = False
     pending_opening: dict | None = None
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
 
-    def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
+    def arm_prep_clock(self, rnd, entered_at, seconds):
         if not seconds or seconds <= 0:
             self._deadline = None
             return
@@ -73,10 +76,6 @@ class GameState:
             self.prep_expires_at = time.time() + (self._deadline - time.perf_counter())
         elif self._deadline is None:
             self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
-        # Joining mid-round can only shorten the table or saved deadline.
-        if observed_end is not None and observed_end < self._deadline:
-            self._deadline = observed_end
-            self.prep_expires_at = time.time() + (observed_end - time.perf_counter())
 
     def check_prep_time(self, action):
         if self._deadline is not None and self._deadline - time.perf_counter() <= 3:

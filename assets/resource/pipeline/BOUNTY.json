@@ -44,11 +44,11 @@
     ]
   },
   "Bounty.NameLeft": {"recognition": "OCR", "roi": [279, 251, 178, 75]},
-  "Bounty.PortraitLeft": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [175, 268, 110, 114], "threshold": 0.8},
+  "Bounty.PortraitLeft": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [175, 252, 110, 130], "threshold": 0.8},
   "Bounty.NameCenter": {"recognition": "OCR", "roi": [621, 251, 178, 75]},
-  "Bounty.PortraitCenter": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [517, 268, 110, 114], "threshold": 0.8},
+  "Bounty.PortraitCenter": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [517, 252, 110, 130], "threshold": 0.8},
   "Bounty.NameRight": {"recognition": "OCR", "roi": [962, 251, 178, 75]},
-  "Bounty.PortraitRight": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [859, 268, 110, 114], "threshold": 0.8},
+  "Bounty.PortraitRight": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [859, 252, 110, 130], "threshold": 0.8},
   "Bounty.ConfirmLeft": {"recognition": "OCR", "roi": [165, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
   "Bounty.ConfirmCenter": {"recognition": "OCR", "roi": [507, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
   "Bounty.ConfirmRight": {"recognition": "OCR", "roi": [847, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
@@ -100,6 +100,14 @@
     "action": "Click", "pre_delay": 0, "post_delay": 0,
     "max_hit": 1,
     "next": ["Draft.Submitted"]
+  },
+  "Draft.BlindPick": {
+    "action": "Click", "target": [658, 360, 1, 1], "pre_delay": 0, "post_delay": 650,
+    "next": ["Draft.BlindConfirm"], "timeout": 3000
+  },
+  "Draft.BlindConfirm": {
+    "recognition": "OCR", "roi": [165, 449, 970, 67], "expected": "^[☑✓✔]?\\s*确认选择$",
+    "action": "Click", "pre_delay": 0, "post_delay": 400, "max_hit": 1
   },
   "Supply.Select": {
     "next": ["Supply.ConfirmSlot", "Supply.ClickSlot"], "timeout": 4000

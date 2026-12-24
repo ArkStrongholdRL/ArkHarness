@@ -28,14 +28,56 @@ def equipment_recognizer():
     return module.EquipmentRecognizer(str(weights), str(meta))
 
 
-def empty_rack_slots(image, centers):
-    """Only skip clear empty slots. Never infer an equipment ID from an icon."""
+ICON_CONFIDENCE = 0.8
+
+
+def scan_rack(image, centers) -> tuple[list[int], dict[int, set[str]], dict[int, bool]]:
+    """Clearly empty slots; for confident icons the item IDs that wear them, and whether the copy is golden."""
     model = equipment_recognizer()
     if model is None:
-        return empty_slots(image, "rack", centers)
+        return empty_slots(image, "rack", centers), {}, {}
     rows = model.recognize(image[:, :, ::-1], centers=centers)
     # Partially covered ID badges have scored up to 0.986 empty on PC.
-    return [row["slot"] for row in rows if not row["occupied"] and row["p_empty"] >= 0.995]
+    empty = [row["slot"] for row in rows if not row["occupied"] and row["p_empty"] >= 0.995]
+    icons = {row["slot"]: {item["id"] for item in row["candidates"]} for row in rows
+             if row["occupied"] and row["confidence"] >= ICON_CONFIDENCE}
+    # Without item_gold.onnx the recognizer reports no confidence, and no slot gets an answer.
+    gold = {row["slot"]: row["gold"] for row in rows
+            if row["slot"] in icons and (row.get("gold_confidence") or 0) >= ICON_CONFIDENCE}
+    return empty, icons, gold
+
+
+def ledger_items(expected: list, icons: dict[int, set[str]], selected: list[int]) -> dict[int, str]:
+    """Slots whose icon agrees with an item the ledger already holds in a selected slot.
+
+    A ledger item may have moved between the selected slots, so exact positions are matched first.
+    """
+    held = {slot: expected[slot] for slot in selected if slot < len(expected) and expected[slot]}
+    found = {slot: item for slot, item in held.items() if item in icons.get(slot, ())}
+    spare = [item for slot, item in held.items() if slot not in found]
+    for slot in selected:
+        if slot not in found and (item := next((x for x in spare if x in icons.get(slot, ())), None)):
+            spare.remove(item)
+            found[slot] = item
+    return found
+
+
+def new_item(ids: set[str], normal: dict, completes_merge, gold: bool | None = None) -> str | None:
+    """The item an icon shows when the ledger did not expect it: a random gift or a return it missed.
+
+    Normal and golden copies share the icon; ``gold`` is the second model's answer, None when unsure. Without one,
+    the copy is normal unless a merge could have made it golden. A golden answer the ledger's copies cannot
+    explain, or an icon that fits several items, is left to the detail panel.
+    """
+    found = [item for item in ids if item in normal]
+    if len(found) != 1:
+        return None
+    if gold is False:
+        return found[0]
+    if gold is None:
+        return None if completes_merge(found[0]) else found[0]
+    golden = [item for item in ids if item not in normal]
+    return golden[0] if len(golden) == 1 and completes_merge(found[0]) else None
 
 
 def hud_status(frame: Frame) -> tuple[int, int] | None:
@@ -76,11 +118,14 @@ class EquipmentReadRecognition(CustomRecognition):
         if kind in {"bare", "bareSlot"}:
             if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
                 return None
-            empty = empty_rack_slots(argv.image, [[x + dx, y] for x, y in self.centers]) if occupancy else []
+            centers = [[x + dx, y] for x, y in self.centers]
+            empty, icons, gold = scan_rack(argv.image, centers) if occupancy else ([], {}, {})
             if kind == "bare":
                 if samples := getattr(self.reader, "rack_samples", None):
                     self.sample = samples.capture(frame, *self.expected_hud, "scan")
-                return self.AnalyzeResult(hit, {"empty": empty})
+                return self.AnalyzeResult(hit, {"empty": empty,
+                                                "icons": {str(slot): sorted(ids) for slot, ids in icons.items()},
+                                                "gold": {str(slot): value for slot, value in gold.items()}})
             if self.bare_slot not in empty:
                 return None
             return self.AnalyzeResult(hit, dict(empty_slot_row(self.bare_slot), source="rack_occupancy"))
@@ -124,7 +169,27 @@ class RackRead:
         self.sample = recognition.sample
         self.observations.extend(dict(empty_slot_row(slot), source="rack_occupancy") for slot in bare)
         self.selected = [slot for slot in self.selected if slot not in bare]
+        icons = {int(slot): set(ids) for slot, ids in scan.get("icons", {}).items()}
+        known = ledger_items(getattr(self.reader, "ledger_rack", None) or [], icons, self.selected)
+        if completes_merge := getattr(self.reader, "ledger_completes_merge", None):
+            gold = {int(slot): value for slot, value in scan.get("gold", {}).items()}
+            for slot in self.selected:
+                if slot not in known and (item := new_item(icons.get(slot, set()), self.reader.shop_catalog["item"],
+                                                           completes_merge, gold.get(slot))):
+                    known[slot] = item
+        for slot, item in known.items():
+            if row := self.item_row(slot, item):
+                self.observations.append(row)
+                self.selected.remove(slot)
         self.facts.update(slots=bool(self.selected))
+
+    def item_row(self, slot: int, item: str) -> dict | None:
+        for name, entries in self.reader.shop_names.items():
+            for kind, key, data in entries:
+                if kind == "item" and key == item:
+                    return {"screenSlot": slot, "status": "occupied", "name": name, "id": item,
+                            "baseId": data.get("baseId") or item, "candidateIds": [item], "source": "ledger_icon"}
+        return None
 
     def io_slots(self, check_slot):
         rack = self.reader.slots["equipment"]

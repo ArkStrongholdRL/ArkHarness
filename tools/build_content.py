@@ -109,6 +109,7 @@ def assemble(out, engine, strong):
         "tools/obs_hud.html",
         "tools/launcher.py",
         "tools/launcher_log.py",
+        "tools/problem_report.py",
         "tools/bootstrap.py",
         "tools/updater.py",
         "tools/agent_bridge.py",
@@ -128,7 +129,7 @@ def assemble(out, engine, strong):
         copy(ASSETS / path, out / path)
     field = Path("integrations/field-recognition")
     for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
-                 "equip_infer.py", "item_meta.json", "item_model.onnx"):
+                 "equip_infer.py", "item_meta.json", "item_model.onnx", "item_gold.onnx"):
         copy(ROOT / field / name, out / field / name)
     for policy in POLICIES:
         for suffix in (".onnx", ".spec.json"):

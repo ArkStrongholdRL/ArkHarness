@@ -6,6 +6,7 @@ import random
 import re
 import sys
 import time
+import traceback
 from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
@@ -29,7 +30,7 @@ from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import HAND, TEMP, Ctx
-from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
+from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
 from .core.errors import Stop
@@ -289,6 +290,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if stage := getattr(self.a, "stage", None):
             saved["stage_id"] = stage
         saved.pop("tracked_deploy_count_round", None)
+        saved.pop("dirty_rack_slot", None)
         pending_pairs = saved.pop("pending_board_merges", None)
         # A legacy checkpoint may contain a speculative elite. Keep the last
         # observed UIDs and equipment as hints until the roster is rebuilt.
@@ -296,7 +298,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             doc = {**doc, "track": pending_pairs[0]["before"]}
         if saved.pop("pending_sale_grant", None) is not None or pending_pairs:
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
-            saved["dirty_rack_slot"] = None
+            saved["dirty_rack_slots"] = []
+            saved["dirty_hand_slots"] = []
         self.state = GameState(**saved)
         self.reader.stage_hint = self.state.stage_id
         self.reader.deploy_cap_floor = self.state.deploy_cap_floor
@@ -368,12 +371,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = self._observation["screen"]
         return LIVE_SCREENS.get(screen, "transition" if screen == "transition" else "unknown")
 
-    def read(self, *, screen_tasks=None, entry="ReadScreen"):
-        state = self.read_observation(screen_tasks=screen_tasks, entry=entry)
+    def read(self, *, screen_tasks=None, entry="ReadScreen", shop_update=None):
+        state = self.read_observation(screen_tasks=screen_tasks, entry=entry, shop_update=shop_update)
         self.apply_observation(state)
         return state
 
-    def read_observation(self, *, screen_tasks=None, entry="ReadScreen"):
+    def read_observation(self, *, screen_tasks=None, entry="ReadScreen", shop_update=None):
         tasker = self.tasker if screen_tasks is None else screen_tasks
         from .screen.read import read_screen
         self.reader.shop_level_hint = None if self.state.shop_level_uncertain else self.state.shop_level
@@ -382,7 +385,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         disabled = (self.state.incomplete_bonds if self.state.mode_id in MULTI_MODES
                     else self.state.addon_disabled_bonds)
         self.reader.visi_disabled_hint = "visiShip" in (disabled or ())
-        return read_screen(tasker, self.reader, entry=entry)
+        return read_screen(tasker, self.reader, entry=entry, shop_update=shop_update)
 
     def apply_observation(self, state):
         if stage := state["match"].get("stageId"):
@@ -483,6 +486,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             st["config"]["modeId"] = self.state.mode_id
         t = self.track.to_screen(include_overflow=include_overflow)["self"]
         S["hand"], S["temp"], S["board"] = t["hand"], t["temp"], t["board"]
+        S["deployCount"] = self.track.deployed_chess_count()
+        if virtual := self.deferred():
+            for i, piece in enumerate(S["hand"]):
+                if piece and piece["uid"] in virtual:
+                    row, col, direction = virtual[piece["uid"]]
+                    S["board"].append(dict(piece, row=row, col=col, dir=direction))
+                    S["hand"][i] = None
+            S["deployCount"] += len(virtual)
+            holdings_changed = True  # the screen's bond counts do not include them
         S["bandId"] = S.get("bandId") or self.state.band_id
         S["playerId"] = S.get("playerId") or "ai_0"
         if st["config"].get("modeId") in MULTI_MODES:
@@ -654,7 +666,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return action, row
 
     # ---------- match start ----------
-    def start_prep_timer(self, rnd, entered_at, remaining=None):
+    def start_prep_timer(self, rnd, entered_at):
         key = (self.state.game, rnd)
         if type(rnd) is not int or str(rnd) not in self.gd.mode["rounds"]:
             return
@@ -663,23 +675,25 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.state.mode_id in MULTI_MODES:
             seconds = self.gd.mode["rounds"][str(rnd)]["prepTime"]
             previous = self.state.prep_expires_at
-            observed_end = entered_at + remaining if remaining is not None else None
-            self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds, observed_end=observed_end)
+            self.state.arm_prep_clock(rnd, self._prep_timer[1], seconds)
             if previous != self.state.prep_expires_at:
                 self.save()
 
-    def io_read(self, entry):
+    def io_read(self, entry, bonds=False):
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
-        self.observed = s = self.read(entry=entry)
+        update = (self.observed, self.gd.mode, bonds) if entry in ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop") else None
+        self.observed = s = self.read(entry=entry, shop_update=update)
         rnd = s["match"]["round"]
         self.state.round = rnd
         if self.state.mode_id is None:
             self.use_mode(s["config"].get("modeId"))
         self.start_prep_timer(rnd, self._prep_start)
-        self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
-        self.settle_purchase(s)
+        if entry in ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop"):
+            self._shop_open = True  # both of its observations require the open rack
+        self.settle_purchase(s)  # this read shows a click made before the cutoff, so record it first
+        self.state.check_prep_time("read")
         shop = s["self"]["shop"]
         pending = self.state.pending_mimic_recruit or {}
         self._collapsed = None
@@ -697,12 +711,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         rnd = self.state.round
         if self.state.end_round != rnd:
             self.state.end_round = None
-        deployed = self.observed["self"].get("deployCount")
         self.facts.update(ending=self.state.end_round == rnd, started=self.state.prep_round == rnd,
                           previewed=self.state.preview_round == rnd, noBand=not self.state.band_id,
                           noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
-                          dirty=bool(self.state.dirty_areas),
-                          deployDelta=type(deployed) is int and deployed != self.track.deployed_chess_count())
+                          dirty=bool(self.state.dirty_areas))
 
     def io_commander(self):
         self.state.band_id = self.command_band()
@@ -763,6 +775,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_decide(self):
         self.state.check_prep_time("decide")
+        if self.deferred() and (self.low_prep_time() or all(self.track.hand)):
+            self.flush_deferred()  # out of time, or the game's hand is full although the policy sees room
         self.model_state = st = self.preparation_view(holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
@@ -770,7 +784,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if history and history[-1]["round"] != self.state.round:
             history.clear()
         if name in ("move", "g.move"):
-            self._move_request = {"round": self.state.round, "position": self.track.move_position(),
+            position = {**self.track.move_position(),
+                        "deferred": sorted([uid, *tile] for uid, tile in self.deferred().items())}
+            self._move_request = {"round": self.state.round, "position": position,
                                   "uid": self.command["uid"], "to": self.command["to"],
                                   "dir": self.command.get("dir")}
             visits = history.count(self._move_request)
@@ -805,6 +821,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({**self.row, "result": result})
 
     def io_ready(self):
+        self.flush_deferred()
         self.log({**self.row, "result": self.ready_battle(self.model_state)})
         self.facts["screen"] = "battle"
 
@@ -821,15 +838,82 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._receipt(self.apply_equipment(operation, board, self.state.round))
 
     def io_move(self):
-        from .screen.board.layout import execute_model_move
-        board = self.board_calibration(self.model_state["match"]["stageId"])
-        with device_action(self.state, self.save, "layout", ("hand", "board")):
-            receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.command, self.state.round,
-                                         on_placement=self.log_placement)
-            self._shop_open = False
+        if self.defer_move():
             self.state.move_history.append(self._move_request)
             del self.state.move_history[:-12]
+            self._receipt({"deferred": True, "uid": self.command["uid"], "to": self.command["to"]})
+            return
+        virtual, to = self.deferred(), self.command.get("to") or {}
+        if self.command["uid"] in virtual or any(
+                (row, col) == (to.get("row"), to.get("col")) for row, col, _ in virtual.values()):
+            self.flush_deferred()  # this move needs the screen to match what the policy saw
+        receipt = self.execute_move(self.command)
+        self.state.move_history.append(self._move_request)
+        del self.state.move_history[:-12]
         self._receipt(receipt)
+
+    def execute_move(self, command):
+        from .screen.board.layout import execute_model_move
+        board = self.board_calibration(self.observed["match"]["stageId"])
+        with device_action(self.state, self.save, "layout", ("hand", "board")):
+            receipt = execute_model_move(self.tasker, self.reader, board, self.track, command, self.state.round,
+                                         on_placement=self.log_placement)
+            self._shop_open = False
+        return receipt
+
+    # ---------- deferred fielding ----------
+    # Fielding only switches bonds on; it moves no layers. So during preparation an operator is fielded on paper:
+    # the ledger keeps it in the hand, as on screen, the policy's view shows it on the board, and the end-turn layout
+    # drags it once, straight to its final tile.
+    def deferred(self) -> dict:
+        data = self.state.deferred_field
+        if not data or data["round"] != self.state.round:
+            return {}
+        held = {piece.uid for piece in self.track.hand if piece}
+        return {int(uid): tile for uid, tile in data["units"].items() if int(uid) in held}
+
+    def low_prep_time(self) -> bool:
+        deadline = self.state._deadline
+        return deadline is not None and deadline - time.perf_counter() < 12 + 3 * len(self.deferred())
+
+    def defer_move(self) -> bool:
+        """Apply a move to the policy's view only, when nothing on screen has to change for it."""
+        uid, to = self.command["uid"], self.command.get("to") or {}
+        loc = self.track._loc_by_uid(uid)
+        if not loc or loc["area"] != "hand" or loc["piece"].kind != "chess":
+            return False
+        virtual = self.deferred()
+        if to.get("area") == "hand" and uid in virtual:
+            del virtual[uid]
+        elif to.get("area") == "board" and f"{to['row']},{to['col']}" not in self.track.board:
+            piece = loc["piece"]
+            if uid not in virtual and (
+                    self.low_prep_time()
+                    or self.track._placeable_tokens(piece.id)  # fielding a summoner puts its summons in the hand
+                    or not (self.gd.chess(piece.id) or {}).get("bonds")):  # its bonds cannot be derived
+                return False
+            target = (to["row"], to["col"])
+            holder = next((other for other, (row, col, _) in virtual.items()
+                           if other != uid and (row, col) == target), None)
+            if holder is not None:  # swap with another deferred operator, or send it back to the hand
+                if uid in virtual:
+                    virtual[holder] = virtual[uid]
+                else:
+                    del virtual[holder]
+            virtual[uid] = [*target, self.command.get("dir") or "RIGHT"]
+        else:
+            return False
+        self.state.deferred_field = {"round": self.state.round,
+                                     "units": {str(key): tile for key, tile in virtual.items()}}
+        self.save()
+        return True
+
+    def flush_deferred(self):
+        """Field on screen what has only been fielded on paper."""
+        for uid, (row, col, direction) in self.deferred().items():
+            self.execute_move({"name": "move", "uid": uid, "to": {"area": "board", "row": row, "col": col},
+                               "dir": direction})
+        self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
     def io_end(self):
         self.begin_end(self.model_state, self.row)
@@ -862,7 +946,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         screen = self.observe()
         self._snapshot_at = entered_at
         if screen == "preparation":
-            self.start_prep_timer(self._observation.get("round"), entered_at, self._observation.get("prepSeconds"))
+            self.start_prep_timer(self._observation.get("round"), entered_at)
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
                           jointOpening=(self.state.pending_opening or {}).get("modeId") in MULTI_MODES,
                           noMode=self.state.mode_id is None, reconnecting=self.state.reconnecting,
@@ -938,6 +1022,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.save()
             return
         self.publish("phase", phase=receipt["after"]["screen"], battleEnded=True)
+        # The battle exit already identified the screen, so preparation needs no second snapshot.
+        self._battle_exit = receipt["after"], time.perf_counter()
+        self.facts["afterBattle"] = receipt["after"]["screen"] == "preparation"
+
+    def io_after_battle(self):
+        self._shop_open = False
+        after, seen_at = self._battle_exit
+        self.start_prep_timer(after.get("round"), seen_at)
+        self.facts.update(afterBattle=False, screen="preparation")
 
     def io_result(self):
         final = self._observation
@@ -967,7 +1060,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.deploy import DirectionPickerMissing
         from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
-        layout_recoveries = {}
+        layout_recoveries, sale_recoveries = {}, {}
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -981,7 +1074,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
                           loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm",
-                          limit=False, previous=None, collected=False, fullScan=False)
+                          limit=False, previous=None, collected=False, fullScan=False,
+                          afterBattle=False, blind=False)
         try:
             while self.facts["previous"] != "Live.Done":
                 if stop_event is not None and stop_event.is_set():
@@ -998,15 +1092,28 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     step = self.state.layout_step
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
-                    if (not MACOS or self.a.multi or not isinstance(error.__cause__, DirectionPickerMissing)
-                            or not step or step["round"] != self.state.round or self.state.pending_action
-                            or step["target"] is None or step["source"] == step["target"]
-                            or self.state.end_round != self.state.round or attempts >= 2
-                            or (stop_event is not None and stop_event.is_set())):
+                    # Lenient mode recovers any failed layout gesture, on every platform, up to the same limit.
+                    narrow = (not MACOS or not isinstance(error.__cause__, DirectionPickerMissing)
+                              or not step or step["target"] is None or step["source"] == step["target"]
+                              or self.state.end_round != self.state.round)
+                    if ((narrow and not self.a.lenient) or self.a.multi or not step
+                            or step["round"] != self.state.round or self.state.pending_action
+                            or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
                         raise
                     layout_recoveries[key] = attempts + 1
                     self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
                               "error": str(error), "result": {"attempt": attempts + 1, "uid": step["uid"]}})
+                    self.facts.update(previous=None, collected=False)
+                except SaleNotSent as error:
+                    # Nothing was sold: reread what the ledger got wrong and decide again.
+                    key = (self.state.game, self.state.round)
+                    attempts = sale_recoveries.get(key, 0)
+                    if (not self.a.lenient or attempts >= 2
+                            or (stop_event is not None and stop_event.is_set())):
+                        raise
+                    sale_recoveries[key] = attempts + 1
+                    self.log({"screen": "preparation", "round": self.state.round, "decision": "sale skipped",
+                              "error": str(error), "result": {"attempt": attempts + 1}})
                     self.facts.update(previous=None, collected=False)
                 except PrepCutoff as cutoff:
                     if self.facts["previous"] == "PrepCutoff":
@@ -1126,6 +1233,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
             raise
         print(f"harness startup: {error}", file=sys.stderr)
         raise SystemExit(3) from error
+    pending = None  # (error,) once the run has stopped and a babysitter should take over
+    babysitting = (settings("doctor").babysit and launch.start != "probe" and a.mode == "auto"
+                   and not getattr(launch, "mcp_handler", None))
     try:
         if launch.start == "probe":
             print(json.dumps(live.probe(), ensure_ascii=False))
@@ -1141,7 +1251,11 @@ def main(live_type=None, *, launch=None, stop_event=None):
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         controls = live.controller.live_controls(stop_event) if device.controller == "macos" else nullcontext(stop_event)
         with controls as stop_event:
-            sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
+            code = live.run(None if a.loop else a.games, stop_event=stop_event)
+        if code == 2 and babysitting and not (stop_event and stop_event.is_set()):
+            pending = (None,)
+        else:
+            sys.exit(code)
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except Exception as error:
@@ -1150,11 +1264,22 @@ def main(live_type=None, *, launch=None, stop_event=None):
             if screenshot:
                 print(f"停机现场 {live.log_dir / screenshot}", file=sys.stderr, flush=True)
             live.report_incident(error, screenshot)
-        if not isinstance(error, Stop):
+        if babysitting and not (stop_event and stop_event.is_set()):
+            traceback.print_exc()
+            pending = (error,)
+        elif not isinstance(error, Stop):
             raise
-        print(f"STOP: {error}", file=sys.stderr)
-        raise SystemExit(2) from error
+        else:
+            print(f"STOP: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
     finally:
         live.events.close()
         live.backend.close()
         live.sc.close()
+        from maa.tasker import Tasker
+        Tasker.flush_plugins()  # A recorder plugin buffers events; the stop it should explain is in that tail.
+    if pending:  # The device session is closed, so the resumed process can take it.
+        from .plugins.babysitter import babysit
+        agent = settings("doctor").agent
+        raise SystemExit(babysit("claude" if agent == "local" else agent, live.log_dir, live.game_dir(),
+                                 pending[0], launch, stop_event))

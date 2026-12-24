@@ -49,7 +49,7 @@ class BoardReadRecognition(CustomRecognition):
         params = json.loads(argv.custom_recognition_param)
         kind = params["kind"] if isinstance(params, dict) else params
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
+        if not frame.in_preparation() or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         if self.field != "normal" and self.leader_round != current_round:

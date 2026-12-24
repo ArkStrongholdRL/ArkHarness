@@ -601,8 +601,7 @@ class Observer:
 
 
 # Boxes keep the top-1 name. Only occupied tiles participate in forecasts and direction prompts.
-FIELD_PARAMS = {"identity": 0.8, "direction": 0.8, "occupancy": 0.8,
-                "assistStages": ["act3autochess_m03", "act3autochess_m12"]}
+FIELD_PARAMS = {"identity": 0.8, "direction": 0.8, "occupancy": 0.8}
 
 
 HOTKEY_HINT = "Ctrl+Alt+F9  手动识别棋盘"

@@ -18,7 +18,7 @@
     "recognition":"Custom","custom_recognition":"ArkNavigation","custom_recognition_param":"next"
   },
   "Live.Step": {
-    "pre_delay":0,"post_delay":0,"next":["Live.PrepCutoff","End.ResumeItem","End.ResumeShop","End.ResumePlan","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueFrozen","Live.Snapshot"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.PrepCutoff","End.ResumeItem","End.ResumeShop","End.ResumePlan","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueRefreshed","Prep.ContinueFrozen","Live.PrepAfterBattle","Live.Snapshot"],"timeout":300
   },
   "Live.Restart": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"restart"},
@@ -176,15 +176,23 @@
   "Live.Bounty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"specialSelection"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","bounty"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.MultiBounty","Draft.Bounty"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Draft.Blind","Draft.MultiBounty","Draft.Bounty"],"timeout":300
   },
   "Live.Tactic": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"tacticSelection"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","tactic"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.MultiTactic","Draft.Tactic"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Draft.Blind","Draft.MultiTactic","Draft.Tactic"],"timeout":300
   },
   "Live.Supply": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"equipmentSelection"},
+    "pre_delay":0,"post_delay":0,"next":["Draft.SupplySolo","Draft.SupplyTurn","Live.Yield"],"timeout":300
+  },
+  "Draft.SupplySolo": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false},
+    "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
+  },
+  "Draft.SupplyTurn": {
+    "recognition":"And","all_of":["Supply.Screen","Bounty.MultiTurn"],
     "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
   },
   "Live.Battle": {
@@ -235,6 +243,11 @@
   "Live.Last": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"limit":true},
     "pre_delay":0,"post_delay":0,"next":["Live.Done"],"timeout":300
+  },
+  "Live.PrepAfterBattle": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"afterBattle":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["after_battle"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Entry"],"timeout":300
   },
   "Live.Preparation": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"preparation"},
@@ -321,6 +334,10 @@
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.Select"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.Blind": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"blind":true},
+    "pre_delay":0,"post_delay":0,"next":["Draft.Next"],"timeout":300
   },
   "Draft.MultiTactic": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
@@ -532,7 +549,7 @@
   },
   "Opening.Finish": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["opening_finish"],
-    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Entry"],"timeout":300
   },
   "Solo.AtBriefing": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false,"screen":"briefing"},

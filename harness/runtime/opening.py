@@ -240,7 +240,7 @@ class LiveOpeningMixin:
     def io_attach_finish(self):
         rnd = self.state.round
         if self.facts["screen"] == "preparation":
-            self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
+            self.start_prep_timer(rnd, self._snapshot_at)
         self._fresh_opening = self._match_start_owed = False
         self.facts.update(start="current", noMode=False, noBand=False)
         self.log({"screen": "preparation", "round": rnd, "decision": "match attached",
@@ -351,10 +351,24 @@ class LiveOpeningMixin:
         s["match"]["stageId"] = self.state.stage_id
         st = self.screen_state(s)
         cards = (st["match"].get("sp") or {}).get("cards") or []
-        if not any(cards) or (kind == "tactic" and not all(cards)):
+        self.facts["blind"] = False
+        if not any(cards) and self.a.lenient and not self.facts.get("multi"):
+            self.blind_pick(kind)
+            return
+        if not any(cards) or (kind == "tactic" and not all(cards) and not self.a.lenient):
             raise Retry(f"The {kind} cards could not be read")
         self.action, self.row = self.decide(st, "card")
         self.offer, self.model_state = cards[self.command["slot"]], st
+
+    def blind_pick(self, kind):
+        """Take the middle card when none can be read. Its effect is unknown, so reread the holdings."""
+        from ..screen.session import run
+        with device_action(self.state, self.save, kind, ("hand", "board", "temp")):
+            if not run(self.tasker, "Draft.BlindPick").succeeded:
+                raise Stop(f"The {kind} cards could not be read and the middle card could not be confirmed")
+        self.mark_holdings_dirty("hand", "board", "temp")
+        self.facts["blind"] = True
+        self.log({"screen": "draft", "round": self.state.round, "decision": "blind pick", "result": {"kind": kind}})
 
     def io_draft_submit(self, kind, entry):
         st, row, card = self.model_state, self.row, self.offer

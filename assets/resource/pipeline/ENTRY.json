@@ -103,7 +103,8 @@
   "Entry.OpenTerminal": {
     "max_hit": 3,
     "recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84, "roi": [870, 86, 190, 145],
-    "action": "Click", "target": [961, 164], "pre_delay": 300, "post_delay": 400
+    "action": "Click", "target": [961, 164], "pre_delay": 300, "post_delay": 0,
+    "post_wait_freezes": {"time": 500, "target": [955, 305, 295, 92], "timeout": 5000}
   },
   "Entry.ProtocolCard": {
     "recognition": "TemplateMatch", "template": "entry/protocol.png", "threshold": 0.85,
