@@ -80,11 +80,12 @@ class HandSaleRecognition(CustomRecognition):
             self.reason = f"Expected one hand sale button, found {len(buttons)}"
             return None
         names = [detail_name(row.text) for row in frame.rows("Board.CarriedName")]
-        # The detector can box just the first glyph. Require the entire line
-        # to match at high confidence on the same frame before allowing a sale.
-        if (len(self.name) > 1 and len(names) == 1 and len(names[0]) == 1
-                and self.name.startswith(names[0])):
-            names = [detail_name(frame.text("Board.CarriedName", only_rec=True, min_score=0.95))]
+        # A clipped detection or stray punctuation is only a reason to re-read.
+        # Keep the full line width so a longer name cannot pass as a prefix.
+        if len(self.name) > 1 and len(names) == 1 and names[0] != self.name:
+            detected = names[0]
+            if (len(detected) == 1 and self.name.startswith(detected)) or detected.rstrip("。.,，") == self.name:
+                names = [self.full_name(frame)]
         if self.name not in names and len(self.name) == 1 and short_operator(frame) == self.name:
             names.append(self.name)
         if self.name not in names:
@@ -92,6 +93,17 @@ class HandSaleRecognition(CustomRecognition):
             self.reason = f"Expected {self.name} in hand details, read {names}"
             return None
         return tuple(buttons[0].box)
+
+    @staticmethod
+    def full_name(frame: Frame) -> str:
+        node = "Board.CarriedName"
+        line = frame.text(node, only_rec=True, min_score=0.95)
+        if not line:
+            x, y, width, height = frame.roi(node)
+            inset, pad = round(height / 6), round(height / 12)
+            roi = [x + pad, y + inset, width - pad, height - 2 * inset]
+            line = frame.text(node, roi=roi, only_rec=True, min_score=0.95)
+        return detail_name(line)
 
     @staticmethod
     def quote(frame: Frame, button: tuple) -> int | None:
