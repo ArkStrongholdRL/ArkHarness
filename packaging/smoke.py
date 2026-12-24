@@ -23,16 +23,19 @@ from harness.sidecar import Sidecar
 from tools.adb_discovery import scan
 from tools.agent_bridge import Bridge
 from tools.guide_rag.guide_mcp import local_index
-from tools.bootstrap import digest
 from tools.launcher_log import display_line
 
 root = Path.cwd()
-manifest = json.loads((root / "version.json").read_text(encoding="utf-8"))
-for name, value in manifest["files"].items():
-    assert digest(root / name) == value, f"version.json does not match {name}"
-assert (root / "tools/bootstrap.py").is_file() and "tools/bootstrap.py" not in manifest["files"]
-subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=30)
-assert Path(sys.executable).parent == root / "runtime"
+mac = sys.platform == "darwin"
+if not mac:  # The macOS package has no hot updates.
+    from tools.bootstrap import digest
+
+    manifest = json.loads((root / "version.json").read_text(encoding="utf-8"))
+    for name, value in manifest["files"].items():
+        assert digest(root / name) == value, f"version.json does not match {name}"
+    assert (root / "tools/bootstrap.py").is_file() and "tools/bootstrap.py" not in manifest["files"]
+subprocess.run([root / ("ArkHarness.command" if mac else "ArkHarness.exe"), "--smoke"], check=True, timeout=60 if mac else 30)
+assert Path(sys.executable).parent == root / ("runtime/bin" if mac else "runtime")
 assert not any((root / "logs/live").rglob("state.json")), "Only run in a fresh extraction"
 # Resume can now attach without a checkpoint. Stop deterministically at the
 # offline device preflight, even on a build machine with a running emulator.

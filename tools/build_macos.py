@@ -1,0 +1,107 @@
+"""Build the macOS arm64 archive from the Windows Portable ZIP of the same commit.
+
+Everything outside runtime/ is platform independent, so only the runtime, launcher and settings change.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import urllib.request
+import zipfile
+from pathlib import Path
+
+import yaml
+
+from build_portable import BUILD, DIST, ROOT, copy, sha256
+
+ENV = BUILD / "macos-env"
+NODE = "node-v24.12.0-darwin-arm64"
+NODE_SHA = "319f221adc5e44ff0ed57e8a441b2284f02b8dc6fc87b8eb92a6a93643fd8080"
+WINDOWS_ONLY = ("runtime/", "ArkHarness.exe", "version.json", "packaging/Launcher.cs", "tools/hotkey.py",
+                "使用说明.txt")
+
+
+def extract(archive, out):
+    with zipfile.ZipFile(archive) as bundle:
+        for item in bundle.infolist():
+            name = item.filename.removeprefix("ArkHarness/")
+            if not item.is_dir() and not name.startswith(WINDOWS_ONLY):
+                bundle.extract(item, out.parent)
+
+
+def runtime(dest):
+    if sys.version_info[:2] != (3, 12) or sys.platform != "darwin" or os.uname().machine != "arm64":
+        raise SystemExit("Build with a uv-managed arm64 macOS Python 3.12")
+    base = Path(sys.base_prefix)
+    if not (base / "lib/libpython3.12.dylib").is_file():
+        raise SystemExit(f"{base} is not a relocatable uv-managed Python")
+    subprocess.run(["uv", "sync", "--locked", "--no-default-groups", "--link-mode", "copy", "--python", sys.executable],
+                   cwd=ROOT, env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)}, check=True)
+    lib = Path("lib/python3.12")
+    shutil.copytree(base, dest, symlinks=True, ignore=shutil.ignore_patterns(
+        "__pycache__", "site-packages", "idlelib", "ensurepip", "test", "include", "pkgconfig", "share"))
+    shutil.copytree(ENV / lib / "site-packages", dest / lib / "site-packages", symlinks=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "_virtualenv.*", "*.pth", "tests"))
+    archive = BUILD / f"{NODE}.tar.gz"
+    if not archive.exists():
+        urllib.request.urlretrieve(f"https://nodejs.org/dist/{NODE.split('-')[1]}/{archive.name}", archive)
+    if sha256(archive) != NODE_SHA:
+        raise SystemExit(f"Unexpected Node.js archive: {archive}")
+    with tarfile.open(archive) as bundle:
+        for member, target in (("bin/node", "bin/node"), ("LICENSE", "NODE-LICENSE.txt")):
+            with bundle.extractfile(f"{NODE}/{member}") as src, (dest / target).open("wb") as out:
+                shutil.copyfileobj(src, out)
+    (dest / "bin/node").chmod(0o755)
+
+
+def configure(out):
+    path = out / "config.yaml"
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    cfg["device"] = {"controller": "macos"}
+    cfg["live"]["use_mumu"] = False
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def check(out):
+    env = {**os.environ, "PATH": f"{out / 'runtime/bin'}:/usr/bin:/bin"}
+    env.pop("ARK_HARNESS_CONFIG", None)
+    subprocess.run([out / "runtime/bin/python3.12", "-B", "-X", "utf8", "packaging/smoke.py", "portable"],
+                   cwd=out, env=env, check=True, timeout=300)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("portable", type=Path, help="ArkHarness-v*-windows-x64-portable.zip")
+    args = parser.parse_args()
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    if args.portable.name != f"ArkHarness-v{version}-windows-x64-portable.zip":
+        raise SystemExit(f"Expected the v{version} Portable ZIP")
+    DIST.mkdir(exist_ok=True)
+    BUILD.mkdir(exist_ok=True)
+    target = DIST / f"ArkHarness-v{version}-macos-arm64.zip"
+    with tempfile.TemporaryDirectory(dir=BUILD) as temp:
+        out = Path(temp) / "ArkHarness"
+        extract(args.portable, out)
+        runtime(out / "runtime")
+        configure(out)
+        copy(ROOT / "tools/launcher_mac.py", out / "tools/launcher_mac.py")
+        copy(ROOT / "packaging/README-macos.md", out / "使用说明.md")
+        shutil.copy2(ROOT / "packaging/ArkHarness.command", out / "ArkHarness.command")
+        # ditto keeps symlinks and executable bits, which zipfile drops.
+        pending = Path(temp) / target.name
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", out, pending], check=True)
+        # Smoke a relocated extraction, so the archive itself never contains generated files.
+        moved = Path(temp) / "解压 测试"
+        subprocess.run(["ditto", "-x", "-k", pending, moved], check=True)
+        check(moved / "ArkHarness")
+        pending.replace(target)
+    print(target, target.stat().st_size, sha256(target), flush=True)
+
+
+if __name__ == "__main__":
+    main()

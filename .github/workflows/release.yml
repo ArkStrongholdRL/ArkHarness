@@ -109,9 +109,34 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  macos:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.33"
+          enable-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArkHarness-portable
+          path: portable
+      - name: Package and smoke test the relocated macOS ZIP
+        run: uv run --no-project --managed-python --python 3.12 --with PyYAML==6.0.4 python tools/build_macos.py portable/*-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArkHarness-macos
+          path: dist/*-macos-arm64.zip
+          compression-level: 0
+          if-no-files-found: error
+
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,5 +153,5 @@ jobs:
           stem="ArkHarness-$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "ArkHarness $GITHUB_REF_NAME" --notes-file notes.md \
-            "$stem-windows-x64-portable.zip" "$stem-windows-x64-full.zip" \
+            "$stem-windows-x64-portable.zip" "$stem-windows-x64-full.zip" "$stem-macos-arm64.zip" \
             "$stem-update.zip" "$stem-update.json" "$stem-update-full.zip" "$stem-update-full.json"

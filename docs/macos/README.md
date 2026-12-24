@@ -2,6 +2,8 @@
 
 适用于 Apple Silicon Mac 上的原生明日方舟客户端。
 
+普通用户请从 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases/latest) 下载 `macos-arm64` 包，按包内「使用说明.md」操作，无需安装以下环境。没有该附件的旧版本和源码开发请继续往下看。
+
 ## 准备环境
 
 安装 Git、GitHub CLI（`gh`）、uv、Python 3.12 和 Node.js 22 或以上版本。确保 `gh` 可以下载 GitHub Release 附件，首次使用可运行 `gh auth login`。以下命令在源码仓库根目录执行。
