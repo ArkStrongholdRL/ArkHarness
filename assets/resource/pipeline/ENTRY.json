@@ -82,7 +82,7 @@
   },
   "Entry.PopupClose": {
     "recognition": "TemplateMatch", "template": "entry/close.png", "threshold": 0.84,
-    "roi": [1170, 30, 80, 80]
+    "roi": [1170, 25, 105, 92]
   },
   "Entry.Calendar": {
     "max_hit": 3,
@@ -95,7 +95,10 @@
   "Entry.Announcement": {
     "max_hit": 3,
     "recognition": "And", "all_of": [
-      {"recognition": "TemplateMatch", "template": "entry/news.png", "roi": [555, 80, 230, 90], "threshold": 0.84},
+      {"recognition": "Or", "any_of": [
+        {"recognition": "TemplateMatch", "template": "entry/news.png", "roi": [555, 80, 230, 90], "threshold": 0.84},
+        {"recognition": "TemplateMatch", "template": "entry/activity-time.png", "roi": [55, 470, 180, 105], "threshold": 0.84}
+      ]},
       "Entry.PopupClose"
     ], "box_index": 1,
     "action": "Click", "post_delay": 400
