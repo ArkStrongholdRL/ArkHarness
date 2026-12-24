@@ -2,20 +2,16 @@
 
 from PIL import Image
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
-from harness.screen.read import CATALOG, ROOT, read_json
+from harness.catalog import GAME_DATA
+from harness.screen.read import ROOT, read_json
 
 SHOP_PORTRAITS = ROOT / "samples/shop-portraits"
 
 
 def labeled_faces():
-    catalogs = {SHOP_PORTRAITS: CATALOG, SHOP_PORTRAITS / "newsim": settings("paths").newsim_engine / NEWSIM_DATA_DIR}
-    for folder, catalog in catalogs.items():
-        if not folder.exists():
-            continue
-        chess = read_json(catalog / "chess.json")
-        items = read_json(catalog / "items.json")
+    chess = read_json(GAME_DATA / "chess.json")
+    items = read_json(GAME_DATA / "items.json")
+    for folder in (SHOP_PORTRAITS, SHOP_PORTRAITS / "newsim"):
         for path in sorted(folder.glob("*.png")):
             with Image.open(path) as im:
                 if im.size == (60, 70):

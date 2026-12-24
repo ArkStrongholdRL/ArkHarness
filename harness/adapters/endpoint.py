@@ -160,8 +160,8 @@ class EndpointDecisionBackend(McpDecisionBackend):
     """Model endpoint (OpenAI, Anthropic or Gemini wire format) as a decision backend."""
 
     def __init__(self, url: str | None, model: str | None, *, api_format: str = "openai",
-                 key_env: str | None = None, newsim: bool = True, timeout: float = 180):
-        super().__init__(self._converse, newsim=newsim)
+                 key_env: str | None = None, timeout: float = 180):
+        super().__init__(self._converse)
         if api_format not in FORMATS:
             raise Stop(f"未知的 endpoint 格式 {api_format!r}，可选 {', '.join(FORMATS)}")
         self.format = api_format
@@ -237,7 +237,7 @@ class EndpointDecisionBackend(McpDecisionBackend):
     def _run_tool(self, name, args, payload):
         _, _, _, call, local_index = _guide_tools()
         if name == "evaluate_lineup":
-            result = evaluate(self._sidecar, payload, args.get("plans", []))
+            result = evaluate(payload, args.get("plans", []))
         elif name in INSPECTS:
             result = inspect_catalog(name, args.get("query"))
         elif name in LOOKUPS:

@@ -13,7 +13,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
-from ..config import settings
+from ..catalog import GAME_DATA
 from ..core.shop_derive import known_upgrade_price
 from ..paths import ASSETS
 from .capture import save_board_sample
@@ -26,7 +26,7 @@ from .recognition.shop_faces import card_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOP_LEVEL_BADGES = {f"Shop.LevelBadge.{number}": number for number in range(1, 7)}
-CATALOG = settings("paths").catalog
+CATALOG = GAME_DATA
 CONFIG_FIELDS = ("modeId", "difficulty", "lastRound", "bossRound", "hiddenRound")
 MATCH_FIELDS = ("round", "stageId", "bossId", "hiddenBossId", "disabledBonds", "bondChoice", "spRound", "sp")
 SELF_FIELDS = ("playerId", "lp", "funds", "bandId", "canReady", "deployCap", "deployCount",

@@ -294,7 +294,7 @@ def run_gui(*, prewarm=True):
     from PIL import Image, ImageTk
 
     from harness.adapters.profiles import MCP_PROFILE, installed_profiles, routes_for
-    from harness.catalog import NEWSIM_CATALOG, load
+    from harness.catalog import load
     from harness.screen.commander import available_portraits
     from harness.screen.device.win32 import TARGET, windows
 
@@ -911,7 +911,7 @@ def run_gui(*, prewarm=True):
     controls.extend((commander, bond))
     loop = options(game, "运行次数", "连续开局" if live["loop"] else "仅一局", ("仅一局", "连续开局"))
 
-    gd = load(NEWSIM_CATALOG)
+    gd = load()
     portraits = available_portraits(gd.band(key)["name"] for key in gd.band_ids())
     targets = {}
     commanders, bonds = {}, {}

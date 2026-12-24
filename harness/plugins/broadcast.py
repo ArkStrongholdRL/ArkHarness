@@ -2,18 +2,20 @@
 from copy import deepcopy
 import logging
 
-from ..catalog import NEWSIM_CATALOG, load
+from ..catalog import load
+from ..core.actions import ACT
+from ..engine import evaluate
 
 LOG = logging.getLogger(__name__)
 LABELS = {"battle": "开战", "readyWaiting": "等待队友", "settlement": "结算"}
 
 
 class Broadcast:
-    def __init__(self, config, log_dir, newsim):
+    def __init__(self, config, log_dir):
         from tools.obs_hud import Hud
 
         self.outputs = frozenset()
-        self.catalog = load(NEWSIM_CATALOG) if newsim else load()
+        self.catalog = load()
         self.hud = Hud(room_id=config.danmaku_room, danmaku_control=config.danmaku_control,
                        danmaku_wait_seconds=config.danmaku_wait_seconds, log_dir=log_dir)
 
@@ -22,8 +24,6 @@ class Broadcast:
         game, rnd = event.game, event.round
         if event.kind == "capabilities":
             self.outputs = frozenset(data["manifest"]["outputs"])
-        elif event.kind == "forecast":
-            self.hud.forecast(game, rnd, data["hp"], data["loss"])
         elif event.kind == "match_result":
             outcome = (data["result"] or {}).get("outcome")
             if outcome in ("completed", "interrupted"):
@@ -46,6 +46,20 @@ class Broadcast:
         gd = self.catalog.for_mode(mode) if mode else self.catalog
         metrics = {k: v for k, v in meta.items() if k in self.outputs}
         self.hud.decision(game, state, data["phase"], gd, metrics, data["action"])
+        if data["action"] == ACT["END"]:
+            self.forecast(game, state, gd)
+
+    def forecast(self, game, state, gd):
+        """The expected loss of the round about to start. Leader rounds have none."""
+        rnd = state["match"]["round"]
+        if rnd in (gd.boss_round, gd.hidden_round) or not state["self"].get("nextEnemies"):
+            return
+        try:
+            loss = evaluate(state)["loss"]
+        except RuntimeError:
+            LOG.debug("HUD loss forecast unavailable", exc_info=True)
+        else:
+            self.hud.forecast(game, rnd, state["self"].get("lp"), loss)
 
     def close(self):
         self.hud.flush()

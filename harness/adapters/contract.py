@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
+from ..engine import layout
 from .profiles import PROFILES, checkpoint_name, routes_for
 
 
@@ -17,7 +18,6 @@ class Capabilities:
     controls: tuple[str, ...] = ()
     reward_slots: int | None = None
     supply: str = "rules"
-    self_plan: bool = True
     regulation: tuple[int, int] = (10, 20)
     squad_picks: tuple[str, ...] = ()
     solo_draft: bool = False
@@ -40,8 +40,7 @@ class Capabilities:
         return dict(adapter=self.adapter, inputs=list(self.inputs), outputs=list(self.outputs),
                     commands=list(self.commands), controls=list(self.controls),
                     opening=opening,
-                    rewardSlots=self.reward_slots, supply=self.supply, selfPlan=self.self_plan,
-                    regulation=list(self.regulation))
+                    rewardSlots=self.reward_slots, supply=self.supply, regulation=list(self.regulation))
 
 
 INPUTS = ("match", "shop", "hand", "temp", "board", "bonds", "disabledBonds", "nextEnemies")
@@ -76,7 +75,6 @@ def indexed_command(action, state):
 
 
 class DecisionBackend:
-    newsim = False
     log_subdir = ""
     capabilities: Capabilities
 
@@ -90,17 +88,12 @@ class DecisionBackend:
     def check_width(self):
         pass
 
-    def bind_engine(self, sc):
-        pass
-
     def decorate_screen_state(self, st, state):
         pass
 
-    def ensure_plan(self, st, **kwargs):
-        pass
-
-    def plan_end(self, sc, st, **options):
-        return sc.request("end", st, **options)
+    def plan_end(self, st):
+        """Fill the free places from the hand, hand out the passive equipment and place everyone."""
+        return layout(st, fill=True)
 
     def action_name(self, action):
         return action_name(action)
@@ -128,9 +121,9 @@ class DecisionBackend:
         """Return one zero-based index for a solo draft advertised by solo_draft."""
         raise NotImplementedError(phase)
 
-    def commander_options(self, state, game, rules, seed, rng):
+    def commander_options(self, state, game, rules, seed):
         from .opening import rule_commander
-        return rule_commander(self.gd, state, game, rules, seed, rng, self.newsim)
+        return rule_commander(self.gd, game, seed)
 
     def model_view(self, st, state):
         view = deepcopy(st)

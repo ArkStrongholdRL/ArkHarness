@@ -1,7 +1,7 @@
-"""The engine catalogue for the Python harness.
+"""The game catalogue for the Python harness.
 
-Ported from the engine (GPL, read only): server/match/gamedata.js (GameData accessors) on top of data/catalog.json,
-which tools/export_catalog.mjs writes from the engine's own getData(). Order-sensitive derived lists (bondIds in
+Ported from the engine (GPL, read only): server/match/gamedata.js (GameData accessors) on top of static/data/catalog-newsim.json,
+which tools/export_catalog.mjs writes from that engine's own getData(). Order-sensitive derived lists (bondIds in
 identifier order, bandIds) come from the export as the engine computed them.
 """
 
@@ -13,11 +13,8 @@ from pathlib import Path
 
 from .paths import STATIC
 
-ROOT = Path(__file__).resolve().parent.parent
-CATALOG = STATIC / "data" / "catalog.json"
-NEWSIM_CATALOG = STATIC / "data" / "catalog-newsim.json"
-NEWSIM_VERSION = "act3autochess@V3_1_1"
-NEWSIM_DATA_DIR = "data/versions/act3autochess-v3_1_1"
+CATALOG = STATIC / "data" / "catalog-newsim.json"
+GAME_DATA = STATIC / "data" / "act3autochess-v3_1_1"  # the same release as separate tables, for the engine and the reader
 MODE_ID = "mode_single_20"
 POOL_COPIES_DEFAULT = {1: 12, 2: 14, 3: 18, 4: 16, 5: 8, 6: 5}  # gamedata.js DEFAULTS.poolCopies
 
@@ -195,25 +192,6 @@ class GameData:
         return self._band_bonds[band_id]
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=1)
 def load(path: Path = CATALOG) -> GameData:
     return GameData(path)
-
-
-def main():
-    import subprocess
-
-    from .launch import parse_launch
-    parse_launch()
-    from .config import settings
-    paths = settings("paths")
-    exporter = ["node", str(ROOT / "tools/export_catalog.mjs")]
-    if paths.newsim_engine is not None:
-        result = subprocess.run([*exporter, str(paths.newsim_engine), "--version", NEWSIM_VERSION], cwd=ROOT)
-        if result.returncode:
-            raise SystemExit(result.returncode)
-    raise SystemExit(subprocess.run([*exporter, str(paths.engine)], cwd=ROOT).returncode)
-
-
-if __name__ == "__main__":
-    main()

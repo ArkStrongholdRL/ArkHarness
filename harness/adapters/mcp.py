@@ -104,20 +104,18 @@ class McpDecisionBackend(DecisionBackend):
         return "mcp"
 
     def __init__(self, handler=None, *, command: str | None = None, url: str | None = None,
-                 tool: str = "decide_action", newsim: bool = False):
+                 tool: str = "decide_action"):
         self.handler = handler
         self.command = command
         self.url = url
         self.tool = tool or "decide_action"
-        self.newsim = newsim
         self._prep_lp = {}
-        self._sidecar = None
         self._proc = None
         self._rpc_id = 0
 
     def configure(self, gd):
         super().configure(gd)
-        self.targets = MCP_PROFILE.openings(gd) if self.newsim else None
+        self.targets = MCP_PROFILE.openings(gd)
 
     @property
     def capabilities(self):
@@ -168,9 +166,6 @@ class McpDecisionBackend(DecisionBackend):
                     raise Stop(f"MCP RPC error: {msg['error']}")
                 return msg.get("result") or {}
 
-    def bind_engine(self, sc):
-        self._sidecar = sc
-
     def _call_mcp_tool(self, payload: dict) -> dict | int:
         if self.handler is not None:
             result = self.handler(payload)
@@ -179,7 +174,7 @@ class McpDecisionBackend(DecisionBackend):
 
                 reply = {"lineupReply": result["lineupRequest"]}
                 try:
-                    reply["result"] = evaluate(self._sidecar, payload, result["plans"])
+                    reply["result"] = evaluate(payload, result["plans"])
                 except (ValueError, LookupError, TypeError, OSError) as exc:
                     reply["error"] = str(exc)
                 result = self.handler(reply)

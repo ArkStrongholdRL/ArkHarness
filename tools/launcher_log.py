@@ -57,9 +57,9 @@ def status_update(line):
 
 
 def name(table, key):
-    from harness.catalog import NEWSIM_CATALOG, load
+    from harness.catalog import load
 
-    return load(NEWSIM_CATALOG).raw[table].get(key, {}).get("name")
+    return load().raw[table].get(key, {}).get("name")
 
 
 def funds(result):

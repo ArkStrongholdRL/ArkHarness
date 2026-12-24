@@ -1,4 +1,4 @@
-// Wave tables for the live bounty kill chance (bridge/bounty.mjs). From teacher matches on the engine, per stage:
+// Wave tables for harness/core/wave.py. From teacher matches on the engine, per stage:
 //   template: stage|round -> templateId (deterministic in the engine)
 //   routes:   stage|templateId -> the template's routes (deterministic)
 //   route:    stage|templateId|gate|kind -> the most frequent routeIndex (random per match in the engine; live we take the

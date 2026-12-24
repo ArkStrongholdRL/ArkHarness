@@ -32,12 +32,12 @@ def checkpoint_backend(path):
 
 def create_decision_backend(*, backend: str, mcp_handler=None, mcp_command: str | None = None,
                             mcp_url: str | None = None, mcp_tool: str = "decide_action",
-                            newsim: bool = False, endpoint_url: str | None = None,
+                            endpoint_url: str | None = None,
                             endpoint_model: str | None = None,
                             endpoint_key_env: str | None = None,
                             endpoint_format: str = "openai") -> DecisionBackend:
     if backend == "endpoint":
         from .adapters.endpoint import EndpointDecisionBackend
         return EndpointDecisionBackend(endpoint_url, endpoint_model, api_format=endpoint_format,
-                                       key_env=endpoint_key_env, newsim=newsim)
-    return McpDecisionBackend(mcp_handler, command=mcp_command, url=mcp_url, tool=mcp_tool, newsim=newsim)
+                                       key_env=endpoint_key_env)
+    return McpDecisionBackend(mcp_handler, command=mcp_command, url=mcp_url, tool=mcp_tool)

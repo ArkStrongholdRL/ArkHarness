@@ -9,9 +9,10 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from harness.catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
+from harness.catalog import GAME_DATA, load
 from harness.config import settings
 from harness.decision import checkpoint_backend
+from harness.engine import SOLO, check_files, engine_for, evaluate, layout, squad
 from harness.adapters.profiles import installed_profiles
 from harness.core.modes import MULTI_MODES
 from harness.live import Live
@@ -19,7 +20,6 @@ from harness.screen.capture import session
 from harness.screen.board.field import recognizer
 from harness.screen.equipment_read import equipment_recognizer
 from harness.screen.native import OfflineController
-from harness.sidecar import Sidecar
 from tools.adb_discovery import scan
 from tools.agent_bridge import Bridge
 from tools.guide_rag.guide_mcp import local_index
@@ -79,13 +79,9 @@ try:
     assert bridge.invoke("next_decision", {})["status"] == "idle"
 finally:
     bridge.close()
-agent_engine = Sidecar()
-try:
-    assert agent_engine.request("capabilities", {})["version"] == load().raw["config"]["version"]["id"]
-finally:
-    agent_engine.close()
-print("OK Agent + guide index + default engine", flush=True)
-gd = load(NEWSIM_CATALOG)
+print("OK Agent + guide index", flush=True)
+gd = load()
+check_files()
 assert find_spec("torch") is None
 assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)
@@ -100,32 +96,31 @@ for profile in profiles.values():
     assert all(live.supports_mode(mode) for mode in MULTI_MODES)
     backend.configure(gd)
     backend.check_width()
-    sc = Sidecar(str(paths.newsim_engine), version=NEWSIM_VERSION)
-    try:
-        assert sc.request("capabilities", {})["version"] == NEWSIM_VERSION
-        backend.bind_engine(sc)
-        if profile.label == "AlphaArk":
-            from harness.core.opening import opening_view
-            own = opening_view(gd.for_mode("mode_single_20"))
-            own.update(bandId="band_bonus", lp=25, funds=2, deployCount=1,
-                       board=[dict(kind="chess", uid=1, id="chess_char_1_05_a", row=9, col=6, dir="RIGHT", items=[])],
-                       deployTiles={f"{r},{c}": True for r in range(9, 13) for c in range(2, 11)},
-                       nextEnemies=[dict(enemyKey=key, count=2, gate="lower", t=t, fly=False, elite=False, boss=False)
-                                    for key, t in (("enemy_1007_slime", 3), ("enemy_10043_sailor", 12))])
-            state = dict(config={"modeId": "mode_single_20"}, self=own,
-                         match=dict(stageId="act3autochess_m11", round=1, disabledBonds=[], bossId="boss_13"))
-            result = backend.policy.predict(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
-            assert result["action"]["kind"]
-            assert not backend.plan_end(sc, state)["adapterLayout"]["fallback"]
-        print("OK", backend.probe_info(), flush=True)
-    finally:
-        sc.close()
-        backend.close()
+    from harness.core.opening import opening_view
+    own = opening_view(gd.for_mode(SOLO))
+    own.update(bandId="band_bonus", lp=25, funds=2, deployCount=1, deployCap=1,
+               board=[dict(kind="chess", uid=1, id="chess_char_1_05_a", row=9, col=6, dir="RIGHT", items=[])],
+               deployTiles={f"{r},{c}": True for r in range(9, 13) for c in range(2, 11)})
+    state = dict(config={"modeId": SOLO}, self=own,
+                 match=dict(stageId="act3autochess_m11", round=1, disabledBonds=[], bossId="boss_13"))
+    engine = engine_for(SOLO)
+    # Name the enemies of one wave of this map as the enemy panel would.
+    wave = engine.preview(1, ["enemy_1007_slime"], "boss_13", partial=True)
+    own["nextEnemies"] = wave["preview"]
+    result = backend.policy.predict(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
+    assert result["action"]["kind"]
+    assert not backend.plan_end(state)["adapterLayout"]["fallback"]
+    assert not layout(state, fill=True)["adapterLayout"]["fallback"]
+    assert evaluate(state)["loss"] >= 0
+    records, _ = squad(backend.capabilities.squad_picks, SOLO)
+    gd.with_squad(records)
+    print("OK", backend.probe_info(), flush=True)
+    backend.close()
 controller = OfflineController(np.zeros((720, 1280, 3), dtype=np.uint8))
 controller.set_screenshot_use_raw_size(True)
 controller.post_connection().wait()
 screen = session(
-    controller=controller, catalog=paths.newsim_engine / NEWSIM_DATA_DIR, log_dir=root / "logs/verify"
+    controller=controller, catalog=GAME_DATA, log_dir=root / "logs/verify"
 )
 assert screen.reader.face_keys
 assert not (root / "resource/image/portrait").exists()

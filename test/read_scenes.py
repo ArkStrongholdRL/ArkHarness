@@ -2,8 +2,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
+from harness.catalog import GAME_DATA
 from harness.core.execution import SceneBoundary
 from harness.screen.board_read import inspect_board_positions
 from harness.screen.capture import session
@@ -23,7 +22,7 @@ def main():
     pad = Scripted(board)
     pad.set_screenshot_use_raw_size(True)
     pad.post_connection().wait()
-    screen = session(controller=pad, catalog=settings("paths").newsim_engine / NEWSIM_DATA_DIR,
+    screen = session(controller=pad, catalog=GAME_DATA,
                      log_dir=Path("debug/read-scenes").resolve())
     tasker, reader = screen.tasker, screen.reader
     stub = SimpleNamespace(read=lambda _: {"sample": True})
