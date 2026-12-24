@@ -49,8 +49,11 @@ def recognition_data(detail):
 def completed_data(nodes, *names):
     for node in reversed(nodes):
         if node.completed and node.name in names:
-            for data in recognition_data(node.recognition):
-                return data
+            # Boolean guards in a composite recognition may precede the payload with {}.
+            results = recognition_data(node.recognition)
+            first = next(results, None)
+            if first is not None:
+                return first or next((data for data in results if data), first)
     return None
 
 
