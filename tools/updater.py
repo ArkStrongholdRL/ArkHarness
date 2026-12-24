@@ -66,6 +66,23 @@ def check(current, token=None):
     return None, None
 
 
+def latest(current, token=None):
+    """The newest release above current without staging anything, or None. For builds without hot updates."""
+    error = None
+    answered = False
+    for source in (cnb_release, github_release):
+        try:
+            release = source(token)
+            answered = True
+            if release and version_key(release["tag_name"]) > version_key(current):
+                return release
+        except Exception as problem:
+            error = problem
+    if error and not answered:
+        raise error
+    return None
+
+
 def installed():
     """The manifest of a portable installation, or None for a source checkout."""
     try:

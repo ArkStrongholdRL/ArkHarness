@@ -24,7 +24,7 @@ $run = '.\.venv\Scripts\python.exe'
 在 Windows 上可直接执行 `& $run -B -X utf8 -m tools.launcher`。如果想双击启动，在项目根目录执行一次下面的命令，生成本地 `ArkHarness.exe`。
 
 ```powershell
-& $run -B tools/build_portable.py --launcher-only
+& $run -B tools/package_windows.py --launcher-only
 ```
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
@@ -267,18 +267,21 @@ doctor:
 ```powershell
 uv sync --locked
 # 同步后确认 .venv 中的 MaaWin32ControlUnit.dll 已替换为项目补丁版
-.\.venv\Scripts\python.exe tools/build_portable.py --engine ..\ArkHarness-engine\newsim-lifted --release
+cd ui; npm ci; npm run build; cd ..
+.\.venv\Scripts\python.exe tools/build_content.py --engine ..\ArkHarness-engine\newsim-lifted
+.\.venv\Scripts\python.exe tools/package_windows.py --release
 # Full 还需准备 models/strong/distill_run02_abyss_best.pt 和 Strong v0.7.0
-.\.venv\Scripts\python.exe tools/build_portable.py --variant full --release --strong ..\ArkHarness-engine\hyouv-strong-v070
+.\.venv\Scripts\python.exe tools/build_content.py --variant full --strong ..\ArkHarness-engine\hyouv-strong-v070
+.\.venv\Scripts\python.exe tools/package_windows.py --variant full --release
 ```
 
 脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
 
-构建脚本从当前工作区选取运行文件，以 `config_example.yaml` 生成默认配置。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content/portable` 或 `full`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再生成 Portable、Full 和热更新包。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次 Portable 和 Full 的公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出两种完整包和热更新包，macOS 目前只输出 Portable，不参与热更新。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 

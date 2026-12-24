@@ -6,7 +6,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from build_portable import ENGINE, OCR_FILES, PATCHED_SHA, POLICIES, ROOT, STRONG, STRONG_WEIGHT, WIN32_DLL, sha256
+from build_content import ENGINE, OCR_FILES, POLICIES, ROOT, STRONG, STRONG_WEIGHT, sha256
+from package_windows import PATCHED_SHA, WIN32_DLL
 
 
 def destination(name, full):

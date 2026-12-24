@@ -55,6 +55,7 @@ config/maa_pi_config.json
 !/guide/alpha-rust-mac.md
 !/.agents/skills/*/SKILL.md
 !README.md
+!/packaging/README-macos.md
 !LICENSE.md
 !LICENCE.md
 
@@ -120,3 +121,7 @@ config.yaml
 /assets/resource/model/ocr/
 /integrations/field-recognition/
 /config/github_token
+
+# Launcher page
+node_modules/
+/assets/ui/
