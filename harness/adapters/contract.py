@@ -77,7 +77,6 @@ def indexed_command(action, state):
 
 class DecisionBackend:
     newsim = False
-    engine_options = {}
     log_subdir = ""
     capabilities: Capabilities
 

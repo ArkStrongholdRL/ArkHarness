@@ -100,7 +100,7 @@ for profile in profiles.values():
     assert all(live.supports_mode(mode) for mode in MULTI_MODES)
     backend.configure(gd)
     backend.check_width()
-    sc = Sidecar(str(paths.newsim_engine), version=NEWSIM_VERSION, **backend.engine_options)
+    sc = Sidecar(str(paths.newsim_engine), version=NEWSIM_VERSION)
     try:
         assert sc.request("capabilities", {})["version"] == NEWSIM_VERSION
         backend.bind_engine(sc)

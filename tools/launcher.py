@@ -408,10 +408,7 @@ def run_gui(*, prewarm=True):
         elif name == "refresh":
             draw.arc((13, 13, 83, 83), 5, 318, fill=color, width=8)
             line((19, 1), (19, 7), (13, 7))
-        elif name == "Lifted":
-            line((3, 13), (12, 4), (21, 13))
-            line((3, 20), (12, 11), (21, 20))
-        elif name == "Strong":
+        elif name == "model":
             line((2, 8), (12, 3), (22, 8), (12, 13), (2, 8))
             for y in (12, 16):
                 line((2, y), (12, y + 5), (22, y))
@@ -809,7 +806,7 @@ def run_gui(*, prewarm=True):
             for b in items:
                 selected = b["value"] == var.get()
                 color = JADE if selected else MUTED
-                symbol = b["value"] if b["value"] in ("Lifted", "Strong", "MCP") else "Strong"
+                symbol = "MCP" if b["value"] == "MCP" else "model"
                 b.symbol = icon(symbol, color, 25) if tiles else tick if selected else ""
                 b.configure(
                     fg=color,
