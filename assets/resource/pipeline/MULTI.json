@@ -150,7 +150,10 @@
     "timeout": 120000, "rate_limit": 300
   },
   "Multi.BountyTurn": {
-    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"]
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"],
+    "post_delay": 350,
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.DraftVisible"],
+    "timeout": 2500, "rate_limit": 200
   },
   "Multi.TacticTurn": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"],

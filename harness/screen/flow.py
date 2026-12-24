@@ -204,6 +204,10 @@ class NavigationRecognition(CustomRecognition):
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
             equipment = self.action == "select-equipment"
+            if not equipment and frame.hit("Bounty.MultiTurn"):
+                # A teammate's pick can finish fading out after the decision frame.
+                if not 0 <= slot < MULTI_SLOTS or frame.hit(f"Bounty.MultiTaken{slot}"):
+                    return None
             if equipment:
                 offer = self.reader.equipment_offer(frame, slot)
             elif self.action == "select-tactic":

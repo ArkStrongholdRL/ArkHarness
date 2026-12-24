@@ -329,7 +329,7 @@ class LiveOpeningMixin:
         turn = run(self.tasker, "Multi.WaitBountyTurn")
         if not turn.succeeded:
             raise Stop("Joint bounty turn not recognized")
-        self.facts["localTurn"] = turn.finished("Multi.BountyTurn", "Multi.DraftVisible")
+        self.facts["localTurn"] = turn.finished("Multi.DraftVisible")
 
     def draft_round(self, match, kind):
         """The last prepared round stays put across a submitted draft and its resume."""
