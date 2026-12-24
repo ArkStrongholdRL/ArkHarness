@@ -119,6 +119,7 @@ class ShopCommands:
                           expected_round=rnd)
         self.facts["purchaseMerge"] = False
         if r.get("submitted") is False:
+            self.backend.purchase_failed(self.state.game, rnd)
             if r.get("reason") == "full":
                 # The game refused the purchase, so the tracked row is short of pieces: read it again.
                 row, held = ("temp", self.track.temp[:TEMP]) if sl.get("kind") == "item" else ("hand", self.track.hand)

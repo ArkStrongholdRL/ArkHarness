@@ -98,8 +98,8 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
     return ScreenSession(controller, tasker, reader)
 
 
-def mumu_instance(address: str) -> int:
-    """The index of the MuMu instance serving address. EmulatorExtras captures that instance."""
+def mumu_instance(address: str) -> int | None:
+    """The index of the MuMu instance serving address, or None. EmulatorExtras captures that instance."""
     for device in Toolkit.find_adb_devices():
         mumu = (device.config.get("extras") or {}).get("mumu") or {}
         if device.address == address and "index" in mumu:
@@ -107,7 +107,7 @@ def mumu_instance(address: str) -> int:
     # MuMu 12 gives instance n the port 16384 + 32 n.
     port = address.rpartition(":")[2]
     index, rest = divmod(int(port) - 16384, 32) if port.isdigit() else (0, 1)
-    return index if index >= 0 and not rest else 0
+    return index if index >= 0 and not rest else None
 
 
 def connect(adb_path: Path, address: str, *,
@@ -122,9 +122,12 @@ def connect(adb_path: Path, address: str, *,
         kwargs = {"screencap_methods": MaaAdbScreencapMethodEnum.EmulatorExtras,
                   "config": {"extras": {"modavd": {"enable": True, "path": str(_device.modavd),
                                                   "address": address}}}}
+    elif mumu is not None and (index := mumu_instance(address)) is None:
+        # A guessed instance would show another game. Standard ADB captures the device that receives the input.
+        print(f"未找到 {address} 对应的 MuMu 实例，改用普通 ADB 截图，速度可能较慢。", file=sys.stderr, flush=True)
     elif mumu is not None:
         kwargs = {"screencap_methods": MaaAdbScreencapMethodEnum.EmulatorExtras,
-                  "config": {"extras": {"mumu": {"enable": True, "index": mumu_instance(address), "path": str(mumu)}}}}
+                  "config": {"extras": {"mumu": {"enable": True, "index": index, "path": str(mumu)}}}}
     controller = AdbController(adb_path, address, input_methods=input_methods, **kwargs)
     # The pipeline and touch targets share a 1280 x 720 coordinate system.
     if not controller.set_screenshot_target_long_side(1280):

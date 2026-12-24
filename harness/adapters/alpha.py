@@ -156,6 +156,10 @@ class AlphaBackend(DecisionBackend):
         band = (state["self"].get("bandId") or BAND) if self.policy.alpha_multi else BAND
         return band, {self.gd.band(band)["name"]: band}, {"source": "alpha-ark"}
 
+    def purchase_failed(self, game, rnd):
+        if self.turn == (game, rnd) and self.counts["buys"]:
+            self.counts["buys"] -= 1
+
     def decide(self, st, kind, *, ctx, sc, state, telemetry=None, **kwargs):
         started = time.perf_counter()
         rnd, own = st["match"]["round"], st["self"]

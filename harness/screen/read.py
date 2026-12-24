@@ -187,6 +187,26 @@ def chess_identity(reader: "Reader", frame: Frame) -> dict:
     return identity
 
 
+class DetailReads:
+    """Give an open panel a few more frames while its reading names no single operator."""
+    LIMIT = 3
+
+    def __init__(self):
+        self.pending = {}
+
+    def settle(self, key, identity: dict, exact: bool) -> dict | None:
+        """The reading to use, or None to look at the next frame. The last frames keep the best partial one."""
+        count, best = self.pending.pop(key, (0, None))
+        if exact or identity.get("kind") == "token":
+            return identity
+        if best is None or identity["candidateIds"]:
+            best = identity
+        if count + 1 >= self.LIMIT:
+            return best
+        self.pending[key] = count + 1, best
+        return None
+
+
 def normalize_item_description(text: str) -> str:
     return clean(unicodedata.normalize("NFKC", text)).replace(",", "").replace("。", "")
 
