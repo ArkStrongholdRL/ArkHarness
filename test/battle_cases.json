@@ -13,6 +13,7 @@
   [["Tactic.Screen"], ["Battle.WaitExpired"], {"screen": "tacticSelection", "round": 8}],
   [["Tactic.Screen"], ["Scene.BattleExit"], {"screen": "tacticSelection", "round": null}],
   [["Multi.Spectating", "Recovery.Notice"], ["Multi.Spectating", "Scene.SpectatorExit"]],
+  [["Multi.Spectating", "Supply.Screen", "Bounty.MultiTurn"], ["Multi.Spectating", "Scene.SpectatorExit"], {"screen": "equipmentSelection", "round": null}],
   [["Multi.Spectating", "Supply.Screen"], ["Multi.Spectating", "Battle.WaitExpired"], {"screen": "equipmentSelection", "round": null}],
   [["Battle.InProgress", "Live.StopRequested", "Recovery.Notice"], ["Battle.Wave", "Live.StopRequested"]],
   [["Screen.MatchInfoPanel", "Screen.MatchInfoCross"], ["Scene.CloseMatchInfo", "Scene.BattleExit"], {"screen": "equipmentSelection", "round": null}],
