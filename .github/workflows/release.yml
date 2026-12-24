@@ -51,14 +51,12 @@ jobs:
           name: notes
           path: notes.md
 
-  build:
+  # Everything that does not depend on the platform, once for both variants.
+  content:
     needs: notes
+    # The pinned AlphaArk export is only locked for Windows and macOS.
     runs-on: windows-2022
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [portable, full]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +89,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Full ZIP download failed' }
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
-          python tools/restore_release_inputs.py $zip $env:FULL_SHA256 ${{ matrix.variant }}
+          python tools/restore_release_inputs.py $zip $env:FULL_SHA256 full
       - name: Export verified AlphaArk weights
         shell: pwsh
         env:
@@ -100,10 +98,64 @@ jobs:
           uv sync --locked --group ocr
           if ($LASTEXITCODE) { throw 'Export environment failed' }
           .venv/Scripts/python.exe -B -X utf8 tools/install_alpha_ark.py --engine build/engines/newsim-lifted
-      - name: Package and smoke test extracted Windows ZIP
+      - name: Build portable and full content
+        shell: bash
+        run: |
+          for variant in portable full; do
+            python tools/build_content.py --variant $variant --engine build/engines/newsim-lifted --strong build/engines/hyouv-strong-v070
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: content-portable
+          path: build/content/portable
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: content-full
+          path: build/content/full
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win32-patch
+          path: build/MaaWin32ControlUnit.dll
+          if-no-files-found: error
+
+  windows:
+    needs: content
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [portable, full]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.33"
+          enable-cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.12.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: content-${{ matrix.variant }}
+          path: build/content/${{ matrix.variant }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: win32-patch
+          path: build
+      - name: Package and smoke test the extracted ZIP
         shell: pwsh
         run: |
-          python tools/build_portable.py --variant ${{ matrix.variant }} --release --update --engine build/engines/newsim-lifted --strong build/engines/hyouv-strong-v070 --win32-dll build/MaaWin32ControlUnit.dll
+          python -m pip install PyYAML==6.0.4
+          if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
+          python tools/package_windows.py --variant ${{ matrix.variant }} --release --update --win32-dll build/MaaWin32ControlUnit.dll
       - uses: actions/upload-artifact@v4
         with:
           name: ArkHarness-${{ matrix.variant }}
@@ -114,7 +166,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    needs: build
+    needs: content
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -127,10 +179,10 @@ jobs:
           enable-cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: ArkHarness-portable
-          path: portable
-      - name: Package and smoke test the relocated macOS ZIP
-        run: uv run --no-project --managed-python --python 3.12 --with PyYAML==6.0.4 python tools/build_macos.py --release portable/*-portable.zip
+          name: content-portable
+          path: build/content/portable
+      - name: Package and start the extracted app
+        run: uv run --no-project --managed-python --python 3.12 --with PyYAML==6.0.4 python tools/package_macos.py --release
       - uses: actions/upload-artifact@v4
         with:
           name: ArkHarness-macos
@@ -140,13 +192,14 @@ jobs:
 
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, macos]
+    needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: "{notes,ArkHarness-*}"
           merge-multiple: true
           path: dist
       - name: Create draft release

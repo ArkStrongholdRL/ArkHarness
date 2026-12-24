@@ -1,7 +1,4 @@
-"""Build the macOS arm64 archive from the Windows Portable ZIP of the same commit.
-
-Everything outside runtime/ is platform independent, so only the runtime, launcher and settings change.
-"""
+"""Package built content (tools/build_content.py) as a self-contained macOS arm64 archive."""
 
 import argparse
 import os
@@ -11,28 +8,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 import urllib.request
-import zipfile
 from pathlib import Path
 
 import yaml
 
-from build_portable import BUILD, DIST, ROOT, copy, sha256
+from build_content import BUILD, CONTENT, DIST, ROOT, copy, sha256, take, version
 
 ENV = BUILD / "macos-env"
 NODE = "node-v24.12.0-darwin-arm64"
 NODE_SHA = "319f221adc5e44ff0ed57e8a441b2284f02b8dc6fc87b8eb92a6a93643fd8080"
-WINDOWS_ONLY = ("runtime/", "ArkHarness.exe", "version.json", "packaging/Launcher.cs", "tools/hotkey.py",
-                "使用说明.txt")
-
-
-def extract(archive, out):
-    with zipfile.ZipFile(archive) as bundle:
-        for item in bundle.infolist():
-            name = item.filename.removeprefix("ArkHarness/")
-            if not item.is_dir() and not name.startswith(WINDOWS_ONLY):
-                bundle.extract(item, out.parent)
 
 
 def runtime(dest):
@@ -118,21 +103,16 @@ def check(package):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("portable", type=Path, help="ArkHarness-v*-windows-x64-portable.zip")
+    parser.add_argument("--content", type=Path, default=CONTENT / "portable", help="Built portable content folder")
     parser.add_argument("--release", action="store_true", help="Start the extracted package once before accepting it")
     args = parser.parse_args()
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    if args.portable.name != f"ArkHarness-v{version}-windows-x64-portable.zip":
-        raise SystemExit(f"Expected the v{version} Portable ZIP")
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
-    target = DIST / f"ArkHarness-v{version}-macos-arm64.zip"
+    target = DIST / f"ArkHarness-v{version()}-macos-arm64.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
-        unpacked = Path(temp) / "portable/ArkHarness"
-        extract(args.portable, unpacked)
         package = Path(temp) / "ArkHarness"
-        package.mkdir()
-        out = unpacked.rename(package / "app")
+        out = package / "app"
+        take(args.content, out)
         runtime(out / "runtime")
         configure(out)
         copy(ROOT / "tools/launcher_app.py", out / "tools/launcher_app.py")
