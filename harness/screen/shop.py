@@ -401,7 +401,10 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
     else:
         entry = "Shop.RequestRefresh"
         price = shop.get("refreshPrice")
-    if not run_task(tasker, entry).finished("Shop.Submitted"):
+    job = run_task(tasker, entry)
+    if action == "refresh" and job.last == "Shop.RewardInstead":
+        return {"action": action, "before": before, "clicked": False, "reason": "reward"}
+    if not job.finished("Shop.Submitted"):
         raise RuntimeError(f"Shop {action} input did not complete")
     after = _control_after(before, action, price)
     return {"action": action, "before": before, "after": after, "clicked": True}

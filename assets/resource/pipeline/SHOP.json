@@ -123,7 +123,11 @@
   },
   "Shop.RequestRefresh": {
     "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Shop.RefreshKnown"},
-    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+    "next": ["Shop.RewardInstead", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Shop.RewardInstead": {
+    "recognition": "And", "all_of": ["Shop.FreezeDisabledColor", "Scene.RackVisible"],
+    "pre_delay": 0, "post_delay": 0
   },
   "Shop.RefreshKnown": {
     "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
