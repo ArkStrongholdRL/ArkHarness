@@ -43,8 +43,12 @@ class HoldingsRead:
         self.phases = [view] if view else []
         self.hand = self.field = self.temp = None
         self.facts = {area: area in areas for area in AREAS}
+        # The bench has separate calibration on boss maps. Never use ordinary board tiles there.
+        field = board.get("deployField", "normal")
+        self.normal_field = field == "normal"
+        read_bench = field in ("bossLeft", "bossRight") and "hand" in areas
         self.facts.update(boardView=bool(areas & {"board", "hand"}),
-                          shopFrame=shop_frame is not None, normalField=board.get("deployField", "normal") == "normal",
+                          shopFrame=shop_frame is not None, shopFrameReadable=self.normal_field or read_bench,
                           summons=bool(("hand" in areas and summons) or ("board" in areas and board_summons)),
                           collapsed=bool(view and not view["expanded"]),
                           expanded=bool(view and view["expanded"]),
@@ -59,11 +63,12 @@ class HoldingsRead:
         stage = self.board["stageId"]
         hud = dict(round=self.view["round"], funds=self.view["funds"], stageId=stage,
                    remaining=self.deploy_cap - self.deployed)
-        if self.facts["board"]:
+        if self.facts["board"] and self.normal_field:
             self.field = self._shop_board(model, stage, view, params, hud)
             self.facts["board"] = self.field is None
         if self.facts["hand"]:
-            slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
+            slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed,
+                                  field=self.board.get("deployField", "normal"))
             selected = list(range(HAND)) if self.hand_slots is None else self.hand_slots
             visible = [row for row in slots if row["screenSlot"] in selected]
             found = {row["screenSlot"]: row for row in visible}

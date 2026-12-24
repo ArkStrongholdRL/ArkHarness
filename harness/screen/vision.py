@@ -97,7 +97,8 @@ def round_hand_slots(reader, image, track):
     return sorted(slots) or None
 
 
-def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None, round_start=False):
+def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None, round_start=False,
+                     field="normal"):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
     Check the final destinations of a reward batch and any strong conflicts
@@ -189,7 +190,7 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), c
     elif "board" in areas and skip_hand_slots and track.board:
         conflicts.add("board")
     if "hand" in areas:
-        rows = bench_rows(reader, image, "shopExpanded")
+        rows = bench_rows(reader, image, "shopExpanded", field=field)
         for row in rows:
             slot = row["slot"]
             if slot in missing.get("hand", ()) and corroborates(row, track.hand[slot]):

@@ -418,8 +418,9 @@ class LiveLedgerMixin(TradeLedger):
         self.reader.preparation_frame = (None, None)
         reuse = {}
         round_slots = None
+        field = (board or {}).get("deployField", "normal")
         if (not force and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
-                and self.state.stage_id == board["stageId"] and board.get("deployField", "normal") == "normal"
+                and self.state.stage_id == board["stageId"] and field in ("normal", "bossLeft", "bossRight")
                 and self.state.mode_id == "mode_single_20" and not self.state.reconnecting
                 and not self.state.pending_action and not self.state.layout_step and not self.state.layout_before
                 and not any(self.track.temp[TEMP:]) and frame is not None and shop_view and shop_view["expanded"]
@@ -432,7 +433,7 @@ class LiveLedgerMixin(TradeLedger):
                 if previous == rnd - 1 and plan["hand"] == "visible conflict with projected holdings":
                     from ..screen.vision import round_hand_slots
                     round_slots = round_hand_slots(self.reader, frame, self.track)
-            if ("board" in eligible and "board" in plan and (previous == rnd or stable_board)
+            if (field == "normal" and "board" in eligible and "board" in plan and (previous == rnd or stable_board)
                     and all(p.kind == "chess" for p in self.track.board.values())):
                 reuse["board"] = {tuple(map(int, key.split(","))): (p.id, p.dir)
                                   for key, p in self.track.board.items()}

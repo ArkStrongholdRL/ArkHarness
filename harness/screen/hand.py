@@ -26,26 +26,34 @@ def report_bench(reader, rows, view="normal"):
                       for row in rows if row["occupied"]])
 
 
-def bench_rows(reader, image, view):
+def bench_rows(reader, image, view, *, field="normal"):
     """Share the immutable shop frame between roster checks and slot reads."""
     cached = getattr(reader, "bench_frame", None)
-    if view == "shopExpanded" and cached is not None and cached[0] is image:
+    # The expanded left-boss bench moves right by the same half tile as
+    # the equipment rack. Normalise the model input only, not the HUD or taps.
+    dx = 41 if view == "shopExpanded" and field == "bossLeft" else 0
+    if view == "shopExpanded" and cached is not None and cached[0] is image and cached[2] == dx:
         return cached[1]
     model = recognizer()
     if model is None:
         return []
     reader.bench_image = image
-    rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
+    aligned = image
+    if dx:
+        aligned = image.copy()
+        aligned[:, :-dx] = image[:, dx:]
+        aligned[:, -dx:] = 0
+    rows = model.recognize_bench(aligned[:, :, ::-1], include_empty=True, view=view)
     report_bench(reader, rows, view)
     if view == "shopExpanded":
-        reader.bench_frame = image, rows
+        reader.bench_frame = image, rows, dx
     return rows
 
 
-def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
+def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None, field="normal"):
     """Read all visible slots, including new cards and newly empty slots."""
     matches = []
-    rows = bench_rows(reader, image, view)
+    rows = bench_rows(reader, image, view, field=field)
     if not rows:
         return matches
     centers = None

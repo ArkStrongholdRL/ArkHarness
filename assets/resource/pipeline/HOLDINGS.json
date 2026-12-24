@@ -4,7 +4,7 @@
   },
   "Holdings.ShopFrame": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact",
-    "custom_recognition_param":{"boardView":true,"expanded":true,"shopFrame":true,"normalField":true,"summons":false},
+    "custom_recognition_param":{"boardView":true,"expanded":true,"shopFrame":true,"shopFrameReadable":true,"summons":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_frame","shopExpanded",
       {"occupancy":0.8,"identity":0.8,"direction":0.8,"corroboratedIdentity":0.7,"corroboratedDirection":0.6,
        "assistStages":["act3autochess_m03","act3autochess_m12"]}],

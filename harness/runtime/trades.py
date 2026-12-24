@@ -69,7 +69,7 @@ class HandGrant:
     candidates: frozenset[str]
     pool_gifts: tuple[tuple[str, str], ...] = ()
     returned: tuple[int, ...] = ()
-    hand_sale: bool = False
+    bench_only: bool = False
 
     def accepts(self, scan, own, track):
         """Check the hand and any returns. A linked pool draw still needs independent evidence."""
@@ -195,24 +195,24 @@ class TradeLedger:
         candidates = frozenset(cid for cid in pool if cid and supported(cid))
         if candidates:
             return HandGrant(state.game, state.round, state.stage_id, slots, candidates,
-                             tuple(sorted(pool_gifts)), tuple(returned), hand_sale)
+                             tuple(sorted(pool_gifts)), tuple(returned), hand_sale or equipment is not None)
 
     def hand_grant_matches(self, grant, observation, board):
-        """A hand sale on a leader map can use bench evidence but never board coordinates."""
+        """A hand sale or consumable can grant cards without moving a deployed operator."""
         own, match = observation["self"], observation["match"]
         shop = own["shop"]
         field = board.get("deployField", "normal")
-        leader_sale = grant.hand_sale and field in ("bossLeft", "bossRight")
+        leader_bench = grant.bench_only and field in ("bossLeft", "bossRight")
         if ((grant.game, grant.round, grant.stage) != (self.state.game, match["round"], board["stageId"])
-                or match.get("stageId") != grant.stage or (field != "normal" and not leader_sale)
+                or match.get("stageId") != grant.stage or (field != "normal" and not leader_bench)
                 or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")
                 or self.state.reconnecting or self.state.pending_action or type(own.get("deployCap")) is not int
                 or own.get("deployCount") != self.track.deployed_chess_count()
                 or grant_slots(self.track.hand, len(grant.slots)) != grant.slots):
             return False
         from ..screen.vision import roster_conflicts
-        areas = ("hand",) if leader_sale else ("board", "hand")
-        return not roster_conflicts(self.reader, observation, self.track, areas, skip_hand_slots=grant.slots)
+        areas = ("hand",) if leader_bench else ("board", "hand")
+        return not roster_conflicts(self.reader, observation, self.track, areas, skip_hand_slots=grant.slots, field=field)
 
     def observe_balance(self, funds):
         """Use the balance already attached to the next command's input frame."""
