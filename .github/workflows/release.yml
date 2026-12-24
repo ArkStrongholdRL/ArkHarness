@@ -51,7 +51,7 @@ jobs:
           name: notes
           path: notes.md
 
-  # Everything that does not depend on the platform, once for both variants.
+  # Everything that does not depend on the platform, once for every platform.
   content:
     needs: notes
     # The pinned AlphaArk export is only locked for Windows and macOS.
@@ -61,6 +61,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -75,7 +76,7 @@ jobs:
         shell: bash
         working-directory: ui
         run: npm ci && npm run build
-      - name: Restore verified dependencies
+      - name: Restore the simulation engine
         shell: pwsh
         env:
           FULL_URL: ${{ inputs.full_url || vars.RELEASE_FULL_URL || 'https://github.com/ArkStrongholdRL/ArkHarness/releases/download/v0.3.0/ArkHarness-v0.3.0-windows-x64-full.zip' }}
@@ -89,9 +90,22 @@ jobs:
           if ($LASTEXITCODE) { throw 'Full ZIP download failed' }
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
-          python tools/restore_release_inputs.py $zip $env:FULL_SHA256 full
+          python tools/restore_release_inputs.py $zip $env:FULL_SHA256
+      - name: Cache OCR model
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/resource/model/ocr/det.onnx
+            assets/resource/model/ocr/rec.onnx
+            assets/resource/model/ocr/keys.txt
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
       - name: Fetch and verify recognition models
-        run: python tools/fetch_field_models.py
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python tools/fetch_ocr.py
+          python tools/fetch_field_models.py
       - name: Export verified AlphaArk weights
         shell: pwsh
         env:
@@ -100,31 +114,18 @@ jobs:
           uv sync --locked --group ocr
           if ($LASTEXITCODE) { throw 'Export environment failed' }
           .venv/Scripts/python.exe -B -X utf8 tools/install_alpha_ark.py --engine build/engines/newsim-lifted
-      - name: Build portable and full content
-        shell: bash
-        run: |
-          for variant in portable full; do
-            python tools/build_content.py --variant $variant --engine build/engines/newsim-lifted --strong build/engines/hyouv-strong-v070
-          done
+      - name: Build content
+        run: python tools/build_content.py --engine build/engines/newsim-lifted
       - uses: actions/upload-artifact@v4
         with:
-          name: content-portable
-          path: build/content/portable
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: content-full
-          path: build/content/full
+          name: content
+          path: build/content
           if-no-files-found: error
 
   windows:
     needs: content
     runs-on: windows-2022
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [portable, full]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,19 +142,19 @@ jobs:
           node-version: "24.12.0"
       - uses: actions/download-artifact@v4
         with:
-          name: content-${{ matrix.variant }}
-          path: build/content/${{ matrix.variant }}
+          name: content
+          path: build/content
       - name: Package and smoke test the extracted ZIP
         shell: pwsh
         run: |
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
-          python tools/package_windows.py --variant ${{ matrix.variant }} --release --update
+          python tools/package_windows.py --release --update
       - uses: actions/upload-artifact@v4
         with:
-          name: ArkHarness-${{ matrix.variant }}
+          name: ArkHarness-portable
           path: |
-            dist/*-${{ matrix.variant }}.zip
+            dist/*-portable.zip
             dist/*-update*
           compression-level: 0
           if-no-files-found: error
@@ -172,8 +173,8 @@ jobs:
           enable-cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: content-portable
-          path: build/content/portable
+          name: content
+          path: build/content
       - name: Package and start the extracted app
         run: uv run --no-project --managed-python --python 3.12 --with PyYAML==6.0.4 python tools/package_macos.py --release
       - uses: actions/upload-artifact@v4
@@ -203,5 +204,5 @@ jobs:
           stem="ArkHarness-$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "ArkHarness $GITHUB_REF_NAME" --notes-file notes.md \
-            "$stem-windows-x64-portable.zip" "$stem-windows-x64-full.zip" "$stem-macos-arm64.zip" \
-            "$stem-update.zip" "$stem-update.json" "$stem-update-full.zip" "$stem-update-full.json"
+            "$stem-windows-x64-portable.zip" "$stem-macos-arm64.zip" \
+            "$stem-update.zip" "$stem-update.json"

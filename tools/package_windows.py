@@ -18,12 +18,12 @@ from build_content import ASSETS, BUILD, CONTENT, DIST, ROOT, copy, files, sha25
 ENV = BUILD / "portable-env"
 
 
-def runtime(out, full):
+def runtime(out):
     base = Path(sys.base_prefix)
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
     subprocess.run(
-        ["uv", "sync", "--locked", "--no-dev", *([] if full else ["--no-group", "torch"]),
+        ["uv", "sync", "--locked", "--no-dev", "--no-group", "torch",
          "--link-mode", "copy", "--python", sys.executable],
         cwd=ROOT,
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)},
@@ -86,16 +86,16 @@ def build_launcher(out):
     )
 
 
-def assemble(out, content, full):
+def assemble(out, content):
     take(content, out)
     files(ASSETS, out, "public/arkharness.ico")
     files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py",
           "packaging/Launcher.cs", "packaging/smoke.py", "packaging/README.md")
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
-    runtime(out, full)
+    runtime(out)
 
 
-def write_manifest(out, version, variant):
+def write_manifest(out, version):
     """Record app files and the base fingerprint that decides whether a hot patch fits."""
     sys.path.insert(0, str(ROOT))
     from tools.bootstrap import patchable
@@ -117,7 +117,7 @@ def write_manifest(out, version, variant):
             base.append((name, sha256(path)))
     node = subprocess.check_output([out / "runtime/node.exe", "-v"], text=True).strip()
     identity = json.dumps({"python": sys.version.split()[0], "node": node, "files": base}, sort_keys=True)
-    manifest = {"version": version, "variant": variant, "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
+    manifest = {"version": version, "variant": "portable", "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
     (out / "version.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest
 
@@ -125,7 +125,7 @@ def write_manifest(out, version, variant):
 def patch(out, manifest):
     """Release assets for hot updates: the manifest and every app file it lists."""
     # Names must match tools/updater.assets.
-    stem = f"ArkHarness-v{manifest['version']}-update" + ("-full" if manifest["variant"] == "full" else "")
+    stem = f"ArkHarness-v{manifest['version']}-update"
     archive = DIST / f"{stem}.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         for name in manifest["files"]:
@@ -134,14 +134,14 @@ def patch(out, manifest):
     print(archive, archive.stat().st_size, len(manifest["files"]), "files", "base", manifest["base"], flush=True)
 
 
-def check(out, variant):
+def check(out):
     env = dict(os.environ)
     env.pop("ARK_HARNESS_CONFIG", None)
     env["PATH"] = os.pathsep.join(
         [str(out / "runtime"), os.environ["WINDIR"] + "/System32", os.environ["WINDIR"]]
     )
     subprocess.run(
-        [out / "runtime/python.exe", "-B", "-X", "utf8", "packaging/smoke.py", variant],
+        [out / "runtime/python.exe", "-B", "-X", "utf8", "packaging/smoke.py"],
         cwd=out,
         env=env,
         check=True,
@@ -149,7 +149,7 @@ def check(out, variant):
     )
 
 
-def archive(stage, target, seven_zip=None, *, release=False, variant):
+def archive(stage, target, seven_zip=None, *, release=False):
     root = stage.parent
     pending = root / target.name
     members = [
@@ -175,7 +175,7 @@ def archive(stage, target, seven_zip=None, *, release=False, variant):
         else:
             with zipfile.ZipFile(pending) as bundle:
                 bundle.extractall(destination)
-        check(destination / "ArkHarness", variant)
+        check(destination / "ArkHarness")
     pending.replace(target)
     print(target, target.stat().st_size, sha256(target), flush=True)
 
@@ -185,8 +185,7 @@ def main():
     parser.add_argument(
         "--launcher-only", action="store_true", help="Build ArkHarness.exe in the checkout using .venv"
     )
-    parser.add_argument("--variant", choices=["portable", "full"], default="portable")
-    parser.add_argument("--content", type=Path, help="Built content folder (default: build/content/<variant>)")
+    parser.add_argument("--content", type=Path, help="Built content folder (default: build/content)")
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
@@ -199,17 +198,17 @@ def main():
         return
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
-    target = DIST / f"ArkHarness-v{version()}-windows-x64-{args.variant}.zip"
+    target = DIST / f"ArkHarness-v{version()}-windows-x64-portable.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.content or CONTENT / args.variant, args.variant == "full")
-        manifest = write_manifest(stage, version(), args.variant)
-        check(stage, args.variant)
-        archive(stage, target, release=args.release, variant=args.variant)
+        assemble(stage, args.content or CONTENT)
+        manifest = write_manifest(stage, version())
+        check(stage)
+        archive(stage, target, release=args.release)
         if args.update:
             patch(stage, manifest)
         if args.seven_zip:
-            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release, variant=args.variant)
+            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release)
 
 
 if __name__ == "__main__":

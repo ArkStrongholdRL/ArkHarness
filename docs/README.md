@@ -33,7 +33,7 @@ $run = '.\.venv\Scripts\python.exe'
 
 ### 2. 配置设备和模型
 
-Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提供 Strong 和 PyTorch。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+发行包的「对局」页可选择 AlphaArk 或 MCP。复奏、复奏β 和 Strong 需要从源码运行并自备权重。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -72,13 +72,13 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 ### 3. 准备识别资源
 
-运行 `python tools/fetch_ocr.py`，从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/` 并校验，然后导出游戏数据目录。
+运行 `python tools/fetch_ocr.py`，从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/` 并校验。游戏数据目录和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里，先拉取：
 
 ```powershell
-& $run -X utf8 -m harness.catalog
+git submodule update --init assets/static
 ```
 
-切换引擎或数据版本后重新导出目录。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+切换引擎或数据版本后运行 `python -m harness.catalog` 重新导出，在子模块里提交，再更新主仓库的子模块指向。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
 
 ## 启动
 
@@ -252,39 +252,36 @@ doctor:
 
 ### Windows 便携包
 
-通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。运行 `python tools/fetch_field_models.py` 下载棋盘、手牌和装备模型，再准备好 OCR、指挥官和商店模板、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
+本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，再准备好 newsim-lifted 引擎后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
 cd ui; npm ci; npm run build; cd ..
 .\.venv\Scripts\python.exe tools/build_content.py --engine ..\ArkHarness-engine\newsim-lifted
 .\.venv\Scripts\python.exe tools/package_windows.py --release
-# Full 还需准备 models/strong/distill_run02_abyss_best.pt 和 Strong v0.7.0
-.\.venv\Scripts\python.exe tools/build_content.py --variant full --strong ..\ArkHarness-engine\hyouv-strong-v070
-.\.venv\Scripts\python.exe tools/package_windows.py --variant full --release
 ```
 
-默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
+默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
 
-打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content/portable` 或 `full`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次 Portable 和 Full 的公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出两种完整包和热更新包，macOS 目前只输出 Portable，不参与热更新。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出完整包和热更新包，macOS 只输出完整包。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
 草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
-首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
+识别模型、目录数据和头像都按固定版本下载。只有 newsim-lifted 引擎还从 v0.3.0 的 Full 包里取，等 ArkGuardRL-Core 替换 Node 后就不再需要。要换引擎包时，进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
 
-- `RELEASE_FULL_URL` 指向已验证的 Full ZIP，后续可以用已发布版本的 GitHub Release 附件直链。
+- `RELEASE_FULL_URL` 指向含该引擎的 ZIP，可以用已发布版本的 GitHub Release 附件直链。
 - `RELEASE_FULL_SHA256` 填写构建时打印的 64 位哈希值，已发布的附件也可在 Release 页面查看。
 
-也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、和决策模型。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。决策模型、引擎或目录数据变更时，先在本地重建 Full，再同时更新地址和哈希。
+也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎。Python 环境按 uv.lock 重建，并在构建目录和中文空格路径下各跑一次离线冒烟测试。
 
-干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
+识别模型发布在 ModelScope 的 [ark-field](https://modelscope.cn/models/HarcoChen/ark-field)，更换时修改 `tools/fetch_field_models.py` 里的提交号和校验值。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../assets/resource/image/) · [MaaFW Pipeline](../assets/resource/pipeline/)

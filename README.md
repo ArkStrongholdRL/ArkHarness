@@ -20,7 +20,7 @@
 
 <img src="docs/images/start.svg" alt="01 快速启动" width="100%">
 
-1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。Portable 默认推荐 [AlphaArk](https://github.com/Archettto/alpha-ark)，另含复奏β 和 MCP。需要 Strong 时下载 Full。AlphaArk 权重仅供非商业使用，见 [NOTICE](NOTICE)。
+1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。包内含 [AlphaArk](https://github.com/Archettto/alpha-ark) 和 MCP。AlphaArk 权重仅供非商业使用，见 [NOTICE](NOTICE)。
 2. **连接设备**　将模拟器分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。在「设备」页选择连接方式，点击「检查连接」。
 3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，点击「开始新局」。
 
@@ -51,7 +51,7 @@ macOS 使用方法可参照 [Mac 使用指南](docs/macos/README.md)。
 
 | 模型 | 训练与设计 |
 | --- | --- |
-| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，Portable 默认推荐。经济决策使用注意力网络，站位由 ONNX 生成器按贪心策略选取。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
+| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由 ONNX 生成器按贪心策略选取。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
 | [**Lifted**](models/lifted/README.md) | 我自己训练的模型，以多层感知机（MLP）为主干，搭配指挥官和盟约适配器。 |
 | [**Strong**](https://github.com/hyouv/strong) | hyouv 训练的模型。作者报告了很高的胜率，他的标准操作流程（SOP）也很值得我学习。 |
 
