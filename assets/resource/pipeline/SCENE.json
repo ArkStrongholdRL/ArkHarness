@@ -91,7 +91,10 @@
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.SpectatorExit": {
-    "recognition": "Or", "any_of": ["Battle.MatchEnded", "Battle.Disconnected", "Battle.RestAfterBattle"],
+    "recognition": "Or", "any_of": [
+      "Battle.MatchEnded", "Battle.Disconnected", "Battle.RestAfterBattle",
+      {"recognition": "And", "all_of": ["Bounty.MultiTurn", "Battle.BountyAfterBattle"]}
+    ],
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.LeftPreparation": {
