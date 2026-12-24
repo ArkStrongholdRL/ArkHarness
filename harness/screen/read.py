@@ -88,6 +88,23 @@ def screen_integer(frame: Frame, node: str, pattern: str = r"([0-9]+)", **overri
     return integer(text, pattern)
 
 
+def shop_card_price(frame: Frame, roi: list[int]) -> int | None:
+    node = "Screen.ShopCardPrice"
+    price = screen_integer(frame, node, roi=roi)
+    if price is not None:
+        return price
+    # The price badge can sit slightly higher while the rack settles. Only
+    # recover a paid price when two shifted crops agree at high confidence.
+    x, y, width, height = roi
+
+    def shifted(offset):
+        crop = [x, y - round(height * offset), width, height]
+        return integer(frame.text(node, roi=crop, min_score=0.95))
+
+    value = shifted(0.15)
+    return value if value and value == shifted(0.25) else None
+
+
 def remaining_deployments(frame: Frame, *, expanded: bool) -> int | None:
     node = "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed"
     count = screen_integer(frame, node)
@@ -913,7 +930,7 @@ class Reader:
                 evidence = {"source": "ledger"}
                 if not card.get("sold") and card.get("price") is None:
                     # Discounts can change independently of the portrait.
-                    price = screen_integer(frame, "Screen.ShopCardPrice", roi=position["priceROI"])
+                    price = shop_card_price(frame, position["priceROI"])
                     card["price"] = evidence["price"] = price
                 frame.shop_evidence[str(index)] = evidence
                 output[index] = card
@@ -1006,17 +1023,47 @@ class Reader:
     def card_bonds(self, row: dict) -> set:
         return {self.bond_labels.get(b) for b in row.get("bonds", ())}
 
-    def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
-        # One backup name can represent multiple operators, even within the same match.
+    @staticmethod
+    def shop_badge(frame: Frame, position: dict) -> int | None:
         # The tall price strip below the badge makes OCR drop the I in VI.
         left, top, w, h = position["tierROI"]
         badge = [left + 1, top, w - 2, min(h, round(w * .85))]
         level = tier(frame.text("Screen.ShopCardTier", roi=badge))
         if level is None:
-            level = tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
-        x, y, width, height = position["nameROI"]
+            # Paid cards sit slightly lower than reward cards.
+            centered = [left + 1, top + (h - w) // 2, w - 2, min(h, w - 2)]
+            level = tier(frame.text("Screen.ShopCardTier", roi=centered, min_score=0.90))
+        return level or tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
+
+    @staticmethod
+    def shop_bond_roi(position: dict) -> list[int]:
         # Bond labels sit directly above the name on both HUD scales.
-        roi = [x - round(width * .025), y - 2 * height - 1, round(width * 1.04), 2 * height - 1]
+        x, y, width, height = position["nameROI"]
+        return [x - round(width * .025), y - 2 * height - 1, round(width * 1.04), 2 * height - 1]
+
+    def reward_operator(self, frame: Frame, position: dict) -> str | None:
+        # An unreadable title alone cannot identify a reward. Require a unique
+        # full bond set and a matching tier, without overriding known stand-ins.
+        rows = frame.rows("Screen.ShopCardTier", roi=self.shop_bond_roi(position), only_rec=False, threshold=0.0)
+        labels = {clean(row.text) for row in rows if row.score >= 0.95}
+        if len(labels) < 2 or len(labels) != len(rows) or not labels <= self.bonds.keys():
+            return None
+        level = self.shop_badge(frame, position)
+        if level is None:
+            return None
+        # A missing label must not turn a longer bond list into a unique match.
+        candidates = [key for key, row in self.shop_catalog["chess"].items()
+                      if row.get("tier") == level and labels <= self.card_bonds(row)]
+        if len(candidates) != 1 or candidates[0] in self.stand_ins:
+            return None
+        key = candidates[0]
+        return key if self.card_bonds(self.shop_catalog["chess"][key]) == labels else None
+
+    def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
+        # One backup name can represent multiple operators, even within the same match.
+        level = self.shop_badge(frame, position)
+        _, y, _, height = position["nameROI"]
+        roi = self.shop_bond_roi(position)
         rows = frame.rows("Screen.ShopCardTier", roi=roi, only_rec=False)
         labels = {clean(r.text) for r in rows if r.score >= MIN_NAME_SCORE} & self.bonds.keys()
         # A larger detection area helps with isolated one-character labels.
@@ -1067,7 +1114,7 @@ class Reader:
         if reward_phase:
             price = 0
         else:
-            price = None if paid_mode else screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+            price = None if paid_mode else shop_card_price(frame, price_roi)
             if price == 0 and not frame.hit("Screen.ShopRewardBadge", roi=price_roi):
                 price = None
         face_roi = self.shop_face_roi(position, reward=reward_phase)
@@ -1129,7 +1176,7 @@ class Reader:
             if paid_mode and price != 0:
                 price = self.fixed_shop_price(kind, key, paid_mode)
                 if price is None:
-                    price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+                    price = shop_card_price(frame, price_roi)
                     evidence["price"] = price
             return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
         evidence.update(source="ocr", text=raw_name, price=price)
@@ -1140,8 +1187,13 @@ class Reader:
             if len(detail) == 1:
                 name = detail.pop()
         candidates = names.get(match_name(name, names, approximate=False), [])
+        if not candidates and reward_phase and reward_kind in (None, "chess"):
+            if key := self.reward_operator(frame, position):
+                evidence.update(source="bonds", rejectedText=evidence.pop("text"),
+                                tier=self.shop_catalog["chess"][key]["tier"])
+                return {"kind": "chess", "id": key, "price": 0, "sold": False, "frozen": None}
         if paid_mode and not candidates and name:
-            price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+            price = shop_card_price(frame, price_roi)
         fuzzy = not candidates and price is not None and bool(name)
         if fuzzy or len({data.get("tier") for _, data in candidates}) > 1:
             level = tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
@@ -1160,7 +1212,7 @@ class Reader:
         if paid_mode and key and price is None:
             price = self.fixed_shop_price(kind, key, paid_mode)
             if price is None:
-                price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+                price = shop_card_price(frame, price_roi)
                 evidence["price"] = price
         return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
 

@@ -13,8 +13,9 @@ from .native import Frame, completed_data
 from .recognition.shop_memory import PaidShop
 from .vision import recognize
 from .session import run as run_task, task_recognition
-from .read import (Reader, ScreenRecognition, expanded_shop_level, screen_integer, shop_frozen, shop_confirm_box,
-                   shop_reward_choices, shop_reward_phase, shop_upgrade_index, shop_upgrade_pending, upgrade_index)
+from .read import (Reader, ScreenRecognition, expanded_shop_level, screen_integer, shop_card_price, shop_frozen,
+                   shop_confirm_box, shop_reward_choices, shop_reward_phase, shop_upgrade_index, shop_upgrade_pending,
+                   upgrade_index)
 
 
 CONTROLS = {"refresh": "Shop.RefreshText", "level": "Shop.LevelText", "freeze": "Shop.FreezeText"}
@@ -224,7 +225,7 @@ class BuyRecognition(CustomRecognition):
         if self.reward_kind and card and card["kind"] != self.reward_kind:
             return reject("The selected reward has a different kind")
         if pending and card is None and phase is not True and self.expected_id is None:
-            price = screen_integer(frame, "Screen.ShopCardPrice", roi=position["priceROI"])
+            price = shop_card_price(frame, position["priceROI"])
             card = {"kind": None, "id": None, "price": price, "sold": False}
         if not card or card["sold"] or card["price"] is None:
             return reject(f"An available card and price were not verified in engine slot {self.slot}")
