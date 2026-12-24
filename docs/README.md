@@ -50,7 +50,7 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 | 后台触控 | `--anchored-touch` | `anchored_touch` |
 | 后台（实验） | `--background` | `window_pos` |
 
-当副屏位于主屏左侧或上方时，后台触控需要包含[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/issues/1645)的 Win32 控制模块。重装 maafw 可能覆盖本地替换的 DLL。
+副屏位于主屏左侧或上方时，后台触控需要 maafw 6.1.0rc1 或更高版本（[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/pull/1691)），不必再手动替换 DLL。
 
 默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
 
@@ -252,13 +252,12 @@ doctor:
 
 ### Windows 便携包
 
-通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含 Win32 补丁和商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
 本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。运行 `python tools/fetch_field_models.py` 下载棋盘、手牌和装备模型，再准备好 OCR、指挥官和商店模板、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
-# 同步后确认 .venv 中的 MaaWin32ControlUnit.dll 已替换为项目补丁版
 cd ui; npm ci; npm run build; cd ..
 .\.venv\Scripts\python.exe tools/build_content.py --engine ..\ArkHarness-engine\newsim-lifted
 .\.venv\Scripts\python.exe tools/package_windows.py --release
@@ -267,7 +266,7 @@ cd ui; npm ci; npm run build; cd ..
 .\.venv\Scripts\python.exe tools/package_windows.py --variant full --release
 ```
 
-脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
+默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
 
 打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content/portable` 或 `full`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
@@ -284,7 +283,7 @@ cd ui; npm ci; npm run build; cd ..
 - `RELEASE_FULL_URL` 指向已验证的 Full ZIP，后续可以用已发布版本的 GitHub Release 附件直链。
 - `RELEASE_FULL_SHA256` 填写构建时打印的 64 位哈希值，已发布的附件也可在 Release 页面查看。
 
-也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、识别和决策模型及补丁 DLL。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。模型、引擎、目录数据或补丁变更时，先在本地重建 Full，再同时更新地址和哈希。
+也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、和决策模型。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。决策模型、引擎或目录数据变更时，先在本地重建 Full，再同时更新地址和哈希。
 
 干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
 
