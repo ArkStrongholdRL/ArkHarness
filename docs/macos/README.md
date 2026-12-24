@@ -29,8 +29,6 @@ python tools/fetch_field_models.py
 
 两个脚本会下载并校验 OCR、棋盘、手牌和装备模型。指挥官卡片模板由程序首次加载时生成。
 
-如需运行复奏模型，另将包内的 `models/adapter/models/` 复制到仓库同名目录。
-
 ## 安装 AlphaArk v0.3.2
 
 如果之前装过 AlphaArk，请先将仓库内已有的 `engines/alpha-ark/`、`.local/alpha-ark/` 和 `models/alpha-ark/` 移到仓库外备份。运行时优先加载 `engines/alpha-ark/`，旧文件会遮住新安装的源码。

@@ -299,7 +299,7 @@ class LiveOpeningMixin:
         return found[0]
 
     def take_primary_vote(self):
-        """A configured bond outranks the danmaku poll in the primary-route order (Lifted)."""
+        """A configured bond outranks the danmaku poll."""
         vote = self.primary_poll.take() if self.primary_poll else None
         bond = self.target_id("bond")
         if bond and "primaryVote" in self.backend.capabilities.controls:

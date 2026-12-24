@@ -42,18 +42,16 @@ macOS 使用方法可参照 [Mac 使用指南](docs/macos/README.md)。
 ![ArkHarness 架构图](docs/images/architecture.svg)
 
 - **开发插件**　用 `events.subscribe` 订阅决策（`decision`）、阶段变化（`phase`）或结算（`match_result`）事件。[首领录像插件](harness/plugins/recording.py)演示了如何根据对局事件开始和结束录像。
-- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [Lifted](harness/adapters/lifted.py) 和 [Strong](harness/adapters/strong.py) 的实现。
+- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [AlphaArk](harness/adapters/alpha.py) 的实现。
 - **接入大模型**　通过 [MCP 适配器](harness/adapters/mcp.py)读取对局状态、执行操作，配合 [RAG 攻略检索](tools/guide_rag/README.md)查询玩法和策略。
 
 <img src="docs/images/policies.svg" alt="04 关于模型" width="100%">
 
-启动器支持三款本地决策模型（还有MCP），也欢迎大家来PR自己的模型适配器！
+启动器支持 AlphaArk 和 MCP，也欢迎大家来PR自己的模型适配器！
 
 | 模型 | 训练与设计 |
 | --- | --- |
 | [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由 ONNX 生成器按贪心策略选取。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
-| [**Lifted**](models/lifted/README.md) | 我自己训练的模型，以多层感知机（MLP）为主干，搭配指挥官和盟约适配器。 |
-| [**Strong**](https://github.com/hyouv/strong) | hyouv 训练的模型。作者报告了很高的胜率，他的标准操作流程（SOP）也很值得我学习。 |
 
 <img src="docs/images/credits.svg" alt="05 特别感谢" width="100%">
 

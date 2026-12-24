@@ -41,9 +41,6 @@ debug/
 /.local/
 /models/*
 !/models/README.md
-!/models/strong/
-!/models/lifted/
-!/models/r4/
 /models/*/*
 !/models/*/README.md
 # Local checkpoint referenced by old game saves

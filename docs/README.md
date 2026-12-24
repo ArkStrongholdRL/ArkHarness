@@ -29,11 +29,11 @@ $run = '.\.venv\Scripts\python.exe'
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
 
-打开界面后会在后台预热 PyTorch。启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
+启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
 
 ### 2. 配置设备和模型
 
-发行包的「对局」页可选择 AlphaArk 或 MCP。复奏、复奏β 和 Strong 需要从源码运行并自备权重。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页可选择 AlphaArk 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -68,7 +68,7 @@ $run = '.\.venv\Scripts\python.exe'
 | 观战手动识别 | 游戏窗口在前台时按 `Ctrl+Alt+F9` 暂停自动观战并识别当前棋盘。切换队友后再次按下重拍，按 `Ctrl+Alt+F10` 返回。开启采集后，原图、棋盘预测和手动标注单独保存到 `logs/observe/<会话>/others/gameXX/` |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
-仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。
+仓库配置使用 AlphaArk。引擎、游戏数据、OCR 文件和权重需要另行准备，见[决策模型](../models/README.md)。
 
 ### 3. 准备识别资源
 
@@ -120,11 +120,11 @@ git submodule update --init assets/static
 
 用 `--config` 为本次运行选择一份完整的 YAML 配置。文件路径相对当前工作目录，也支持绝对路径。配置内的相对路径仍以项目根目录为基准。优先级依次为 `--config`、环境变量 `ARK_HARNESS_CONFIG`、根目录的 `config.yaml`。
 
-例如，本地已有 `models/r4/config.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
+例如，本地已有 `config/dev.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
 
 ```powershell
-& ./.venv/Scripts/python.exe -B -m harness.catalog --config models/r4/config.yaml
-& ./.venv/Scripts/python.exe -B -m harness.live --config models/r4/config.yaml --new
+& ./.venv/Scripts/python.exe -B -m harness.catalog --config config/dev.yaml
+& ./.venv/Scripts/python.exe -B -m harness.live --config config/dev.yaml --new
 ```
 
 ### 续跑与排查
@@ -133,10 +133,8 @@ git submodule update --init assets/static
 
 | 模型 | 对局记录 |
 | --- | --- |
-| Strong | `logs/live/strong/game*/` |
-| Lifted | `logs/live/lifted/game*/` |
-| R4 | `logs/live/r4/game*/` |
-| 其他本地策略 | `logs/live/game*/` |
+| AlphaArk | `logs/live/alpha-ark/game*/` |
+| MCP | `logs/live/mcp/game*/` |
 
 每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，所有地图的 `deployment` 都会记录每次部署、移位或撤回后的棋盘、手牌和装备栏，并保存截图和同名 JSON。`starting battle` 记录最终布局。
 
@@ -157,30 +155,24 @@ git submodule update --init assets/static
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
-| Lifted | 复奏 | 优先使用选定的主盟约 |
-| 复奏、复奏β | 复奏 | 乌萨斯、莱塔尼亚、叙拉古、维多利亚、炎 |
-| R4 | 杰西卡、华法琳、复奏 | 简报时保留指定盟约 |
-| Strong、MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
+| AlphaArk | 复奏 | 简报时保留指定盟约 |
+| MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
-「保留盟约」只影响简报分组。复奏和复奏β分别使用 `models/adapter/models/` 下的 `fuzou-multi.pt` 和 `fuzou-latest.pt`，需要交付包中的 `engine/` 和 PyTorch。β 是续训快照。铃兰的主动技能尚未接通。
+「保留盟约」只影响简报分组。
 
 适配器在 `harness/adapters/profiles.py` 声明指挥官 ID 到有序盟约 ID 的映射。启动器据此生成选项，运行时在 `Capabilities.describe()` 的 `opening.commanders` 中公布映射，并在单人开局校验指定组合。
 
 ### 自选编队
 
-使用复奏、复奏β、Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+使用 AlphaArk 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
 
-适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 保留当前选择。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
+适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
 ### 空场样张
 
 首回合读到空场时，脚本把当前 1280 × 720 原图保存到 `samples/empty-board/<stageId>.png`。每张地图只留一张，已有文件不会覆盖。商店展开和收起时的棋盘坐标不同，做模板匹配时请先区分视角。
 
 普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
-
-### R4 单人规程 20
-
-把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/r4/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
 
 ## LLM 接入
 
@@ -209,12 +201,10 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 在直播姬添加浏览器素材，或在 OBS 添加浏览器源。完整直播布局使用 `http://127.0.0.1:8765/?layout=deck`，推荐尺寸 1920×1080。把游戏画面放在浏览器源下层，对齐中间的透明区域。只需要窄面板时使用 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
 
 完整布局的底栏显示本回合采用的布阵方案在预演中的平均扣血。预演结果可能与实战有差异。没有可用预演时显示「—」。右侧金色区域显示下一局主盟约的实时领票者和各盟约票数。
-本地 PPO 提供前三个合法动作和概率。Strong 提供选中动作及其概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
+AlphaArk 提供选中动作的概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
 
 - `hud.enabled` 控制 OBS 服务。只开显示时，模型不会等待投票。
-- **弹幕选下一局主盟约**　使用 Lifted，开启 `hud.enabled` 和 `hud.danmaku_primary`，填写 `hud.danmaku_room`。连续开局时，第一局按默认顺序选择。进入对局后，观众直接发「乌萨斯」「莱塔尼亚」「炎」「维多利亚」「谢拉格」或「叙拉古」，每人以最后一次有效投票为准。HUD 实时显示票数。
-- 下一局读到简报时收票，按票数从高到低选择可用的主盟约，平票按上面的顺序。不开倒计时，不影响本局选卡。已采用的票数随对局存档，尚未收票的投票在进程退出时清空。
-- `hud.danmaku_control` 默认关闭。显式开启后，支持投票的本地 PPO 在选卡时等待 `hud.danmaku_wait_seconds` 秒。日志中的 `proposedActionId`、`actionId` 和 `decisionSource` 分别记录原建议、最终动作和决策来源。
+- `hud.danmaku_control`（弹幕选卡）和 `hud.danmaku_primary`（弹幕选主盟约）需要适配器支持投票，AlphaArk 和 MCP 暂不支持，请保持关闭。
 - 顶层配置 `recording.enabled` 单独控制 BOSS 录像，省略时沿用开启状态。录像从识别到 BOSS 战斗开始，存入当前对局目录的 `boss-r*.mp4`，录像状态另记在 `recordings.jsonl`。关闭 HUD 不影响录像。
 
 离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。

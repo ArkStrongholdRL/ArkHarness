@@ -408,10 +408,7 @@ def run_gui(*, prewarm=True):
         elif name == "refresh":
             draw.arc((13, 13, 83, 83), 5, 318, fill=color, width=8)
             line((19, 1), (19, 7), (13, 7))
-        elif name == "Lifted":
-            line((3, 13), (12, 4), (21, 13))
-            line((3, 20), (12, 11), (21, 20))
-        elif name == "Strong":
+        elif name == "model":
             line((2, 8), (12, 3), (22, 8), (12, 13), (2, 8))
             for y in (12, 16):
                 line((2, y), (12, y + 5), (22, y))
@@ -809,7 +806,7 @@ def run_gui(*, prewarm=True):
             for b in items:
                 selected = b["value"] == var.get()
                 color = JADE if selected else MUTED
-                symbol = b["value"] if b["value"] in ("Lifted", "Strong", "MCP") else "Strong"
+                symbol = "MCP" if b["value"] == "MCP" else "model"
                 b.symbol = icon(symbol, color, 25) if tiles else tick if selected else ""
                 b.configure(
                     fg=color,
@@ -906,8 +903,7 @@ def run_gui(*, prewarm=True):
     opening = tk.Frame(opening_row, bg=CARD)
     opening.columnconfigure((0, 1), weight=1, uniform="opening")
     label(opening, "指挥官", INK, 15, "bold").grid(row=0, column=0, sticky="w")
-    bond_title = label(opening, "主盟约", INK, 15, "bold")
-    bond_title.grid(row=0, column=1, sticky="w", padx=px(4))
+    label(opening, "保留盟约", INK, 15, "bold").grid(row=0, column=1, sticky="w", padx=px(4))
     commander = ttk.Combobox(opening, name="commander", state="readonly", font=font(13), width=1)
     bond = ttk.Combobox(opening, name="bond", state="readonly", font=font(13), width=1)
     commander.grid(row=1, column=0, sticky="ew", padx=(0, px(4)), pady=(px(6), 0))
@@ -943,7 +939,6 @@ def run_gui(*, prewarm=True):
         fill(commander, commanders, live.get("commander") if restore else None)
         update_bonds(saved=live.get("bond") if restore else None)
         if targets:
-            bond_title.configure(text="主盟约" if profile.primary else "保留盟约")
             opening.pack(fill="x", pady=(0, px(12)))
         else:
             opening.pack_forget()

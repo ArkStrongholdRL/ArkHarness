@@ -73,7 +73,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         paths = settings("paths")
         requested = resolve_policy(a.policy, paths.models) if a.policy and backend_name == "local" else None
         if backend_name == "local" and requested is None and a.start != "resume":
-            requested = default_policy(paths, multi=a.multi)
+            requested = default_policy(paths)
         if requested:
             print(f"正在加载模型 {requested.name}…", file=sys.stderr, flush=True)
         explicit = checkpoint_backend(requested) if requested else None
@@ -95,7 +95,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         elif a.start == "resume":
             self.resume_doc = self.read_checkpoint()
         if backend_name == "local" and explicit is None and self.resume_doc is None:
-            explicit = checkpoint_backend(default_policy(paths, multi=a.multi))
+            explicit = checkpoint_backend(default_policy(paths))
             self.log_dir = LOGS / explicit.log_subdir
         if a.start == "resume":
             require_online(settings("device"))
@@ -130,7 +130,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         print("正在初始化对局引擎…", file=sys.stderr, flush=True)
-        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
+        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION)
                    if self.newsim else Sidecar())
         try:
             self.engine_info = self.sc.request("capabilities", {})
