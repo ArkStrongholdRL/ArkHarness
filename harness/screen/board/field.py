@@ -122,7 +122,7 @@ def field_rows(model, image, stage, points, params, *, view="normal", field="nor
     """Rows of the occupied tiles; include_empty also returns the empty ones with their p_empty."""
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
-    if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
+    if field == "normal" and model._stage(stage) in model.stages:
         return model.recognize(rgb, stage, include_empty=include_empty, cells=list(points) if all_points else None,
                                view=view)
     # Leader boards and maps without model geometry use the calibrated
@@ -222,13 +222,8 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         return None
     if len(candidates) + len(uncertain) + len(seen.intersection(summons)) < expected:
         return None
-    assist = not model.is_validated(stage)
     facings, pieces = {}, {}
     for tile, row in candidates.items():
-        # A new position on an assist map needs explicit occupancy evidence.
-        # Its identity is obtained from the detail panel, never from a displaced UID.
-        if assist and tile not in saved_ids and "p_empty" not in row:
-            return None
         direction = row.get("dir")
         score = row.get("dir_confidence") or 0
         threshold = params["direction"]
@@ -236,6 +231,8 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
             threshold = params.get("corroboratedDirection", threshold)
         facing = direction if direction in ("RIGHT", "LEFT", "UP", "DOWN") and score >= threshold else None
         facings[tile] = facing
+        if f"board:{tile[0]},{tile[1]}" in reader.doubted:
+            continue  # the detail panel decides this one
         if not confident_operator(row, params["identity"]):
             cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}")
             if cached and not other_operator(cached, carriers.get(tile)):
@@ -244,11 +241,10 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
             continue
         identity = field_identity(reader, row)
-        if (not identity or assist and saved_ids.get(tile) != identity["id"]
-                or other_operator(identity, carriers.get(tile))):
+        if not identity or other_operator(identity, carriers.get(tile)):
             continue
         if row["confidence"] < params["identity"] and (
-                assist or saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing
+                saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing
                 or row.get("tier_confidence", 0) < params["identity"]):
             continue
         pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **identity)

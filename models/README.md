@@ -1,19 +1,12 @@
 # 决策模型
 
-`live.policy` 指定权重路径，相对路径从项目根目录解析。源码版需准备权重，发行包已内置。设置 `live.policy: null` 时，单人新局按 Lifted、R4、Strong 的顺序从 `paths.models` 选择第一个存在的文件，多人跳过 Lifted。都不存在时使用 `paths.fallback_policy`。自动选择模式下续跑沿用最近更新的存档权重。显式指定的权重优先。
+`live.policy` 指定权重路径，相对路径从项目根目录解析。目前只支持 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
 
-| 模型 | 文件 | 说明 |
-| --- | --- | --- |
-| [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20 和联合模拟，263 动作 |
-| [R4](r4/README.md) | `models/r4/upper-r4-42941376.pt` | 189 动作，本地配置和参考源码也放在 `r4/` |
-| [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2) | `models/alpha-ark/econ-v0.3.2` | 复奏，注意力经济模型、站位生成器 |
-| [Strong v0.7.0](strong/README.md) | `models/strong/distill_run02_abyss_best.pt` | 使用上游候选生成与观测编码 |
-
-项目按适配器分目录，权重和本机配置保留在本地。启动时仍识别旧配置和旧存档中的扁平权重路径，以及原来的 `models/arkguardrl/lifted.pt`。这些路径的旧文件存在时优先使用原文件。
+Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。
 
 ## AlphaArk
 
-Portable 和 Full 均已内置，默认选用 AlphaArk。源码版需要项目 Python 环境、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
+发行包已内置，默认选用 AlphaArk。源码版需要项目 Python 环境、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
 
 ```powershell
 uv sync --locked
@@ -34,22 +27,4 @@ uv sync --locked
 
 ## 引擎负责什么
 
-MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态。Lifted 和 R4 使用引擎中的编码器计算特征、盟约计划和合法动作，并从训练代码加载网络结构。Strong 使用自己的编码器和网络，也依赖对局状态生成候选。需要布阵预演时，Harness 在本地对局副本中比较站位，实机战斗仍由游戏完成。
-
-## Lifted 与 R4 共用引擎
-
-将 `paths.newsim_engine` 指向已安装 Lifted 训练侧动态上层模块的 V3_1_1 引擎。使用 2026-12-12 修正禁用盟约后的 `dynamic_plan.mjs` 和对应的 Python 网络加载器，应用训练侧 `sync_leader_geometry` 后重新运行 `python -m harness.catalog`。旧版 189 动作引擎只支持 R4。
-
-两者均使用 6185 维观测。引擎提供 263 个动作时，R4 在校验观测布局、词表和动作偏移后截取前 189 位。Lifted 保留完整掩码。切换盟约和阵容的动作由固定计划配置关闭。复奏为被动指挥官，189–262 应由引擎标记为不可用。
-
-Lifted 固定复奏，主盟约优先乌萨斯，其次莱塔尼亚，副盟约使用 `paired`。日志写入 `logs/live/lifted/`。单人规程 20 的普通关使用 V37 红蓝规则和固定阵容搜索，包含阿戈尔开局和双路漏怪修正。固定巨型首领使用 BOSS10（预算 16），其他首领使用蓝门布阵，优先首领伤害，同伤害时选漏怪更少的方案。第 14 回合领袖攻击和共享血池各乘 1.5，第 15 回合使用原生血池。
-
-## 权重校验
-
-在项目根目录执行 `Get-FileHash models/*/*.pt -Algorithm SHA256`，按文件名核对摘要。
-
-| 文件 | SHA-256 |
-| --- | --- |
-| `distill_run02_abyss_best.pt` | `bd28ad0c503fab8b85bde8fdfa4b4f419704d31aa0ecce0b2c632011a35cc6ac` |
-| `lifted.pt` | `036c55ba599611a670e5e4cd43f8295fe362e094df7ec66ebc75fae4a3a8b800` |
-| `upper-r4-42941376.pt` | `9778ef888bf94061fd2353301c9c578675aa1556a7f5f2c53d1c9cdb121db87b` |
+MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态，引擎据此计算特征和候选动作。实机战斗仍由游戏完成。

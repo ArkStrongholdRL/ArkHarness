@@ -38,6 +38,8 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None)
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:
             matches.append(empty_slot_row(slot))
+        elif f"hand:{slot}" in reader.doubted:
+            continue
         elif confident_operator(row):
             if identity := field_identity(reader, row):
                 matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
@@ -80,7 +82,7 @@ class HandRecognition(CustomRecognition):
             return None
         kind = json.loads(argv.custom_recognition_param)
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
+        if not frame.in_preparation() or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")

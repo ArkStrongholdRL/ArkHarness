@@ -2,12 +2,10 @@
 
 Keep discovery independent of torch, MaaFramework and the worker's config.
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
-from . import LIFTED_WEIGHT, R4_WEIGHT, STRONG_WEIGHT
-from .opening import NEWSIM_TRAINING_COMMANDERS
 from .alpha_assets import ALPHA_WEIGHT, PLACEMENT, alpha_source
 
 BAND = "band_bonus"
@@ -23,13 +21,8 @@ ALPHA_BANDS = {
     'band_pith': ('Pith', 'e1203793c05fb9d2d24d8d61b3d8a1d6aa2b43e3971fddbdcff22baaf20f050a', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
     'band_damaztic': ('变形者集群', '678e0ee561ed3a03b19abc8e3e695c75c936be2b168c7ad4322a69c82d77e827', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
 }
-ROUTES = ("ursusShip", "lethaniaShip", "yanShip", "victoriaShip", "kjeragShip", "siracusaShip")
-FUZOU_ROUTES = ("ursusShip", "lethaniaShip", "siracusaShip", "victoriaShip", "yanShip")
-FUZOU_HASHES = {
-    "fuzou-multi.pt": "a917652a853295f4ce6b7ee075e8fd8dc62f7968694ecb106b7b3e5cbdfb84c1",
-    "fuzou-latest.pt": "6d4f9725810704482ba7f3438f26af93816deae2d8f3b21612e41b7a88199a89",
-}
-NATIONS = (*ROUTES, "egirShip", "iberiaShip", "kazimierzShip", "sargonShip")
+NATIONS = ("ursusShip", "lethaniaShip", "yanShip", "victoriaShip", "kjeragShip", "siracusaShip",
+           "egirShip", "iberiaShip", "kazimierzShip", "sargonShip")
 
 
 @dataclass(frozen=True)
@@ -39,7 +32,6 @@ class Profile:
     log_dir: str
     # None means the adapter accepts the catalog's passive commanders.
     choices: dict[str, tuple[str, ...]] | None
-    primary: bool = False
 
     def openings(self, gd):
         choices = self.choices
@@ -56,24 +48,12 @@ PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
     ALPHA_MULTI: Profile("AlphaArk 多指挥官", f"models/adapter/{ALPHA_MULTI}", "alpha-ark",
                          {k: NATIONS for k in ALPHA_BANDS if k != "band_gain"}),
-    LIFTED_WEIGHT: Profile("Lifted", f"models/lifted/{LIFTED_WEIGHT}", "lifted", {BAND: ROUTES}, primary=True),
-    STRONG_WEIGHT: Profile("Strong", f"models/strong/{STRONG_WEIGHT}", "strong", None),
-    R4_WEIGHT: Profile("R4", f"models/r4/{R4_WEIGHT}", "r4", dict.fromkeys(NEWSIM_TRAINING_COMMANDERS, NATIONS)),
-    **{name: Profile(label, f"models/adapter/models/{name}", Path(name).stem,
-                     {BAND: FUZOU_ROUTES}, primary=True)
-       for name, label in (("fuzou-multi.pt", "复奏"), ("fuzou-latest.pt", "复奏β"))},
 }
 LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
 
 
 def checkpoint_name(path):
-    """ONNX exports share their source checkpoint's adapter and opening contract."""
-    if path is None:
-        return None
-    path = Path(path)
-    if path.suffix == ".onnx" and path.with_suffix(".pt").name in (LIFTED_WEIGHT, *FUZOU_HASHES):
-        return path.with_suffix(".pt").name
-    return path.name
+    return None if path is None else Path(path).name
 
 
 def installed_profiles(root):
@@ -85,11 +65,6 @@ def installed_profiles(root):
         if name in ALPHA_NAMES and not (find_spec("arkguardrl_core") and all((root / file).is_file() for file in (
             alpha_source(root) / "engine/diy_v3_1_1_all.json", Path("models/alpha-ark") / PLACEMENT))):
             continue
-        if not (root / path).is_file() and name in (LIFTED_WEIGHT, *FUZOU_HASHES):
-            path = path.with_suffix(".onnx")
-            if not (root / path.with_suffix(".spec.json")).is_file():
-                continue
-            profile = replace(profile, path=path.as_posix())
         if (root / path).is_file():
             installed[profile.label] = profile
     return installed

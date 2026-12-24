@@ -1,0 +1,107 @@
+"""卫戍协议休整期「场上小人」识别：整帧截图 + 地图 id -> 每个有人格子的 干员/朝向/阶级/金棋/置信度。纯 CPU 可用（单帧约 40 ms）。
+依赖: numpy, pillow，加 onnxruntime（.onnx 模型，推荐，免装 torch）或 torch（.pt 模型）。模型与几何文件由 export_model.py / export_onnx.py 生成，不进仓库（来自游戏素材训练）。
+用法:
+    from field_infer import FieldRecognizer
+    rec = FieldRecognizer('field_model.onnx', 'field_geom.json', threshold=0.5)   # .onnx 同目录需要 field_meta.json
+    cells = rec.recognize('screenshot.png', 'm05')      # 或 'act3autochess_m05'
+    # [{'row':9,'col':4,'occupied':True,'operator':'赫拉格','confidence':0.99,'dir':'RIGHT','tier':4,'gold':False,'top':[('赫拉格',0.99),...]}, ...]
+operator 为 None 表示「有人但认不出」（最高概率低于 threshold，或不在词表内的新干员）。
+支持 view='normal'（收起商店）与 view='shopExpanded'（商店展开，PC 直播常见）；展开视角按格距比例放大裁剪窗口，使棋子与普通视角同大小。首领战视角不处理。"""
+import json,os,numpy as np
+from PIL import Image
+W,H,OW,OH,UP=72,128,54,96,108     # 与训练一致：脚点上方 108 px、下方 20 px、左右各 36 px，缩放到 54x96
+def _torch_net(n):
+    """只在加载 .pt 时才 import torch（Win 上用 .onnx 不需要 torch）。"""
+    import torch.nn as nn
+    class _Net(nn.Module):
+        def __init__(s,n):
+            super().__init__(); L=[];c=3
+            for o in (32,64,128,192):
+                L+=[nn.Conv2d(c,o,3,padding=1),nn.BatchNorm2d(o),nn.ReLU(),nn.Conv2d(o,o,3,padding=1),nn.BatchNorm2d(o),nn.ReLU(),nn.MaxPool2d(2)]; c=o
+            s.f=nn.Sequential(*L); s.h=nn.Sequential(nn.Flatten(),nn.Dropout(.3),nn.Linear(c*(OH//16)*(OW//16),256),nn.ReLU())
+            s.cls=nn.Linear(256,n); s.dr=nn.Linear(256,4); s.tr=nn.Linear(256,12)
+        def forward(s,x): z=s.h(s.f(x)); return s.cls(z),s.dr(z),s.tr(z)
+    return _Net(n)
+def _softmax(x): e=np.exp(x-x.max(1,keepdims=True)); return e/e.sum(1,keepdims=True)
+class FieldRecognizer:
+    def __init__(self,model_path,geom_path,threshold=0.5,threads=None):
+        self.threshold=threshold
+        if model_path.endswith('.onnx'):
+            import onnxruntime as ort
+            meta=json.load(open(os.path.join(os.path.dirname(os.path.abspath(model_path)),'field_meta.json'),encoding='utf-8')); self.vocab=meta['vocab']; self.dirs=meta['dirs']; self.validated=set(meta.get('validated_stages',[]))
+            so=ort.SessionOptions()
+            if threads: so.intra_op_num_threads=threads
+            self._sess=ort.InferenceSession(model_path,so,providers=['CPUExecutionProvider']); self._fwd=self._fwd_onnx
+        else:
+            import torch
+            ck=torch.load(model_path,map_location='cpu',weights_only=False); self.vocab=ck['vocab']; self.dirs=ck['dirs']; self.validated=set(ck.get('validated_stages',[]))
+            self._net=_torch_net(len(self.vocab)); self._net.load_state_dict(ck['state']); self._net.eval(); self._fwd=self._fwd_torch
+            if threads: torch.set_num_threads(threads)
+        g=json.load(open(geom_path,encoding='utf-8')); self.hand=g.get('handCenters'); self.gc={tuple(map(int,k.split(','))):v for k,v in g['groundCenters'].items()}; self.stages=g['stages']; self.H={k:np.array(v['H']) for k,v in g.get('views',{}).items()}
+        self.hand_views={name:v["handCenters"] for name,v in g.get("views",{}).items() if "handCenters" in v}
+    def _fwd_onnx(self,X): c,d,t=self._sess.run(None,{'x':X}); return c,d,t
+    def _fwd_torch(self,X):
+        import torch
+        with torch.no_grad(): c,d,t=self._net(torch.from_numpy(X)); return c.numpy(),d.numpy(),t.numpy()
+    def _logits(self,crops):
+        X=np.ascontiguousarray(np.stack(crops).transpose(0,3,1,2),dtype=np.float32)/255.0
+        c,d,t=self._fwd(X); return _softmax(c),_softmax(d),_softmax(t)
+    @staticmethod
+    def _stage(s): return s.split('_')[-1] if s.startswith('act3autochess_') else s
+    def _proj(self,view,t):
+        p=self.H[view]@np.array([t[1],t[0],1.0]); return p[0]/p[2],p[1]/p[2]
+    def _anchor(self,st,t,view='normal'):
+        if view=='normal' and t in self.gc: x,y=self.gc[t]
+        else: x,y=self._proj(view,t)
+        s=self.stages.get(st) or {}; hc=s.get('hc',{}) if view=='normal' else s.get('hcView',{}).get(view,{})
+        dx,dy=hc.get(f'{t[0]},{t[1]}',(0,0)); return int(round(x+dx)),int(round(y+dy))
+    def _scale(self,t,view):
+        """普通视角格距 / 该视角格距，用来把棋子缩放到训练时的大小。"""
+        if view=='normal': return 1.0
+        a=self._proj('normal',(t[0],t[1]+1))[0]-self._proj('normal',t)[0]; b=self._proj(view,(t[0],t[1]+1))[0]-self._proj(view,t)[0]
+        return a/b if b else 1.0
+    @staticmethod
+    def _crop(im,x,y,s=1.0):
+        w,h,up=int(round(W*s)),int(round(H*s)),int(round(UP*s)); x0,y0=x-w//2,y-up
+        p=np.zeros((h,w,3),np.uint8); sx0,sy0=max(0,x0),max(0,y0); sx1,sy1=min(1280,x0+w),min(720,y0+h)
+        if sx1>sx0 and sy1>sy0: p[sy0-y0:sy1-y0,sx0-x0:sx1-x0]=im[sy0:sy1,sx0:sx1]
+        return np.asarray(Image.fromarray(p).resize((OW,OH),Image.BILINEAR))
+    def recognize(self,image,stage,include_empty=False,cells=None,view='normal'):
+        st=self._stage(stage) if stage else None
+        if st is not None and st not in self.stages: raise ValueError(f'不支持的地图 {stage}，可用: {sorted(self.stages)}')
+        if st is None and cells is None: cells=[(r,c) for r in range(6,14) for c in range(-1,11) if 20<self._proj(view,(r,c))[0]<1260 and 110<self._proj(view,(r,c))[1]<600]   # 未知地图：扫整片棋盘，空格由模型的 <empty> 类过滤
+        if isinstance(image,(str,bytes)) or hasattr(image,'__fspath__'): image=Image.open(image)
+        if isinstance(image,Image.Image): image=np.asarray(image.convert('RGB').resize((1280,720)))
+        elif image.shape[:2]!=(720,1280): image=np.asarray(Image.fromarray(image).resize((1280,720)))
+        tiles=[tuple(t) for t in (cells or self.stages[st]['tiles']) if view!='normal' or tuple(t) in self.gc]
+        pc,pd,pt=self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in tiles])
+        out=[]
+        for i,(r,col) in enumerate(tiles):
+            pe=float(pc[i,0]); occ=pe<0.5
+            if not occ and not include_empty: continue
+            row={'row':r,'col':col,'occupied':occ,'p_empty':round(pe,4)}
+            if occ:
+                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]]
+                row.update(operator=self.vocab[1+k] if conf>=self.threshold else None,confidence=round(conf,4),top=top,
+                    dir=self.dirs[int(pd[i].argmax())],dir_confidence=round(float(pd[i].max()),4),tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6),tier_confidence=round(float(pt[i].max()),4))
+            out.append(row)
+        return out
+    def recognize_bench(self,image,include_empty=False,view="normal"):
+        """整备区 10 个槽位（从左到右，槽位 i 对应日志里的 hand[i]）。需要 field_geom.json 里有 handCenters。"""
+        if self.hand is None: raise ValueError('field_geom.json 里没有整备区坐标，请用新版 export_model.py 重新导出')
+        if isinstance(image,(str,bytes)) or hasattr(image,'__fspath__'): image=Image.open(image)
+        if isinstance(image,Image.Image): image=np.asarray(image.convert('RGB').resize((1280,720)))
+        elif image.shape[:2]!=(720,1280): image=np.asarray(Image.fromarray(image).resize((1280,720)))
+        centers=self.hand if view=="normal" else self.hand_views.get(view)
+        if not centers or len(centers)!=len(self.hand): raise ValueError(f"Unsupported bench view: {view}")
+        pc,_,pt=self._logits([self._crop(image,int(x),int(y)+4) for x,y in centers])
+        out=[]
+        for i in range(len(self.hand)):
+            pe=float(pc[i,0]); occ=pe<0.5
+            if not occ and not include_empty: continue
+            row={'slot':i,'occupied':occ,'p_empty':round(pe,4)}
+            if occ:
+                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(operator=self.vocab[1+k] if conf>=self.threshold else None,confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6))
+            out.append(row)
+        return out
+    def is_validated(self,stage): return self._stage(stage) in self.validated

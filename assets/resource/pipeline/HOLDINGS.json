@@ -6,8 +6,7 @@
     "recognition":"Custom","custom_recognition":"ArkLiveFact",
     "custom_recognition_param":{"boardView":true,"expanded":true,"shopFrame":true,"normalField":true,"summons":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop_frame","shopExpanded",
-      {"occupancy":0.8,"identity":0.8,"direction":0.8,"corroboratedIdentity":0.7,"corroboratedDirection":0.6,
-       "assistStages":["act3autochess_m03","act3autochess_m12"]}],
+      {"occupancy":0.8,"identity":0.8,"direction":0.8,"corroboratedIdentity":0.7,"corroboratedDirection":0.6}],
     "pre_delay":0,"post_delay":0,"next":["Holdings.ShopReady","Holdings.Collapse"],"timeout":300
   },
   "Holdings.ShopReady": {

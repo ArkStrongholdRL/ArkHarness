@@ -3,7 +3,6 @@ kill chance. One persistent `node` process, one JSON line per request; `request`
 """
 
 import json
-import os
 import subprocess
 import threading
 import time
@@ -18,19 +17,11 @@ class SidecarError(RuntimeError):
 
 
 class Sidecar:
-    def __init__(self, engine: str = ENGINE, *, version: str | None = None, dynamic_upper=False,
-                 boss10_budget=None, allow_direct=True):
+    def __init__(self, engine: str = ENGINE, *, version: str | None = None):
         command = ["node", str(ROOT / "bridge/sidecar.mjs"), engine]
         if version is not None:
             command.extend(("--version", version))
-        env = os.environ.copy()
-        if dynamic_upper:
-            env.update(ARK_UPPER_EQUIP="1", ARK_BANDS="61")
-        if boss10_budget is not None:
-            env["ARK_HARNESS_BOSS10_BUDGET"] = str(boss10_budget)
-        if not allow_direct:
-            env.pop("ARK_DIRECT_ROLLOUT_MODEL", None)
-        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, env=env,
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1, cwd=str(ROOT))
         self.lock = threading.Lock()
         self.seq = 0

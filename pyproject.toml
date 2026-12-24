@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "arkguardrl-core==0.3.0",
-    "maafw==6.1.0b2",
+    "maafw==6.1.0rc1",
     "pyzmq>=26,<28",
     "numpy==2.5.5",
     "pillow==13.0.0",
@@ -19,21 +19,24 @@ dependencies = [
 
 [dependency-groups]
 hud = ["aiohttp>=3.12,<4"]
-# Strong inference and training tools. Portable omits this group.
+# Training tools only.
 torch = ["torch==2.15.0; sys_platform == 'win32'"]
 ocr = ["onnx>=1.23,<2"]
 
 [tool.uv]
 # The application runs from its extracted directory alongside resource/ and bridge/.
 package = false
-default-groups = ["hud", "torch"]
+default-groups = ["hud"]
 environments = [
     "sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86_64')",
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 [tool.uv.sources]
-arkguardrl-core = { git = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core", rev = "930c74af4553c8155e11a19101378dac30d0a800" }
+arkguardrl-core = [
+    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.3.0/arkguardrl_core-0.3.0-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.3.0/arkguardrl_core-0.3.0-cp310-abi3-macosx_11_0_universal2.whl", marker = "sys_platform == 'darwin'" },
+]
 torch = { index = "pytorch-cpu" }
 
 [[tool.uv.index]]

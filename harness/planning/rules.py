@@ -184,12 +184,7 @@ class Rules:
 
     def plan_main(self, s: dict):
         """planMain: the plan's highest-priority core bond. selfPlan's own bonds (a Node-side plan) are not modelled."""
-        if s.get("config", {}).get("dynamicUpperPolicy"):
-            p = (s["self"].get("policyPlan") or {}).get("P")
-            if p in (s["match"].get("disabledBonds") or []):
-                return None
-        else:
-            p = self.legacy_plan_p(s)
+        p = self.legacy_plan_p(s)
         if p is None or not (self.gd.bond(p) or {}).get("isCore") or p in self.gd.mode_inactive_bonds:
             return None
         return p
@@ -579,11 +574,6 @@ class Rules:
         lowers that bond's active tier. 'before' comes from the distinct owned members (the bond panel's count is not
         used: it is the engine's membership, not reproduced here)."""
         primary = self.plan_main(s)
-        if primary and s.get("config", {}).get("dynamicUpperPolicy"):
-            plan = s["self"].get("policyPlan") or {}
-            disabled = set(s["match"].get("disabledBonds") or []) | self.gd.mode_inactive_bonds
-            return any(self._protect_bond(s, piece, bond) for bond in [primary, *plan.get("S", [])]
-                       if bond not in disabled)
         return self._protect_bond(s, piece, primary)
 
     def _protect_bond(self, s: dict, piece: dict, P: str | None) -> bool:

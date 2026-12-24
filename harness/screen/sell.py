@@ -33,7 +33,7 @@ class SellRecognition(CustomRecognition):
             return None
         # Board.OpenSellDetails opened this panel; otherwise it was already open on the board.
         opened = any(node.name == "Board.OpenSellDetails" and node.completed for node in argv.task_detail.nodes)
-        if not opened and (frame.scene() != "preparation" or frame.hit("Shop.Expanded")):
+        if not opened and (not frame.in_preparation() or frame.hit("Shop.Expanded")):
             return None
         # Round and balance only fill the receipt; neither one gates the sale.
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")

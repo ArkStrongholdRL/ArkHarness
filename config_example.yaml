@@ -4,7 +4,7 @@ paths:
   newsim_engine: ../ArkHarness-engine/newsim-lifted
   models: models
   catalog: ../ArkHarness-data/act3autochess-v3_1
-  fallback_policy: ../ArkHarness-data/P7-model-final.pt
+  fallback_policy: models/alpha-ark/econ-v0.3.2
 
 device:
   controller: adb  # adb / modavd / win32 / macos
@@ -23,8 +23,9 @@ live:
   # 新局目标指挥官 / 盟约，可填 id 或显示名（如 band_bonus / 复奏，ursusShip / 乌萨斯）；null 由模型或规则决定
   commander: null
   bond: null
-  policy: models/strong/distill_run02_abyss_best.pt
+  policy: models/alpha-ark/econ-v0.3.2
   overrides: false
+  lenient: true  # 宽容模式：对账不上、读不出参考信息或卡牌时记录后继续，不停机
   save_battle_layout: false
   field_check: false  # 开战前仅对置信度 ≥ 0.8 的棋盘差异保存 field-mismatch-*，不确定格记入 unsureTiles
   ledger_samples: false  # 账本否决识别读数时保存当时画面到 ledger-samples，作识别模型难例
@@ -35,6 +36,7 @@ live:
 doctor:
   enabled: false
   agent: local  # local 仅归档，codex 在开发仓库内调用本机 Codex CLI
+  babysit: false  # 停机后召唤 agent（claude / codex，local 视为 claude）改代码并自动续跑，最多 3 次；无人值守改工作区
   auto_fix: false  # 仅 codex 模式可开启，允许修改工作区并运行测试
 
 hud:

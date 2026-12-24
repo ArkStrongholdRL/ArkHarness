@@ -35,17 +35,12 @@
 __pycache__/
 .venv/
 node_modules/
-assets/data/catalog.json
-assets/data/catalog-newsim.json
 logs/
 wiztree-c-scan.csv
 debug/
 /.local/
 /models/*
 !/models/README.md
-!/models/strong/
-!/models/lifted/
-!/models/r4/
 /models/*/*
 !/models/*/README.md
 # Local checkpoint referenced by old game saves
@@ -120,9 +115,12 @@ config.yaml
 /ArkHarness.exe
 /engines/
 /assets/resource/model/ocr/
-/integrations/field-recognition/
+/integrations/field-recognition/*
+!/integrations/field-recognition/field_infer.py
+!/integrations/field-recognition/field_geom.json
 /config/github_token
 
 # Launcher page
 node_modules/
 /assets/ui/
+maa-traces/

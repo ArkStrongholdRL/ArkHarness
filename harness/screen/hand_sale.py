@@ -37,7 +37,7 @@ class HandSaleRecognition(CustomRecognition):
             return self.AnalyzeResult(self.source, state)
         if not frame.hit("Rest.Text"):
             return None
-        if frame.scene() != "preparation" or frame.hit("Shop.Expanded"):
+        if not frame.in_preparation() or frame.hit("Shop.Expanded"):
             return None
         buttons = frame.rows("HandSale.Button")
         if kind == "dismiss":
@@ -112,7 +112,8 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, base_price,
                                       expected_round=expected_round, inspect=inspect)
     with task_recognition(tasker, "ArkHandSale", recognition):
-        override = {"HandSale.Open": {"next": ["HandSale.Dismiss"]}} if inspect else None
+        override = {"HandSale.Open": {"next": ["HandSale.Dismiss", "HandSale.CloseBond"]},
+                    "HandSale.Reopen": {"next": ["HandSale.Dismiss"]}} if inspect else None
         job = run_task(tasker, "HandSale.Run", override)
     nodes = job.nodes
     terminal = "HandSale.Dismiss" if inspect else "HandSale.Click"
@@ -126,7 +127,9 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
             after["funds"] = funds + price if funds is not None and price is not None else None
         return {"handSlot": hand_slot, "name": name, "price": price, "estimated": not inspect,
                 "before": before, "after": after}
-    if any(node.name == "HandSale.Click" and node.action is not None for node in nodes):
+    # A click with no target box fails before any input is sent.
+    if any(node.name == "HandSale.Click" and node.action is not None
+           and (node.action.success or any(node.action.box)) for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",
                       stale_area="hand" if recognition.identity_mismatch else None)

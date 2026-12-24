@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -301,6 +302,8 @@ class Reader:
     band_id_hint: str | None = None
     visi_disabled_hint: bool = False
 
+    doubted = frozenset()  # slots whose model identity must not be used
+
     def __init__(self, catalog: Path, slots: dict, *, squad_records=None):
         self.slots = slots
         config = read_json(catalog / "config.json")
@@ -452,8 +455,10 @@ class Reader:
                     if enemy_key := boss.get("enemyKey"):
                         state["enemyKinds"] = sorted({*state["enemyKinds"], enemy_key})
         elif scene == "equipmentSelection":
-            state["equipmentOffers"] = [offer[0] for slot in range(len(BOUNTY_SLOTS))
-                                        if (offer := self.equipment_offer(frame, slot))]
+            multi = frame.hit("Bounty.MultiTurn")
+            state["equipmentOffers"] = [offer[0] for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))
+                                        if not (multi and frame.hit(f"Bounty.MultiTaken{slot}"))
+                                        and (offer := self.equipment_offer(frame, slot))]
         elif scene in ("bountySelection", "tacticSelection"):
             match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             match["spRound"] = True
@@ -493,8 +498,9 @@ class Reader:
         return candidates[0][1], tuple(rows[0].box)
 
     def equipment_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        suffix = BOUNTY_SLOTS[slot]
-        rows = sorted(frame.rows(f"Bounty.Name{suffix}"), key=lambda row: (row.box[1], row.box[0]))
+        name_node = (f"Bounty.MultiName{slot}" if frame.hit("Bounty.MultiTurn")
+                     else f"Bounty.Name{BOUNTY_SLOTS[slot]}")
+        rows = sorted(frame.rows(name_node), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
@@ -846,13 +852,31 @@ class Reader:
         return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
 
 
+SHOP_UPDATES = ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop")
+REFRESH_SECONDS = 1.5  # past this, offers identical to the ones before the refresh are taken at face value
+
+
+def awaiting_offers(previous: dict, state: dict) -> bool:
+    """Whether this frame may still show the cards from before a refresh, or cards on their way in."""
+    old, new = ([(slot or {}).get("id") for slot in s["self"]["shop"]["slots"]] for s in (previous, state))
+    return old == new or any(slot and not slot.get("id") and not slot.get("sold")
+                             for slot in state["self"]["shop"]["slots"])
+
+
 class ScreenRecognition(CustomRecognition):
     def __init__(self, reader: Reader, *,
-                 shop_update: tuple[dict, dict] | None = None):
+                 shop_update: tuple[dict, dict] | None = None, refreshed: bool = False):
         super().__init__()
         self.reader = reader
         self.shop_update = shop_update
         self.shop_frame = None
+        self.refreshed, self.since = refreshed, None
+        self.funds_pending = False
+
+    def waiting(self) -> bool:
+        """Still inside the short window in which a frame may be read again instead of accepted."""
+        self.since = self.since or time.monotonic()
+        return time.monotonic() - self.since < REFRESH_SECONDS
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
@@ -860,9 +884,19 @@ class ScreenRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"error": f"Expected a 1280×720 BGR screenshot, got {argv.image.shape}"})
         try:
             frame = Frame(context, argv.image)
-            state = self.read_shop_update(frame, *self.shop_update) if self.shop_update else self.reader.read(frame)
-            if state is None:
-                return self.AnalyzeResult(hit, {"error": "The refreshed shop could not be anchored to preparation"})
+            if json.loads(argv.custom_recognition_param or "null") == "shop":
+                # A miss leaves Pipeline to take the full preparation observation instead.
+                state = self.shop_update and self.read_shop_update(frame, *self.shop_update)
+                if not state:
+                    return None
+                if self.refreshed and awaiting_offers(self.shop_update[0], state) and self.waiting():
+                    return None
+            else:
+                # The balance glows for a moment after it changes and cannot be read. A full read of that
+                # frame would tell the policy it has no funds, so wait for the next one.
+                if self.funds_pending and self.waiting():
+                    return None
+                state = self.reader.read(frame)
             return self.AnalyzeResult(hit, self.observation(frame, state))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
@@ -877,7 +911,7 @@ class ScreenRecognition(CustomRecognition):
                                              state["self"].get("funds"), "shop"))
         return result
 
-    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
+    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, bonds: bool = False, *,
                          hud: tuple[int, int] | None = None,
                          verified_level: int | None = None, allow_reward: bool = False) -> dict | None:
         if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
@@ -887,21 +921,24 @@ class ScreenRecognition(CustomRecognition):
             funds = screen_integer(frame, "Screen.Funds")
         else:
             rnd, funds = hud
+        self.funds_pending = funds is None
         if rnd != previous["match"]["round"] or funds is None:
             return None
-        own = dict(previous["self"], funds=funds, deployCount=None)
-        self.reader.read_deployment(frame, own, previous["match"].get("stageId"), True, rnd, mode)
-        if (own["deployCount"] is None
-                or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
-            return None
+        own = dict(previous["self"], funds=funds)  # shop input never moves the board
         shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
         incomplete = set()
         self.reader.read_shop(frame, shop, mode, incomplete, round_no=rnd, verified_level=verified_level)
         if not shop.get("slots") or (not allow_reward and (shop.get("rewardPending") or shop.get("rewardOffer"))):
             return None
+        if all(slot and not slot.get("id") and slot.get("sold") is None for slot in shop["slots"]):
+            return None  # the cards are still dimmed by a refresh: nothing is on offer to read yet
         affected = ("self.shop", "self.funds")
         unread = {key for key in previous["unread"] if not key.startswith(affected)}
         unread.update(unread_fields(shop, "self.shop") | incomplete)
+        if bonds:  # buying, selling and equipping move the bond counts and layers
+            leader = rnd in (previous["config"].get("bossRound"), previous["config"].get("hiddenRound"))
+            own["bonds"] = self.reader.read_bonds(frame, "preparation", leader=leader)
+            unread.add("self.bonds")
         return {**previous, "self": own, "unread": sorted(unread)}
 
 
@@ -912,14 +949,15 @@ class ScreenRecognition(CustomRecognition):
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None,
                 entry: str = "ReadScreen") -> dict:
     reader.preparation_frame = (None, None)
-    recognition = ScreenRecognition(reader, shop_update=shop_update)
+    recognition = ScreenRecognition(reader, shop_update=shop_update, refreshed=entry == "Screen.ReadRefreshedShop")
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, entry)
-    result = completed_data(job.nodes, "Screen.Read", "Screen.PrepObservation", "Screen.RosterObservation")
+    result = completed_data(job.nodes, "Screen.Read", "Screen.PrepObservation", "Screen.ShopObservation",
+                            "Screen.RosterObservation")
     if not job.succeeded or result is None or result.get("state") is None:
         raise RuntimeError((result or {}).get("error") or "MaaFramework ReadScreen did not return a ScreenState")
     recognition.publish(result)
-    if entry == "Screen.ReadPreparation" and recognition.shop_frame is not None:
+    if entry in ("Screen.ReadPreparation", *SHOP_UPDATES) and recognition.shop_frame is not None:
         # Bind the frame to this observation only. Pixels never enter ScreenState or checkpoints.
         reader.preparation_frame = (result["state"], recognition.shop_frame.copy())
     return result["state"]

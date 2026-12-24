@@ -42,7 +42,7 @@
   "Shop.BuySlot": {
     "recognition": "And", "all_of": ["Shop.ExpectedOffer"],
     "action": "Click",
-    "pre_delay": 0, "post_delay": 450, "max_hit": 1,
+    "pre_delay": 0, "post_delay": 400, "max_hit": 1,
     "next": ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]Scene.ReopenPurchase"],
     "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.PurchaseRefused", "Shop.ConfirmationUnavailable"]
   },
@@ -51,7 +51,7 @@
     "pre_delay": 0, "post_delay": 0, "next": ["Shop.Submitted"]
   },
   "Shop.FullToast": {
-    "recognition": "OCR", "roi": [440, 500, 400, 50], "expected": "已满|无法继续购买"
+    "recognition": "OCR", "roi": [440, 475, 400, 60], "expected": "已满|无法继续(?:购买|调度)"
   },
   "Shop.PurchaseRefused": {
     "recognition": "And", "all_of": ["Shop.FullToast"], "pre_delay": 0, "post_delay": 0
@@ -121,7 +121,7 @@
   },
   "Shop.RefreshKnown": {
     "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
-    "action": "Click", "target": [1190, 458], "pre_delay": 0, "post_delay": 450,
+    "action": "Click", "target": [1190, 458], "pre_delay": 0, "post_delay": 150,
     "next": ["Shop.Submitted"]
   },
   "Shop.ResumeUpgrade": {
@@ -156,7 +156,8 @@
     "custom_recognition_param": "target",
     "action": "Click",
     "pre_delay": 0,
-    "post_delay": 450,
+    "post_delay": 0,
+    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [150, 515, 930, 45]},
     "next": ["Shop.Submitted"]
   },
   "Shop.ClickControl": {
@@ -270,5 +271,5 @@
     "recognition": "ColorMatch", "method": 40,
     "lower": [67, 70, 125], "upper": [104, 255, 255], "count": 20
   },
-  "Screen.ShopSold": {"recognition": "OCR", "only_rec": true, "expected": "NO\\s*INFO"}
+  "Screen.ShopSold": {"recognition": "TemplateMatch", "template": "shop/sold.png", "threshold": 0.75}
 }

@@ -16,17 +16,14 @@ from pathlib import Path
 from build_content import ASSETS, BUILD, CONTENT, DIST, ROOT, copy, files, sha256, take, version
 
 ENV = BUILD / "portable-env"
-WIN32_DLL = Path("Lib/site-packages/maa/bin/MaaWin32ControlUnit.dll")
-STOCK_SHA = "17ea2e0b854a3845e7072b1fa1dcb8346edc29f2cbc55c703b8e29dc73ca0b27"
-PATCHED_SHA = "fe7e7ba0d7fa11ed0ede4d19f8d1e1b6fa10b7b83584f43ea153193f5ef7132f"
 
 
-def runtime(out, full, patched):
+def runtime(out):
     base = Path(sys.base_prefix)
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize < 2**32:
         raise SystemExit("Build with the project's x64 Windows Python 3.12 environment")
     subprocess.run(
-        ["uv", "sync", "--locked", "--no-dev", *([] if full else ["--no-group", "torch"]),
+        ["uv", "sync", "--locked", "--no-dev",
          "--link-mode", "copy", "--python", sys.executable],
         cwd=ROOT,
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENV)},
@@ -47,10 +44,6 @@ def runtime(out, full, patched):
             "tests", "*.lib", "*.pdb", "protoc.exe",
         ),
     )
-    # uv sync installs the stock wheel. Only overlay the verified Win32 build.
-    if sha256(dest / WIN32_DLL) != STOCK_SHA or sha256(patched) != PATCHED_SHA:
-        raise SystemExit(f"Unexpected MaaFW build. Check the stock wheel and patched {patched}")
-    copy(patched, dest / WIN32_DLL)
     (dest / "python312._pth").write_text(
         ".\nDLLs\nLib\nLib/site-packages\n..\nimport site\n", encoding="ascii"
     )
@@ -93,16 +86,16 @@ def build_launcher(out):
     )
 
 
-def assemble(out, content, full, patched):
+def assemble(out, content):
     take(content, out)
     files(ASSETS, out, "public/arkharness.ico")
     files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py",
           "packaging/Launcher.cs", "packaging/smoke.py", "packaging/README.md")
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
-    runtime(out, full, patched)
+    runtime(out)
 
 
-def write_manifest(out, version, variant):
+def write_manifest(out, version):
     """Record app files and the base fingerprint that decides whether a hot patch fits."""
     sys.path.insert(0, str(ROOT))
     from tools.bootstrap import patchable
@@ -114,8 +107,6 @@ def write_manifest(out, version, variant):
             continue
         if patchable(name):
             app[name] = sha256(path)
-        elif name == (Path("runtime") / WIN32_DLL).as_posix():
-            base.append((name, sha256(path)))
         elif name == "uv.lock":
             # Only third-party packages define the runtime; our own version bumps every release.
             lock = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -126,7 +117,7 @@ def write_manifest(out, version, variant):
             base.append((name, sha256(path)))
     node = subprocess.check_output([out / "runtime/node.exe", "-v"], text=True).strip()
     identity = json.dumps({"python": sys.version.split()[0], "node": node, "files": base}, sort_keys=True)
-    manifest = {"version": version, "variant": variant, "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
+    manifest = {"version": version, "variant": "portable", "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
     (out / "version.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest
 
@@ -134,7 +125,7 @@ def write_manifest(out, version, variant):
 def patch(out, manifest):
     """Release assets for hot updates: the manifest and every app file it lists."""
     # Names must match tools/updater.assets.
-    stem = f"ArkHarness-v{manifest['version']}-update" + ("-full" if manifest["variant"] == "full" else "")
+    stem = f"ArkHarness-v{manifest['version']}-update"
     archive = DIST / f"{stem}.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         for name in manifest["files"]:
@@ -143,16 +134,14 @@ def patch(out, manifest):
     print(archive, archive.stat().st_size, len(manifest["files"]), "files", "base", manifest["base"], flush=True)
 
 
-def check(out, variant):
-    if sha256(out / "runtime" / WIN32_DLL) != PATCHED_SHA:
-        raise SystemExit("Missing patched MaaWin32ControlUnit.dll")
+def check(out):
     env = dict(os.environ)
     env.pop("ARK_HARNESS_CONFIG", None)
     env["PATH"] = os.pathsep.join(
         [str(out / "runtime"), os.environ["WINDIR"] + "/System32", os.environ["WINDIR"]]
     )
     subprocess.run(
-        [out / "runtime/python.exe", "-B", "-X", "utf8", "packaging/smoke.py", variant],
+        [out / "runtime/python.exe", "-B", "-X", "utf8", "packaging/smoke.py"],
         cwd=out,
         env=env,
         check=True,
@@ -160,7 +149,7 @@ def check(out, variant):
     )
 
 
-def archive(stage, target, seven_zip=None, *, release=False, variant):
+def archive(stage, target, seven_zip=None, *, release=False):
     root = stage.parent
     pending = root / target.name
     members = [
@@ -186,7 +175,7 @@ def archive(stage, target, seven_zip=None, *, release=False, variant):
         else:
             with zipfile.ZipFile(pending) as bundle:
                 bundle.extractall(destination)
-        check(destination / "ArkHarness", variant)
+        check(destination / "ArkHarness")
     pending.replace(target)
     print(target, target.stat().st_size, sha256(target), flush=True)
 
@@ -196,9 +185,7 @@ def main():
     parser.add_argument(
         "--launcher-only", action="store_true", help="Build ArkHarness.exe in the checkout using .venv"
     )
-    parser.add_argument("--variant", choices=["portable", "full"], default="portable")
-    parser.add_argument("--content", type=Path, help="Built content folder (default: build/content/<variant>)")
-    parser.add_argument("--win32-dll", type=Path, default=Path(sys.prefix) / WIN32_DLL)
+    parser.add_argument("--content", type=Path, help="Built content folder (default: build/content)")
     parser.add_argument("--seven-zip", type=Path, help="Also build a solid 7z using this 7z.exe or 7za.exe")
     parser.add_argument("--release", action="store_true",
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
@@ -211,17 +198,17 @@ def main():
         return
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
-    target = DIST / f"ArkHarness-v{version()}-windows-x64-{args.variant}.zip"
+    target = DIST / f"ArkHarness-v{version()}-windows-x64-portable.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
-        assemble(stage, args.content or CONTENT / args.variant, args.variant == "full", args.win32_dll)
-        manifest = write_manifest(stage, version(), args.variant)
-        check(stage, args.variant)
-        archive(stage, target, release=args.release, variant=args.variant)
+        assemble(stage, args.content or CONTENT)
+        manifest = write_manifest(stage, version())
+        check(stage)
+        archive(stage, target, release=args.release)
         if args.update:
             patch(stage, manifest)
         if args.seven_zip:
-            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release, variant=args.variant)
+            archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release)
 
 
 if __name__ == "__main__":

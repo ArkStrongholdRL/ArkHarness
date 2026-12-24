@@ -2,3 +2,6 @@
 	path = test/ArkHarnessTestset
 	url = https://github.com/ArkStrongholdRL/ArkHarnessTestset.git
 	update = none
+[submodule "assets/static"]
+	path = assets/static
+	url = https://github.com/ArkStrongholdRL/ArkHarness-static.git
