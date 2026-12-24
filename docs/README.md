@@ -262,7 +262,7 @@ doctor:
 
 通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含 Win32 补丁和商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。准备好 OCR、指挥官和商店模板、integrations/field-recognition/、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
+本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。运行 `python tools/fetch_field_models.py` 下载棋盘、手牌和装备模型，再准备好 OCR、指挥官和商店模板、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
 
 ```powershell
 uv sync --locked

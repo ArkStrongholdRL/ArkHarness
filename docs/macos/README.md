@@ -20,16 +20,16 @@ uv pip install 'torch==2.15.0'
 
 ```sh
 pkg="$HOME/Downloads/ArkHarness"
-mkdir -p engines integrations assets/data assets/resource/image assets/resource/model/ocr
+mkdir -p engines assets/data assets/resource/image assets/resource/model/ocr
 cp -R "$pkg/engines/newsim-lifted" engines/
-cp -R "$pkg/integrations/field-recognition" integrations/
 cp "$pkg/data/catalog.json" "$pkg/data/catalog-newsim.json" assets/data/
 cp -R "$pkg/resource/image/commander" assets/resource/image/
 cp "$pkg/resource/model/ocr/"{det.onnx,rec.onnx,keys.txt} assets/resource/model/ocr/
 python tools/fetch_ocr.py
+python tools/fetch_field_models.py
 ```
 
-`fetch_ocr.py` 会校验刚复制的三个 OCR 文件。指挥官卡片模板由程序首次加载时生成。
+`fetch_ocr.py` 会校验刚复制的三个 OCR 文件，`fetch_field_models.py` 从 ModelScope 下载并校验棋盘、手牌和装备模型。指挥官卡片模板由程序首次加载时生成。
 
 如需运行复奏模型，另将包内的 `models/adapter/models/` 复制到仓库同名目录。
 
