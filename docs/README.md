@@ -225,15 +225,7 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 
 ### 测试
 
-测试不连接设备，在仓库根目录用项目 Python 环境运行 `python -m test [分组…]`，不带参数时运行 core。
-
-| 分组 | 目录 | 内容 | 何时运行 |
-| --- | --- | --- | --- |
-| `core` | `test/` | 自动对局主业务：Pipeline 路由、读屏、决策和适配器 | 每次提交前 |
-| `plugins` | `test/plugins/` | `harness/plugins/` 下的订阅者和观战入口：叠层、录像、直播、采集、Doctor | PR 的 CI |
-| `tools` | `test/tools/` | 启动器、更新器和 Agent 工具 | PR 的 CI |
-
-新增测试只覆盖主业务的路由、识别和决策。插件和工具的测试放进对应目录，不进 core。`test/test_*.py` 是本机实验，不属于任何分组。
+测试只回放截图，不连接设备。在仓库根目录用项目 Python 环境运行 `python -m test`。识别节点的用例写法见 AGENTS.md。
 
 ### Doctor 故障诊断
 

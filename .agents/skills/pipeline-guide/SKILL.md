@@ -17,11 +17,11 @@ description: 在 ArkHarness 编写、审查 MaaFramework Pipeline 节点、公�
 6. 战斗阶段统一引用 Scene.BattleExit，保留阶段前进顺序。观战走 Scene.SpectatorExit，仅接受观战合法出口。新增终点通过 Observe.Snapshot 或带 screens 参数的 ArkNavigation 在同帧返回快照。回合条件只放在 Battle、Entry 的阶段专属出口，公共导航、关闭面板和重连不限制回合。
 7. 任务回执需要操作前画面时用 Observe.Before，未知画面也能进入任务。入口、恢复分支和合法出口由 Pipeline 决定。Python 消费末节点快照和动作回执，禁止重复枚举可用场景或再次判定场景是否合法。
 8. Live.Step 使用离线控制器分流，设备点击和读屏由 ArkLive 回调启动设备任务。通过 watch 参数指定等待入口。需要跨步继续时，在 Live.Step 的候选节点中用 previous 匹配上一步出口。修改此链路后运行 `python -m test.live_state_machine` 和 `python -m test.end_routes`。
-9. 自动对局的编队、联机接管和断点恢复在 LIVE.json 分流。手动调用 enter-layout 和 restart-match 时，LAYOUT_OPEN.json 的 Layout.Open 负责简报、盟约、指挥官和编队检查点。两条路径共用 ENTRY.json 的设备节点。重开必须先验证调用方明确确认，已中断的对局不重复结算。修改开局时运行 `python -m test.live_state_machine`、`python -m test.mcp_opening` 和 `python -m test.strong_opening`。
+9. 自动对局的编队、联机接管和断点恢复在 LIVE.json 分流。手动调用 enter-layout 和 restart-match 时，LAYOUT_OPEN.json 的 Layout.Open 负责简报、盟约、指挥官和编队检查点。两条路径共用 ENTRY.json 的设备节点。重开必须先验证调用方明确确认，已中断的对局不重复结算。修改开局后用截图回放验证。
 
 ## 验证
 
-只允许为主状态机的关键转换、恢复和终止新增测试。其他节点用已有测试或本地临时回放验证。迭代时按改动选择回归组，例如 `python -m test.battle_nodes --group navigation recovery`。提交前运行 AGENTS.md 的三条完整检查。test/battle_cases.json 每行包含同帧可见信号和预期节点序列，入口 Battle.WaitBattle 省略。加入新识别时同步检查 test/battle_nodes.py 的 leaves。覆盖单独命中、多个候选同时出现、缺少必要条件、未知画面和导航点击次数。补点必须覆盖等待期间切屏、缺少任一锚点和耗尽次数后的失败出口。用 samples 下可发布的脱敏截图独立验证模板或 ROI。模拟信号只能证明路由行为。
+不写 mock 状态的单元测试。识别节点用截图回归验证，提交前不跑本地完整检查，交给 PR 的 CI。用 samples 下可发布的脱敏截图独立验证模板或 ROI。
 
 静态检查覆盖显式 next 和 on_error 边。动态锚点、条件可达性、自定义识别副作用和动作后核验仍需审查。修改调试入口时用 python tools/gen_interface.py 重新生成 assets/interface.json。
 
