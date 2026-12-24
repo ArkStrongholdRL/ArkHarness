@@ -11,6 +11,23 @@
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.ReturnToField", "[JumpBack]Scene.OpenRack"],
     "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "Screen.ReadShopUpdate": {
+    "pre_delay": 0, "post_delay": 0, "rate_limit": 200,
+    "next": ["Screen.ShopObservation", "Screen.PrepObservation", "Scene.ActionBoundary",
+             "[JumpBack]Scene.OpenRack", "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
+             "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.ReturnToField"],
+    "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Screen.ReadRefreshedShop": {
+    "pre_delay": 0, "post_delay": 0, "rate_limit": 100,
+    "next": ["Screen.ShopObservation"],
+    "timeout": 3000, "on_error": ["Screen.ReadShopUpdate"]
+  },
+  "Screen.ShopObservation": {
+    "recognition": "Custom", "custom_recognition": "ArkReadScreen", "custom_recognition_param": "shop",
+    "pre_delay": 0, "post_delay": 0
+  },
   "Screen.PrepObservation": {
     "recognition": "And", "all_of": ["Scene.RackVisible", "Screen.Read"],
     "pre_delay": 0, "post_delay": 0
@@ -32,6 +49,10 @@
     "any_of": ["Screen.BondPanel", "Screen.EnemyPanel", "Screen.Drag", "Bounty.Screen",
       "Supply.Screen", "Tactic.Screen", "Screen.CommandDetails", "Screen.PrepHud",
       "Battle.Settlement", "Battle.Active", "Battle.LeaderActive"]
+  },
+  "InScene.PrepOverlay": {
+    "recognition": "Or", "any_of": ["Screen.BondPanel", "Screen.EnemyPanel", "Screen.Drag", "Command.Panel"],
+    "pre_delay": 0, "post_delay": 0
   },
   "Screen.ObjectiveBanner": {
     "recognition": "OCR", "roi": [340, 300, 260, 50], "expected": "^全局作战目标$"

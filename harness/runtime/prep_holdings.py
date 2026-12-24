@@ -32,8 +32,39 @@ def scheduled_rack_slot(track: Track, band_id: str, current_round: int) -> tuple
     return (slot, item_id) if slot >= 0 else None
 
 
+def effect_rack_slots(track: Track, effects: list) -> list[int] | None:
+    """Rack slots filled by these item grants; None when a merge or an overflow could change other slots."""
+    if not effects or any(track.temp[TEMP:]):
+        return None
+    ids, count, unknown = set(), 0, False
+    for effect in effects:
+        key = effect.get("effectKey") or effect.get("effectType")
+        params, cond = effect.get("bb") or {}, effect.get("bbStr") or {}
+        count += params.get("count") or 1
+        if key == "SERVER_GAIN_EQUIP" and cond.get("chess"):
+            ids.add(cond["chess"])
+        elif key == "SERVER_POOL_EQUIP":
+            pool = (track.gd.raw.get("choices") or {}).get("pools", {}).get(cond.get("pool")) or {}
+            ids.update(row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2)
+        elif key == "SERVER_GAIN_RANDOM_EQUIP":
+            unknown = True
+        else:
+            return None
+    owned = {item.id for piece in track.hand + track.temp + list(track.board.values()) if piece
+             for item in ([piece] if piece.kind == "item" else piece.items)}
+    for item_id in ids | (owned if unknown else set()):
+        if (track._item_mergeable(item_id)
+                and len(track._item_locs(item_id)) + count >= track._need_item(item_id)):
+            return None
+    if any(track._item_fusion_partner(item_id) is not None for item_id in ids):
+        return None
+    free = [i for i in range(TEMP - 1, -1, -1) if track.temp[i] is None][:count]
+    return sorted(free) if len(free) == count else None
+
+
 def prep_read_details(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,
-                      deploy_count: int | None, *, force: bool = False) -> tuple[dict[str, str], int]:
+                      deploy_count: int | None, *, force: bool = False,
+                      item_effects: list | None = None) -> tuple[dict[str, str], int]:
     """Plan reads from the previous known roster and deterministic round schedule."""
     if force or tracked_round not in (current_round - 1, current_round) or not track.gd.band(band_id):
         reason = "requested or uncertain holdings" if force else "initial calibration"
@@ -41,10 +72,6 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
     board = {tuple(map(int, key.split(","))): piece for key, piece in track.board.items()
              if piece.kind == "chess"}
     reads = {}
-    if deploy_count != len(board):
-        reads["board"] = "deployment count unreadable" if deploy_count is None else "deployment count changed"
-        if tracked_round != current_round and type(deploy_count) is int and deploy_count < len(board):
-            reads["hand"] = "a planned deployment may still be in hand"
     if tracked_round == current_round:
         return reads, 0
     gd = track.gd
@@ -105,6 +132,8 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
                     continue
             if key in ITEM_GRANTS:
                 reads["temp"] = "equipment effect at prep start"
+                if item_effects is not None:
+                    item_effects.append(effect)
 
     # A settlement transformation can replace a fielded operator and return its gear.
     all_chess = list(board.values()) + [p for p in track.hand + track.temp if p and p.kind == "chess"]

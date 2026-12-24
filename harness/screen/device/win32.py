@@ -1,6 +1,8 @@
 """Windows game window discovery and experimental MaaFramework transport."""
 
 import ctypes
+import sys
+import time
 import os
 from ctypes import wintypes
 
@@ -116,31 +118,36 @@ def connect_window(input_method):
     return controller
 
 
-def park_pointer(hwnd, method) -> bool:
-    """Move off the HUD without issuing another touch or changing keyboard focus."""
+def park_pointer(hwnd, method) -> bool | str:
+    """Move off the HUD without issuing another touch or changing keyboard focus.
+
+    True: a move was sent. False: nothing left to do. A string says why the pointer could not be moved.
+    """
     rect = wintypes.RECT()
     if not user.GetClientRect(hwnd, ctypes.byref(rect)) or rect.right <= 0 or rect.bottom <= 0:
-        return False
+        return "读不到游戏窗口大小"
     # Left edge, halfway down the client. Win32 uses client pixels, not the 720p capture grid.
     point = wintypes.POINT(rect.right // 160, rect.bottom // 2)
     if method == "seize":
         if user.GetForegroundWindow() != hwnd.value:
-            return False
+            return "游戏窗口不在前台"
         cursor = wintypes.POINT()
         if not user.GetCursorPos(ctypes.byref(cursor)) or not user.ScreenToClient(hwnd, ctypes.byref(cursor)):
-            return False
+            return "读不到指针位置"
         # Leave the desktop alone and tolerate small movements around the parking point.
         if not (0 <= cursor.x < rect.right and 0 <= cursor.y < rect.bottom):
             return False
         if cursor.x <= 2 * point.x and abs(cursor.y - point.y) <= rect.bottom // 24:
             return False
         if any(user.GetAsyncKeyState(k) & 0x8000 for k in (1, 2, 4, 5, 6)):
-            return False
-        if user.ClientToScreen(hwnd, ctypes.byref(point)):
-            return bool(user.SetCursorPos(point.x, point.y))
+            return "鼠标按键处于按下状态"
+        if user.ClientToScreen(hwnd, ctypes.byref(point)) and user.SetCursorPos(point.x, point.y):
+            return True
+        return "系统拒绝移动指针"
     elif method in ("anchored_touch", "window_pos"):
         # Background input must never move the desktop cursor or a window.
-        return bool(user.PostMessageW(hwnd, 0x0200, 0, point.x | (point.y << 16)))  # WM_MOUSEMOVE
+        sent = user.PostMessageW(hwnd, 0x0200, 0, point.x | (point.y << 16))  # WM_MOUSEMOVE
+        return True if sent else "移动消息发送失败"
     return False
 
 
@@ -157,12 +164,14 @@ def window_input(inner, hwnd, method):
         HOLD = 0.06 if method == "window_pos" else 0
         RELEASE_GRACE = 0.08
         CURSOR_FRAME = 0.034
+        PARK_ATTEMPTS = 5
 
         def __init__(self, inner):
             super().__init__()
             self.inner, self.pressed = inner, 0.0
             self.held = set()
             self.park_after = 0.0  # Park once on the first capture after start.
+            self.park_tries = 0
 
         def connect(self):
             return self.inner.post_connection().wait().succeeded
@@ -185,15 +194,25 @@ def window_input(inner, hwnd, method):
             # from the room, keep the user's pointer.
             if not self.held and self.park_after is not None:
                 # Pipeline post_delay normally covers the entire release grace period.
-                if self.park_after is not None:
-                    remaining = self.park_after - time.monotonic()
-                    if remaining > 0:
-                        time.sleep(remaining)
-                    self.park_after = None
-                if park_pointer(hwnd, method):
-                    # Unity renders its own pointer into the captured frame.
-                    time.sleep(self.CURSOR_FRAME)
+                remaining = self.park_after - time.monotonic()
+                if remaining > 0:
+                    time.sleep(remaining)
+                self.park()
             return normalize_frame(self.inner.post_screencap().wait().get())
+
+        def park(self):
+            """A desktop move is read back on the next capture. Failures retry, then report once."""
+            result = park_pointer(hwnd, method)
+            self.park_tries += 1
+            if result is False or (result is True and method != "seize"):
+                self.park_after = None
+            elif self.park_tries >= self.PARK_ATTEMPTS:
+                self.park_after = None
+                reason = "移动后指针仍在原处" if result is True else result
+                print(f"指针未能移开，可能挡住识别区域：{reason}", file=sys.stderr, flush=True)
+            if result is True:
+                # Unity renders its own pointer into the captured frame.
+                time.sleep(self.CURSOR_FRAME)
 
         def click(self, x, y):
             return self.touch_down(0, x, y, 0) and self.touch_up(0)
@@ -212,6 +231,7 @@ def window_input(inner, hwnd, method):
             if ok:
                 self.held.add(contact)
                 self.park_after = None
+                self.park_tries = 0
                 self.pressed = time.monotonic()
             return ok
 

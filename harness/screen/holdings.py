@@ -20,7 +20,8 @@ class HoldingsRead:
 
     def __init__(self, tasker, reader, board, areas, rack_slots, summons, view, keep_open,
                  saved_ids=None, saved_facings=None, board_summons=None, shop_frame=None, deployed=None, deploy_cap=None,
-                 lazy_view=False):
+                 lazy_view=False, hand_slots=None):
+        self.hand_slots = hand_slots
         self.tasker, self.reader, self.board = tasker, reader, board
         # A lazy scan leaves the shop folded. The next command that needs it opens it (Prep.OpenCollapsed).
         self.lazy_view = lazy_view
@@ -54,7 +55,7 @@ class HoldingsRead:
         field = hand = None
         if self.facts["board"]:
             geometry = self.board["views"].get(view)
-            if not geometry or not (model.is_validated(stage) or stage in params["assistStages"]):
+            if not geometry:
                 return
             tiles = deployment_tiles(self.reader.stages[stage], "normal")
             points = {(r, c): tile_point(self.board, r, c, view_name=view)
@@ -71,7 +72,8 @@ class HoldingsRead:
             slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
             if sorted(row["screenSlot"] for row in slots) != list(range(HAND)):
                 return
-            hand = dict(hud, slots=slots)
+            hand = dict(hud, slots=[row for row in slots
+                                    if self.hand_slots is None or row["screenSlot"] in self.hand_slots])
         self.field, self.hand = field, hand
         self.facts["frameComplete"] = True
 
@@ -83,7 +85,7 @@ class HoldingsRead:
                           restore=not self.lazy_view and (self.facts["restore"] or transition["clicked"]))
 
     def io_hand(self):
-        self.hand = read_hand(self.tasker, self.reader, skip_bare=True, known_summons=self.summons,
+        self.hand = read_hand(self.tasker, self.reader, self.hand_slots, skip_bare=True, known_summons=self.summons,
                               bare=self.bare, reviewed=self.reviewed)
         self.phases.append(self.hand)
 
@@ -107,6 +109,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
                   keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None,
+                  hand_slots: list[int] | None = None,
                   lazy_view: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
@@ -115,7 +118,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     start = perf_counter()
     request = HoldingsRead(tasker, reader, board, areas, rack_slots, known_summons,
                            shop_view, keep_shop_open, saved_ids, saved_facings, board_summons,
-                           shop_frame, deployed, deploy_cap, lazy_view=lazy_view and "temp" not in areas)
+                           shop_frame, deployed, deploy_cap, lazy_view=lazy_view and "temp" not in areas, hand_slots=hand_slots)
     request.reviewed = reviewed
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
@@ -127,7 +130,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],
             "remaining": field["remaining"] if field else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
-            "rackSlots": rack_slots,
+            "rackSlots": rack_slots, "handSlots": hand_slots,
             "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
             "unreadTiles": field["unreadTiles"] if field else [], "boardSource": "screen" if field else "track",
@@ -135,15 +138,28 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 
-def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
-    """Golden is ledger state. It never reverts; only the detail panel can report a promotion the ledger missed."""
+def ledger_identity(track: Track, prior, row: dict, read: str, merged: bool = False) -> str:
+    """Golden is ledger state. It never reverts. A promotion the ledger missed needs the detail panel, or a merge:
+    a random gain can complete one, taking the other copies off the screen."""
     if (prior is None or read == prior.id or not track.same_but_golden(prior.id, read)
-            or not track.gd.is_golden(prior.id) and row.get("source", "").startswith("details")):
+            or not track.gd.is_golden(prior.id) and (merged or row.get("source", "").startswith("details"))):
         return read
     return prior.id
 
 
-def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
+def unconfirmed_promotions(track: Track, scan: dict) -> set[str]:
+    """Slots read as elite where the ledger holds the normal copy; only the detail panel settles those."""
+    seen = {f"hand:{row['screenSlot']}": row for row in scan["hand"] or ()}
+    seen.update({f"board:{row['row']},{row['col']}": row for row in scan["board"] or ()})
+    held = {**{f"hand:{i}": piece for i, piece in enumerate(track.hand) if piece},
+            **{f"board:{key}": piece for key, piece in track.board.items()}}
+    return {key for key, row in seen.items()
+            if (prior := held.get(key)) and prior.kind == "chess" and row.get("id") not in (None, prior.id)
+            and track.same_but_golden(prior.id, row["id"]) and not track.gd.is_golden(prior.id)
+            and not row.get("source", "").startswith("details")}
+
+
+def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bool = False) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
@@ -156,7 +172,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
         slots = scan[area]
         if slots is None:
             continue
-        indices = (scan.get("rackSlots") or list(range(capacity))) if area == "temp" else list(range(capacity))
+        indices = scan.get("rackSlots" if area == "temp" else "handSlots") or list(range(capacity))
         if sorted(slot["screenSlot"] for slot in slots) != sorted(indices):
             issues.append(f"{area}: incomplete slot scan")
         for slot in slots:
@@ -182,10 +198,14 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     if scan["temp"] is not None and scan.get("rackSlots") is not None:
         identities.update({f"temp:{i}": (piece.kind, piece.id, None)
                            for i, piece in enumerate(track.temp[:TEMP]) if piece and i not in scan["rackSlots"]})
+    if scan["hand"] is not None and scan.get("handSlots") is not None:
+        identities.update({f"hand:{i}": (piece.kind, piece.id, None)
+                           for i, piece in enumerate(track.hand) if piece and i not in scan["handSlots"]})
     inferred = []
     kept = []
     rnd = scan.get("round")
     reviewed = track.reviewed_slots(rnd) if rnd is not None else {}
+    unresolved = []
     for key, (kind, row) in rows.items():
         candidates = set(row["candidateIds"])
         exact = row["id"]
@@ -201,9 +221,20 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
             inferred.append(key)
         lookup = {"chess": track.gd.chess, "item": track.gd.item, "token": track.gd.token}[kind]
         if exact is None or not lookup(exact):
-            issues.append(f"{key}: exact identity unresolved")
+            if not lenient:
+                issues.append(f"{key}: exact identity unresolved")
+                continue
+            # Skip this one slot: keep what the ledger has there and commit everything else.
+            unresolved.append(key)
+            if key in old:
+                identities[key] = (old[key].kind, old[key].id, row.get("facing"))
             continue
-        if kind != "token" and (held := ledger_identity(track, old.get(key), row, exact)) != exact:
+        prior = old.get(key)
+        # Copies of the old form gone from every slot: this one and at least one more, as a merge leaves them.
+        merged = bool(prior) and sum(p.id == prior.id for p in old.values()) - sum(
+            other["id"] == prior.id for _, other in rows.values()) - sum(
+            identity[1] == prior.id for slot, identity in identities.items() if slot not in rows) >= 2
+        if kind != "token" and (held := ledger_identity(track, prior, row, exact, merged)) != exact:
             kept.append({"slot": key, "ledger": held, "read": exact, "source": row.get("source")})
             exact = held
         identities[key] = (kind, exact, row.get("facing"))
@@ -275,4 +306,4 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int) -> dict:
     if scan["board"] is not None:
         track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
     return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created,
-            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched], "kept": kept, "droppedItems": dropped}
+            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched], "kept": kept, "unresolved": unresolved, "droppedItems": dropped}

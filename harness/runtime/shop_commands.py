@@ -68,12 +68,14 @@ class ShopCommands:
     def io_sold(self):
         r = self._removal
         index = next(i for i, piece in enumerate(self.track._owned()) if piece is r.piece)
+        returned = list(r.piece.items)
         if not self.track._sell(index):
             raise Stop(f"Cannot record sale of UID {r.piece.uid}")
         if r.equipped:
-            self.mark_holdings_dirty("temp")
-        if ("sell", "SERVER_MOST_BOND", r.piece.id) in self.track.unpredicted:
-            self.mark_holdings_dirty("hand", "board", "temp")
+            # Returned items take the first empty rack slots; a merge or an overflow leaves no slot to name.
+            slots = [next((i for i, held in enumerate(self.track.temp[:TEMP]) if held is item), None) for item in returned]
+            self.mark_rack_slots(None if None in slots else slots)
+        self.note_track_gifts()
 
     def _submit_shop(self, send):
         action, state = self.action, self.model_state
@@ -95,6 +97,27 @@ class ShopCommands:
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
         self.note_track_gifts()
         self._receipt(receipt["receipt"])
+        self.facts["shopKept"] = self._shop_survives_sale(piece, receipt["receipt"])
+
+    def _shop_survives_sale(self, piece, receipt):
+        """Whether the next decision can use the offers read before this sale, leaving the shop folded."""
+        shop = self.observed["self"]["shop"]
+        if (self.state.dirty_areas or self.track.unpredicted or self.track.guessed
+                or self.state.pending_equipment_reward or self.state.pending_mimic_recruit
+                or not shop.get("slots") or shop.get("rewardPending") or shop.get("rewardOffer")
+                or shop.get("levelPreview")):
+            return False
+        garrisons = (self.gd.chess(piece.id) or {}).get("garrisonIds") or ()
+        if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_CHESS_SOLD" for gid in garrisons):
+            return False
+        funds = receipt["after"]["funds"]
+        if funds is None:
+            return False
+        # The sale folded the shop. The balance on screen lags the click, so keep the receipt's and do not reread it.
+        self._collapsed = {"round": self.state.round, "funds": funds, "expanded": False}
+        self._shop_open = self.facts["expanded"] = False
+        self.observed["self"]["funds"] = funds
+        return True
 
     def io_level(self):
         self._submit_shop(self._level)

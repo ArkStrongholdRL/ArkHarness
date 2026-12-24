@@ -75,7 +75,7 @@ def draft_binding(source, slot):
         "Supply.Submit": "Scene.PendingSupply",
     }[source]
     override = {node: {"enabled": True}}
-    if source == "Bounty.MultiSelect":
+    if source in ("Bounty.MultiSelect", "Supply.Submit"):
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(slot)}
     return override
 
@@ -196,7 +196,8 @@ class NavigationRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
-            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            multi = self.action == "select-equipment" and frame.hit("Bounty.MultiTurn")
+            labels = frame.rows("Bounty.MultiConfirm" if multi else f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
@@ -228,7 +229,7 @@ class NavigationRecognition(CustomRecognition):
                 for node in argv.task_detail.nodes if node.name == "Panel.ScrollEnemyPreview" and node.completed
                 for data in recognition_data(node.recognition)
             )
-            if first_page_read and self.reader is not None and frame.scene() == "enemyPreview":
+            if first_page_read and self.reader is not None and frame.hit("Screen.EnemyPanel"):
                 return self.AnalyzeResult(self.point("enemyPreview"),
                                           {"scrolledEnemies": self.reader.read_enemy_kinds(frame)})
             return None
@@ -241,15 +242,15 @@ class NavigationRecognition(CustomRecognition):
                 snapshot["round"] = self.started_round
             stage = None
             if snapshot["screen"] == "preparation":
-                if self.action == "observe":
-                    snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
-            return hit if frame.hit("Rest.Text") and frame.scene() == "preparation" else None
-        screen = frame.scene()
+            return hit if frame.hit("Rest.Text") and frame.in_preparation() else None
         if kind == "enemyPreview":
-            return self.panel_result(frame, "inspect-enemies", self.point(kind)) if screen == kind else None
+            # Ask for this panel alone; classifying every screen costs far longer.
+            return (self.panel_result(frame, "inspect-enemies", self.point(kind))
+                    if frame.hit("Screen.EnemyPanel") else None)
+        screen = frame.scene()
         if kind == "bondDetail":
             target = self.selected_bond(frame) if screen == kind else None
             return self.panel_result(frame, "inspect-bond", target) if target else None
@@ -264,13 +265,16 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     override = {}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-    if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect"):
+    if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit"):
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
         override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
     if recognition.action == "select-equipment":
-        override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
+        slot = recognition.bounty[0]
+        row, col = divmod(slot, len(BOUNTY_SLOTS))
+        point = [317 + 342 * col, 338 + 297 * row] if entry == "Supply.Submit" else [317 + 342 * slot, 483]
+        override["Supply.SendConfirm"] = {"target": point}
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
     with task_recognition(tasker, "ArkNavigation", recognition):
@@ -449,7 +453,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") else len(BOUNTY_SLOTS)
+        capacity = MULTI_SLOTS if draft_entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit") else len(BOUNTY_SLOTS)
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

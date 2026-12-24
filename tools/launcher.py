@@ -1460,6 +1460,44 @@ def run_gui(*, prewarm=True):
             idle.stdout.close()
             idle = None
 
+    run_started, run_secrets = 0.0, ()
+
+    def report_problem():
+        """Bundle a match that stopped and show the user where to send it."""
+        from tools import problem_report as report
+
+        try:
+            if not report.played(ROOT, run_started):
+                return
+            path = report.build(ROOT, version=local_version(), settings=load_config(),
+                                console=console.get("1.0", "end"), since=run_started, secrets=run_secrets)
+        except (OSError, ValueError, KeyError) as exc:
+            log(f"问题包生成失败：{exc}", "error")
+            return
+        log(f"已生成问题包 {path.relative_to(ROOT)}", "accent")
+        dialog = tk.Toplevel(app, bg=CARD, padx=px(22), pady=px(18))
+        dialog.title("对局停机")
+        dialog.transient(app)
+        dialog.resizable(False, False)
+        label(dialog, "问题包已生成", INK, 16, "bold").pack(fill="x")
+        label(dialog, f"请把它发到 QQ 群 {report.GROUP} 或附在 GitHub Issue 里。").pack(fill="x", pady=(px(8), 0))
+        label(dialog, path.name, JADE).pack(fill="x", pady=(px(4), 0))
+        label(dialog, "文件只保存在本机。里面的日志和截图可能带游戏昵称、UID，发送前请检查。", DANGER).pack(
+            fill="x", pady=(px(8), px(12)))
+
+        def copy_group():
+            app.clipboard_clear()
+            app.clipboard_append(report.GROUP)
+            log("群号已复制。")
+
+        for title, command in (
+            ("打开问题包位置", lambda: subprocess.Popen(f'explorer /select,"{path}"')),
+            ("复制群号", copy_group),
+            ("加入 QQ 群", lambda: webbrowser.open(report.GROUP_URL)),
+            ("打开 Issues", lambda: webbrowser.open(report.ISSUES_URL)),
+        ):
+            button(dialog, title, command).pack(fill="x", pady=(px(6), 0))
+
     def finish(text, failed=False):
         nonlocal proc, probe_timer
         if bridge and bridge.worker_path:
@@ -1484,6 +1522,8 @@ def run_gui(*, prewarm=True):
         arrange_actions()
         compact_banner(False)
         status.configure(text=text, fg=DANGER if failed else JADE, bg=DANGER_BG if failed else JADE_BG)
+        if failed and not forced:
+            report_problem()
         app.after_idle(warm)
         app.after(1500, check_update)
 
@@ -1549,10 +1589,11 @@ def run_gui(*, prewarm=True):
         app.after(100, pump)
 
     def start(flag):
-        nonlocal proc, probe_timer, idle, agent_error, messages, forced, watching
+        nonlocal proc, probe_timer, idle, agent_error, messages, forced, watching, run_started, run_secrets
         if proc:
             return
         forced = False
+        run_started, run_secrets = time.time(), ()
         watching = flag == "--observe"
         if not elevated_for_win32():
             return
@@ -1599,6 +1640,7 @@ def run_gui(*, prewarm=True):
                 raise ValueError("请填写同盟密钥（小写字母和数字）。")
             if playing and live["backend"] == "local" and not (ROOT / live["policy"]).is_file():
                 raise ValueError("没有找到所选模型，请检查压缩包是否已完整解压。")
+            run_secrets = (alliance,)
             agent_url = agent_bridge().start() if use_agent else None
             stage = [attach_stage.get()] if flag == "--attach" and attach_stage.current() > 0 else []
             if flag != "--probe" and idle is not None:

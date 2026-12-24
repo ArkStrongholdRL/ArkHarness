@@ -128,3 +128,4 @@ config.yaml
 # Launcher page
 node_modules/
 /assets/ui/
+maa-traces/

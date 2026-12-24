@@ -51,10 +51,12 @@ class RackSamples:
             for i, piece in enumerate(meta["state"]["self"]["temp"]):
                 row = observed.get(i) or {}
                 empty = row.get("status") == "empty" and row.get("source") != "rack_occupancy"
-                exact = row.get("status") == "occupied" and bool(row.get("id"))
+                from_icon = row.get("source") == "ledger_icon"  # no name was read, so it is no label for training
+                exact = not from_icon and row.get("status") == "occupied" and bool(row.get("id"))
                 item_id = row.get("id") if exact else None
                 ledger_id = piece["id"] if piece else None
                 status = ("empty" if empty else "ocr_exact" if exact else
+                          "ledger_icon" if from_icon else
                           "ocr_ambiguous" if row.get("status") == "occupied" else "unverified")
                 meta["slots"].append(dict(screenSlot=i, status=status, itemId=item_id,
                                           ledgerId=ledger_id, observation=row or None,

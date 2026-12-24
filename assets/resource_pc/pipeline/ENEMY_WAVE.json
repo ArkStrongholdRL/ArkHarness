@@ -3,8 +3,8 @@
   "Screen.EnemyPanelFrame": {
     "all_of": [
       "Screen.EnemyPreviewButton",
-      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-top-right.png", "roi": [1096, 54, 32, 18], "threshold": 0.88},
-      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-bottom-right.png", "roi": [1096, 416, 32, 16], "threshold": 0.88}
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-top-left.png", "roi": [730, 52, 16, 18], "threshold": 0.8, "green_mask": true},
+      {"recognition": "TemplateMatch", "template": "enemy/enemy-preview-bottom-left.png", "roi": [730, 417, 16, 17], "threshold": 0.8, "green_mask": true}
     ]
   },
   "Screen.EnemyPanelScrolled": {"all_of": ["Screen.EnemyPreviewButton", {"recognition": "OCR", "roi": [780, 74, 50, 322], "expected": "^敌人$"}]},
