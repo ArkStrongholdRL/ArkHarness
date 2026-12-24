@@ -903,8 +903,7 @@ def run_gui(*, prewarm=True):
     opening = tk.Frame(opening_row, bg=CARD)
     opening.columnconfigure((0, 1), weight=1, uniform="opening")
     label(opening, "指挥官", INK, 15, "bold").grid(row=0, column=0, sticky="w")
-    bond_title = label(opening, "主盟约", INK, 15, "bold")
-    bond_title.grid(row=0, column=1, sticky="w", padx=px(4))
+    label(opening, "保留盟约", INK, 15, "bold").grid(row=0, column=1, sticky="w", padx=px(4))
     commander = ttk.Combobox(opening, name="commander", state="readonly", font=font(13), width=1)
     bond = ttk.Combobox(opening, name="bond", state="readonly", font=font(13), width=1)
     commander.grid(row=1, column=0, sticky="ew", padx=(0, px(4)), pady=(px(6), 0))
@@ -940,7 +939,6 @@ def run_gui(*, prewarm=True):
         fill(commander, commanders, live.get("commander") if restore else None)
         update_bonds(saved=live.get("bond") if restore else None)
         if targets:
-            bond_title.configure(text="主盟约" if profile.primary else "保留盟约")
             opening.pack(fill="x", pady=(0, px(12)))
         else:
             opening.pack_forget()
