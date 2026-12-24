@@ -45,6 +45,7 @@ import { retreatPlans } from './retreat_layout.mjs';
 import { cannonBlastTiles, cannonCoverPlan } from './salt_cannon_layout.mjs';
 import { loadDynamicUpper } from './dynamic_upper.mjs';
 import { fromEngine, matchBondSets } from './screen.mjs';
+import { trainedLoadout, trainedSquad } from './alpha_loadout.mjs';
 
 const soloLoadout = JSON.parse(readFileSync(new URL('./player_loadout_v3_1_1.json', import.meta.url)));
 const soloTiles = JSON.parse(readFileSync(new URL('./normal-calibrations.json', import.meta.url)));
@@ -620,7 +621,7 @@ async function main() {
         const operators = Object.entries(data.backups.diy.operators);
         const records = {};
         const picks = {};
-        const trained = req.adapter === 'alpha-ark' ? (await import('./alpha_ark.mjs')).trainedSquad() : {};
+        const trained = req.adapter === 'alpha-ark' ? trainedSquad() : {};
         for (const [index, name] of req.names.entries()) {
           const matches = operators.filter(([, op]) => op.name === name);
           if (matches.length !== 1) continue;
@@ -692,9 +693,7 @@ async function main() {
       const rngState = req.rngState ?? req.state?.rngState;
       const opts = {};
       if (req.op === 'strongFrame' || req.op === 'alphaArk') opts.encodingOnly = true;
-      if (req.op === 'alphaArk' || req.op === 'alphaLayout') {
-        opts.loadout = (await import('./alpha_ark.mjs')).trainedLoadout();
-      }
+      if (req.op === 'alphaArk' || req.op === 'alphaLayout') opts.loadout = trainedLoadout();
       if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
