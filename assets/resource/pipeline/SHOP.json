@@ -18,7 +18,7 @@
   },
   "Shop.UpgradePreview": {
     "recognition": "And", "box_index": 1, "all_of": [
-      {"recognition": "Custom", "custom_recognition": "ArkUpgradeCandidate"},
+      {"recognition": "Custom", "custom_recognition": "ArkShopTextCandidate", "custom_recognition_param": "preview"},
       "Shop.ConfirmLevelText"
     ]
   },
@@ -231,11 +231,21 @@
     ]
   },
   "Shop.Folded": {
-    "recognition": "Or", "any_of": ["Shop.ExpandLabel", "Shop.ExpandText"]
+    "recognition": "Or", "any_of": ["Shop.ExpandLabel", {
+      "recognition": "And", "box_index": 1, "all_of": [
+        {"recognition": "Custom", "custom_recognition": "ArkShopTextCandidate", "custom_recognition_param": "folded"},
+        "Shop.ExpandText"
+      ]
+    }]
   },
   "Shop.Expanded": {
     "recognition": "Or",
-    "any_of": ["Shop.RefreshLabel", "Shop.CollapseLabel", "Shop.RefreshText", "Shop.CollapseText"]
+    "any_of": ["Shop.RefreshLabel", "Shop.CollapseLabel", {
+      "recognition": "And", "box_index": 1, "all_of": [
+        {"recognition": "Custom", "custom_recognition": "ArkShopTextCandidate", "custom_recognition_param": "expanded"},
+        {"recognition": "Or", "any_of": ["Shop.RefreshText", "Shop.CollapseText"]}
+      ]
+    }]
   },
   "Screen.ShopButtons": {
     "recognition": "OCR",

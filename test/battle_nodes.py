@@ -474,6 +474,9 @@ def main():
     signals = Signals()
     signals.controller = controller
     resource.register_custom_recognition("Signals", signals)
+    from harness.screen.session import _ShopTextCandidate
+    shop_candidate = _ShopTextCandidate()
+    resource.register_custom_recognition("ArkShopTextCandidate", shop_candidate)
     navigation = NavigationRecognition({}, "inspect-enemies", None, None, 9)
     navigation.started_round = 9
     resource.register_custom_recognition("ArkNavigation", navigation)
