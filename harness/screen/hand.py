@@ -97,6 +97,7 @@ class HandRecognition(CustomRecognition):
         self.reader = reader
         self.reviewed = None
         self.center = None
+        self.vacant_candidate = None
         self.anchor = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -104,6 +105,8 @@ class HandRecognition(CustomRecognition):
             return None
         kind = json.loads(argv.custom_recognition_param)
         frame = Frame(context, argv.image)
+        if kind == "vacant" and (self.vacant_candidate is None or not self.anchor):
+            return None
         if kind == "summon":
             # The prosthesis has no detail panel and a different scale on the bench.
             x, y = self.center
@@ -154,6 +157,14 @@ class HandRecognition(CustomRecognition):
             hud["remaining"] = deployment["deployCap"] - deployment["deployCount"]
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
+        if kind == "vacant":
+            # A projected summon may no longer exist. Require agreement with
+            # the bare scan on the same HUD before skipping its detail tap.
+            if not frame.hit("Scene.Obstruction") and any(
+                    row["slot"] == self.vacant_candidate and row["p_empty"] >= FIELD_CONFIDENCE
+                    for row in bench_rows(self.reader, argv.image, "normal")):
+                return self.AnalyzeResult(hit, hud)
+            return None
         if kind == "bare":
             return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud, reviewed=self.reviewed))
         if kind == "summon":
@@ -177,6 +188,7 @@ class HandRead:
         self.anchor = None
         self.observations = []
         self.variants = {}
+        self.vacant_summons = set()
         self.bare = bare
 
     def io_bare(self):
@@ -198,6 +210,8 @@ class HandRead:
             slot = row["screenSlot"]
             if slot not in self.summons:
                 known[slot] = row
+            elif row["status"] == "empty":
+                self.vacant_summons.add(slot)
         self.observations.extend(known[slot] for slot in self.selected if slot in known)
         self.selected = [slot for slot in self.selected if slot not in known]
         self.facts.update(slots=bool(self.selected))
@@ -208,10 +222,13 @@ class HandRead:
 
         def inspect_slot(screen_tasks, slot):
             recognition.center, recognition.anchor = centers[slot], self.anchor
+            recognition.vacant_candidate = slot if slot in self.vacant_summons else None
             job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
-            self.anchor = completed_data(nodes, "Hand.Pick", "Hand.ReadSummon")
-            if job.last == "Hand.ReadSummon":
+            self.anchor = completed_data(nodes, "Hand.Pick", "Hand.ReadSummon", "Hand.VacantSummon")
+            if job.last == "Hand.VacantSummon":
+                result = empty_slot_row(slot)
+            elif job.last == "Hand.ReadSummon":
                 token = MONSTR_PROSTHESIS
                 result = dict(status="occupied", kind="token", name="重构体", id=token, baseId=token, candidateIds=[token])
             else:
@@ -219,7 +236,7 @@ class HandRead:
             if not job.succeeded or result is None or self.anchor is None:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")
             result = resolve_hand_details(result, self.variants.get(slot))
-            source = "bench" if job.last == "Hand.ReadSummon" else "details"
+            source = "bench" if job.last in ("Hand.ReadSummon", "Hand.VacantSummon") else "details"
             self.observations.append({"screenSlot": slot, "source": source, **result})
 
         run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
