@@ -810,7 +810,9 @@ class Reader:
             return True
         shop["upgradePrice"] = self.control_price(frame, "level", shop["level"], round_no, mode)
         shop["refreshPrice"] = self.control_price(frame, "refresh", shop["level"], round_no)
-        shop["frozen"] = shop_frozen(frame)
+        # Only shortcut a clear offer to freeze. The action still reads the
+        # actual button, including both variants of the unfreeze label.
+        shop["frozen"] = False if frame.hit("Shop.FreezeLabel") else shop_frozen(frame)
         phase = shop_reward_phase(frame)
         shop["rewardPhase"] = phase
         if phase is True:

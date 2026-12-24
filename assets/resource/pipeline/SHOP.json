@@ -180,6 +180,14 @@
     "action": "Click", "pre_delay": 0, "post_delay": 400,
     "next": ["Shop.Submitted"]
   },
+  "Shop.FreezeLabel": {
+    "recognition": "And", "box_index": 1, "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [1040, 440, 60, 38],
+       "lower": [90, 60, 140], "upper": [110, 255, 255], "count": 800},
+      {"recognition": "TemplateMatch", "template": "shop/freeze-label.png",
+       "roi": [1040, 440, 60, 38], "threshold": 0.95}
+    ]
+  },
   "Shop.FreezeText": {"recognition": "OCR", "roi": [970, 434, 146, 50], "expected": "^(冻结|解冻|解除冻结)$"},
   "Shop.FreezeDisabledColor": {
     "recognition": "ColorMatch", "roi": [1028, 445, 12, 22], "method": 40,
