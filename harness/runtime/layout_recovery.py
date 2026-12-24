@@ -21,6 +21,10 @@ def layout_outcomes(track, step):
             raise ValueError("Interrupted deployment no longer matches its hand slot")
     elif loc.get("key") != f"{source[0]},{source[1]}":
         raise ValueError("Interrupted layout step no longer matches its source tile")
+    if source is not None and source == target:
+        # A turn cannot move the unit. Keep the last recorded facing for
+        # replanning, without adding a duplicate outcome to batch recovery.
+        return None
     changed = copy(track)
     changed.hand, changed.temp, changed.board = deepcopy((track.hand, track.temp, track.board))
     if target is None:
@@ -45,7 +49,7 @@ def recover_layout_step(tasker, reader, board, track, step, screen, baseline=Non
     piece = track._loc_by_uid(step["uid"])["piece"]
     summon_slot = step["handSlot"] if piece.kind == "token" else None
     previous = previous_move_outcome(track, step, baseline)
-    return reconcile_layout(tasker, reader, board, track, changed, screen, step,
+    return reconcile_layout(tasker, reader, board, track, changed if changed is not None else track, screen, step,
                             summon_slot=summon_slot, previous=previous)
 
 

@@ -11,7 +11,7 @@ import numpy as np
 
 from .native import Frame
 from .read import clean, read_json
-from .device.hud import MACOS, PC
+from .device.hud import AVD, MACOS, PC
 from .session import run as run_task, task_recognition
 
 
@@ -213,6 +213,11 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             "Board.ChooseFacing": direction,
             "Board.PlacementWithoutSwipe": {"enabled": summon or swap},
         }
+        turn = AVD and from_board and source == tile_point(board, row, col, view_name="normal")
+        if turn:
+            # Leaving and returning to the same tile must register as a drag, even
+            # while the unit is settling after a swap. Use the existing pickup path.
+            override["Board.PickHand"]["next"] = ["Board.NudgeHand"]
         if chained:
             # The previous step of one layout sequence left the board open: try the pickup first and fall back
             # to the full navigation (panel recovery included) only when the board is not ready.
@@ -234,7 +239,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     if "Board.ReleaseTarget" in names:
         released = any(node.name == "Board.ReleaseTarget" and node.action is not None and node.action.success
                        for node in job.nodes)
-        if (MACOS and released and not (summon or swap)
+        if ((MACOS or turn) and released and not (summon or swap)
                 and not recognition.saw_picker and "Board.ChooseFacing" not in names):
             raise DirectionPickerMissing(recognition.facing_reason)
         raise RuntimeError(recognition.facing_reason)

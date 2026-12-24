@@ -1056,7 +1056,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def run(self, games: int | None, *, stop_event=None):
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
-        from .screen.device.hud import MACOS
+        from .screen.device.hud import AVD, MACOS
         from .screen.live_bridge import dispatch
         layout_recoveries = {}
         last_funds_change = None
@@ -1106,9 +1106,10 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     step = self.state.layout_step
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
-                    if (not MACOS or self.a.multi or not isinstance(error.__cause__, DirectionPickerMissing)
+                    turn = step and step["source"] == step["target"]
+                    if (self.a.multi or not isinstance(error.__cause__, DirectionPickerMissing)
                             or not step or step["round"] != self.state.round or self.state.pending_action
-                            or step["target"] is None or step["source"] == step["target"]
+                            or step["target"] is None or not (AVD if turn else MACOS)
                             or self.state.end_round != self.state.round or attempts >= 2
                             or (stop_event is not None and stop_event.is_set())):
                         raise
