@@ -355,10 +355,7 @@ def archive(stage, target, seven_zip=None, *, release=False, variant):
                 bundle.extractall(destination)
         check(destination / "ArkHarness", variant)
     pending.replace(target)
-    with target.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    target.with_suffix(target.suffix + ".sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
-    print(target, target.stat().st_size, digest, flush=True)
+    print(target, target.stat().st_size, sha256(target), flush=True)
 
 
 def main():

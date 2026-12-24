@@ -1,0 +1,55 @@
+# Release notes for .github/workflows/release.yml. Preview: uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased
+[remote.github]
+owner = "ArkStrongholdRL"
+repo = "ArkHarness"
+
+[changelog]
+body = """
+{%- set repo = "https://github.com/" ~ remote.github.owner ~ "/" ~ remote.github.repo -%}
+{%- if version %}
+{%- set files = repo ~ "/releases/download/" ~ version ~ "/ArkHarness-" ~ version ~ "-windows-x64-" -%}
+## 下载
+
+- **[Portable]({{ files }}portable.zip)**（推荐）：含 AlphaArk、复奏β 和 MCP。
+- [Full]({{ files }}full.zip)：另含 Strong 和 PyTorch。
+
+解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更高版本时，先在启动器内更新，提示需要完整包再下载。`update` 文件供启动器使用，无需手动下载。
+
+{% endif -%}
+## 更新内容
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+
+{% for commit in commits -%}
+- {{ commit.message | split(pat="\n") | first | trim }}
+{%- if commit.remote.username %} [@{{ commit.remote.username }}](https://github.com/{{ commit.remote.username }})\
+{%- else %} {{ commit.author.name }}{% endif %}
+{% endfor -%}
+{% endfor -%}
+{%- if previous.version and version %}
+[完整改动]({{ repo }}/compare/{{ previous.version }}...{{ version }})
+{% endif %}
+---
+
+遇到停机请到 [Issues]({{ repo }}/issues) 反馈，附上日志和截图，并遮掉 UID 和昵称。AlphaArk 权重仅供非商业使用，详见包内 NOTICE。
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+protect_breaking_commits = true
+tag_pattern = "v[0-9].*"
+sort_commits = "oldest"
+# Full links also work in the copy on CNB.
+commit_preprocessors = [
+    { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/ArkStrongholdRL/ArkHarness/pull/${1}))" },
+]
+commit_parsers = [
+    { message = "^Merge ", skip = true },
+    { message = "^(chore|ci|test|docs|style|refactor)", skip = true },
+    { message = "^feat", group = "<!-- 0 -->新功能" },
+    { message = "^fix", group = "<!-- 1 -->修复" },
+    { message = "^perf", group = "<!-- 2 -->性能" },
+    { message = ".*", group = "<!-- 3 -->其他" },
+]
