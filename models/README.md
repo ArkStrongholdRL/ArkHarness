@@ -1,6 +1,6 @@
 # 决策模型
 
-`live.policy` 指定权重路径，相对路径从项目根目录解析。源码版需准备权重，发行包已内置。设置 `live.policy: null` 时，单人新局按 Lifted、R4、Strong 的顺序从 `paths.models` 选择第一个存在的文件，多人跳过 Lifted。都不存在时使用 `paths.fallback_policy`。自动选择模式下续跑沿用最近更新的存档权重。显式指定的权重优先。
+`live.policy` 指定权重路径，相对路径从项目根目录解析。源码版需准备权重，发行包只内置 AlphaArk。设置 `live.policy: null` 时，单人新局按 Lifted、R4、Strong 的顺序从 `paths.models` 选择第一个存在的文件，多人跳过 Lifted。都不存在时使用 `paths.fallback_policy`。自动选择模式下续跑沿用最近更新的存档权重。显式指定的权重优先。
 
 | 模型 | 文件 | 说明 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## AlphaArk
 
-Portable 和 Full 均已内置，默认选用 AlphaArk。源码版导出时准备项目 Python 环境、CPU 版 PyTorch、Node.js 22 或更高版本、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
+发行包已内置，默认选用 AlphaArk。源码版导出时准备项目 Python 环境、CPU 版 PyTorch、Node.js 22 或更高版本、Git、GitHub CLI 和已配置的 V3_1_1 引擎。在项目根目录执行以下命令。
 
 ```powershell
 uv sync --locked --group ocr

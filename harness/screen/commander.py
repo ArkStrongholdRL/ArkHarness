@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from maa.tasker import Tasker
 from PIL import Image, ImageDraw
 
+from ..paths import STATIC
 from .capture import OCR_RESOURCE, PC_RESOURCE
 from .session import run as run_task
 
@@ -16,21 +17,21 @@ CARD_SLOTS = 6
 CARD_BUNDLES = ((OCR_RESOURCE, 80, 30), (PC_RESOURCE, 72, 27))
 
 
-def portrait_template(name: str) -> str:
-    return f"commander/{sha256(name.encode()).hexdigest()}.png"
+def portrait_file(name: str) -> str:
+    return f"{sha256(name.encode()).hexdigest()}.png"
 
 
 def card_template(name: str) -> str:
-    return "commander-card/" + portrait_template(name).split("/", 1)[1]
+    return "commander-card/" + portrait_file(name)
 
 
 def available_portraits(names):
-    return {name for name in names if (OCR_RESOURCE / "image" / portrait_template(name)).is_file()}
+    return {name for name in names if (STATIC / "commander" / portrait_file(name)).is_file()}
 
 
 def build_card_templates() -> None:
     """Write green-masked grid templates for each client bundle before the bundles load."""
-    for source in sorted((OCR_RESOURCE / "image" / "commander").glob("*.png")):
+    for source in sorted((STATIC / "commander").glob("*.png")):
         for bundle, size, badge in CARD_BUNDLES:
             target = bundle / "image" / "commander-card" / source.name
             if target.is_file() and target.stat().st_mtime_ns >= source.stat().st_mtime_ns:

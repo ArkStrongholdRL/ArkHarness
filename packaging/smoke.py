@@ -86,12 +86,10 @@ finally:
     agent_engine.close()
 print("OK Agent + guide index + default engine", flush=True)
 gd = load(NEWSIM_CATALOG)
-full = sys.argv[1] == "full"
-assert bool(find_spec("torch")) == full
-assert len(list(paths.models.rglob("*.pt"))) == int(full)
-assert (root / "engines/hyouv-strong-v070").exists() == full
+assert find_spec("torch") is None
+assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)
-assert set(profiles) == ({"AlphaArk", "复奏β", "Strong"} if full else {"AlphaArk", "复奏β"}), profiles
+assert set(profiles) == {"AlphaArk"}, profiles
 assert paths.fallback_policy.resolve() == root / profiles["AlphaArk"].path
 assert config["live"]["policy"] == profiles["AlphaArk"].path
 for profile in profiles.values():
@@ -100,16 +98,6 @@ for profile in profiles.values():
     live = Live.__new__(Live)
     live.backend = backend
     assert all(live.supports_mode(mode) for mode in MULTI_MODES)
-    if profile.label == "Strong":
-        subprocess.run(["node", "--input-type=module", "-e",
-                        "import {actionsFor} from './engines/hyouv-strong-v070/simulator/js/candidates.mjs'"],
-                       check=True)
-    elif profile.label == "复奏β":
-        policy = backend.policy
-        assert policy.session is not None
-        mask = np.zeros((1, policy.actions), dtype=bool)
-        mask[0, 0] = True
-        assert policy.act(np.zeros((1, policy.dim)), mask).tolist() == [0]
     backend.configure(gd)
     backend.check_width()
     sc = Sidecar(str(paths.newsim_engine), version=NEWSIM_VERSION, **backend.engine_options)
@@ -145,6 +133,6 @@ for bundle in ("resource", "resource_pc"):
     assert any((root / bundle / "image/commander-card").glob("*.png"))
 assert (root / "resource_macos/pipeline/DEPLOY.json").is_file()
 assert recognizer() is not None and equipment_recognizer() is not None
-assert any((root / "resource/image/commander").glob("*.png"))
+assert any((root / "static/commander").glob("*.png"))
 print("OK field + equipment + commander portraits", flush=True)
 print("OK MaaFramework + OCR + shop labels", len(screen.reader.face_keys), flush=True)

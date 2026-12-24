@@ -21,9 +21,6 @@ BUILD = ROOT / "build"
 CONTENT = BUILD / "content"
 DIST = ROOT / "dist"
 ENGINE = Path("engines/newsim-lifted")
-STRONG = Path("engines/hyouv-strong-v070")
-STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
-POLICIES = ("fuzou-latest",)
 OCR_FILES = ("resource/model/ocr/keys.txt", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx")
 
 
@@ -71,7 +68,9 @@ def bundle_alpha(out):
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
-def assemble(out, engine, strong):
+def assemble(out, engine):
+    if not (ASSETS / "static/data/catalog.json").is_file():
+        raise SystemExit("Fetch the static data first: git submodule update --init assets/static")
     if not (ASSETS / "ui/index.html").is_file():
         raise SystemExit("Build the launcher page first: npm ci && npm run build in ui/")
     files(
@@ -87,8 +86,8 @@ def assemble(out, engine, strong):
         "resource_pc/image/**/*.png",
         "resource_pc_keys/pipeline/*.json",
         "resource_macos/pipeline/*.json",
-        "data/catalog-newsim.json",
-        "data/catalog.json",
+        "static/data/*.json",
+        "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
         "ui/**/*",
@@ -135,10 +134,6 @@ def assemble(out, engine, strong):
     # Without the golden model the harness settles golden copies from the ledger and the detail panel.
     if (ROOT / field / "item_gold.onnx").is_file():
         copy(ROOT / field / "item_gold.onnx", out / field / "item_gold.onnx")
-    for policy in POLICIES:
-        for suffix in (".onnx", ".spec.json"):
-            name = policy + suffix
-            copy(ROOT / "models/adapter/onnx" / name, out / "models/adapter/models" / name)
     files(
         engine,
         out / ENGINE,
@@ -161,24 +156,6 @@ def assemble(out, engine, strong):
         "schemas/*.json",
     )
     default_policy = bundle_alpha(out)
-    if strong is not None:
-        copy(ROOT / STRONG_WEIGHT, out / STRONG_WEIGHT)
-        files(
-            strong,
-            out / STRONG,
-            "LICENSE",
-            "NOTICE",
-            "stronghold_rl/**/*.py",
-            "stronghold_sim/**/*.py",
-            "config/regulation.json",
-            "simulator/js/*.mjs",
-            "simulator/engine/LICENSE",
-            "simulator/engine/*NOTICE*",
-            "simulator/engine/package.json",
-            "simulator/engine/server/**/*.js",
-            "simulator/engine/shared/**/*.js",
-            "simulator/engine/data/versions/act3autochess-v3_1/*.json",
-        )
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
         "engine": ENGINE.as_posix(),
@@ -206,13 +183,11 @@ def take(source, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=["portable", "full"], default="portable")
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
-    parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
     args = parser.parse_args()
-    out = CONTENT / args.variant
+    out = CONTENT
     shutil.rmtree(out, ignore_errors=True)
-    assemble(out, args.engine, args.strong if args.variant == "full" else None)
+    assemble(out, args.engine)
     print(out, sum(p.stat().st_size for p in out.rglob("*") if p.is_file()), flush=True)
 
 
