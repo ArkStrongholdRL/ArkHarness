@@ -172,7 +172,9 @@ class LiveLedgerMixin(TradeLedger):
             return True
         same = bool(offer) and offer.get("id") == purchase["state"]["self"]["shop"]["slots"][i]["id"]
         if same and own.get("funds") == purchase["funds"]:
-            return False
+            # When neighbouring cards were still changing at submission, the
+            # next observation can show the old price and balance for one frame.
+            return None if purchase.get("shopChanged") else False
         if not same and purchase["price"] and own.get("funds") == purchase["funds"] - purchase["price"]:
             return True
         return None

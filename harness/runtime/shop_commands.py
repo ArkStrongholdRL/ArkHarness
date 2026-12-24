@@ -240,6 +240,8 @@ class ShopCommands:
                 purchase["state"] = st
                 purchase["receipt"] = {k: r.get(k) for k in (
                     "slot", "round", "submitted", "pendingConfirmation", "id", "kind", "price", "fundsBefore")}
+            if r.get("shopChanged"):
+                purchase["shopChanged"] = True
             self.state.pending_purchase = purchase
         elif merge:
             # Nothing will show whether the click landed, and a golden record never reverts: read the pieces.
