@@ -1,5 +1,6 @@
 """Adapter factory and public compatibility imports."""
 from .adapters import LIFTED_WEIGHT, MODEL_DIRS, STRONG_WEIGHT
+from .adapters.alpha_assets import ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
 from .adapters.profiles import ALPHA_NAMES, FUZOU_HASHES, checkpoint_name
@@ -37,6 +38,9 @@ def resolve_policy(path, models):
     """Redirect only known pre-migration paths, without rewriting saved matches."""
     path = path.resolve()
     root = models.resolve()
+    # Updates preserve config.yaml and saved games, and may leave old weights in place.
+    if path == root / "alpha-ark/econ-v0.3.0":
+        return path.with_name(ALPHA_WEIGHT)
     if path.is_file() or path.name not in MODEL_DIRS:
         return path
     if path.parent == root or (path.name == LIFTED_WEIGHT and path.parent == root / "arkguardrl"):
@@ -51,7 +55,7 @@ def default_policy(paths, *, multi=False):
         for candidate in (paths.models / directory / name, paths.models / name):
             if candidate.is_file():
                 return candidate.resolve()
-    return paths.fallback_policy.resolve()
+    return resolve_policy(paths.fallback_policy, paths.models)
 
 
 def checkpoint_backend(path):

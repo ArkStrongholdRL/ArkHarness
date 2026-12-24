@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION, UPSTREAM
+from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, RELEASE, REVISION, UPSTREAM
 
 REPO = "Archettto/alpha-ark"
 SOURCE = ROOT / ".local/alpha-ark"
@@ -51,7 +51,7 @@ def install(engine):
                 raise SystemExit(f"Unexpected digest for {dest}. Existing file preserved.")
             continue
         with TemporaryDirectory(dir=WEIGHTS) as temp:
-            subprocess.run(["gh", "release", "download", "v0.3.0", "-R", REPO,
+            subprocess.run(["gh", "release", "download", RELEASE, "-R", REPO,
                             "--pattern", name, "--dir", temp], check=True)
             path = Path(temp) / name
             if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -63,7 +63,7 @@ def install(engine):
     for name, digest in DIGESTS.items():
         if hashlib.sha256((WEIGHTS / name).read_bytes()).hexdigest() != digest:
             raise SystemExit(f"Unexpected export for {name}. Check the locked torch and engine versions.")
-    print(f"AlphaArk v0.3.0 verified: {WEIGHTS / ALPHA_WEIGHT}")
+    print(f"AlphaArk {RELEASE} verified: {WEIGHTS / ALPHA_WEIGHT}")
 
 
 if __name__ == "__main__":

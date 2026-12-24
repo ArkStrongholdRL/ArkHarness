@@ -6,10 +6,10 @@
 | --- | --- | --- |
 | [Lifted](lifted/README.md) | `models/lifted/lifted.pt` | 复奏 BC，单人规程 20 和联合模拟，263 动作 |
 | [R4](r4/README.md) | `models/r4/upper-r4-42941376.pt` | 189 动作，本地配置和参考源码也放在 `r4/` |
-| [AlphaArk v0.3.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0) | `models/alpha-ark/econ-v0.3.0` | 复奏，注意力经济模型、站位生成器和打分器 |
+| [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2) | `models/alpha-ark/econ-v0.3.2` | 复奏，注意力经济模型、站位生成器 |
 | [Strong v0.7.0](strong/README.md) | `models/strong/distill_run02_abyss_best.pt` | 使用上游候选生成与观测编码 |
 
-项目按适配器分目录，权重和本机配置保留在本地。启动时仍识别旧配置和旧存档中的扁平权重路径，以及原来的 `models/arkguardrl/lifted.pt`。旧文件存在时优先使用原文件。
+项目按适配器分目录，权重和本机配置保留在本地。启动时仍识别旧配置和旧存档中的扁平权重路径，以及原来的 `models/arkguardrl/lifted.pt`。这些路径的旧文件存在时优先使用原文件。
 
 ## AlphaArk
 
@@ -20,11 +20,17 @@ uv sync --locked --group ocr
 .\.venv\Scripts\python.exe -B tools/install_alpha_ark.py
 ```
 
-安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/393a6cae23bc9e83455260c50568ac8325348459) 放入 `.local/alpha-ark`，下载经济模型、结构文件和两份站位权重并校验 SHA-256。重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.0`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
+安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和 `placement-v0.2.0.pt` 并校验 SHA-256，再导出 `placement.onnx`。脚本遇到旧版源码目录时会停止并保留原目录。升级前请将旧目录移到备份位置。
 
-推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济推理使用上游 JS 实现并开启 `SH_MAP_FEAT=1`。普通回合对原站位、贪心方案和 16 个采样方案去重打分，首领回合采用贪心方案。推理使用 ONNX Runtime，NumPy 按回合设定随机种子，采样结果可能与上游 Torch 版本不同，实机动作排除了模拟器内部的虚拟连线和不可见队列。离线记录回放不能代表实机胜率。
+重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
 
-[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及转换后的站位生成器和打分器，仅供非商业使用。
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济推理使用上游 JS 实现并开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
+
+普通和首领回合均使用上游网页评估的贪心站位模式。ONNX Runtime 执行生成器，NumPy 按每一步的站位计算叠层特征。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
+
+升级后，旧配置和存档中的默认路径 `models/alpha-ark/econ-v0.3.0` 在读取时映射到 `econ-v0.3.2`，即便旧文件仍在。配置和存档不会被改写。独立的多指挥官权重包继续使用自己的经济权重。
+
+[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及转换后的站位生成器，仅供非商业使用。
 
 ## 引擎负责什么
 

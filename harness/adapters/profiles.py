@@ -83,7 +83,7 @@ def installed_profiles(root):
             continue
         if name in ALPHA_NAMES and not all((root / file).is_file() for file in (
             alpha_source(root) / "training/econ/full/attn/attn.mjs",
-            Path("models/alpha-ark/placement.onnx"), Path("models/alpha-ark/scorer.onnx"),
+            Path("models/alpha-ark/placement.onnx"),
             alpha_source(root) / "training/train/gen/online_numpy.py",
         )):
             continue

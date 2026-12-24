@@ -1,7 +1,10 @@
-// AlphaArk v0.3.0. Use the upstream tokenizer and candidate set on the live shadow seat.
+// AlphaArk v0.3.2. Use the upstream tokenizer and candidate set on the live shadow seat.
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+// Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
+const isDice = item => item?.id?.startsWith('chess_item_5_06');
 
 let model, modelPath;
 
@@ -66,7 +69,7 @@ export async function predict(E, { m, ps }, req) {
       limits: m.gd.diyBringLimits || {} });
   } else if (phase === 'card') {
     const cards = state.match.sp.cards;
-    const available = cards.flatMap((c, i) => c && !c.soldOut ? [i] : []);
+    const available = cards.flatMap((c, i) => c && !c.soldOut && !isDice(c) ? [i] : []);
     candidates = C.enumerate(m, ps, ctx, phase, { cards, available,
       killChance: card => m.wave ? E.bot.bountyKillChance(m, ps, card) : 0.5 });
   } else {
@@ -81,8 +84,10 @@ export async function predict(E, { m, ps }, req) {
         case 'buy': {
           // The game needs a free slot even when the purchase would merge; the generator allows that case.
           const slot = ps.shop.slots[act.idx];
-          return prices.has(slot) && ps.handSlot(slot.kind) >= 0;
+          return prices.has(slot) && !isDice(slot) && ps.handSlot(slot.kind) >= 0;
         }
+        case 'offer': return !isDice(ps.offers[0].slots[act.idx]);
+        case 'equip': return !isDice(ps.find(act.item).piece);
         case 'level': return Number.isFinite(shop.upgradePrice);
         case 'sell': {
           const loc = ps.find(act.uid);

@@ -16,10 +16,10 @@ ArkHarness 随附的第三方资源声明
 3. Lifted 与 Strong 的引擎和权重
    - 引擎目录 engines/ 内自带各自的 LICENSE 与 NOTICE 文件，请参阅其内容。
 
-4. AlphaArk v0.3.0（Portable 与 Full）
-   - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0
-   - 经济权重保留原格式，站位生成器和打分器由 ArkHarness 转换为 ONNX。
+4. AlphaArk v0.3.2（Portable 与 Full）
+   - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2
+   - 经济权重保留原格式，站位生成器由 ArkHarness 转换为 ONNX。
    - 权重许可 CC BY-NC 4.0，仅供非商业使用。https://creativecommons.org/licenses/by-nc/4.0/
-   - 上游源码 GPL-3.0-or-later，版本 393a6cae23bc9e83455260c50568ac8325348459。
-     online_numpy.py 由 online.py 去除 Torch 依赖生成，采样与评分适配为 NumPy。
+   - 上游源码 GPL-3.0-or-later，版本 7fe74d65d6de1d714be5e34b2bdf54d84c04758b。
+     online_numpy.py 由 online.py 去除 Torch 依赖生成，叠层特征由上游 lpfeat.py 的 NumPy 实现计算。
      上游许可与游戏数据声明见 engines/alpha-ark/LICENSE 和 NOTICE.md。
