@@ -33,12 +33,12 @@ SCHEMA = {
         mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
         endpoint_format=("openai", "anthropic", "gemini"),
         endpoint_url=str | None, endpoint_model=str | None, endpoint_key_env=str | None,
-        games=int, policy=Path | None, overrides=bool,
+        games=int, policy=Path | None, overrides=bool, lenient=bool,
         save_battle_layout=bool, field_check=bool, recognition_overlay=bool, observe_record=bool, ledger_samples=bool, use_mumu=bool, multi=bool, loop=bool, restart=bool,
         commander=str | None, bond=str | None, room=("manual", "create", "join"),
     ),
     "recording": dict(enabled=bool),
-    "doctor": dict(enabled=bool, agent=("local", "codex"), auto_fix=bool),
+    "doctor": dict(enabled=bool, agent=("local", "codex", "claude"), auto_fix=bool, babysit=bool),
     "hud": dict(
         enabled=bool,
         danmaku_room=int | None,
@@ -99,7 +99,7 @@ def settings(section):
     schema = SCHEMA[section]
     values = _read_config()[section]
     if section == "doctor" and isinstance(values, dict):
-        values = {"enabled": False, "agent": "local", "auto_fix": False, **values}
+        values = {"enabled": False, "agent": "local", "auto_fix": False, "babysit": False, **values}
     if section == "device" and isinstance(values, dict):
         if values.get("controller") == "macos":
             # Desktop capture uses the mobile HUD without an Android device.
@@ -115,7 +115,7 @@ def settings(section):
                   "endpoint_key_env": None,
                   "save_battle_layout": False, "recognition_overlay": False, "observe_record": False, "multi": False, "loop": False,
                   "restart": False, "commander": None, "bond": None, "field_check": False, "ledger_samples": False,
-                  "room": "manual", **values}
+                  "room": "manual", "lenient": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
                   "danmaku_wait_seconds": 8, **values}

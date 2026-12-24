@@ -80,11 +80,11 @@ class Frame:
         self.rack_visible = rack_visible
 
     def node(self, name: str, **override):
-        if override:
-            return self.context.run_recognition(name, self.image, {name: override})
-        if name not in self.results:
-            self.results[name] = self.context.run_recognition(name, self.image)
-        return self.results[name]
+        key = (name, repr(override)) if override else name
+        if key not in self.results:  # same frame, same node, same override: same answer
+            pipeline = {name: override} if override else {}
+            self.results[key] = self.context.run_recognition(name, self.image, pipeline)
+        return self.results[key]
 
     def data(self, name: str) -> dict:
         if (key := ("data", name)) not in self.results:
@@ -136,6 +136,10 @@ class Frame:
     def scene(self) -> str | None:
         return SCENES.get(self.first_hit("Screen.Scene"))
 
+    def in_preparation(self) -> bool:
+        """Ask only about this screen instead of classifying every screen."""
+        return self.hit("Screen.PrepHud") and not self.hit("InScene.PrepOverlay")
+
     def first_hit(self, group: str, *, overrides: dict | None = None) -> str | None:
         result = self.context.run_recognition(group, self.image, overrides) if overrides else self.node(group)
         if result is None or not isinstance(result.best_result, OrRecognitionResult):
@@ -166,14 +170,16 @@ class Frame:
     def bond_boxes(self, *, leader: bool = False) -> list[list[int]]:
         # Grey rings may miss the template, and clipped names may be off-centre.
         # Both lie on the same ring grid, whose start can shift with the screen layout.
-        names = [row.box[0] + row.box[2] // 2 for row in self.rows("Screen.BondNameRow")
-                 if row.score >= MIN_NAME_SCORE and 2 <= len(re.sub(r"\s+", "", row.text)) <= 6]
         ring_node = "Leader.BondRing" if leader else "Screen.BondRing"
         ring = self.node(ring_node)
         layout = self.attach("Screen.BondRing")
         offset, pitch = layout["centerOffset"], layout["pitch"]
         rings = [item.box[0] + offset for item in ring.filtered_results] if ring and ring.hit else []
-        if not rings and names:
+        names = []
+        if not rings:
+            # Text detection costs half a second, so only a strip without a single matched ring pays for it.
+            names = [row.box[0] + row.box[2] // 2 for row in self.rows("Screen.BondNameRow")
+                     if row.score >= MIN_NAME_SCORE and self.bond_label(row.text)]
             # Inactive rings can miss the normal template cutoff; accept weaker matches only as a regular strip.
             weak = self.node(ring_node, threshold=[0.65, 0.65])
             weak_centers = [item.box[0] + offset for item in weak.filtered_results] if weak and weak.hit else []
@@ -189,7 +195,19 @@ class Frame:
         origin = round(median(x - pitch * round((x - first) / pitch) for x in anchors))
         centers = {origin + pitch * round((x - origin) / pitch) for x in rings + names}
         top, width, height = layout["box"]
+        if rings:
+            # Slots sit on the ring grid: recognise the name under each one the template missed.
+            left, _, span, _ = self.data("Screen.BondNameRow")["recognition"]["param"]["roi"]
+            prefix = "Leader" if leader else "Screen"
+            for center in range(origin - pitch * ((origin - left) // pitch), left + span, pitch):
+                if center not in centers and self.bond_label(self.text(
+                        f"{prefix}.BondName", roi=[center - offset, top, width, height], min_score=MIN_NAME_SCORE)):
+                    centers.add(center)
         return [[center - offset, top, width, height] for center in sorted(centers)]
+
+    @staticmethod
+    def bond_label(text: str) -> bool:
+        return 2 <= len(re.sub(r"\s+", "", text)) <= 6
 
     def bond_layers(self, prefix: str, name: str, box: list[int]) -> str | None:
         node = f"{prefix}.BondLayers"

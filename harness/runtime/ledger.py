@@ -460,6 +460,8 @@ class LiveLedgerMixin(TradeLedger):
             hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force, reused=carried)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
+            self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
+            self.reader.ledger_completes_merge = self.track._completes_item_merge
             self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
                                            for key, piece in self.track.board.items() if piece.items}
             if hand_slots:

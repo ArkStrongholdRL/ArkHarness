@@ -8,14 +8,14 @@ identifier order, bandIds) come from the export as the engine computed them.
 import json
 import re
 from copy import copy
-from functools import cached_property, lru_cache
+from functools import lru_cache
 from pathlib import Path
 
-from .paths import ASSETS
+from .paths import STATIC
 
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ASSETS / "data" / "catalog.json"
-NEWSIM_CATALOG = ASSETS / "data" / "catalog-newsim.json"
+CATALOG = STATIC / "data" / "catalog.json"
+NEWSIM_CATALOG = STATIC / "data" / "catalog-newsim.json"
 NEWSIM_VERSION = "act3autochess@V3_1_1"
 NEWSIM_DATA_DIR = "data/versions/act3autochess-v3_1_1"
 MODE_ID = "mode_single_20"
@@ -32,7 +32,7 @@ def _own(table, key):
 class GameData:
     def __init__(self, path: Path = CATALOG):
         if not path.exists():
-            raise FileNotFoundError(f"{path} missing: run `python -m harness.catalog` first")
+            raise FileNotFoundError(f"{path} missing: run `git submodule update --init assets/static` first")
         doc = json.loads(path.read_text(encoding="utf-8"))
         self.raw = doc["raw"]
         self.derived = doc["derived"]

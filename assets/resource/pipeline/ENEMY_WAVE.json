@@ -1,11 +1,31 @@
 {
   "Panel.InspectEnemies": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitEnemyPreview"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.StartEnemyPreview"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Panel.InspectEnemiesScrolled": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.WaitEnemyPreviewForScroll"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Panel.StartEnemyPreviewForScroll"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Panel.StartEnemyPreview": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Live.StopRequested", "Panel.OpenEnemyPreviewFirst", "Panel.WaitEnemyPreview"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.OpenEnemyPreviewFirst": {
+    "recognition": "And", "all_of": ["Panel.EnemyPreviewButton", "Rest.Active"],
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350,
+    "next": ["Panel.WaitEnemyPreview"], "timeout": 300
+  },
+  "Panel.StartEnemyPreviewForScroll": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["Live.StopRequested", "Panel.OpenEnemyPreviewFirstForScroll", "Panel.WaitEnemyPreviewForScroll"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Panel.OpenEnemyPreviewFirstForScroll": {
+    "recognition": "And", "all_of": ["Panel.EnemyPreviewButton", "Rest.Active"],
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350,
+    "next": ["Panel.WaitEnemyPreviewForScroll"], "timeout": 300
   },
   "Panel.WaitEnemyPreview": {
     "pre_delay": 0, "post_delay": 0,

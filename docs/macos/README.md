@@ -6,51 +6,20 @@
 
 ## 准备环境
 
-安装 Git、GitHub CLI（`gh`）、uv、Python 3.12 和 Node.js 22 或以上版本。确保 `gh` 可以下载 GitHub Release 附件，首次使用可运行 `gh auth login`。以下命令在源码仓库根目录执行。
+安装 Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Node.js 22 或以上版本，Python 3.12 由 uv 自动安装。在源码仓库根目录执行。
 
 ```sh
-uv sync --locked --no-default-groups --group ocr
+uv run tools/setup_workspace.py
 source .venv/bin/activate
-uv pip install 'torch==2.15.0'
 ```
 
-## 复制基础资源
+脚本会安装依赖，准备目录数据、识别模型、AlphaArk 和模拟引擎，生成 Mac 用的 `config.yaml`，并构建启动器界面。引擎取自 v0.5.0 便携包，需要下载约 240 MB。可以重复运行，已有的模型、引擎和配置不会被覆盖。
 
-解压 [ArkHarness v0.4.0 Windows x64 Portable 包](https://github.com/ArkStrongholdRL/ArkHarness/releases/tag/v0.4.0)，将 `pkg` 改成解压后含 `config.yaml` 的目录。**只复制基础资源**。包内的 `engines/alpha-ark/` 和 `models/alpha-ark/` 属于 AlphaArk v0.3.0，不能用于当前版本。
-
-```sh
-pkg="$HOME/Downloads/ArkHarness"
-mkdir -p engines integrations assets/data assets/resource/image assets/resource/model/ocr
-cp -R "$pkg/engines/newsim-lifted" engines/
-cp -R "$pkg/integrations/field-recognition" integrations/
-cp "$pkg/data/catalog.json" "$pkg/data/catalog-newsim.json" assets/data/
-cp -R "$pkg/resource/image/commander" assets/resource/image/
-cp "$pkg/resource/model/ocr/"{det.onnx,rec.onnx,keys.txt} assets/resource/model/ocr/
-python tools/fetch_ocr.py
-```
-
-`fetch_ocr.py` 会校验刚复制的三个 OCR 文件。指挥官卡片模板由程序首次加载时生成。
-
-如需运行复奏模型，另将包内的 `models/adapter/models/` 复制到仓库同名目录。
-
-## 安装 AlphaArk v0.3.2
-
-如果之前装过 AlphaArk，请先将仓库内已有的 `engines/alpha-ark/`、`.local/alpha-ark/` 和 `models/alpha-ark/` 移到仓库外备份。运行时优先加载 `engines/alpha-ark/`，旧文件会遮住新安装的源码。
-
-```sh
-python -B -X utf8 tools/install_alpha_ark.py --engine engines/newsim-lifted
-```
-
-脚本将固定版本的 AlphaArk 源码装到 `.local/alpha-ark/`，下载 `econ-v0.3.2`、`econ-v0.3.2.json` 和 `placement-v0.2.0.pt`，导出 `models/alpha-ark/placement.onnx`。看到 `AlphaArk v0.3.2 verified` 表示校验通过。PyTorch 仅用于导出，之后可运行 `uv sync --locked --no-default-groups` 恢复运行环境。
+如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于新装的源码。
 
 ## 配置
 
-首次使用时执行 `cp "$pkg/config.yaml" config.yaml`。已有配置请保留原文件。将整个 `device` 段替换为下方内容。
-
-```yaml
-device:
-  controller: macos
-```
+已有 `config.yaml` 时脚本不会改它，请自行确认 `device.controller` 是 `macos`，`paths` 指向 `engines/newsim-lifted`。
 
 将 `live.policy` 和 `paths.fallback_policy` 都设为 `models/alpha-ark/econ-v0.3.2`。保持 `live.games` 为 1，将 `live.use_mumu` 设为 `false`，关闭多人、连打、自动重开、规则覆盖和录制。也可以用 `--config 文件路径` 指定独立配置。
 

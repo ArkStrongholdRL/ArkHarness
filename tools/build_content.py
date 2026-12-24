@@ -21,9 +21,6 @@ BUILD = ROOT / "build"
 CONTENT = BUILD / "content"
 DIST = ROOT / "dist"
 ENGINE = Path("engines/newsim-lifted")
-STRONG = Path("engines/hyouv-strong-v070")
-STRONG_WEIGHT = Path("models/strong/distill_run02_abyss_best.pt")
-POLICIES = ("fuzou-latest",)
 OCR_FILES = ("resource/model/ocr/keys.txt", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx")
 
 
@@ -48,30 +45,28 @@ def sha256(path):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION, SOURCE_FILES
 
     src = ROOT / ".local/alpha-ark"
     # Export only tracked upstream files from the pinned commit.
     paths = subprocess.check_output(
-        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--",
-         "LICENSE", "NOTICE.md", "README.md", "training", "data/pool", "engine/tables_v3_1_1.json"],
-        text=True,
+        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--", *SOURCE_FILES], text=True,
     ).splitlines()
     subprocess.run(["git", "-C", src, "diff", "--exit-code", REVISION, "--", *paths], check=True)
     for name in paths:
-        if name == "LICENSE" or name.endswith((".md", ".mjs", ".py", ".json")):
+        if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
     for name, digest in DIGESTS.items():
         weight = Path("models/alpha-ark") / name
         if sha256(ROOT / weight) != digest:
             raise ValueError(f"Invalid AlphaArk weight: {name}")
         copy(ROOT / weight, out / weight)
-    helper = Path("training/train/gen/online_numpy.py")
-    copy(src / helper, out / "engines/alpha-ark" / helper)
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
-def assemble(out, engine, strong):
+def assemble(out, engine):
+    if not (ASSETS / "static/data/catalog.json").is_file():
+        raise SystemExit("Fetch the static data first: git submodule update --init assets/static")
     if not (ASSETS / "ui/index.html").is_file():
         raise SystemExit("Build the launcher page first: npm ci && npm run build in ui/")
     files(
@@ -86,8 +81,9 @@ def assemble(out, engine, strong):
         "resource_pc/pipeline/*.json",
         "resource_pc/image/**/*.png",
         "resource_pc_keys/pipeline/*.json",
-        "data/catalog-newsim.json",
-        "data/catalog.json",
+        "resource_macos/pipeline/*.json",
+        "static/data/*.json",
+        "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
         "ui/**/*",
@@ -109,6 +105,7 @@ def assemble(out, engine, strong):
         "tools/obs_hud.html",
         "tools/launcher.py",
         "tools/launcher_log.py",
+        "tools/problem_report.py",
         "tools/bootstrap.py",
         "tools/updater.py",
         "tools/agent_bridge.py",
@@ -130,10 +127,9 @@ def assemble(out, engine, strong):
     for name in ("field_infer.py", "field_geom.json", "field_meta.json", "field_model.onnx",
                  "equip_infer.py", "item_meta.json", "item_model.onnx"):
         copy(ROOT / field / name, out / field / name)
-    for policy in POLICIES:
-        for suffix in (".onnx", ".spec.json"):
-            name = policy + suffix
-            copy(ROOT / "models/adapter/onnx" / name, out / "models/adapter/models" / name)
+    # Without the golden model the harness settles golden copies from the ledger and the detail panel.
+    if (ROOT / field / "item_gold.onnx").is_file():
+        copy(ROOT / field / "item_gold.onnx", out / field / "item_gold.onnx")
     files(
         engine,
         out / ENGINE,
@@ -156,33 +152,20 @@ def assemble(out, engine, strong):
         "schemas/*.json",
     )
     default_policy = bundle_alpha(out)
-    if strong is not None:
-        copy(ROOT / STRONG_WEIGHT, out / STRONG_WEIGHT)
-        files(
-            strong,
-            out / STRONG,
-            "LICENSE",
-            "NOTICE",
-            "stronghold_rl/**/*.py",
-            "stronghold_sim/**/*.py",
-            "config/regulation.json",
-            "simulator/js/*.mjs",
-            "simulator/engine/LICENSE",
-            "simulator/engine/*NOTICE*",
-            "simulator/engine/package.json",
-            "simulator/engine/server/**/*.js",
-            "simulator/engine/shared/**/*.js",
-            "simulator/engine/data/versions/act3autochess-v3_1/*.json",
-        )
+    write_config(out, default_policy)
+
+
+def write_config(out, policy):
+    """The example settings with the engine and models inside the application folder."""
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
         "engine": ENGINE.as_posix(),
         "newsim_engine": ENGINE.as_posix(),
         "models": "models",
         "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
-        "fallback_policy": default_policy,
+        "fallback_policy": policy,
     }
-    cfg["live"].update(policy=default_policy, restart=False, loop=False, multi=False, games=1)
+    cfg["live"].update(policy=policy, restart=False, loop=False, multi=False, games=1)
     cfg["recording"] = {"enabled": False}
     cfg["hud"] = {"enabled": False, "danmaku_room": None}
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf8")
@@ -201,13 +184,11 @@ def take(source, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=["portable", "full"], default="portable")
     parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
-    parser.add_argument("--strong", type=Path, default=ROOT.parent / "ArkHarness-engine/hyouv-strong-v070")
     args = parser.parse_args()
-    out = CONTENT / args.variant
+    out = CONTENT
     shutil.rmtree(out, ignore_errors=True)
-    assemble(out, args.engine, args.strong if args.variant == "full" else None)
+    assemble(out, args.engine)
     print(out, sum(p.stat().st_size for p in out.rglob("*") if p.is_file()), flush=True)
 
 

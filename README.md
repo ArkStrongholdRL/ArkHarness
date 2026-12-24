@@ -20,7 +20,7 @@
 
 <img src="docs/images/start.svg" alt="01 快速启动" width="100%">
 
-1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。Portable 默认推荐 [AlphaArk](https://github.com/Archettto/alpha-ark)，另含复奏β 和 MCP。需要 Strong 时下载 Full。AlphaArk 权重仅供非商业使用，见 [NOTICE](NOTICE)。
+1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。包内含 [AlphaArk](https://github.com/Archettto/alpha-ark) 和 MCP。AlphaArk 权重仅供非商业使用，见 [NOTICE](NOTICE)。
 2. **连接设备**　将模拟器分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。在「设备」页选择连接方式，点击「检查连接」。
 3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，点击「开始新局」。
 
@@ -42,18 +42,16 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。使用本机
 ![ArkHarness 架构图](docs/images/architecture.svg)
 
 - **开发插件**　用 `events.subscribe` 订阅决策（`decision`）、阶段变化（`phase`）或结算（`match_result`）事件。[首领录像插件](harness/plugins/recording.py)演示了如何根据对局事件开始和结束录像。
-- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [Lifted](harness/adapters/lifted.py) 和 [Strong](harness/adapters/strong.py) 的实现。
+- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [AlphaArk](harness/adapters/alpha.py) 的实现。
 - **接入大模型**　通过 [MCP 适配器](harness/adapters/mcp.py)读取对局状态、执行操作，配合 [RAG 攻略检索](tools/guide_rag/README.md)查询玩法和策略。
 
 <img src="docs/images/policies.svg" alt="04 关于模型" width="100%">
 
-启动器支持三款本地决策模型（还有MCP），也欢迎大家来PR自己的模型适配器！
+启动器支持 AlphaArk 和 MCP，也欢迎大家来PR自己的模型适配器！
 
 | 模型 | 训练与设计 |
 | --- | --- |
-| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，Portable 默认推荐。经济决策使用注意力网络，站位由 ONNX 生成器按贪心策略选取。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
-| [**Lifted**](models/lifted/README.md) | 我自己训练的模型，以多层感知机（MLP）为主干，搭配指挥官和盟约适配器。 |
-| [**Strong**](https://github.com/hyouv/strong) | hyouv 训练的模型。作者报告了很高的胜率，他的标准操作流程（SOP）也很值得我学习。 |
+| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由生成器按贪心策略选取，两者都由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 计算。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
 
 <img src="docs/images/credits.svg" alt="05 特别感谢" width="100%">
 

@@ -199,7 +199,8 @@ class NavigationRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
-            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            multi = self.action == "select-equipment" and frame.hit("Bounty.MultiTurn")
+            labels = frame.rows("Bounty.MultiConfirm" if multi else f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
@@ -241,7 +242,7 @@ class NavigationRecognition(CustomRecognition):
                 for node in argv.task_detail.nodes if node.name == "Panel.ScrollEnemyPreview" and node.completed
                 for data in recognition_data(node.recognition)
             )
-            if first_page_read and self.reader is not None and frame.scene() == "enemyPreview":
+            if first_page_read and self.reader is not None and frame.hit("Screen.EnemyPanel"):
                 return self.AnalyzeResult(self.point("enemyPreview"),
                                           {"scrolledEnemies": self.reader.read_enemy_kinds(frame)})
             return None
@@ -254,15 +255,17 @@ class NavigationRecognition(CustomRecognition):
                 snapshot["round"] = self.started_round
             stage = None
             if snapshot["screen"] == "preparation":
+                stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
                 if self.action == "observe":
                     snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
-                stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
-            return hit if frame.hit("Rest.Text") and frame.scene() == "preparation" else None
-        screen = frame.scene()
+            return hit if frame.hit("Rest.Text") and frame.in_preparation() else None
         if kind == "enemyPreview":
-            return self.panel_result(frame, "inspect-enemies", self.point(kind)) if screen == kind else None
+            # Ask for this panel alone; classifying every screen costs far longer.
+            return (self.panel_result(frame, "inspect-enemies", self.point(kind))
+                    if frame.hit("Screen.EnemyPanel") else None)
+        screen = frame.scene()
         if kind == "bondDetail":
             target = self.selected_bond(frame) if screen == kind else None
             return self.panel_result(frame, "inspect-bond", target) if target else None

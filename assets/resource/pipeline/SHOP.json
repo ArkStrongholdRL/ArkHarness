@@ -57,7 +57,7 @@
     "pre_delay": 0, "post_delay": 0, "next": ["Shop.Submitted"]
   },
   "Shop.FullToast": {
-    "recognition": "OCR", "roi": [384, 471, 512, 65], "expected": "已满|无法继续购买"
+    "recognition": "OCR", "roi": [384, 471, 512, 65], "expected": "已满|无法继续(?:购买|调度)"
   },
   "Shop.PurchaseRefused": {
     "recognition": "And", "all_of": ["Shop.FullToast"], "pre_delay": 0, "post_delay": 0

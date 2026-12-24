@@ -176,15 +176,23 @@
   "Live.Bounty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"specialSelection"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","bounty"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.MultiBounty","Draft.Bounty"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Draft.Blind","Draft.MultiBounty","Draft.Bounty"],"timeout":300
   },
   "Live.Tactic": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"tacticSelection"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_encode","tactic"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.MultiTactic","Draft.Tactic"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Draft.Blind","Draft.MultiTactic","Draft.Tactic"],"timeout":300
   },
   "Live.Supply": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"equipmentSelection"},
+    "pre_delay":0,"post_delay":0,"next":["Draft.SupplySolo","Draft.SupplyTurn","Live.Yield"],"timeout":300
+  },
+  "Draft.SupplySolo": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false},
+    "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
+  },
+  "Draft.SupplyTurn": {
+    "recognition":"And","all_of":["Supply.Screen","Bounty.MultiTurn"],
     "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
   },
   "Live.Battle": {
@@ -321,6 +329,10 @@
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.Select"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
+  },
+  "Draft.Blind": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"blind":true},
+    "pre_delay":0,"post_delay":0,"next":["Draft.Next"],"timeout":300
   },
   "Draft.MultiTactic": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},

@@ -21,6 +21,8 @@ LIFECYCLE_INPUTS = {
     "Scene.ReturnFromResult", "Interrupt.ReturnHome", "Multi.OpenSearch",
     "Scene.OpenAlliance", "Entry.ResumeTerminated",
 }
+# The cards deal in after a refresh; the offers are read from that strip, so it has to hold still first.
+FREEZE_ONLY_INPUTS = {"Shop.RefreshKnown", "Shop.ClickRefresh"}
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {
     "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
@@ -79,7 +81,7 @@ def node_type(value):
 
 
 def valid_freeze(name, wait):
-    if name not in LIFECYCLE_INPUTS or not isinstance(wait, dict):
+    if name not in LIFECYCLE_INPUTS | FREEZE_ONLY_INPUTS or not isinstance(wait, dict):
         return False
     rect = wait.get("target")
     if (type(wait.get("time")) is not int or wait["time"] <= 0 or not isinstance(rect, list)
@@ -203,7 +205,9 @@ def check_structure(nodes):
             if target == "Scene.ConfirmUpgrade" and name not in {"Shop.Level", "Shop.ResumeUpgrade"}:
                 errors.append(f"{name}: upgrade confirmation requires an upgrade request")
         if node.get("post_wait_freezes") and (not valid_freeze(name, node["post_wait_freezes"])
-                                              or node_type(node.get("action")) not in ("Click", "LongPress")):
+                                              or node_type(node.get("action")) not in
+                                              (("Click", "LongPress", "LongPressKey") if name in FREEZE_ONLY_INPUTS
+                                               else ("Click", "LongPress"))):
             errors.append(f"{name}: post_wait_freezes requires an approved navigation action and local ROI")
         limit = node.get("max_hit", 1)
         if name in LIFECYCLE_INPUTS and "max_hit" not in node:

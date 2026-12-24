@@ -25,23 +25,8 @@ export function applyLiveNormalEnemyScale(gd, round, { ppo20 = false, newsim = f
   return { hp, atk, basis };
 }
 
-const REGULATION_20_V3_1_1 = Object.freeze([
-  [1.20, 1.10, 10, 1.00],
-  [1.44, 1.21, 15, 1.00],
-  [1.44, 1.21, 15, 1.30],
-  [1.73, 1.33, 15, 1.30],
-  [2.25, 1.33, 15, 1.30],
-  [2.70, 1.46, 15, 1.30],
-  [3.23, 1.61, 15, 1.30],
-  [3.88, 1.77, 15, 1.30],
-  [4.85, 1.77, 15, 1.30],
-  [6.31, 1.77, 15, 1.30],
-  [7.57, 1.95, 25, 1.30],
-  [9.84, 1.95, 25, 1.30],
-  [10.23, 1.95, 30, 1.30],
-  [12.28, 2.14, 30, 1.30],
-  [15.96, 2.14, 30, 1.30],
-]);
+// Rounds 1 to 15 as HP, attack, attack speed bonus and move speed. The AlphaArk adapter reads the same rows.
+const REGULATION_20_V3_1_1 = profile.regulation20;
 
 export function applyRegulation20EnemyScale(gd, round) {
   if (gd.modeId !== 'mode_single_20' || gd.raw.config.version?.id !== 'act3autochess@V3_1_1') return null;

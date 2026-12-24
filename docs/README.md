@@ -8,16 +8,18 @@
 
 ## 首次准备
 
-从源码运行需要 Windows、Python 3.12、uv 和 Node.js。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。
+从源码运行需要 Windows、Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Node.js 22 或更高版本，Python 3.12 由 uv 自动安装。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。Mac 见 [macOS 说明](macos/README.md)。
 
-### 1. 安装依赖
+### 1. 准备工作区
 
 ```powershell
-uv sync --locked
+uv run tools/setup_workspace.py
 $run = '.\.venv\Scripts\python.exe'
 ```
 
-首次同步会创建项目虚拟环境，按 [uv.lock](../uv.lock) 安装 Windows x64、Python 3.12 对应的依赖，包含 CPU 版 PyTorch 和 HUD。已有自行安装的依赖需要保留时，使用 `uv sync --locked --inexact`。
+uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk、模拟引擎，并生成 `config.yaml`。引擎取自 v0.5.0 便携包，需要下载约 240 MB。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型、引擎和配置不会被覆盖。
+
+已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
 ### 从工作区启动
 
@@ -29,11 +31,11 @@ $run = '.\.venv\Scripts\python.exe'
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
 
-打开界面后会在后台预热 PyTorch。启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
+启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
 
 ### 2. 配置设备和模型
 
-Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提供 Strong 和 PyTorch。复奏和复奏β均可用于个人模拟和联合模拟，联合模拟尚未评测。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页可选择 AlphaArk 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -51,9 +53,9 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 | 后台触控 | `--anchored-touch` | `anchored_touch` |
 | 后台（实验） | `--background` | `window_pos` |
 
-当副屏位于主屏左侧或上方时，后台触控需要包含[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/issues/1645)的 Win32 控制模块。重装 maafw 可能覆盖本地替换的 DLL。
+副屏位于主屏左侧或上方时，后台触控需要 maafw 6.1.0rc1 或更高版本（[虚拟屏幕坐标修复](https://github.com/MaaXYZ/MaaFramework/pull/1691)），不必再手动替换 DLL。
 
-默认读取项目根目录的 `config.yaml`。首次从源码运行时，如果还没有该文件，复制 [config_example.yaml](../config_example.yaml) 并改名为 `config.yaml`，按本机安装位置修改盘符、地址和路径。
+默认读取项目根目录的 `config.yaml`。准备脚本会从 [config_example.yaml](../config_example.yaml) 生成它，请按本机安装位置修改设备的盘符和地址。
 
 | 设置 | 用途 |
 | --- | --- |
@@ -69,17 +71,13 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 | 观战手动识别 | 游戏窗口在前台时按 `Ctrl+Alt+F9` 暂停自动观战并识别当前棋盘。切换队友后再次按下重拍，按 `Ctrl+Alt+F10` 返回。开启采集后，原图、棋盘预测和手动标注单独保存到 `logs/observe/<会话>/others/gameXX/` |
 | `hud.enabled`、`hud.danmaku_room` | 直播面板开关和直播间号。不使用直播时关闭面板 |
 
-仓库配置选择 [Lifted](../models/lifted/README.md)。引擎、游戏数据、OCR 文件和权重需要另行准备。切换模型请查看[文件清单](../models/README.md)。
+模型说明见[决策模型](../models/README.md)。
 
-### 3. 准备识别资源
+### 3. 识别资源
 
-运行 `python tools/fetch_ocr.py`，从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/` 并校验，然后导出游戏数据目录。
+准备脚本从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
 
-```powershell
-& $run -X utf8 -m harness.catalog
-```
-
-切换引擎或数据版本后重新导出目录。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+切换引擎或数据版本后运行 `python -m harness.catalog` 重新导出，在子模块里提交，再更新主仓库的子模块指向。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
 
 ## 启动
 
@@ -121,11 +119,11 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 用 `--config` 为本次运行选择一份完整的 YAML 配置。文件路径相对当前工作目录，也支持绝对路径。配置内的相对路径仍以项目根目录为基准。优先级依次为 `--config`、环境变量 `ARK_HARNESS_CONFIG`、根目录的 `config.yaml`。
 
-例如，本地已有 `models/r4/config.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
+例如，本地已有 `config/dev.yaml` 时，可用同一份配置导出目录并开局。续跑时把 `--new` 换成 `--resume`。
 
 ```powershell
-& ./.venv/Scripts/python.exe -B -m harness.catalog --config models/r4/config.yaml
-& ./.venv/Scripts/python.exe -B -m harness.live --config models/r4/config.yaml --new
+& ./.venv/Scripts/python.exe -B -m harness.catalog --config config/dev.yaml
+& ./.venv/Scripts/python.exe -B -m harness.live --config config/dev.yaml --new
 ```
 
 ### 续跑与排查
@@ -134,10 +132,8 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 | 模型 | 对局记录 |
 | --- | --- |
-| Strong | `logs/live/strong/game*/` |
-| Lifted | `logs/live/lifted/game*/` |
-| R4 | `logs/live/r4/game*/` |
-| 其他本地策略 | `logs/live/game*/` |
+| AlphaArk | `logs/live/alpha-ark/game*/` |
+| MCP | `logs/live/mcp/game*/` |
 
 每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，所有地图的 `deployment` 都会记录每次部署、移位或撤回后的棋盘、手牌和装备栏，并保存截图和同名 JSON。`starting battle` 记录最终布局。
 
@@ -158,20 +154,18 @@ Portable 的「对局」页可选择复奏、复奏β 或 MCP。Full 额外提�
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
-| Lifted | 复奏 | 优先使用选定的主盟约 |
-| 复奏、复奏β | 复奏 | 乌萨斯、莱塔尼亚、叙拉古、维多利亚、炎 |
-| R4 | 杰西卡、华法琳、复奏 | 简报时保留指定盟约 |
-| Strong、MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
+| AlphaArk | 复奏 | 简报时保留指定盟约 |
+| MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
-「保留盟约」只影响简报分组。复奏和复奏β分别使用 `models/adapter/models/` 下的 `fuzou-multi.pt` 和 `fuzou-latest.pt`，需要交付包中的 `engine/` 和 PyTorch。β 是续训快照。铃兰的主动技能尚未接通。
+「保留盟约」只影响简报分组。
 
 适配器在 `harness/adapters/profiles.py` 声明指挥官 ID 到有序盟约 ID 的映射。启动器据此生成选项，运行时在 `Capabilities.describe()` 的 `opening.commanders` 中公布映射，并在单人开局校验指定组合。
 
 ### 自选编队
 
-使用复奏、复奏β、Lifted 或 R4 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+使用 AlphaArk 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
 
-适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。Strong 保留当前选择。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
+适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
 ### 空场样张
 
@@ -196,10 +190,6 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 索引保存在 `.local/shop-templates.npz`，只在本机使用。更新资源后重新生成并重启运行进程。移走索引并重启即可停用。匹配器检查最佳相似度、与次佳候选的分差以及当前目录中的 ID 唯一性。命中时 `shopEvidence` 标注 `source=template`，其中 `similarity` 是图像相关系数。缺失索引、布局不匹配或存在歧义时继续使用分类模型。替补干员仍需结合品阶和盟约消歧，价格可能受折扣影响时读取画面。
 
 普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
-
-### R4 单人规程 20
-
-把 `paths.newsim_engine` 指向 R4 对应的训练引擎，设置 `live.policy: models/r4/upper-r4-42941376.pt` 和 `live.multi: false`，重新运行 `harness.catalog` 后用 `--new` 启动。R4 使用规则布阵。需要逐步确认时可以使用 `mode: confirm` 并关闭循环。
 
 ## LLM 接入
 
@@ -228,12 +218,10 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 在直播姬添加浏览器素材，或在 OBS 添加浏览器源。完整直播布局使用 `http://127.0.0.1:8765/?layout=deck`，推荐尺寸 1920×1080。把游戏画面放在浏览器源下层，对齐中间的透明区域。只需要窄面板时使用 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
 
 完整布局的底栏显示本回合采用的布阵方案在预演中的平均扣血。预演结果可能与实战有差异。没有可用预演时显示「—」。右侧金色区域显示下一局主盟约的实时领票者和各盟约票数。
-本地 PPO 提供前三个合法动作和概率。Strong 提供选中动作及其概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
+AlphaArk 提供选中动作的概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
 
 - `hud.enabled` 控制 OBS 服务。只开显示时，模型不会等待投票。
-- **弹幕选下一局主盟约**　使用 Lifted，开启 `hud.enabled` 和 `hud.danmaku_primary`，填写 `hud.danmaku_room`。连续开局时，第一局按默认顺序选择。进入对局后，观众直接发「乌萨斯」「莱塔尼亚」「炎」「维多利亚」「谢拉格」或「叙拉古」，每人以最后一次有效投票为准。HUD 实时显示票数。
-- 下一局读到简报时收票，按票数从高到低选择可用的主盟约，平票按上面的顺序。不开倒计时，不影响本局选卡。已采用的票数随对局存档，尚未收票的投票在进程退出时清空。
-- `hud.danmaku_control` 默认关闭。显式开启后，支持投票的本地 PPO 在选卡时等待 `hud.danmaku_wait_seconds` 秒。日志中的 `proposedActionId`、`actionId` 和 `decisionSource` 分别记录原建议、最终动作和决策来源。
+- `hud.danmaku_control`（弹幕选卡）和 `hud.danmaku_primary`（弹幕选主盟约）需要适配器支持投票，AlphaArk 和 MCP 暂不支持，请保持关闭。
 - 顶层配置 `recording.enabled` 单独控制 BOSS 录像，省略时沿用开启状态。录像从识别到 BOSS 战斗开始，存入当前对局目录的 `boss-r*.mp4`，录像状态另记在 `recordings.jsonl`。关闭 HUD 不影响录像。
 
 离线预览可以单独运行 `& $run -X utf8 -m tools.obs_hud --mock`。切换到实战 HUD 前先退出 Mock，释放本机的 8765 端口。
@@ -244,15 +232,7 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 
 ### 测试
 
-测试不连接设备，在仓库根目录用项目 Python 环境运行 `python -m test [分组…]`，不带参数时运行 core。
-
-| 分组 | 目录 | 内容 | 何时运行 |
-| --- | --- | --- | --- |
-| `core` | `test/` | 自动对局主业务：Pipeline 路由、读屏、决策和适配器 | 每次提交前 |
-| `plugins` | `test/plugins/` | `harness/plugins/` 下的订阅者和观战入口：叠层、录像、直播、采集、Doctor | PR 的 CI |
-| `tools` | `test/tools/` | 启动器、更新器和 Agent 工具 | PR 的 CI |
-
-新增测试只覆盖主业务的路由、识别和决策。插件和工具的测试放进对应目录，不进 core。`test/test_*.py` 是本机实验，不属于任何分组。
+测试只回放截图，不连接设备。在仓库根目录用项目 Python 环境运行 `python -m test`。识别节点的用例写法见 AGENTS.md。
 
 ### Doctor 故障诊断
 
@@ -279,40 +259,36 @@ doctor:
 
 ### Windows 便携包
 
-通常下载 `-windows-x64-portable.zip`，需要 Strong 时下载 `-windows-x64-full.zip`。两个包都包含 Win32 补丁和商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。构建使用 models/adapter/onnx/ 下的 fuzou-multi 和 fuzou-latest 两组 .onnx 与 .spec.json 文件。准备好 OCR、指挥官和商店模板、integrations/field-recognition/、游戏数据和 newsim-lifted 引擎后，从仓库根目录执行
+本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，再准备好 newsim-lifted 引擎后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
-# 同步后确认 .venv 中的 MaaWin32ControlUnit.dll 已替换为项目补丁版
 cd ui; npm ci; npm run build; cd ..
 .\.venv\Scripts\python.exe tools/build_content.py --engine ..\ArkHarness-engine\newsim-lifted
 .\.venv\Scripts\python.exe tools/package_windows.py --release
-# Full 还需准备 models/strong/distill_run02_abyss_best.pt 和 Strong v0.7.0
-.\.venv\Scripts\python.exe tools/build_content.py --variant full --strong ..\ArkHarness-engine\hyouv-strong-v070
-.\.venv\Scripts\python.exe tools/package_windows.py --variant full --release
 ```
 
-脚本校验开发环境中的 Win32 补丁和官方 DLL 的 SHA256，并在解压后再次验证补丁。默认生成完整包。加 `--update` 会同时生成热更新包，Portable 和 Full 各一份。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
+默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
 
-打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content/portable` 或 `full`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次 Portable 和 Full 的公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出两种完整包和热更新包，macOS 目前只输出 Portable，不参与热更新。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出完整包和热更新包，macOS 只输出完整包。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
 草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
-首次使用前，按上文在受信任的 Windows 环境构建 Full，将完整 ZIP 放到 runner 可以直接下载的 HTTPS 地址。不要将密钥写入地址。进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
+识别模型、目录数据和头像都按固定版本下载。只有 newsim-lifted 引擎还从 v0.3.0 的 Full 包里取，等 ArkGuardRL-Core 替换 Node 后就不再需要。要换引擎包时，进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
 
-- `RELEASE_FULL_URL` 指向已验证的 Full ZIP，后续可以用已发布版本的 GitHub Release 附件直链。
+- `RELEASE_FULL_URL` 指向含该引擎的 ZIP，可以用已发布版本的 GitHub Release 附件直链。
 - `RELEASE_FULL_SHA256` 填写构建时打印的 64 位哈希值，已发布的附件也可在 Release 页面查看。
 
-也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎、目录数据、OCR、头像模板、识别和决策模型及补丁 DLL。商店模型和应用代码取自当前提交。Python 环境按 uv.lock 重建，两个包分别在构建目录和中文空格路径下通过离线冒烟测试。模型、引擎、目录数据或补丁变更时，先在本地重建 Full，再同时更新地址和哈希。
+也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎。Python 环境按 uv.lock 重建，并在构建目录和中文空格路径下各跑一次离线冒烟测试。
 
-干员识别权重仅随 Windows 整包分发，不单独上传模型平台。
+识别模型发布在 ModelScope 的 [ark-field](https://modelscope.cn/models/HarcoChen/ark-field)，更换时修改 `tools/fetch_field_models.py` 里的提交号和校验值。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../assets/resource/image/) · [MaaFW Pipeline](../assets/resource/pipeline/)

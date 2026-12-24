@@ -103,7 +103,7 @@ def check(package):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--content", type=Path, default=CONTENT / "portable", help="Built portable content folder")
+    parser.add_argument("--content", type=Path, default=CONTENT, help="Built content folder")
     parser.add_argument("--release", action="store_true", help="Start the extracted package once before accepting it")
     args = parser.parse_args()
     DIST.mkdir(exist_ok=True)

@@ -11,3 +11,5 @@ def assets(root: Path = ROOT) -> Path:
 
 
 ASSETS = assets()
+# Game catalogs and commander portraits, from the ArkHarness-static submodule.
+STATIC = ASSETS / "static"

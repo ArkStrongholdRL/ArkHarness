@@ -6,13 +6,14 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.execution import SaleNotSent
 from .deploy import tile_point
 from .native import Frame
 from .session import run as run_task, task_recognition
 from .read import clean, detail_name, short_operator
 
 
-class WithdrawNotSent(RuntimeError):
+class WithdrawNotSent(SaleNotSent):
     """The withdrawal click never ran."""
 
 
@@ -63,6 +64,6 @@ def withdraw_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int
     if not job.finished("Withdraw.Click"):
         if not any(node.name == "Withdraw.Click" and node.action is not None for node in job.nodes):
             error = WithdrawMismatch if recognition.mismatch else WithdrawNotSent
-            raise error(f"Withdraw was not sent: {recognition.reason}")
+            raise error(f"Withdraw was not sent: {recognition.reason}", stale_area="board")
         raise RuntimeError(f"Withdraw input did not complete: {recognition.reason}")
     return {"stageId": stage, "name": name, "row": row, "col": col, "handSlot": hand_slot, "submitted": True}

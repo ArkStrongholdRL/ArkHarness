@@ -6,6 +6,7 @@ import random
 import re
 import sys
 import time
+import traceback
 from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
@@ -29,7 +30,7 @@ from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
-from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action
+from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
 from .core.errors import HoldingsFundsChanged, Stop
@@ -73,7 +74,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         paths = settings("paths")
         requested = resolve_policy(a.policy, paths.models) if a.policy and backend_name == "local" else None
         if backend_name == "local" and requested is None and a.start != "resume":
-            requested = default_policy(paths, multi=a.multi)
+            requested = default_policy(paths)
         if requested:
             print(f"正在加载模型 {requested.name}…", file=sys.stderr, flush=True)
         explicit = checkpoint_backend(requested) if requested else None
@@ -95,7 +96,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         elif a.start == "resume":
             self.resume_doc = self.read_checkpoint()
         if backend_name == "local" and explicit is None and self.resume_doc is None:
-            explicit = checkpoint_backend(default_policy(paths, multi=a.multi))
+            explicit = checkpoint_backend(default_policy(paths))
             self.log_dir = LOGS / explicit.log_subdir
         if a.start == "resume":
             require_online(settings("device"))
@@ -130,7 +131,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         print("正在初始化对局引擎…", file=sys.stderr, flush=True)
-        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION, **self.backend.engine_options)
+        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION)
                    if self.newsim else Sidecar())
         try:
             self.engine_info = self.sc.request("capabilities", {})
@@ -1070,7 +1071,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.withdraw import WithdrawMismatch
         from .screen.device.hud import AVD, MACOS
         from .screen.live_bridge import dispatch
-        layout_recoveries = {}
+        layout_recoveries, sale_recoveries = {}, {}
         last_funds_change = None
         stale_board = None
         self.stop_event = stop_event
@@ -1086,7 +1087,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
                           loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm",
-                          limit=False, previous=None, collected=False, fullScan=False)
+                          limit=False, previous=None, collected=False, fullScan=False,
+                          blind=False)
         try:
             while self.facts["previous"] != "Live.Done":
                 if stop_event is not None and stop_event.is_set():
@@ -1136,15 +1138,31 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
                     turn = step and step["source"] == step["target"]
-                    if (self.a.multi or not isinstance(error.__cause__, DirectionPickerMissing)
-                            or not step or step["round"] != self.state.round or self.state.pending_action
-                            or step["target"] is None or not (AVD if turn else MACOS)
-                            or self.state.end_round != self.state.round or attempts >= 2
-                            or (stop_event is not None and stop_event.is_set())):
+                    # Lenient mode recovers any failed layout gesture, on every platform, up to the same limit.
+                    narrow = (not (AVD if turn else MACOS) or not isinstance(error.__cause__, DirectionPickerMissing)
+                              or not step or step["target"] is None
+                              or self.state.end_round != self.state.round)
+                    if ((narrow and not self.a.lenient) or self.a.multi or not step
+                            or step["round"] != self.state.round or self.state.pending_action
+                            or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
                         raise
                     layout_recoveries[key] = attempts + 1
                     self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
                               "error": str(error), "result": {"attempt": attempts + 1, "uid": step["uid"]}})
+                    self.facts.update(previous=None, collected=False)
+                except SaleNotSent as error:
+                    # Nothing was sold: reread what the ledger got wrong and decide again.
+                    key = (self.state.game, self.state.round)
+                    attempts = sale_recoveries.get(key, 0)
+                    if (not self.a.lenient or attempts >= 2
+                            or (stop_event is not None and stop_event.is_set())):
+                        raise
+                    sale_recoveries[key] = attempts + 1
+                    self.invalidate_trade()
+                    self._paid_shop = None
+                    self.reader.preparation_frame = (None, None)
+                    self.log({"screen": "preparation", "round": self.state.round, "decision": "sale skipped",
+                              "error": str(error), "result": {"attempt": attempts + 1}})
                     self.facts.update(previous=None, collected=False)
                 except PrepCutoff as cutoff:
                     if self.facts["previous"] == "PrepCutoff":
@@ -1264,6 +1282,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
             raise
         print(f"harness startup: {error}", file=sys.stderr)
         raise SystemExit(3) from error
+    pending = None  # (error,) once the run has stopped and a babysitter should take over
+    babysitting = (settings("doctor").babysit and launch.start != "probe" and a.mode == "auto"
+                   and not getattr(launch, "mcp_handler", None))
     try:
         if launch.start == "probe":
             print(json.dumps(live.probe(), ensure_ascii=False))
@@ -1279,7 +1300,11 @@ def main(live_type=None, *, launch=None, stop_event=None):
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
         controls = live.controller.live_controls(stop_event) if device.controller == "macos" else nullcontext(stop_event)
         with controls as stop_event:
-            sys.exit(live.run(None if a.loop else a.games, stop_event=stop_event))
+            code = live.run(None if a.loop else a.games, stop_event=stop_event)
+        if code == 2 and babysitting and not (stop_event and stop_event.is_set()):
+            pending = (None,)
+        else:
+            sys.exit(code)
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except Exception as error:
@@ -1288,11 +1313,22 @@ def main(live_type=None, *, launch=None, stop_event=None):
             if screenshot:
                 print(f"停机现场 {live.log_dir / screenshot}", file=sys.stderr, flush=True)
             live.report_incident(error, screenshot)
-        if not isinstance(error, Stop):
+        if babysitting and not (stop_event and stop_event.is_set()):
+            traceback.print_exc()
+            pending = (error,)
+        elif not isinstance(error, Stop):
             raise
-        print(f"STOP: {error}", file=sys.stderr)
-        raise SystemExit(2) from error
+        else:
+            print(f"STOP: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
     finally:
         live.events.close()
         live.backend.close()
         live.sc.close()
+        from maa.tasker import Tasker
+        Tasker.flush_plugins()  # A recorder plugin buffers events; the stop it should explain is in that tail.
+    if pending:  # The device session is closed, so the resumed process can take it.
+        from .plugins.babysitter import babysit
+        agent = settings("doctor").agent
+        raise SystemExit(babysit("claude" if agent == "local" else agent, live.log_dir, live.game_dir(),
+                                 pending[0], launch, stop_event))

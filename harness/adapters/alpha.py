@@ -1,28 +1,54 @@
-"""AlphaArk v0.3.2 attention economy on the simulator shadow match."""
+"""AlphaArk v0.3.2 decisions and layouts, computed in process by ArkGuardRL-Core."""
 import hashlib
 import json
-import os
-import subprocess
-import sys
 import time
 from pathlib import Path
 
+from ..catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, load
 from ..config import ROOT, settings
-from ..core.actions import ACT, action_name, owned
+from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from .alpha_assets import DIGESTS, RELEASE, alpha_source
+from .alpha_assets import DIGESTS, PLACEMENT, RELEASE, alpha_source
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
 SOURCE = alpha_source(ROOT)
 MOVE, EQUIP = 200, 201
+SOLO = "mode_single_20"
+# Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
+EXCLUDED = ("chess_item_5_06",)
+
+
+def mode_of(st):
+    return (st.get("config") or {}).get("modeId") or SOLO
+
+
+def engine_state(st):
+    """The native engine expects a null slot for a sold card. Preserve the screen's slot numbers."""
+    own = st["self"]
+    shop = own.get("shop") or {}
+    slots = shop.get("slots")
+    if not slots:
+        return st
+    # A purchase needs space before the client can merge identical copies.
+    full = {kind for kind, row, size in (("chess", "hand", HAND), ("item", "temp", TEMP))
+            if sum(map(bool, (own.get(row) or [])[:size])) == size}
+    # An unread price is not a free offer. It also produces non-finite native policy features.
+    slots = [slot if slot and not slot.get("sold") and slot.get("price") is not None
+             and slot.get("kind") not in full else None for slot in slots]
+    return {**st, "self": {**own, "shop": {**shop, "slots": slots}}}
 
 
 class AlphaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
-        if not (SOURCE / "training/econ/full/attn/attn.mjs").is_file():
+        try:
+            from arkguardrl_core.live import LiveEngine
+        except ImportError as error:
+            raise Stop(f"ArkGuardRL-Core is unavailable ({error}). Run uv sync --locked") from error
+        self.create = LiveEngine
+        if not (SOURCE / "engine/diy_v3_1_1_all.json").is_file():
             raise Stop("AlphaArk source missing. Run python tools/install_alpha_ark.py")
         self.alpha_multi = self.checkpoint.name == ALPHA_MULTI
         self.layout_dir = ROOT / "models/alpha-ark" if self.alpha_multi else self.checkpoint.parent
@@ -30,11 +56,14 @@ class AlphaPolicy:
             import tempfile
             self.cache = tempfile.TemporaryDirectory(prefix="alpha-multi-")
         for file, digest in DIGESTS.items():
-            if self.alpha_multi and not file.endswith(".onnx"):
+            if self.alpha_multi and file != PLACEMENT:
                 continue
             path = self.layout_dir / file
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 raise Stop(f"Missing or invalid AlphaArk weight: {path}")
+        rows = json.loads((ROOT / "bridge/live_normal_enemy_scale.json").read_bytes())["regulation20"]
+        self.enemy_scale = [(hp, speed) for hp, _, _, speed in rows]
+        self.loaded = None
 
     def materialize(self, band):
         import zipfile
@@ -55,10 +84,48 @@ class AlphaPolicy:
         dest.write_bytes(raw)
         return dest
 
-    def predict(self, sc, st, phase, **kwargs):
+    def engine(self, st):
+        """The engine of this commander and mode. A match keeps both, so only the latest stays loaded."""
         band = st["self"].get("bandId") if self.alpha_multi else BAND
-        path = self.materialize(band) if self.alpha_multi else self.checkpoint
-        return sc.request("alphaArk", st, path=str(path), alphaBand=band, phase=phase, **kwargs)
+        key = band, mode_of(st)
+        if self.loaded is None or self.loaded[0] != key:
+            self.loaded = None
+            net = self.materialize(band) if self.alpha_multi else self.checkpoint
+            data = settings("paths").newsim_engine / NEWSIM_DATA_DIR
+            self.loaded = key, self.create(SOURCE, data, net, self.layout_dir / PLACEMENT, key[1])
+        return self.loaded[1]
+
+    def predict(self, st, phase, **options):
+        rnd = st["match"]["round"]
+        scale = self.enemy_scale[rnd - 1] if mode_of(st) == SOLO and 1 <= rnd <= len(self.enemy_scale) else None
+        engine = self.engine(st)
+        view = engine_state(st)
+        excluded = list(EXCLUDED)
+        own = st["self"]
+        hand = (own.get("hand") or [])[:HAND]
+        # The pager grants a recruit immediately. A beacon frees its target's slot first.
+        beacons = {}
+        if phase == "econ" and len(hand) == HAND and all(hand):
+            gd = load(NEWSIM_CATALOG)
+            for piece in own.get("temp") or ():
+                if not piece:
+                    continue
+                item = gd.item(piece["id"]) or {}
+                effect = (item.get("buffs") or [{}])[0].get("key")
+                if effect == "use_equip_spe_goods_first_bond":
+                    excluded.append(piece["id"])
+                elif effect == "equip_tier_recr_gift":
+                    beacons[piece["uid"]] = piece["id"]
+        result = engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
+        action = result.get("action") or {}
+        if (action.get("kind") == "equip" and action["item"] in beacons
+                and not any(p["uid"] == action["target"] for p in hand)):
+            excluded.extend(beacons.values())
+            return engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
+        return result
+
+    def layout(self, st):
+        return self.engine(st).layout(engine_state(st))
 
 
 def decode(choice, own):
@@ -92,45 +159,18 @@ class AlphaBackend(DecisionBackend):
     def __init__(self, policy):
         self.policy = policy
         self.turn = None
-        self.worker = None
-
-    def bind_engine(self, sc):
-        self.sc = sc
 
     def plan_end(self, sc, st, **options):
         board = [p for p in st["self"]["board"] if p and p["kind"] == "chess"]
         if not board:
-            return dict(board=[], ops=[], adapterLayout=dict(source="alpha-ark", candidates=0))
-        state = sc.request("alphaLayout", st)["state"]
-        if self.worker is None:
-            env = dict(os.environ, SP_REPO=str(settings("paths").newsim_engine.resolve()),
-                       ECON_VERSION="act3autochess@V3_1_1", SH_TABLES=str(SOURCE / "engine/tables_v3_1_1.json"))
-            self.worker = subprocess.Popen(
-                [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).with_name("alpha_layout.py")),
-                 str(SOURCE), str(self.policy.layout_dir)], env=env, stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, text=True, encoding="utf8")
-        self.worker.stdin.write(json.dumps(state) + "\n")
-        self.worker.stdin.flush()
-        line = self.worker.stdout.readline()
-        if not line:
-            raise Stop("AlphaArk placement worker exited")
-        result = json.loads(line)
-        if "error" in result:
-            raise Stop(f"AlphaArk placement failed: {result['error']}")
+            return dict(board=[], ops=[], adapterLayout=dict(source="alpha-ark", changed=False, fallback=None))
+        result = self.policy.layout(st)
         targets = {uid: (*map(int, tile.split(",")), direction) for uid, tile, direction in result.pop("plan")}
         placements = []
         for piece in board:
             row, col, direction = targets[piece["uid"]]
             placements.append(dict(piece, row=row, col=col, dir=direction))
         return dict(board=placements, ops=[], adapterLayout=dict(source="alpha-ark", **result))
-
-    def close(self):
-        if self.worker is not None:
-            self.worker.stdin.close()
-            self.worker.terminate()
-            self.worker.wait()
-            self.worker.stdout.close()
-            self.worker = None
 
     def checkpoint_ref(self):
         return self.policy.checkpoint
@@ -148,7 +188,7 @@ class AlphaBackend(DecisionBackend):
             match = {**state["match"], "disabledBonds": option["disabledBonds"],
                      "bondChoice": {**state["match"]["bondChoice"], "picked": option["group"]}}
             view = {**state, "match": match}
-            return self.policy.predict(self.sc, view, "diy", stats=dict(steps=0, buys=0, sells=0, refreshes=0))["value"]
+            return self.policy.predict(view, "diy", stats=dict(steps=0, buys=0, sells=0, refreshes=0))["value"]
 
         return {**max(options, key=value), "bond": None}
 
@@ -168,7 +208,7 @@ class AlphaBackend(DecisionBackend):
             self.counts = dict(buys=0, sells=0, refreshes=0)
             self.fielded, self.benched = set(), set()
         phase = {"prep": "econ", "card": "card", "reward": "offer"}[kind]
-        result = self.policy.predict(sc, st, phase, stats=dict(self.counts, steps=ctx.actions),
+        result = self.policy.predict(st, phase, stats=dict(self.counts, steps=ctx.actions),
                                      frozen=bool(ctx.freezes), fielded=sorted(self.fielded), benched=sorted(self.benched))
         choice = result["action"]
         action, command = decode(choice, own)

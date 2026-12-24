@@ -254,6 +254,7 @@ def normalize_item_description(text: str) -> str:
 def item_description(rows) -> str:
     """Group OCR fragments by line before ordering them from left to right."""
     lines = []
+    line_center = line_height = 0
     for row in sorted(rows, key=lambda r: r.box[1] + r.box[3] / 2):
         _, y, _, height = row.box
         center = y + height / 2

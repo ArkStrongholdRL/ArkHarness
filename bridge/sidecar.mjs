@@ -45,7 +45,7 @@ import { retreatPlans } from './retreat_layout.mjs';
 import { cannonBlastTiles, cannonCoverPlan } from './salt_cannon_layout.mjs';
 import { loadDynamicUpper } from './dynamic_upper.mjs';
 import { fromEngine, matchBondSets } from './screen.mjs';
-import { trainedLoadout, trainedSquad } from './alpha_loadout.mjs';
+import { trainedSquad } from './alpha_loadout.mjs';
 
 const soloLoadout = JSON.parse(readFileSync(new URL('./player_loadout_v3_1_1.json', import.meta.url)));
 const soloTiles = JSON.parse(readFileSync(new URL('./normal-calibrations.json', import.meta.url)));
@@ -199,7 +199,7 @@ export function buildShadow(E, s, opts = {}) {
     const bot = ps.isBot;
     ps.isBot = false;
     try {
-      if (!ps.setLoadout(S.loadout ?? opts.loadout ?? soloLoadout, S.ops ?? {})) throw new Error('Invalid solo 20 skill preset');
+      if (!ps.setLoadout(S.loadout ?? soloLoadout, S.ops ?? {})) throw new Error('Invalid solo 20 skill preset');
     } finally { ps.isBot = bot; }
   }
   ps.lp = S.lp ?? ps.lp; ps.funds = S.funds ?? 0; ps.bandId = S.bandId ?? ps.bandId;
@@ -741,8 +741,7 @@ async function main() {
         opts.genericTrade = true;
         opts.counters = req.refreshCounters;
       }
-      if (['strongFrame', 'alphaArk', 'projectTrade'].includes(req.op)) opts.encodingOnly = true;
-      if (req.op === 'alphaArk' || req.op === 'alphaLayout') opts.loadout = trainedLoadout();
+      if (['strongFrame', 'projectTrade'].includes(req.op)) opts.encodingOnly = true;
       if (req.op === 'dynamicEncode') opts.encodingOnly = req.context.kind !== 'prep';
       if (Number.isInteger(rngState)) {
         // createRng treats seed zero as a default seed. Advance from the
@@ -760,16 +759,6 @@ async function main() {
       try {
         if (req.op === 'projectTrade') {
           out({ id: req.id, ok: true, ...projectTrade(sh, req) });
-          continue;
-        }
-        if (req.op === 'alphaLayout') {
-          const { placementState } = await import('./alpha_ark.mjs');
-          out({ id: req.id, ok: true, state: placementState(sh, req.state.self.deployTiles) });
-          continue;
-        }
-        if (req.op === 'alphaArk') {
-          const { predict } = await import('./alpha_ark.mjs');
-          out({ id: req.id, ok: true, ...await predict(E, sh, req) });
           continue;
         }
         if (req.op === 'strongFrame') {

@@ -33,6 +33,10 @@
       "Supply.Screen", "Tactic.Screen", "Screen.CommandDetails", "Screen.PrepHud",
       "Battle.Settlement", "Battle.Active", "Battle.LeaderActive"]
   },
+  "InScene.PrepOverlay": {
+    "recognition": "Or", "any_of": ["Screen.BondPanel", "Screen.EnemyPanel", "Screen.Drag", "Command.Panel"],
+    "pre_delay": 0, "post_delay": 0
+  },
   "Screen.ObjectiveBanner": {
     "recognition": "OCR", "roi": [340, 300, 260, 50], "expected": "^全局作战目标$"
   },
