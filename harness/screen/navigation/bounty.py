@@ -1,4 +1,4 @@
-"""Resolve an on-screen bounty by its displayed name and enemy description."""
+"""Resolve an on-screen bounty by its description. The stylized name is often misread and only breaks ties."""
 
 import re
 from unicodedata import normalize
@@ -43,8 +43,7 @@ class BountyCatalog:
             name = family(card["name"])
             enemy = enemy_description(card.get("desc", ""))
             if name and enemy and enemy[1:] == (card.get("rounds"), card.get("count")):
-                key = (name, *enemy)
-                self.cards.setdefault(key, []).append(card)
+                self.cards.setdefault(enemy, []).append(card)
 
     def offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
         multi = frame.hit("Bounty.MultiTurn")
@@ -52,15 +51,16 @@ class BountyCatalog:
             return None
         title = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{SLOTS[slot]}"
         desc = f"Bounty.MultiDescription{slot}" if multi else f"Bounty.Description{SLOTS[slot]}"
-        names = sorted(frame.rows(title), key=lambda row: (row.box[1], row.box[0]))
-        if not names or not (name := family("".join(row.text for row in names))):
-            return None
-        rows = frame.rows(desc)
-        description = "".join(text_key(row.text) for row in sorted(rows, key=lambda row: (row.box[1], row.box[0])))
+        rows = sorted(frame.rows(desc), key=lambda row: (row.box[1], row.box[0]))
+        description = "".join(text_key(row.text) for row in rows)
         enemy = enemy_description(description)
         if enemy is None:
             return None
-        candidates = self.cards.get((name, *enemy), [])
+        names = sorted(frame.rows(title), key=lambda row: (row.box[1], row.box[0]))
+        candidates = self.cards.get(enemy, [])
         if len(candidates) > 1 and (reward := re.search(r"获得([0-9]+)资金", description)):
             candidates = [card for card in candidates if card.get("coin") == int(reward[1])]
-        return (candidates[0], tuple(names[0].box)) if len(candidates) == 1 else None
+        if len(candidates) > 1:
+            name = family("".join(row.text for row in names))
+            candidates = [card for card in candidates if family(card["name"]) == name]
+        return (candidates[0], tuple((names or rows)[0].box)) if len(candidates) == 1 else None
