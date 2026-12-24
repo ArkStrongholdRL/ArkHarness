@@ -436,7 +436,7 @@ def main():
         "Battle.ReadyPrompt", "Battle.RememberRound",
         "Live.StopRequested", "Battle.JointDefense", "Battle.InProgress", "Battle.LeaderActive",
         "Battle.MultiReadyWaiting", "Rest.Active", "Observe.Snapshot",
-        "Bounty.Screen", "Supply.Screen", "Tactic.Screen", "Result.EndPanel", "Result.HomeButton",
+        "Bounty.Screen", "Supply.Screen", "Tactic.Screen", "Bounty.MultiTurn", "Result.EndPanel", "Result.HomeButton",
         "Recovery.Notice", "Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Screen.EnemyPanel",
         "Screen.EnemyPreviewButton", "Rest.Text", "Withdraw.Icon", "HandSale.Button",
         "Panel.EnemyPreviewButton", "Scene.LeftPreparation",
