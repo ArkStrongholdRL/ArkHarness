@@ -14,7 +14,13 @@
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Shop.DismissibleDetails": {
-    "recognition": "Or", "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Shop.ConfirmLevelText"]
+    "recognition": "Or", "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Shop.UpgradePreview"]
+  },
+  "Shop.UpgradePreview": {
+    "recognition": "And", "box_index": 1, "all_of": [
+      {"recognition": "Custom", "custom_recognition": "ArkUpgradeCandidate"},
+      "Shop.ConfirmLevelText"
+    ]
   },
   "Shop.SwitchView": {
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "switch",
@@ -196,7 +202,7 @@
   "Shop.ConfirmLevelText": {"recognition": "OCR", "roi": [0, 630, 443, 71], "expected": "^确认升级$"},
   "Shop.UpgradeLabel": {
     "recognition": "Or", "any_of": [
-      {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [38, 645, 50, 32], "threshold": 0.94},
+      {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [37, 645, 61, 32], "threshold": 0.94},
       {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [200, 645, 50, 32], "threshold": 0.94},
       {"recognition": "TemplateMatch", "template": "shop/upgrade-label.png", "roi": [362, 645, 50, 32], "threshold": 0.94}
     ]

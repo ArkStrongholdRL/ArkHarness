@@ -117,7 +117,7 @@
   "Scene.Obstruction": {
     "recognition": "Or",
     "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
-               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
+               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.UpgradePreview"]}]
   },
   "Scene.DirectionPicker": {
     "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]

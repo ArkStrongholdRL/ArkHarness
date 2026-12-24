@@ -54,6 +54,17 @@ class _TaskRecognizer(CustomRecognition):
         return recognition.analyze(context, argv) if recognition is not None else None
 
 
+class _UpgradeCandidate(CustomRecognition):
+    """Only a closed shop or a centred ordinary upgrade label rules out the preview."""
+
+    def analyze(self, context, argv):
+        from .native import Frame
+        frame = Frame(context, argv.image)
+        if frame.hit("Shop.ExpandLabel") or frame.hit("Shop.UpgradeLabel"):
+            return None
+        return self.AnalyzeResult((0, 0, 1, 1), {})
+
+
 class _TaskAction(CustomAction):
     def __init__(self):
         super().__init__()
@@ -90,6 +101,9 @@ class SessionRecognizers:
         for name, recognizer in self._recognizers.items():
             if not resource.register_custom_recognition(name, recognizer):
                 raise RuntimeError(f"Could not register {name}")
+        self.upgrade_candidate = _UpgradeCandidate()
+        if not resource.register_custom_recognition("ArkUpgradeCandidate", self.upgrade_candidate):
+            raise RuntimeError("Could not register ArkUpgradeCandidate")
         self.sequence = _TaskAction()
         if not resource.register_custom_action(SEQUENCE_ACTION, self.sequence):
             raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")
