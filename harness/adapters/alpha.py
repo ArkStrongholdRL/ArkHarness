@@ -1,15 +1,17 @@
-"""AlphaArk v0.3.2 decisions and layouts, computed in process by ArkGuardRL-Core."""
+"""AlphaArk v0.3.2 decisions: ArkGuardRL-Core lists the actions and the networks' inputs, the networks choose."""
 import hashlib
 import time
+import zipfile
 from pathlib import Path
 
-from ..catalog import GAME_DATA
 from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
-from ..engine import SOURCE, check_weight, enemy_scale, engine_view, layout, mode_of
+from ..engine import enemy_scale, engine_for, engine_view, mode_of
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from .alpha_assets import RELEASE
+from .alpha_assets import RELEASE, read_weight
+from .alpha_layout import layout
+from .alpha_nets import DecisionNet
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
 MOVE, EQUIP = 200, 201
@@ -21,21 +23,13 @@ class AlphaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
         self.alpha_multi = self.checkpoint.name == ALPHA_MULTI
-        if self.alpha_multi:
-            import tempfile
-            self.cache = tempfile.TemporaryDirectory(prefix="alpha-multi-")
-        else:
-            check_weight(self.checkpoint)
-            check_weight(self.checkpoint.with_name(self.checkpoint.name + ".json"))
-        self.loaded = None
+        self.loaded = None if self.alpha_multi else (BAND, DecisionNet(
+            read_weight(self.checkpoint), read_weight(self.checkpoint.with_name(self.checkpoint.name + ".json"))))
 
-    def materialize(self, band):
-        import zipfile
+    def unpack(self, band):
+        """A commander's weights: the base's bytes XOR its own difference."""
         if band not in ALPHA_BANDS or band == "band_gain":
             raise Stop(f"Unsupported AlphaArk commander: {band}")
-        dest = Path(self.cache.name) / band
-        if dest.exists():
-            return dest
         with zipfile.ZipFile(self.checkpoint) as archive:
             raw = archive.read("base.bin")
             if band != BAND:
@@ -44,23 +38,20 @@ class AlphaPolicy:
             spec = archive.read(band + ".json")
         if tuple(hashlib.sha256(v).hexdigest() for v in (raw, spec)) != ALPHA_BANDS[band][1:]:
             raise Stop(f"Invalid AlphaArk commander weights: {band}")
-        dest.with_suffix(".json").write_bytes(spec)
-        dest.write_bytes(raw)
-        return dest
+        return raw, spec
 
-    def engine(self, st):
-        """The engine of this commander and mode. A match keeps both, so only the latest stays loaded."""
-        from arkguardrl_core.live import LiveEngine
+    def net(self, st):
+        """The network of this commander. A match keeps it, so only the latest stays loaded."""
         band = st["self"].get("bandId") if self.alpha_multi else BAND
-        key = band, mode_of(st)
-        if self.loaded is None or self.loaded[0] != key:
-            self.loaded = None
-            net = self.materialize(band) if self.alpha_multi else self.checkpoint
-            self.loaded = key, LiveEngine(SOURCE, GAME_DATA, net, mode=key[1])
+        if self.loaded is None or self.loaded[0] != band:
+            self.loaded = band, DecisionNet(*self.unpack(band))
         return self.loaded[1]
 
     def predict(self, st, phase, **options):
-        return self.engine(st).decide(engine_view(st), phase, enemyScale=enemy_scale(st), exclude=EXCLUDED, **options)
+        inputs, actions = engine_for(mode_of(st)).inputs(
+            engine_view(st), phase, enemyScale=enemy_scale(st), exclude=EXCLUDED, **options)
+        best, probability, value = self.net(st).choose(inputs)
+        return dict(value=value, probability=probability, count=len(actions), action=actions[best])
 
 
 def decode(choice, own):

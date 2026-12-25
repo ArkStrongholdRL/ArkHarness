@@ -26,6 +26,7 @@ from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_fr
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_track, save_checkpoint
+from .adapters.alpha_layout import prepare
 from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
@@ -43,7 +44,7 @@ from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .core.track import Track
 from .core.wave import resolve_leader_names
-from .engine import SOLO, check_files, engine_for, squad
+from .engine import SOLO, engine_for, squad
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
@@ -121,7 +122,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         self._bonds_stale = False  # equipment was worn since the bond bar was last read
-        check_files()
+        prepare()
         names = self.backend.capabilities.squad_picks
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")

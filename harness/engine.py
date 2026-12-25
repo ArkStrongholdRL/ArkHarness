@@ -1,11 +1,10 @@
-"""The in-process ArkGuardRL-Core engine: previews, forecasts, layouts and the squad's records."""
-import hashlib
+"""The in-process ArkGuardRL-Core engine: previews, rules and the squad's records."""
 import json
 from functools import lru_cache
 
-from .adapters.alpha_assets import DIGESTS, PLACEMENT, alpha_source
+from .adapters.alpha_assets import alpha_source
 from .catalog import GAME_DATA
-from .config import ROOT, settings
+from .config import ROOT
 from .core.errors import Stop
 
 SOLO = "mode_single_20"
@@ -28,16 +27,6 @@ def check_files():
         raise Stop(f"AlphaArk data missing or outdated in {SOURCE}. Move that folder away, then run python tools/install_alpha_ark.py")
     if not (GAME_DATA / "chess.json").is_file():
         raise Stop("Game data missing. Run git submodule update --init assets/static")
-    check_weight(placement())
-
-
-def check_weight(path):
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != DIGESTS[path.name]:
-        raise Stop(f"Missing or invalid AlphaArk weight: {path}")
-
-
-def placement():
-    return settings("paths").models / "alpha-ark" / PLACEMENT
 
 
 def mode_of(state):
@@ -53,7 +42,7 @@ def enemy_scale(state):
 @lru_cache(maxsize=1)
 def engine_for(mode):
     from arkguardrl_core.live import LiveEngine
-    return LiveEngine(SOURCE, GAME_DATA, generator=placement(), mode=mode)
+    return LiveEngine(SOURCE, GAME_DATA, mode)
 
 
 def engine_view(state):
@@ -66,26 +55,6 @@ def engine_view(state):
         return state
     slots = [slot if slot and slot.get("id") and slot.get("price") is not None else None for slot in shop["slots"]]
     return {**state, "self": {**state["self"], "shop": {**shop, "slots": slots}}}
-
-
-def evaluate(state, actions=()):
-    return engine_for(mode_of(state)).evaluate(engine_view(state), actions, enemyScale=enemy_scale(state))
-
-
-def layout(state, *, fill=False):
-    """The board to leave the prep with, as the end turn takes it: {board, ops, adapterLayout}."""
-    result = engine_for(mode_of(state)).layout(engine_view(state), fill=fill)
-    own = state["self"]
-    pieces = {p["uid"]: p for p in (*own["board"], *own["hand"]) if p}
-    board = []
-    for uid, tile, direction in result.pop("plan"):
-        row, col = map(int, tile.split(","))
-        board.append(dict(pieces[uid], row=row, col=col, dir=direction))
-    for key, owner, tile, direction in result.pop("summons", ()):
-        row, col = map(int, tile.split(","))
-        board.append(dict(kind="token", id=key, ownerUid=owner, row=row, col=col, dir=direction))
-    ops = [dict(op="equip", item=item, target=target) for item, target in result.pop("equips", ())]
-    return dict(board=board, ops=ops, adapterLayout=dict(source="alpha-ark", **result))
 
 
 def squad(names, mode):
