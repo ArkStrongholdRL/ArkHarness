@@ -101,6 +101,13 @@
       "Multi.ResultHome"
     ]
   },
+  "Multi.PersonalCompleted": {
+    "recognition": "And", "all_of": [
+      "Result.CompleteText",
+      {"recognition": "OCR", "roi": [20, 260, 160, 46], "expected": "^通过回合$"},
+      {"recognition": "OCR", "roi": [1020, 625, 229, 65], "expected": "^下一步$"}
+    ], "box_index": 2
+  },
   "Multi.Completed": {
     "recognition": "And", "all_of": [
       {"recognition": "OCR", "roi": [18, 650, 201, 66], "expected": "^模拟完成$"},

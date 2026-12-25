@@ -27,6 +27,7 @@ ENTRY_STATES = {
     "Lifecycle.Completed": "matchCompleted",
     "Multi.Interrupted": "matchInterrupted",
     "Multi.Completed": "matchCompleted",
+    "Multi.PersonalCompleted": "matchCompleted",
     "Multi.StillRunning": "matchInterrupted",  # We are out, teammates are still playing.
 }
 
@@ -111,6 +112,7 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen in RESULT_SCREENS:
         outcome = "completed" if screen == "matchCompleted" else "interrupted"
         rounds = {"Lifecycle.Completed": "Result.CompletedRounds", "Lifecycle.Interrupted": "Result.PassedRounds",
+                  "Multi.PersonalCompleted": "Result.CompletedRounds",
                   "Multi.Completed": "Multi.PassedRounds", "Multi.Interrupted": "Multi.PassedRounds"}
         snapshot["result"] = {"outcome": outcome, "passedRounds": integer(frame.text(rounds[lifecycle])) if lifecycle in rounds else None}
     return snapshot

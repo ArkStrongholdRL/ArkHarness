@@ -168,10 +168,10 @@
     "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton", "Observe.Snapshot"]
   },
   "Result.HomeButton": {
-    "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome", "Multi.StillRunning"]
+    "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome", "Multi.StillRunning", "Multi.PersonalCompleted"]
   },
   "Result.EndPanel": {
-    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted", "Multi.Completed", "Multi.Interrupted", "Multi.StillRunning"]
+    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted", "Multi.Completed", "Multi.Interrupted", "Multi.StillRunning", "Multi.PersonalCompleted"]
   },
   "Lifecycle.Completed": {
     "recognition": "And", "all_of": ["Result.CompleteText", "Interrupt.HomeText"]
