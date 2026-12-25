@@ -276,7 +276,7 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
     if job.finished("Shop.Submitted") and (prior := completed_data(job.nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
         return {**purchase, "submitted": True}
-    if not reward and "Observe.UnexpectedScreen" in job.names and not set(BUY_CLICKS) & set(job.names):
+    if "Observe.UnexpectedScreen" in job.names and not set(BUY_CLICKS) & set(job.names):
         # The expected card never appeared and nothing was clicked: the offers were stale. Read the shop again.
         return {"slot": slot, "submitted": False, "reason": "mismatch"}
     if job.finished("Shop.PurchaseRefused"):

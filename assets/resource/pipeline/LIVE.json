@@ -192,8 +192,8 @@
     "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
   },
   "Draft.SupplyTurn": {
-    "recognition":"And","all_of":["Supply.Screen","Bounty.MultiTurn"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"ownTurn":true},
+    "pre_delay":0,"post_delay":500,"next":["Draft.Supply"],"timeout":300
   },
   "Live.Battle": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["battle","readyWaiting","settlement"]},

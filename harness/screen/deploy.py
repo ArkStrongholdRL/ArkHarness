@@ -194,6 +194,13 @@ class DeployRecognition(CustomRecognition):
 
 
 
+def picker_icon_roi(target: tuple[int, int]) -> list[int]:
+    """The picker opens on the released tile, so its cancel control sits up and left of it."""
+    x, y = target
+    left, top = max(0, x - 240), max(0, y - 215)
+    return [left, top, max(80, x - 95 - left), max(80, y - 80 - top)]
+
+
 def field_facing(field: str, facing: str) -> str:
     """Convert between own-board and screen directions. Mirroring is its own inverse."""
     return {"LEFT": "RIGHT", "RIGHT": "LEFT"}.get(facing, facing) if field == "bossRight" else facing
@@ -252,6 +259,9 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             # The previous step of one layout sequence left the board open: try the pickup first and fall back
             # to the full navigation (panel recovery included) only when the board is not ready.
             override["Board.Deploy"] = {"next": ["Board.Begin", "Scene.Navigate"]}
+        if not MACOS:
+            # A full-width search costs about 250 ms per frame, including the frames before the picker is drawn.
+            override["Board.FacingCancelIcon"] = {"roi": picker_icon_roi((x, y))}
         if summon or swap:
             override["Board.ReleaseTarget"] = {
                 "post_delay": 350, "next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"],

@@ -10,7 +10,7 @@
   "Board.PickHand": {
     "action": "TouchDown",
     "pre_delay": 0,
-    "post_delay": 80,
+    "post_delay": 50,
     "next": ["Board.LiftHand"],
     "on_error": ["Board.CancelMove"]
   },
@@ -26,7 +26,7 @@
   "Board.LiftHand": {
     "action": "TouchMove",
     "pre_delay": 0,
-    "post_delay": 60,
+    "post_delay": 40,
     "rate_limit": 100,
     "next": ["Board.MoveToTile"],
     "timeout": 3000,
@@ -35,13 +35,13 @@
   "Board.MoveToTile": {
     "action": "TouchMove",
     "pre_delay": 0,
-    "post_delay": 80,
+    "post_delay": 50,
     "next": ["Board.ReleaseTarget"],
     "timeout": 3000,
     "on_error": ["Board.CancelMove"]
   },
   "Board.ReleaseTarget": {
-    "action": "TouchUp", "pre_delay": 0, "post_delay": 80,
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 50,
     "rate_limit": 60,
     "next": ["Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
     "timeout": 1000
@@ -50,7 +50,7 @@
     "recognition": "Custom",
     "custom_recognition": "ArkDeploy",
     "custom_recognition_param": "facing",
-    "action": "Swipe", "pre_delay": 0, "post_delay": 80,
+    "action": "Swipe", "pre_delay": 0, "post_delay": 250,
     "duration": 200, "end_hold": [80],
     "rate_limit": 60,
     "timeout": 1000

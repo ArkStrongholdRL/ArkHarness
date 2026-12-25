@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.errors import CardNotConfirmed
 from ..core.wave import match_preview
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .navigation.boss_timing import BossTiming
@@ -291,6 +292,9 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action in DRAFT_ACTIONS:
         if job.finished("Draft.Submitted"):
             return
+        # A teammate can take the card between the read and the click; its confirm button then never appears.
+        if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") and not any(n.endswith("Confirm") for n in job.names):
+            raise CardNotConfirmed(f"The clicked card was not confirmed after {last or entry}")
         if any(node.action is not None and node.action.action != "DoNothing" for node in steps):
             raise RuntimeError(f"Card selection interrupted after {last or entry}")
         raise RuntimeError("The card slot and ID did not match again; no input was sent")

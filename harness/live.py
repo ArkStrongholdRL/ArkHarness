@@ -33,7 +33,7 @@ from .core.actions import HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
-from .core.errors import Stop
+from .core.errors import CardNotConfirmed, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
@@ -120,6 +120,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if a.start == "attach":
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
+        self._bonds_stale = False  # equipment was worn since the bond bar was last read
         check_files()
         names = self.backend.capabilities.squad_picks
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
@@ -660,6 +661,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._prep_start = time.perf_counter()
         update = (self.observed, self.gd.mode, bonds) if entry in ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop") else None
         self.observed = s = self.read(entry=entry, shop_update=update)
+        if bonds or update is None:
+            self._bonds_stale = False
         rnd = s["match"]["round"]
         self.state.round = rnd
         if self.state.mode_id is None:
@@ -733,7 +736,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
     def preparation_view(self, *, holdings_changed=False):
-        st = self.screen_state(self.observed, preparation=True, holdings_changed=holdings_changed)
+        st = self.screen_state(self.observed, preparation=True,
+                               holdings_changed=holdings_changed or self._bonds_stale)
         if "deployTiles" in self.backend.capabilities.inputs:
             from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
             stage = st["match"]["stageId"]
@@ -806,7 +810,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             carrier = self.track._loc_by_uid(operation["target"])["piece"]
             operation["replace"] = carrier.items[self.command["replaceSlot"]].uid
         board = self.board_calibration(self.model_state["match"]["stageId"])
-        self._receipt(self.apply_equipment(operation, board, self.state.round))
+        receipt = self.apply_equipment(operation, board, self.state.round)
+        equipment = self._equipment
+        blockers = self._shop_read_blockers()
+        kept = equipment.execution.attaches and equipment.replace is None and not blockers
+        if not kept:
+            receipt["reread"] = blockers or ["consumed or replaced"]
+        self._receipt(receipt)
+        # Wearing an item leaves the offers and funds alone. Only the bond counts move, and the ledger has those.
+        self.facts["shopKept"] = kept
+        self._bonds_stale = self._bonds_stale or kept
 
     def io_move(self):
         if self.defer_move():
@@ -923,7 +936,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
                           jointOpening=(self.state.pending_opening or {}).get("modeId") in MULTI_MODES,
                           noMode=self.state.mode_id is None, reconnecting=self.state.reconnecting,
-                          counted=self._match_start_owed)
+                          counted=self._match_start_owed, ownTurn=self._observation.get("ownTurn", False))
 
     def io_stop(self, reason):
         raise Stop(f"{reason} ({self.facts.get('screen')}, round {self.state.round})")
@@ -949,6 +962,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.session import run
         if entry == "Multi.PrivateOpen" and self.a.room != "manual":
             self.enter_room()
+        if entry == "Multi.PrivateOpen" and self.a.search:
+            entry = "Multi.PrivateSearch"
         result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
         if not result.succeeded or result.last == "Observe.UnexpectedScreen":
@@ -1038,7 +1053,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.deploy import DirectionPickerMissing
         from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
-        layout_recoveries, sale_recoveries = {}, {}
+        layout_recoveries, sale_recoveries, card_recoveries = {}, {}, {}
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -1053,7 +1068,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                           loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm",
                           limit=False, previous=None, collected=False, fullScan=False,
-                          afterBattle=False, blind=False)
+                          afterBattle=False, blind=False, ownTurn=False)
         try:
             while self.facts["previous"] != "Live.Done":
                 if stop_event is not None and stop_event.is_set():
@@ -1081,6 +1096,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     layout_recoveries[key] = attempts + 1
                     self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
                               "error": str(error), "result": {"attempt": attempts + 1, "uid": step["uid"]}})
+                    self.facts.update(previous=None, collected=False)
+                except CardNotConfirmed as error:
+                    # Nothing was chosen: read the cards again, or move on if the turn has ended.
+                    key = (self.state.game, self.state.round)
+                    attempts = card_recoveries.get(key, 0)
+                    if attempts >= 2 or (stop_event is not None and stop_event.is_set()):
+                        raise
+                    card_recoveries[key] = attempts + 1
+                    self.log({"screen": "specialSelection", "round": self.state.round, "decision": "card not taken",
+                              "error": str(error), "result": {"attempt": attempts + 1}})
                     self.facts.update(previous=None, collected=False)
                 except SaleNotSent as error:
                     # Nothing was sold: reread what the ledger got wrong and decide again.
@@ -1167,8 +1192,8 @@ def main(live_type=None, *, launch=None, stop_event=None):
         a.loop = False
     validate_live_settings(a)
     if a.room != "manual":
-        if not a.multi or settings("device").controller != "win32":
-            raise SystemExit(f"{CONFIG}: live.room requires live.multi and device.controller win32")
+        if not a.multi or settings("device").controller == "macos":
+            raise SystemExit(f"{CONFIG}: live.room requires live.multi and an Android or PC controller")
         if a.room == "join" and not re.fullmatch(ALLIANCE_KEY_PATTERN, os.environ.get(ALLIANCE_KEY_ENV, "")):
             raise SystemExit(f"加入同盟需要有效密钥：通过环境变量 {ALLIANCE_KEY_ENV} 传入")
     if launch.start == "observe" or (a.mode == "observe" and launch.start != "probe"):

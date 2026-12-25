@@ -19,13 +19,13 @@
     "recognition": "OCR", "roi": [1005, 22, 170, 42], "expected": "^选择同盟方式$"
   },
   "InScene.CreateButton": {
-    "recognition": "OCR", "roi": [828, 312, 120, 42], "expected": "^创建同盟$"
+    "recognition": "OCR", "roi": [778, 308, 170, 48], "expected": "^创建同盟$"
   },
   "InScene.KeyField": {
-    "recognition": "OCR", "roi": [900, 535, 190, 36], "expected": "^输入同盟密钥$"
+    "recognition": "OCR", "roi": [885, 535, 205, 56], "expected": "^输入同盟密钥$"
   },
   "InScene.JoinButton": {
-    "recognition": "OCR", "roi": [826, 597, 120, 42], "expected": "^加入同盟$"
+    "recognition": "OCR", "roi": [779, 595, 167, 70], "expected": "^加入同盟$"
   },
   "Scene.OpenAlliance": {
     "max_hit": 3,
@@ -44,6 +44,12 @@
   },
   "__ScenePrivate.Alliance.Type": {
     "action": "Custom", "custom_action": "ArkAllianceKey", "pre_delay": 0, "post_delay": 400,
+    "next": ["__ScenePrivate.Alliance.Confirm", "__ScenePrivate.Alliance.Submit"],
+    "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Alliance.Confirm": {
+    "recognition": "OCR", "roi": [1160, 655, 110, 55], "expected": "^确定$",
+    "action": "Click", "pre_delay": 0, "post_delay": 500,
     "next": ["__ScenePrivate.Alliance.Submit"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "__ScenePrivate.Alliance.Submit": {
@@ -110,8 +116,8 @@
   },
   "Scene.Obstruction": {
     "recognition": "Or",
-    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
-               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
+    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon",
+               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.ConfirmLevelText", "Shop.Expanded"]}]
   },
   "Scene.DirectionPicker": {
     "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]

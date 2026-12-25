@@ -99,6 +99,8 @@ def screen_snapshot(frame: Frame) -> dict:
         "round": current_round,
         "canReady": anchored,
     }
+    if screen == "equipmentSelection":
+        snapshot["ownTurn"] = frame.hit("Bounty.MultiTurn")  # Joint supply picks are taken in order.
     if anchored and current_round in (14, 15):
         snapshot["bossRight"] = frame.hit("Screen.BossRight")
     if screen in {"battle", "settlement"} and current_round is None and frame.hit("Battle.LeaderActive"):

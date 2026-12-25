@@ -72,9 +72,10 @@ class ShopCommands:
         if not self.track._sell(index):
             raise Stop(f"Cannot record sale of UID {r.piece.uid}")
         if r.equipped:
-            # Returned items take the first empty rack slots; a merge or an overflow leaves no slot to name.
-            slots = [next((i for i, held in enumerate(self.track.temp[:TEMP]) if held is item), None) for item in returned]
-            self.mark_rack_slots(None if None in slots else slots)
+            # Returned items take the first empty rack slots, which the ledger already holds. Only an item that
+            # overflowed the rack has no slot to name.
+            if any(all(held is not item for held in self.track.temp[:TEMP]) for item in returned):
+                self.mark_rack_slots(None)
         self.note_track_gifts()
 
     def _submit_shop(self, send):
@@ -96,16 +97,14 @@ class ShopCommands:
         receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"])
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
         self.note_track_gifts()
-        self._receipt(receipt["receipt"])
         self.facts["shopKept"] = self._shop_survives_sale(piece, receipt["receipt"])
+        if not self.facts["shopKept"]:
+            receipt["receipt"]["reread"] = self._shop_read_blockers() or ["on-sell effect or unknown funds"]
+        self._receipt(receipt["receipt"])
 
     def _shop_survives_sale(self, piece, receipt):
         """Whether the next decision can use the offers read before this sale, leaving the shop folded."""
-        shop = self.observed["self"]["shop"]
-        if (self.state.dirty_areas or self.track.unpredicted or self.track.guessed
-                or self.state.pending_equipment_reward or self.state.pending_mimic_recruit
-                or not shop.get("slots") or shop.get("rewardPending") or shop.get("rewardOffer")
-                or shop.get("levelPreview")):
+        if self._shop_read_blockers():
             return False
         garrisons = (self.gd.chess(piece.id) or {}).get("garrisonIds") or ()
         if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_CHESS_SOLD" for gid in garrisons):
@@ -118,6 +117,16 @@ class ShopCommands:
         self._shop_open = self.facts["expanded"] = False
         self.observed["self"]["funds"] = funds
         return True
+
+    def _shop_read_blockers(self) -> list:
+        """What is waiting on the screen that only a shop observation would settle."""
+        shop = self.observed["self"]["shop"]
+        waiting = {"dirty": sorted(self.state.dirty_areas), "unpredicted": self.track.unpredicted,
+                   "guessed": self.track.guessed, "equipmentReward": self.state.pending_equipment_reward,
+                   "mimic": self.state.pending_mimic_recruit, "noOffers": not shop.get("slots"),
+                   "shopReward": shop.get("rewardPending") or shop.get("rewardOffer"),
+                   "levelPreview": shop.get("levelPreview")}
+        return [name for name, value in waiting.items() if value]
 
     def io_level(self):
         self._submit_shop(self._level)

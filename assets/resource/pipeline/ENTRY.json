@@ -49,9 +49,9 @@
     "recognition": "OCR", "roi": [1150, 625, 100, 40], "expected": "^已终止$"
   },
   "Entry.LeaveTerminated": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 400,
-    "timeout": 30000
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Scene.AwaitHome"],
+    "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.AnnouncementLoading": {
     "recognition": "And", "all_of": ["Entry.Announcement", "Entry.NetworkFeedback"],

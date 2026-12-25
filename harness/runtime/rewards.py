@@ -226,6 +226,8 @@ class LiveRewardMixin:
         self.reward_slot = screen_slots[index]
         self.offer = shop["rewardOffer"]["slots"][index]
 
+    _reward_missed = False
+
     def io_reward_submit(self, decision, consume_target):
         from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
@@ -237,19 +239,24 @@ class LiveRewardMixin:
         with device_action(self.state, self.save, decision, areas):
             receipt = pick_reward(self.tasker, self.reader, slot, expected_id=offer["id"], expected_round=rnd,
                                   kind=reward_kind)
-            if pending and not self.track.destroy(pending["item"]):
-                self.mark_holdings_dirty("temp")
-            if consume_target:
-                self.track.destroy_chess(pending["target"])
-                self.mark_holdings_dirty(*areas)
-            elif not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None):
-                self.mark_holdings_dirty(*gain_areas)
-            if reward_kind == "item":
-                self.mark_holdings_dirty("temp")
-            self.state.pending_equipment_reward = None
-            self.reader.reward_kind_hint = None
-            self.note_track_gifts()
+            missed = receipt.get("reason") == "mismatch"  # nothing was clicked: the offers were stale
+            if not missed:
+                if pending and not self.track.destroy(pending["item"]):
+                    self.mark_holdings_dirty("temp")
+                if consume_target:
+                    self.track.destroy_chess(pending["target"])
+                    self.mark_holdings_dirty(*areas)
+                elif not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None):
+                    self.mark_holdings_dirty(*gain_areas)
+                if reward_kind == "item":
+                    self.mark_holdings_dirty("temp")
+                self.state.pending_equipment_reward = None
+                self.reader.reward_kind_hint = None
+                self.note_track_gifts()
         self.log({**row, "decision": decision, "result": {**(pending or {}), "receipt": receipt}})
+        if missed and self._reward_missed:
+            raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")
+        self._reward_missed = missed  # the next step reads the shop again and decides afresh
         return receipt
 
     def io_closed_reward(self, consume_target):

@@ -69,7 +69,9 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
     remaining = list(dict.fromkeys((name, *fallback_names)))
     from_top = True
     while remaining:
-        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:CARD_SLOTS]
+        # A joint grid clicks the first card it scrolls past, so the requested name gets a pass of its own.
+        limit = 1 if multiplayer and name in remaining else CARD_SLOTS
+        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:limit]
         pattern = "|".join(map(re.escape, remaining[:1] if multiplayer else remaining))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
         if multiplayer:
@@ -98,4 +100,4 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
         if remaining and not run_task(tasker, "Commander.Rewind").succeeded:
             raise RuntimeError("Could not scroll the commander list back to the top")
         from_top = True
-    raise RuntimeError(f"No commander from {(name, *fallback_names)} is available")
+    raise RuntimeError(f"No commander from {tuple(dict.fromkeys((name, *fallback_names)))} is available")
