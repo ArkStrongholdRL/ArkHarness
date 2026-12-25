@@ -1188,6 +1188,17 @@ class Reader:
             if len(detail) == 1:
                 name = detail.pop()
         candidates = names.get(match_name(name, names, approximate=False), [])
+        if not candidates and artwork and position.get("kind") == "item" and name:
+            # Dim cards lose strokes near the edge of the name strip. A weak icon
+            # match needs an exact, unique title from a second crop of this frame.
+            x, y, w, h = position["nameROI"]
+            title = clean(frame.text("Screen.ShopCardName", roi=[x, y + round(h / 8), w, h],
+                                     min_score=MIN_NAME_SCORE))
+            exact = names.get(title, ())
+            if len(exact) == 1 and exact[0][0] == artwork.key:
+                candidates = exact
+                evidence.update(text=title, rejectedText=raw_name, similarity=artwork.similarity,
+                                margin=artwork.margin)
         if not candidates and reward_phase and reward_kind in (None, "chess"):
             if key := self.reward_operator(frame, position):
                 evidence.update(source="bonds", rejectedText=evidence.pop("text"),
