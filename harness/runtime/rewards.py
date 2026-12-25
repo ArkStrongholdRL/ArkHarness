@@ -34,7 +34,10 @@ class LiveRewardMixin:
         if len(carrier.items) >= self.gd.equip_slots(carrier.id):
             # The game asks on a full carrier only. Policies that do not pick get the rules' default: the oldest.
             replace, requested = carrier.items[0], operation.get("replace")
-            if requested is not None:
+            if requested is not None and consumes:
+                # Normally no dialog opens for a consumable. If one does and the name fits two items, it stops there.
+                replace = next((it for it in carrier.items if it.uid == requested), replace)
+            elif requested is not None:
                 replace = next((it for it in carrier.items if it.uid == requested), None)
                 if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
                     raise Unsupported("The equipment to replace is not uniquely identified")
@@ -160,6 +163,8 @@ class LiveRewardMixin:
         e.facts["asked"] = choice is not None
         if choice is None:
             return
+        if choice.get("confirmed") is False:
+            self.mark_holdings_dirty(*e.areas)
         e.receipt["replaced"] = e.replace.id
         if e.execution.consumes:
             e.piece.items.remove(e.replace)

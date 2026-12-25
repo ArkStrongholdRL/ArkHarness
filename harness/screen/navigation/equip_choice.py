@@ -120,9 +120,12 @@ def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: 
     recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on)
     with task_recognition(tasker, "ArkEquipChoice", recognition):
         job = run_task(tasker, entry)
+    selection = completed_data(job.nodes, "EquipChoice.Pick")
+    if job.finished("Scene.LeftPreparation") and selection is not None:
+        # The round ended right after the first click, so nothing shows whether the choice went through.
+        return {"id": selection["id"], "round": expected_round, "confirmed": False}
     if job.finished("EquipChoice.NotOpened", "EquipChoice.CommandOpened", "Scene.LeftPreparation"):
         return None
-    selection = completed_data(job.nodes, "EquipChoice.Pick")
     if not job.finished("EquipChoice.Confirm", "EquipChoice.Submitted") or selection is None:
         raise RuntimeError(f"Equipment choice input did not complete for {' / '.join(headings)}")
     return {"id": selection["id"], "round": expected_round}

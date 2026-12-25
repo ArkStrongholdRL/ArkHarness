@@ -27,7 +27,7 @@
     "action": "Click",
     "max_hit": 1,
     "timeout": 4500,
-    "post_delay": 350, "next": ["EquipChoice.Confirm", "EquipChoice.Submitted"]
+    "post_delay": 350, "next": ["EquipChoice.Confirm", "EquipChoice.Submitted", "Scene.LeftPreparation"]
   },
   "EquipChoice.Confirm": {
     "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "confirm",
