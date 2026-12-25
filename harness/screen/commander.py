@@ -57,7 +57,8 @@ def slot_of(node_name: str) -> int:
     return int(node_name.rsplit(".", 1)[1])
 
 
-def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), multiplayer: bool = False) -> dict:
+def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
+           multiplayer: bool = False, resume: bool = False) -> dict:
     """Pick by priority: the requested name first, fallbacks in order, never a commander outside the list.
 
     Each pass scans the grid for up to CARD_SLOTS candidates. A pass that starts at the top and
@@ -67,9 +68,12 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
     if not name:
         raise ValueError("select requires the exact displayed commander name")
     remaining = list(dict.fromkeys((name, *fallback_names)))
-    from_top = True
+    # On reconnect the scrollbar can be anywhere. A partial scan proves no absence.
+    from_top = not resume
     while remaining:
-        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:CARD_SLOTS]
+        # A fallback on page one must not preempt the requested commander on a later page.
+        pool = remaining[:1] if multiplayer and name in remaining else remaining
+        cards = [candidate for candidate in pool if available_portraits((candidate,))][:CARD_SLOTS]
         pattern = "|".join(map(re.escape, remaining[:1] if multiplayer else remaining))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
         if multiplayer:

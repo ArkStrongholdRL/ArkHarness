@@ -196,7 +196,8 @@ class LiveOpeningMixin:
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
-        choice = select(self.tasker, self.gd.band(band)["name"], fallback_names=tuple(options), multiplayer=True)
+        choice = select(self.tasker, self.gd.band(band)["name"], fallback_names=tuple(options),
+                        multiplayer=True, resume=self.a.start == "resume")
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None
