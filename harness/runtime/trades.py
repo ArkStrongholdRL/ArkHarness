@@ -22,18 +22,31 @@ _TRADE_SAFE_EFFECTS = {
 }
 
 
-def _project_refreshes(counters, base, trait, repeats):
-    """Normal and elite copies share a counter. max_count caps the increment."""
-    key = f"garrison:upgrade:{base}:{trait['effectKey']}"
-    fired = counters.get(key, 0)
-    bb = trait["bb"]
-    interval = max(1, bb.get("n", 1))
-    granted = 0
-    for _ in range(repeats):
-        delta = fired // interval * bb.get("delta_count", 0)
-        granted += max(0, bb["count"] + min(delta, bb.get("max_count", delta)))
-        fired += 1
-    return granted, {**counters, key: fired}
+def _inventory(own):
+    # JS allocates its own UIDs. Compare placement, variants and equipment,
+    # preserving the Python identities (including the owner's summon links).
+    def piece(p):
+        if p:
+            return p["kind"], p["id"], tuple(p.get("items") or ()), p.get("count"), p.get("dir")
+    return ([piece(p) for p in own["hand"]], [piece(p) for p in own["temp"]],
+            {(p["row"], p["col"]): piece(p) for p in own["board"]})
+
+
+def _trade_matches(before, trial, holdings):
+    """The simulator defaults missing facings to RIGHT. Do not persist this default."""
+    actual = _inventory(holdings)
+    projected = _inventory(trial.to_screen()["self"])
+    for tile, piece in projected[2].items():
+        if piece[-1] is not None or actual[2].get(tile) != (*piece[:-1], "RIGHT"):
+            continue
+        key = f"{tile[0]},{tile[1]}"
+        original = before.board.get(key)
+        current = trial.board[key]
+        if (original and original.dir is None and original.uid == current.uid and original.id == current.id
+                and original.kind == current.kind == "chess"
+                and [(p.uid, p.id) for p in original.items] == [(p.uid, p.id) for p in current.items]):
+            actual[2][tile] = piece
+    return actual == projected
 
 
 def _changed_slots(before, after, previous):
@@ -91,6 +104,8 @@ def grant_slots(hand, count):
 
 
 class TradeLedger:
+    trade_simulator = None
+
     # A one-observation hint only. The checkpoint retains all dirty areas so an
     # interruption, including a reward dialog, always takes the wide read path.
     _hand_grant: HandGrant | None = None
@@ -275,35 +290,42 @@ class TradeLedger:
         return all(buff.get("key") in _TRADE_SAFE_EFFECTS
                    for row in (band, *band.get("skills", ())) for buff in row.get("buffs") or ())
 
-    def _can_project(self, st, action, track):
+    def _trade_projection(self, st, trade, track, funds):
         state = self.state
         if (state.mode_id != "mode_single_20" or not self._generic_trade_supported(st["self"])
                 or state.command_price_unknown or state.shop_level_uncertain or state.reconnecting
                 or state.pending_equipment_reward or state.pending_mimic_recruit
                 or state.round != state.prep_round or state.round != state.holdings_round
-                or state.round != st["match"]["round"]
+                or state.round != st["match"]["round"] or self.trade_simulator is None
                 or any(track.temp[TEMP:]) or track.guessed):
-            return False
+            return None
         # A single non-fusing pool gift has a known destination even though
         # its identity is unknown. Keep that cell empty until the rack read.
         unknown_slot = None
         if track.unpredicted:
-            if (action == "sell" or len(track.unpredicted) != 1
+            if (trade["name"] == "sell" or len(track.unpredicted) != 1
                     or track.unpredicted[0][1] != "SERVER_POOL_EQUIP" or len(track.gift_rack_slots) != 1):
-                return False
+                return None
             unknown_slot = track.gift_rack_slots[0]
             if unknown_slot is None or track.temp[unknown_slot] is not None:
-                return False
+                return None
         if state.dirty_areas:
             # A pending rack read can wait through choices that leave all
             # equipment untouched. Do not allocate against an uncertain rack.
-            if action != "reward" or state.dirty_areas != ["temp"]:
-                return False
+            if trade["name"] != "reward" or state.dirty_areas != ["temp"]:
+                return None
             if unknown_slot is not None and state.dirty_rack_slots != [unknown_slot]:
-                return False
+                return None
             if self.track.move_position()["temp"] != track.move_position()["temp"]:
-                return False
-        return True
+                return None
+        result = self.trade_simulator.project(st, trade, state.refresh_counters)
+        if not result or not result.get("accepted") or result["funds"] != funds:
+            return None
+        if unknown_slot is not None:
+            result["holdings"]["temp"][unknown_slot] = None
+        if not _trade_matches(self.track, track, result["holdings"]):
+            return None
+        return result
 
     def project_gain(self, action, st, cid, receipt, sources):
         """Project one confirmed choice, accumulating changes until the paid shop returns."""
@@ -314,17 +336,8 @@ class TradeLedger:
         buying = ACT["BUY"] <= action < ACT["SELL"]
         pending = state.projected_trade
         gained = self.gd.golden_id_of(cid) if sources else cid
-        traits = [self.gd.garrison(gid) for gid in (self.gd.chess(gained) or {}).get("garrisonIds") or ()]
-        if any(not trait for trait in traits):
-            return False
-        gains = [trait for trait in traits if trait.get("eventType") == "SERVER_GAIN"]
-        # The live Core interface cannot return the unarranged bench after a
-        # trade. Only project effects covered by Track and the refresh ledger.
-        if any(t.get("effectKey") not in {"SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT", "SERVER_GAIN_EQUIP",
-                                         "SERVER_POOL_EQUIP", "SERVER_ADD_BOND", "SERVER_SELF_SELL_PRICE_FIXED"}
-               for t in gains):
-            return False
-        refresh_trait = next((t for t in gains if t.get("effectKey") == "SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT"), None)
+        refresh_trait = any((self.gd.garrison(gid) or {}).get("effectKey") == "SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT"
+                            for gid in (self.gd.chess(gained) or {}).get("garrisonIds") or ())
         if buying:
             if not (sources or refresh_trait) or pending:
                 return False
@@ -353,7 +366,8 @@ class TradeLedger:
                 or receipt["slot"] != index or slots[index].get("price") != receipt["price"]
                 or slots[index].get("kind") != "chess" or slots[index].get("sold")):
             return False
-        merge_tile = None
+        trade = dict(name="buy" if buying else "reward", id=cid,
+                     slot=receipt["slot"], price=receipt["price"])
         tiles = [loc["key"] for loc in sources if loc["area"] == "board"]
         if len(tiles) > 1:
             if (own.get("deployField", "normal") != "normal" or state.round in (self.gd.boss_round, self.gd.hidden_round)
@@ -361,20 +375,15 @@ class TradeLedger:
                 return False
             # 2.8.01 LocalPlayer._BonusWhenOwnedCharChess keeps the largest
             # GridPosition.Encode (row << 16 | col) and its direction.
-            merge_tile = max(tiles, key=lambda key: tuple(map(int, key.split(","))))
+            trade["mergeTile"] = max(tiles, key=lambda key: tuple(map(int, key.split(","))))
         # Fork only the small mutable roster. Never import generated items or
         # generated offer IDs from the engine, even if a random roll coincides.
         trial = deepcopy(self.track, {id(self.track.gd): self.track.gd})
-        if not trial.apply(action, st, merge_tile=merge_tile):
+        if not trial.apply(action, st, merge_tile=trade.get("mergeTile")):
             return False
         funds = own["funds"] - receipt["price"]
-        if funds < 0 or not self._can_project(st, "buy" if buying else "reward", trial):
-            return False
-        # Check the exact gain and consumed copies independently of placement.
-        expected = Counter(p.id for p in self.track._all_chess())
-        expected.subtract(loc["piece"].id for loc in sources)
-        expected[gained] += 1
-        if expected != Counter(p.id for p in trial._all_chess()):
+        result = self._trade_projection(st, trade, trial, funds)
+        if not result or bool(result["offers"]) != bool(sources):
             return False
         areas = set(self.chess_gain_areas(cid))
         batch = pending or {}
@@ -398,10 +407,14 @@ class TradeLedger:
         elif "temp" in areas:
             self.mark_holdings_dirty("temp")
         areas.update(batch.get("areas", ()))
-        # Corroborate all changed destinations on the next regular paid
-        # frame, including cells consumed by a subsequent promotion.
-        changed = _changed_slots(self.track, trial, batch.get("changed") or {})
-        areas.update(area for area, keys in changed.items() if keys)
+        # A free offer without a projected parent, or a merge involving gear
+        # or a full bench, needs positive evidence on the final paid frame.
+        # Keep ordinary confirmed trades on their existing conflict-only path.
+        changed = batch.get("changed")
+        if (changed or returned or not buying and not pending or self.track._handslot("chess") < 0
+                or len(tiles) > 1 and not own.get("deployField")):
+            changed = _changed_slots(self.track, trial, changed or {})
+            areas.update(area for area, keys in changed.items() if keys)
         trial.stand_ins = state.stand_ins
         self.track = trial
         picks = batch.get("picks", 0) + int(not buying)
@@ -410,10 +423,8 @@ class TradeLedger:
                                      rackSlots=sorted(rack), changed=changed)
         if picks:
             receipt["rewardBatchSize"] = picks
-        if refresh_trait:
-            granted, counters = _project_refreshes(state.refresh_counters, self.gd.base_id_of(gained),
-                                                   refresh_trait, trial._invest_repeat(st))
-            state.projected_trade.update(freeGranted=granted, refreshCounters=counters)
+        if refresh_trait and result["freeGranted"] > 0 and result["refreshCounters"] != state.refresh_counters:
+            state.projected_trade.update(freeGranted=result["freeGranted"], refreshCounters=result["refreshCounters"])
         receipt["requiresReward"] = bool(sources)
         return True
 
@@ -435,18 +446,8 @@ class TradeLedger:
                        for g in self.gd.chess(piece.id).get("garrisonIds") or ())):
             return False
         funds = before["funds"] + price
-        if not self._can_project(st, "sell", self.track):
-            return False
-        # A sale affecting a deck-counted bond can alter the remaining offers.
-        # Re-read those and any non-trivial inventory change.
-        bonds = self.gd.chess(piece.id).get("bonds") or ()
-        if any((self.gd.bond(b) or {}).get("countMode") != "BOARD" for b in bonds):
-            return False
-        hand = own["hand"]
-        if sum(1 for p in hand if p and p["uid"] == piece.uid) != 1:
-            return False
-        expected = [p["uid"] if p and p["uid"] != piece.uid else None for p in hand]
-        if expected != [p.uid if p else None for p in self.track.hand]:
+        projection = self._trade_projection(st, dict(name="sell", uid=piece.uid), self.track, funds)
+        if not projection or projection["offers"] or projection["shopChanged"]:
             return False
         # The shop is collapsed. Continue from the board and let the next
         # command reopen it only when that command needs it.

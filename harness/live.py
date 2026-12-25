@@ -43,6 +43,7 @@ from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .core.track import Track
 from .core.wave import resolve_leader_names
+from .sidecar import TradeSimulator
 from .engine import SOLO, check_files, engine_for, squad
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -122,6 +123,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         check_files()
+        self.trade_simulator = TradeSimulator(paths.newsim_engine) if paths.newsim_engine else None
         names = self.backend.capabilities.squad_picks
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
@@ -1334,6 +1336,8 @@ def main(live_type=None, *, launch=None, stop_event=None):
             print(f"STOP: {error}", file=sys.stderr)
             raise SystemExit(2) from error
     finally:
+        if live.trade_simulator is not None:
+            live.trade_simulator.close()
         live.events.close()
         live.backend.close()
         from maa.tasker import Tasker

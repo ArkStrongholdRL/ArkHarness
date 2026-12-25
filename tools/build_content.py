@@ -95,6 +95,8 @@ def assemble(out):
         out,
         "harness/**/*.py",
         "harness/**/*.html",
+        "bridge/sidecar.mjs",
+        "bridge/player_loadout_v3_1_1.json",
         "LICENSE",
         "NOTICE",
         "licenses/*.txt",
