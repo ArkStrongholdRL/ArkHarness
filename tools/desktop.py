@@ -1,6 +1,7 @@
 """Python side of the desktop app in ui/. Every command is its own short-lived process.
 
   options       print the choices and the saved selection as one JSON object
+  devices       print the emulators and game windows found on this PC (Windows)
   saved MODEL   print whether MODEL has an unfinished match
   update        read {"token": str | null} from stdin, print the newer release or null
   run FLAG      read the selection from stdin, then play; stdout carries one JSON event per line and another
@@ -22,11 +23,19 @@ import yaml
 
 from tools.launcher import ANSI_COLOR, ROOT, SETTINGS, TOKEN_FILE, github_token, local_version, saved_match
 
+MAC = sys.platform == "darwin"
 CAPTURE_FAILED = "ControllerAgent::handle_screencap] controller screencap failed"
 ERRORS = ("STOP:", "Traceback", "harness startup:", "运行停止")
 
 
 def load_config():
+    if not MAC:
+        from tools.launcher import load_config as windows_config
+
+        cfg = windows_config()
+        cfg["live"].update(mode="auto", backend="local", games=1, multi=False, room="manual", loop=False,
+                           mcp_command=None, mcp_url=None)
+        return cfg
     source = ROOT / "config.yaml"
     cfg = yaml.safe_load((source if source.exists() else ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
     if SETTINGS.exists():
@@ -38,6 +47,27 @@ def load_config():
                        overrides=False, use_mumu=False, recognition_overlay=False, observe_record=False)
     cfg["recording"] = {"enabled": False}
     return cfg
+
+
+def devices():
+    """Everything playable on this PC. `settings` goes into the device section when the entry is chosen."""
+    from harness.screen.device.win32 import windows
+    from tools.adb_discovery import discover
+    from tools.launcher import is_admin
+
+    device = load_config()["device"]
+    found = [dict(key="window:" + token, name="PC 客户端" + (f"（{i}）" if i > 1 else ""), window=token,
+                  settings=dict(controller="win32", win32_ipc=False))
+             for i, token in enumerate(windows().values(), 1)]
+    for address, (name, adb, modavd, mumu) in discover(device["adb"]).items():
+        settings = dict(controller="modavd" if modavd else "adb", address=address, adb=adb)
+        settings.update({key: value for key, value in (("modavd", modavd), ("mumu", mumu)) if value})
+        found.append(dict(key=address, name=f"{name}  ·  {address}", mumu=bool(mumu), settings=settings))
+    last = "" if device.get("controller") == "win32" else device["address"]
+    if is_admin():  # Only the PC client needs that, so the app was reopened for it.
+        last = ""
+    selected = next((d["key"] for d in found if d["key"] == last), found[0]["key"] if found else "")
+    return dict(found=found, selected=selected)
 
 
 def profiles():
@@ -71,8 +101,14 @@ def options():
                      chosen["commanders"][0])
     bond = next((b["key"] for b in commander["bonds"] if live.get("bond") in (b["key"], b["name"])), "")
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
-    return dict(version=local_version(), system="macos" if sys.platform == "darwin" else "windows", token=token,
-                profiles=rows, selected=dict(model=chosen["name"], commander=commander["key"], bond=bond))
+    selected = dict(model=chosen["name"], commander=commander["key"], bond=bond)
+    if MAC:
+        return dict(version=local_version(), system="macos", token=token, profiles=rows, selected=selected)
+    from tools.launcher import is_admin
+
+    selected.update(device="", input=load_config()["device"].get("win32_input") or "seize")
+    return dict(version=local_version(), system="windows", admin=is_admin(), token=token, profiles=rows,
+                selected=selected)
 
 
 def update():
@@ -185,7 +221,7 @@ def native_output(stream):
                 if line.strip():
                     if "[ERR]" in line and CAPTURE_FAILED in line and not stopped.is_set():
                         stream.send("line", time=strftime("%H:%M:%S"), tag="error",
-                                    text="运行停止  ·  截图失败，正在安全停止。请检查游戏窗口。")
+                                    text="运行停止  ·  截图失败，正在安全停止。请检查游戏窗口或设备连接。")
                         stopped.set()
                     stream.line(line.rstrip("\n"))
 
@@ -194,9 +230,33 @@ def native_output(stream):
     return stopped
 
 
+def force_stop_key(stream):
+    """F12 ends the process at once: in foreground mode the game owns the mouse, and a drag may be under way."""
+    import ctypes
+
+    from tools.hotkey import VK_F12, GlobalHotkey
+
+    def stop():
+        ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)  # release a button held by a drag
+        stream.send("line", time=strftime("%H:%M:%S"), tag="error",
+                    text="已按 F12 强制停止，当前操作可能中断。继续对局前请检查游戏画面。")
+        os._exit(4)
+
+    hotkey = GlobalHotkey(VK_F12, stop)
+    print("运行中可按 F12 强制停止。" if hotkey.start() else "F12 监听启动失败，请用「停止」按钮结束运行。")
+    return hotkey
+
+
 def run(flag):
     selection = json.loads(sys.stdin.readline())
     cfg = load_config()
+    if not MAC:
+        chosen = selection.get("device")
+        if not chosen:
+            raise SystemExit("请先选择设备。没有找到时，打开游戏或模拟器后点「重新搜索」。")
+        cfg["device"].update(chosen["settings"], win32_input=selection["input"])
+        cfg["live"].update(use_mumu=bool(chosen.get("mumu")), restart=flag == "--new")
+        os.environ["ARK_HARNESS_WINDOW"] = chosen.get("window") or ""
     cfg["live"].update(policy=profiles()[selection["model"]].path, commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)
@@ -211,8 +271,14 @@ def run(flag):
 
     from harness.launch import parse_launch
 
+    if not MAC:
+        hotkey = force_stop_key(stream)  # noqa: F841  keeps the hook alive
+        if flag == "--probe":
+            from tools.launcher import worker
+
+            return worker()
     launch = parse_launch(live=True)
-    if sys.platform == "darwin":
+    if MAC:
         require_permissions(launch.start != "probe")
     from harness import live
 
@@ -241,7 +307,7 @@ def main():
     command, *rest = sys.argv[1:]
     if command == "run":
         return run(*rest)
-    result = dict(options=options, saved=lambda model: saved_match(profiles()[model], False), update=update)[command](*rest)
+    result = dict(options=options, devices=devices, saved=lambda model: saved_match(profiles()[model], False), update=update)[command](*rest)
     print(json.dumps(result, ensure_ascii=False))
 
 

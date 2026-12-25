@@ -40,9 +40,15 @@ pub fn command(args: &[&str]) -> Result<Command, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+    hidden(&mut command);
     Ok(command)
+}
+
+/// Keeps Windows from opening a console window for a child process.
+pub fn hidden(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000); // CREATE_NO_WINDOW
+    command
 }
 
 fn search_path(python: &Path) -> std::ffi::OsString {

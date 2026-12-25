@@ -44,8 +44,8 @@ export default {
   async init() {
     if (view === 'opening') await new Promise(() => {})
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
-    return { version: 'v0.5.0', system: 'macos', token: '', profiles: [profile],
-             selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip' } }
+    return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: [profile],
+             selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', device: '', input: 'seize' } }
   },
   listen(f) {
     listeners.add(f)
@@ -57,6 +57,13 @@ export default {
     }
   },
   async ready() {},
+  async devices() {
+    return { selected: '127.0.0.1:16384', found: [
+      { key: 'window:1', name: 'PC 客户端', window: '1:2', settings: { controller: 'win32' } },
+      { key: '127.0.0.1:16384', name: 'MuMu  ·  127.0.0.1:16384', settings: { controller: 'adb' } },
+    ] }
+  },
+  async elevate() { throw '没有获得管理员权限，无法控制 PC 客户端。' },
   async saved() { return saved },
   async start(flag) {
     if (flag !== '--probe') return play()

@@ -18,6 +18,7 @@
   let saved = $state(false)
   let settings = $state(false)
   let update = $state(null)
+  let devices = $state(null)
 
   const playing = $derived(run.running && !run.probing)
 
@@ -35,9 +36,25 @@
     forecast(next) { forecast = next },
   }
 
-  function start(flag) {
+  async function search() {
+    devices = null
+    const { found, selected } = await bridge.devices().catch((error) => {
+      run = { ...run, status: '搜索设备失败', error: String(error) }
+      return { found: [], selected: '' }
+    })
+    devices = found
+    if (!found.some((d) => d.key === pick.device)) pick.device = selected
+  }
+
+  async function start(flag) {
+    const device = devices?.find((d) => d.key === pick.device) ?? null
+    try {
+      if (device?.window && !info.admin) return await bridge.elevate()
+    } catch (error) {
+      return (run = { ...run, status: '无法启动', error: String(error) })
+    }
     if (flag !== '--probe') [facts, decision, forecast, lines] = [{}, null, null, []]
-    return bridge.start(flag, { ...pick }).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
+    return bridge.start(flag, { ...pick, device }).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
   }
 
   onMount(async () => {
@@ -47,6 +64,7 @@
       saved = await bridge.saved(pick.model)
       await bridge.listen((event) => on[event.kind]?.(event))
       bridge.ready()
+      if (info.system === 'windows') search()
       update = await bridge.checkUpdate().catch(() => null)
     } catch (error) {
       failure = String(error)
@@ -67,7 +85,7 @@
       <Match {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
       <Art />
-      <Prepare {info} bind:pick {run} {saved} {start} open={bridge.open} />
+      <Prepare {info} bind:pick {run} {saved} {devices} {search} {start} open={bridge.open} />
       <div class="corner">
         <button onclick={() => (run.probing ? bridge.stop() : start('--probe'))}>
           <Icon name="signal" size={16} />{run.probing ? '取消检查' : '检查连接'}
@@ -77,7 +95,7 @@
         <button aria-label="设置" title="设置" onclick={() => (settings = true)}><Icon name="settings" /></button>
       </div>
     {/if}
-    {#if settings}<Settings {info} close={() => (settings = false)} open={bridge.open} />{/if}
+    {#if settings}<Settings {info} bind:pick close={() => (settings = false)} open={bridge.open} />{/if}
   </main>
 {/if}
 

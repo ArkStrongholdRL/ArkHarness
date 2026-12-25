@@ -21,6 +21,13 @@ struct Shell {
     release: Mutex<Option<String>>,
 }
 
+fn lock_folder() -> Result<File, String> {
+    let path = python::root()?.join("config/launcher.lock");
+    let file = File::options().append(true).create(true).open(path).map_err(|e| e.to_string())?;
+    file.try_lock().map_err(|_| "这个文件夹里的 ArkHarness 已经打开了。")?;
+    Ok(file)
+}
+
 /// Everything the first screen needs. Also takes the lock that keeps a folder to one running app.
 #[tauri::command(async)]
 fn init(shell: State<Shell>) -> Result<Value, String> {
@@ -30,15 +37,35 @@ fn init(shell: State<Shell>) -> Result<Value, String> {
     }
     let mut lock = shell.lock.lock().unwrap();
     if lock.is_none() {
-        let file = File::options()
-            .append(true)
-            .create(true)
-            .open(root.join("config/launcher.lock"))
-            .map_err(|e| e.to_string())?;
-        file.try_lock().map_err(|_| "这个文件夹里的 ArkHarness 已经打开了。")?;
-        *lock = Some(file);
+        *lock = Some(lock_folder()?);
     }
     python::query(&["options"], None)
+}
+
+#[tauri::command(async)]
+fn devices() -> Result<Value, String> {
+    python::query(&["devices"], None)
+}
+
+/// Starts this program again as administrator. The PC client runs elevated, and Windows drops input sent to it otherwise.
+#[tauri::command(async)]
+fn elevate(app: AppHandle, shell: State<Shell>) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    *shell.lock.lock().unwrap() = None; // The new window takes over this folder.
+    let status = python::hidden(std::process::Command::new("powershell.exe").args([
+        "-NoProfile",
+        "-Command",
+        "Start-Process -Verb RunAs -FilePath $env:ARK_HARNESS_EXE",
+    ]))
+    .env("ARK_HARNESS_EXE", exe)
+    .status()
+    .map_err(|e| e.to_string())?;
+    if status.success() {
+        app.exit(0);
+        return Ok(());
+    }
+    *shell.lock.lock().unwrap() = Some(lock_folder()?);
+    Err("没有获得管理员权限，无法控制 PC 客户端。".into())
 }
 
 #[tauri::command(async)]
@@ -112,7 +139,7 @@ pub fn run() -> i32 {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![init, saved, check_update, start, stop, open, ready])
+        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, start, stop, open, ready])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => 0,

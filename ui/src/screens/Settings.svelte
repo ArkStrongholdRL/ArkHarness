@@ -1,8 +1,15 @@
 <script>
   import { bridge } from '../bridge.js'
   import Icon from '../components/Icon.svelte'
+  import Select from '../components/Select.svelte'
 
-  let { info, close, open } = $props()
+  const INPUTS = [{ key: 'seize', name: '前台（推荐）' }, { key: 'anchored_touch', name: '后台触控' }, { key: 'window_pos', name: '后台（实验）' }]
+  const HINTS = {
+    seize: '会接管鼠标，运行时请勿移动，按 F12 可强制停止。',
+    anchored_touch: '不移动鼠标和窗口，被遮挡时可能短暂置顶。',
+    window_pos: '不占用鼠标，点击时游戏窗口会短暂移动。',
+  }
+  let { info, pick = $bindable(), close, open } = $props()
   let token = $state(info.token)
   let result = $state('')
   let release = $state(null)
@@ -43,6 +50,15 @@
       <h3>权限</h3>
       <p>需要「屏幕录制」和「辅助功能」。缺少时会自动打开系统设置，允许 ArkHarness 后请重新打开本程序。</p>
       <p>游戏请用 16:9 窗口，运行时不要最小化、切换桌面或改变大小。</p>
+    </section>
+  {/if}
+
+  {#if info.system === 'windows'}
+    <section>
+      <h3>PC 客户端</h3>
+      <Select label="输入方式" choices={INPUTS} bind:value={pick.input} />
+      <p class="result">{HINTS[pick.input]}</p>
+      <p>游戏请用 16:9 窗口，运行时不要最小化或改变大小。</p>
     </section>
   {/if}
 
