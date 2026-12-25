@@ -5,6 +5,10 @@ from pathlib import Path
 from .read import clean, read_json
 from .session import run as run_task
 
+# The panels Scene.Navigate closes on the way to the portrait.
+SCENE_CLOSERS = ("Scene.CloseMatchInfo", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull",
+                 "Scene.CloseOperator", "Scene.CloseBond")
+
 
 def identify_commander(tasker, *, navigate=False):
     """Read the matched portrait ID from the MaaFW task result.
@@ -12,7 +16,10 @@ def identify_commander(tasker, *, navigate=False):
     With navigate, first close a panel still covering the HUD and give the HUD time to return. Observers send no input.
     """
     if navigate:
-        job = run_task(tasker, "Command.ReadPortrait", {"Command.Identify": {"timeout": 2500}})
+        # Each closing tap restarts the wait in Scene.Navigate, so a panel that never closes would hold the task forever.
+        # The info read has tapped once already: two more make three, then the navigation times out.
+        job = run_task(tasker, "Command.ReadPortrait", {
+            "Command.Identify": {"timeout": 2500}, **{node: {"max_hit": 2} for node in SCENE_CLOSERS}})
     else:
         job = run_task(tasker, "Command.Identify")
     return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
