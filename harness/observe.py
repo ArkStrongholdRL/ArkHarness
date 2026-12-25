@@ -225,7 +225,9 @@ class Review:
             row = dict(row, dir=label["dir"], dir_confidence=1.0)
         for key in ("gold", "tier"):
             if key in label:
-                row = dict(row, **{key: label[key]}, tier_confidence=1.0)
+                row = dict(row, **{key: label[key]})
+        if "gold" in label and "tier" in label:  # The score covers both, so one label alone vouches for neither.
+            row = dict(row, tier_confidence=1.0)
         return row
 
 
