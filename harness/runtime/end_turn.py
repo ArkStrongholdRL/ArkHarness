@@ -66,7 +66,7 @@ class LiveEndTurnMixin:
                               tier=item.get("tier"), isGolden=item.get("isGolden")))
         return slots
 
-    def log_placement(self, receipt):
+    def log_placement(self, receipt, *, screen_tasks=None):
         """Snapshot the ledger at the same step as the training frame, without device reads for labels."""
         if not self.a.save_battle_layout:
             return
@@ -91,7 +91,7 @@ class LiveEndTurnMixin:
 
         try:
             image = capture(self.controller)
-            view = field_view(self.tasker, image)
+            view = field_view(screen_tasks if screen_tasks is not None else self.tasker, image)
             name = f"battle-layout-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}.png"
             path = self.game_dir() / name
             Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)

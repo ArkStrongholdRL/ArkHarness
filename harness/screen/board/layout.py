@@ -42,7 +42,7 @@ class Motion:
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
         if self.placed and on_placement is not None:
-            on_placement({**self.receipt, "op": self.op})
+            on_placement({**self.receipt, "op": self.op}, screen_tasks=self.tasker)
 
     def display_name(self, piece):
         return (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name")
@@ -110,7 +110,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
                    on_step: Callable[[], None] | None = None,
-                   on_placement: Callable[[dict], None] | None = None) -> dict:
+                   on_placement: Callable[..., None] | None = None) -> dict:
     """Dispatch the planned moves and update the tracker from the input receipts."""
     start = perf_counter()
     match = screen["match"]
