@@ -7,7 +7,7 @@
     "pre_delay": 0, "post_delay": 0,
     "recognition": "Custom", "custom_recognition": "ArkBoardRead",
     "custom_recognition_param": {
-      "kind": "field", "occupancy": 0.8, "identity": 0.8, "direction": 0.8, "corroboratedIdentity": 0.7,
+      "kind": "field", "occupancy": 0.8, "identity": 0.6, "direction": 0.8, "corroboratedIdentity": 0.5,
       "corroboratedDirection": 0.6
     }
   },

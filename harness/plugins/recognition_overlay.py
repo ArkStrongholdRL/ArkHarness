@@ -14,7 +14,7 @@ LOG = logging.getLogger(__name__)
 ARROWS = {"RIGHT": "→", "LEFT": "←", "UP": "↑", "DOWN": "↓"}
 # The shop panel lifts the camera: board tiles and hand slots move between these two views.
 EXPANDED, NORMAL = "shopExpanded", "normal"
-HAND_CONFIDENCE = 0.8
+HAND_CONFIDENCE = 0.6
 FIELD_NAME_FLOOR = 0.2
 # Field points are feet. Hand rectangles are relative to slot centres at 1280×720.
 BOXES = {"field": "feet", "hand": (0, -4, 84, 100)}
@@ -27,6 +27,11 @@ CARD_BUTTONS = {"markers": (268, 115), "collapse": (294, 115)}
 def top1(cell):
     """The model's best guess, even below its naming threshold."""
     return cell.get("operator") or next((name for name, _ in cell.get("top") or ()), None)
+
+
+def named(cell):
+    """The name the model stands by: an operator, a substitute or a summoned unit."""
+    return cell.get("operator") or cell.get("substitute") or cell.get("summon")
 
 
 def field_label(cell):
@@ -109,12 +114,12 @@ def _text_labels(source, data, cell):
             name, price = cell.get("name"), cell.get("price")
             yield (name or "未识别") + (f"  {price}金币" if price is not None else ""), not name
     elif source == "hand":
-        name, confidence = cell.get("operator"), cell["confidence"]
+        name, confidence = named(cell), cell["confidence"]
         yield f"{name or '未知'}{gold}\n{confidence:.0%}", not name or confidence < HAND_CONFIDENCE
     else:
         limits = data["thresholds"]
         arrow = ARROWS.get(cell.get("dir"), "?")
-        name, confidence = cell.get("operator"), cell["confidence"]
+        name, confidence = named(cell), cell["confidence"]
         weak = not name or confidence < limits["identity"] or cell["dir_confidence"] < limits["direction"]
         yield f"{name or '未知'} {arrow}{gold}\n{confidence:.0%}  ·  {cell['dir_confidence']:.0%}", weak
 

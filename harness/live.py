@@ -1228,6 +1228,9 @@ def main(live_type=None, *, launch=None, stop_event=None):
     elif launch.start == "entrance":
         a.loop = False
     validate_live_settings(a)
+    from .screen.board.field import outdated_model
+    if outdated_model():
+        raise SystemExit("场上识别模型是旧版，与当前程序不匹配。源码运行请执行 uv run tools/setup_workspace.py 更新。")
     if a.room != "manual":
         if not a.multi or settings("device").controller == "macos":
             raise SystemExit(f"{CONFIG}: live.room requires live.multi and an Android or PC controller")

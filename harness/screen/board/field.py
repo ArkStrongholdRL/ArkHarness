@@ -1,5 +1,6 @@
 """Translate a preparation frame into board observations in its original view."""
 import importlib.util
+import json
 from copy import copy
 from functools import lru_cache
 
@@ -10,6 +11,8 @@ from .fusion import FieldFusion
 
 
 FIELD_CONFIDENCE = 0.8
+# Names are right well below the bar that occupancy, tier and facing need.
+IDENTITY_CONFIDENCE = 0.6
 # Camera views shared by the board and hand calibrations; the shop panel switches between them.
 CAMERA_VIEWS = ("normal", "shopExpanded")
 
@@ -41,9 +44,14 @@ def camera_points(board, tile):
     return points
 
 
-def confident_operator(row, threshold=FIELD_CONFIDENCE):
+def seen_name(row):
+    """The unit the model names: an operator, a substitute standing in for one, or a summoned unit."""
+    return row.get("operator") or row.get("substitute") or row.get("summon")
+
+
+def confident_identity(row, threshold=IDENTITY_CONFIDENCE):
     """Identity confidence is conditional on the tile being occupied."""
-    return (bool(row.get("operator")) and row["confidence"] >= threshold
+    return (bool(seen_name(row)) and row["confidence"] >= threshold
             and 1 - row.get("p_empty", 0) >= FIELD_CONFIDENCE)
 
 
@@ -62,17 +70,24 @@ def field_differences(board, rows, name_of):
                 else:
                     unsure.add(tile)
             continue
-        if not confident_operator(row):
+        if not confident_identity(row):
             unsure.add(tile)
             continue
+        got = seen_name(row)
         if piece is None:
-            diffs.append({"tile": list(tile), "kind": "extra", "operator": row["operator"]})
+            diffs.append({"tile": list(tile), "kind": "extra", "operator": got})
+            continue
+        if row.get("summon"):
+            if piece["id"] != row["summon_id"]:
+                diffs.append({"tile": list(tile), "kind": "name", "expected": name_of(piece["id"]),
+                              "got": got, "confidence": row["confidence"]})
             continue
         if piece.get("kind") == "chess":
             name = name_of(piece["id"])
-            if clean(row["operator"]) != clean(name):
+            names = [n for group in row["candidates"].values() for n in group] if row.get("substitute") else [got]
+            if clean(name) not in map(clean, names):
                 diffs.append({"tile": list(tile), "kind": "name", "expected": name,
-                              "got": row["operator"], "confidence": row["confidence"]})
+                              "got": got, "confidence": row["confidence"]})
                 continue
         if piece.get("dir"):
             if not row.get("dir") or (row.get("dir_confidence") or 0) < FIELD_CONFIDENCE:
@@ -81,6 +96,12 @@ def field_differences(board, rows, name_of):
                 diffs.append({"tile": list(tile), "kind": "dir", "expected": piece["dir"],
                               "got": row["dir"], "confidence": row["dir_confidence"]})
     return len(expected), sorted(unsure), diffs
+
+
+def outdated_model():
+    """Whether the installed weights predate summons. Such a model needs a stricter identity bar than this code uses."""
+    vocabulary = ROOT / "integrations" / "field-recognition" / "field_meta.json"
+    return vocabulary.is_file() and "summons" not in json.loads(vocabulary.read_text(encoding="utf8"))
 
 
 @lru_cache(maxsize=1)
@@ -96,13 +117,41 @@ def recognizer():
     return module.FieldRecognizer(str(weights), str(geometry))
 
 
-def field_identity(reader, row):
-    """Resolve visible variants by name, tier and golden status, never by position."""
+def token_identity(reader, row, key):
+    """A summoned unit is taken from the picture only where the ledger already holds that same unit."""
+    token = row.get("summon_id")
+    if not token or reader.ledger_ids.get(key) != token:
+        return None
+    name = next((name for name, rows in reader.tokens.items() if any(token == cid for cid, _ in rows)), None)
+    return name and dict(kind="token", name=name, id=token, baseId=token, candidateIds=[token],
+                         confidence=row["confidence"])
+
+
+def substitute_identity(reader, row, key=None):
+    """A substitute stands in for several operators. The ledger's one counts first, then the only one of its tier."""
+    if type(row.get("gold")) is not bool or row.get("tier_confidence", 0) < FIELD_CONFIDENCE:
+        return None
+    entries = {cid: name for name in map(clean, row["candidates"].get(str(row.get("tier")), ()))
+               for kind, cid, data in reader.shop_names.get(name, ())
+               if kind == "chess" and bool(data.get("isGolden")) == row["gold"]}
+    held = reader.ledger_ids.get(key)
+    # Ids differ only in the last letter between the normal and golden forms.
+    choices = [cid for cid in entries if held and cid[:-2] == held[:-2]] or list(entries)
+    exact = choices[0] if len(choices) == 1 else None
+    return exact and dict(name=entries[exact], id=exact, candidateIds=[exact], confidence=row["confidence"])
+
+
+def field_identity(reader, row, key=None):
+    """Resolve visible variants by name, tier and golden status. Only substitutes also use the ledger's position."""
+    if row.get("substitute"):
+        return substitute_identity(reader, row, key)
+    if not row.get("operator"):
+        return None
     name = clean(row["operator"])
     entries = [(key, data) for kind, key, data in reader.shop_names.get(name, ()) if kind == "chess"]
     if len(entries) > 1:
         if (type(row.get("gold")) is not bool or not row.get("tier")
-                or row.get("tier_confidence", 1) < FIELD_CONFIDENCE):
+                or row.get("tier_confidence", 0) < FIELD_CONFIDENCE):
             return None
         entries = [(key, data) for key, data in entries
                    if data.get("tier") == row["tier"] and bool(data.get("isGolden")) == row["gold"]]
@@ -248,19 +297,19 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         facings[tile] = facing
         if f"board:{tile[0]},{tile[1]}" in reader.doubted:
             continue  # the detail panel decides this one
-        if not confident_operator(row, params["identity"]):
+        if not confident_identity(row, params["identity"]):
             cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}")
             if cached and not other_operator(cached, carriers.get(tile)):
                 pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **cached)
                 continue
-        if not confident_operator(row, params.get("corroboratedIdentity", params["identity"])):
+        if not confident_identity(row, params.get("corroboratedIdentity", params["identity"])):
             continue
-        identity = field_identity(reader, row)
+        identity = field_identity(reader, row, f"board:{tile[0]},{tile[1]}")
         if not identity or other_operator(identity, carriers.get(tile)):
             continue
         if row["confidence"] < params["identity"] and (
                 saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing
-                or row.get("tier_confidence", 0) < params["identity"]):
+                or row.get("tier_confidence", 0) < FIELD_CONFIDENCE):
             continue
         pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **identity)
     if len(candidates) < expected:

@@ -201,6 +201,9 @@ class Review:
 
     def weak(self, row):
         return (row.get("confidence", 0) < FIELD_PARAMS["identity"]
+                or "substitute" in row and (
+                    len(row["candidates"].get(str(row["tier"]), ())) != 1
+                    or row.get("tier_confidence", 0) < FIELD_PARAMS["occupancy"])
                 or 1 - row.get("p_empty", 0) < FIELD_PARAMS["occupancy"]
                 or ("row" in row and row.get("dir_confidence", 1) < FIELD_PARAMS["direction"]))
 
@@ -223,6 +226,8 @@ class Review:
         for key in ("gold", "tier"):
             if key in label:
                 row = dict(row, **{key: label[key]})
+        if "gold" in label and "tier" in label:  # The score covers both, so one label alone vouches for neither.
+            row = dict(row, tier_confidence=1.0)
         return row
 
 
@@ -488,8 +493,12 @@ class Observer:
 
     def piece(self, row):
         """The catalog chess for a top-1 read, preferring the variant whose tier and gold match the read."""
+        from .screen.board.field import substitute_identity
         from .screen.read import clean
         name = top1(row)
+        if row.get("substitute") and not row.get("operator"):
+            identity = substitute_identity(self.reader, row)
+            return {"kind": "chess", "id": identity["id"], "items": []} if identity else None
         entries = [(key, data) for kind, key, data in self.reader.shop_names.get(clean(name or ""), ()) if kind == "chess"]
         exact = [key for key, data in entries
                  if data.get("tier") == row.get("tier") and bool(data.get("isGolden")) == row.get("gold")]
@@ -595,7 +604,7 @@ class Observer:
 
 
 # Boxes keep the top-1 name. Only occupied tiles participate in forecasts and direction prompts.
-FIELD_PARAMS = {"identity": 0.8, "direction": 0.8, "occupancy": 0.8}
+FIELD_PARAMS = {"identity": 0.6, "direction": 0.8, "occupancy": 0.8}
 
 
 HOTKEY_HINT = "Ctrl+Alt+F9  手动识别棋盘"

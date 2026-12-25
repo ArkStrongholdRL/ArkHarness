@@ -104,7 +104,7 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                   areas: set[str] | None = None, rack_slots: list[int] | None = None,
                   known_summons: tuple[int, ...] = (), shop_view: dict | None = None,
                   keep_shop_open: bool = False, shop_frame=None, deployed=None, deploy_cap=None,
-                  hand_slots: list[int] | None = None,
+                  hand_slots: list[int] | None = None, ledger_ids: dict[str, str] | None = None,
                   lazy_view: bool = False) -> dict:
     """Read only the requested areas and restore the starting shop view."""
     areas = set(AREAS) if areas is None else areas
@@ -115,7 +115,11 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
                            shop_view, keep_shop_open, saved_ids, saved_facings, board_summons,
                            shop_frame, deployed, deploy_cap, lazy_view=lazy_view and "temp" not in areas, hand_slots=hand_slots)
     request.reviewed = reviewed
-    dispatch(request, "Holdings.Start", request.facts)
+    reader.ledger_ids = ledger_ids or {}
+    try:
+        dispatch(request, "Holdings.Start", request.facts)
+    finally:
+        reader.ledger_ids = {}
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
     if len({part["round"] for part in phases}) != 1:

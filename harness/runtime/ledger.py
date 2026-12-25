@@ -389,6 +389,9 @@ class LiveLedgerMixin:
                                  board_summons={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
                                                 if p.kind == "token"},
                                  known_summons=known_summons,
+                                 ledger_ids={} if force else {
+                                     **{f"board:{key}": piece.id for key, piece in self.track.board.items()},
+                                     **{f"hand:{i}": piece.id for i, piece in enumerate(self.track.hand) if piece}},
                                  shop_view=shop_view, keep_shop_open=shop_view is not None,
                                  shop_frame=frame, deployed=s["self"].get("deployCount"),
                                  deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)

@@ -5,11 +5,13 @@
     rec = FieldRecognizer('field_model.onnx', 'field_geom.json', threshold=0.5)   # .onnx 同目录需要 field_meta.json
     cells = rec.recognize('screenshot.png', 'm05')      # 或 'act3autochess_m05'
     # [{'row':9,'col':4,'occupied':True,'operator':'赫拉格','confidence':0.99,'dir':'RIGHT','tier':4,'gold':False,'top':[('赫拉格',0.99),...]}, ...]
-operator 为 None 表示「有人但认不出」（最高概率低于 threshold，或不在词表内的新干员）。
+operator 为 None 表示「有人但认不出」（最高概率低于 threshold，或不在词表内的新干员）。召唤物另给 summon 与 summon_id，替补干员另给 substitute 与 candidates，这两种情况 operator 也是 None。
 支持 view='normal'（收起商店）与 view='shopExpanded'（商店展开，PC 直播常见）；展开视角按格距比例放大裁剪窗口，使棋子与普通视角同大小。首领战视角不处理。"""
 import json,os,numpy as np
 from PIL import Image
 W,H,OW,OH,UP=72,128,54,96,108     # 与训练一致：脚点上方 108 px、下方 20 px、左右各 36 px，缩放到 54x96
+SUMMON_OWNER={'幻影':'夜莺','工程蓄水炮':'温蒂','斯卡蒂的海嗣':'浊心斯卡蒂','全自动造型仪':'罗比菈塔','打字机':'鸿雪','铁钳号':'白铁','狼群':'伺夜','机动盾牌':'涤火杰西卡','樱桃三号':'渡桥','爬行号':'凯瑟琳','重构体':'Mon3tr','本能的召唤':'酒神','指挥中心':'可露希尔','结构性原理':'机械师'}
+SUMMON_ID={'幻影':'token_10003_cgbird_bird','工程蓄水炮':'token_10009_weedy_cannon','斯卡蒂的海嗣':'token_10017_skadi2_dedant','全自动造型仪':'token_10018_robrta_mach','打字机':'token_10026_bgsnow_subbow','铁钳号':'token_10027_ironmn_pile3','狼群':'token_10028_vigil_wolf','机动盾牌':'token_10032_jesca2_jckshd','樱桃三号':'token_10037_mitm_trshrb','爬行号':'token_10041_cathy_catsld','重构体':'token_10050_monstr_prosts','本能的召唤':'token_10054_phatm2_encdool','指挥中心':'token_10066_closur_ourbase','结构性原理':'token_10069_mcnist_mcgraf'}   # 模型用的是短名，三个和游戏数据里的名字不同，按 id 对应
 def _torch_net(n):
     """只在加载 .pt 时才 import torch（Win 上用 .onnx 不需要 torch）。"""
     import torch.nn as nn
@@ -28,13 +30,13 @@ class FieldRecognizer:
         self.threshold=threshold
         if model_path.endswith('.onnx'):
             import onnxruntime as ort
-            meta=json.load(open(os.path.join(os.path.dirname(os.path.abspath(model_path)),'field_meta.json'),encoding='utf-8')); self.vocab=meta['vocab']; self.dirs=meta['dirs']; self.validated=set(meta.get('validated_stages',[]))
+            meta=json.load(open(os.path.join(os.path.dirname(os.path.abspath(model_path)),'field_meta.json'),encoding='utf-8')); self.vocab=meta['vocab']; self.summons=set(meta.get('summons',[])); self.substitutes=meta.get('substitutes') or {}; self.dirs=meta['dirs']; self.validated=set(meta.get('validated_stages',[]))
             so=ort.SessionOptions()
             if threads: so.intra_op_num_threads=threads
             self._sess=ort.InferenceSession(model_path,so,providers=['CPUExecutionProvider']); self._fwd=self._fwd_onnx
         else:
             import torch
-            ck=torch.load(model_path,map_location='cpu',weights_only=False); self.vocab=ck['vocab']; self.dirs=ck['dirs']; self.validated=set(ck.get('validated_stages',[]))
+            ck=torch.load(model_path,map_location='cpu',weights_only=False); self.vocab=ck['vocab']; self.summons=set(ck.get('summons',[])); self.substitutes={n:{} for n in ck.get('substitutes',[])}; self.dirs=ck['dirs']; self.validated=set(ck.get('validated_stages',[]))
             self._net=_torch_net(len(self.vocab)); self._net.load_state_dict(ck['state']); self._net.eval(); self._fwd=self._fwd_torch
             if threads: torch.set_num_threads(threads)
         g=json.load(open(geom_path,encoding='utf-8')); self.hand=g.get('handCenters'); self.gc={tuple(map(int,k.split(','))):v for k,v in g['groundCenters'].items()}; self.stages=g['stages']; self.H={k:np.array(v['H']) for k,v in g.get('views',{}).items()}
@@ -66,6 +68,15 @@ class FieldRecognizer:
         p=np.zeros((h,w,3),np.uint8); sx0,sy0=max(0,x0),max(0,y0); sx1,sy1=min(1280,x0+w),min(720,y0+h)
         if sx1>sx0 and sy1>sy0: p[sy0-y0:sy1-y0,sx0-x0:sx1-x0]=im[sy0:sy1,sx0:sx1]
         return np.asarray(Image.fromarray(p).resize((OW,OH),Image.BILINEAR))
+    def _owners_seen(self,tiles,pc):   # {格子: 模型在这格看到的名字（概率 >=0.2 就算）}，不用账本；只看确定有人的格，空格去掉空类重新归一会凭空冒出主人
+        return {t:{self.vocab[1+int(k)] for k in np.nonzero(p[1:]>=.2*max(float(p[1:].sum()),1e-9))[0]} for t,p in zip(tiles,np.asarray(pc)) if p[0]<=.2}
+    def _check_owner(self,row,seen):   # 主人必须在另一格看到，本格的次选不算；否则不改名，只降成“不确定”，交给点开确认
+        n=row.get('summon'); here=(row.get('row'),row.get('col'))
+        if n and seen is not None and not any(SUMMON_OWNER.get(n) in names for t,names in seen.items() if t!=here): row.update(summon=None,summon_id=None,confidence=min(row['confidence'],.5),owner_missing=True)
+        return row
+    def _name(self,n,conf):   # 召唤物单独放在 summon，operator 只会是干员
+        if conf<self.threshold: return {'operator':None}
+        return {'operator':None,'summon':n,'summon_id':SUMMON_ID.get(n)} if n in self.summons else {'operator':n}
     def recognize(self,image,stage,include_empty=False,cells=None,view='normal'):
         st=self._stage(stage) if stage else None
         if st is not None and st not in self.stages: raise ValueError(f'不支持的地图 {stage}，可用: {sorted(self.stages)}')
@@ -74,7 +85,10 @@ class FieldRecognizer:
         if isinstance(image,Image.Image): image=np.asarray(image.convert('RGB').resize((1280,720)))
         elif image.shape[:2]!=(720,1280): image=np.asarray(Image.fromarray(image).resize((1280,720)))
         tiles=[tuple(t) for t in (cells or self.stages[st]['tiles']) if view!='normal' or tuple(t) in self.gc]
-        pc,pd,pt=self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in tiles])
+        pc,pd,pt=self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in tiles]); seen=None
+        if self.summons and any(int(np.argmax(p))>0 and self.vocab[int(np.argmax(p))] in self.summons for p in pc):   # 认出召唤物才整盘找一遍主人
+            al=[tuple(t) for t in self.stages[st]['tiles'] if view!='normal' or tuple(t) in self.gc] if st else tiles
+            seen=self._owners_seen(tiles,pc) if set(al)<=set(tiles) else self._owners_seen(al,self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in al])[0]); self.last_seen=seen
         out=[]
         for i,(r,col) in enumerate(tiles):
             pe=float(pc[i,0]); occ=pe<0.5
@@ -82,9 +96,9 @@ class FieldRecognizer:
             row={'row':r,'col':col,'occupied':occ,'p_empty':round(pe,4)}
             if occ:
                 p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]]
-                row.update(operator=self.vocab[1+k] if conf>=self.threshold else None,confidence=round(conf,4),top=top,
+                row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=top,
                     dir=self.dirs[int(pd[i].argmax())],dir_confidence=round(float(pd[i].max()),4),tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6),tier_confidence=round(float(pt[i].max()),4))
-            out.append(row)
+            out.append(self._check_substitute(self._check_owner(row,seen)))
         return out
     def recognize_bench(self,image,include_empty=False,view="normal"):
         """整备区 10 个槽位（从左到右，槽位 i 对应日志里的 hand[i]）。需要 field_geom.json 里有 handCenters。"""
@@ -101,7 +115,12 @@ class FieldRecognizer:
             if not occ and not include_empty: continue
             row={'slot':i,'occupied':occ,'p_empty':round(pe,4)}
             if occ:
-                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(operator=self.vocab[1+k] if conf>=self.threshold else None,confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6))
-            out.append(row)
+                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6),tier_confidence=round(float(pt[i].max()),4))
+            out.append(self._check_substitute(row))
         return out
+    def _check_substitute(self,row):
+        """替补干员（玩家没有原干员时出场）：名字放在 substitute，operator 置空；candidates 是 {阶级: [可能的棋子]}，要靠账本或盟约确定是哪枚。"""
+        n=row.get('operator')
+        if n in self.substitutes: row.update(operator=None,substitute=n,candidates=self.substitutes[n])
+        return row
     def is_validated(self,stage): return self._stage(stage) in self.validated

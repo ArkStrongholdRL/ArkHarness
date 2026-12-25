@@ -5,6 +5,9 @@ from time import monotonic
 WINDOW = 4
 MAX_AGE = 12.0
 BUFFERS = 4
+# One read's naming. These travel together, so a fused row never mixes two units.
+IDENTITY_KEYS = ("operator", "summon", "summon_id", "owner_missing", "substitute", "candidates",
+                 "confidence", "top", "tier", "gold", "tier_confidence")
 
 
 def label(row):
@@ -77,12 +80,13 @@ def merge(rows, params):
     if not fused["occupied"] or not occupied:
         return fused
     identity = params.get("identity", 0.8)
-    if (current.get("confidence") or 0) < identity or not current.get("operator"):
+    if (current.get("confidence") or 0) < identity or not any(
+            current.get(key) for key in ("operator", "summon", "substitute")):
         best = settle(occupied, label, lambda row: row["confidence"])
         if best is not None and best is not current:
-            for key in ("operator", "confidence", "top", "tier", "gold", "tier_confidence"):
-                if key in best:
-                    fused[key] = best[key]
+            for key in IDENTITY_KEYS:
+                fused.pop(key, None)
+            fused.update({key: best[key] for key in IDENTITY_KEYS if key in best})
             used = max(used, len(occupied))
     direction = params.get("direction", 0.8)
     if (current.get("dir_confidence") or 0) < direction:
