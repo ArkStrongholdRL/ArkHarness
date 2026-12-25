@@ -37,9 +37,9 @@
     "replace": [["^回?合\\s*([?？]|[?？2]{2})$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
   },
   "Screen.BossRight": {
-    "recognition": "TemplateMatch", "roi": [720, 285, 155, 165],
+    "recognition": "TemplateMatch", "roi": [731, 300, 126, 132],
     "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
-    "threshold": 0.82
+    "threshold": 0.70
   },
   "Screen.BossLeft": {
     "recognition": "OCR",
