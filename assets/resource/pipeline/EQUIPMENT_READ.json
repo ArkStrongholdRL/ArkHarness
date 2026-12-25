@@ -60,7 +60,9 @@
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareField": {
-    "next": ["EquipmentRead.BareSlotsRight", "EquipmentRead.BareSlotsLeft", "EquipmentRead.BareSlots"], "pre_delay": 0, "post_delay": 0
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "next": ["EquipmentRead.BareSlotsRight", "EquipmentRead.BareSlotsLeft", "EquipmentRead.BareSlots"],
+    "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlotsRight": {
     "recognition": "And",
