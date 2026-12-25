@@ -309,16 +309,24 @@ def detail_name(text: str) -> str:
 
 def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
     """Only accept an isolated glyph if two tighter crops agree on an uncertain line."""
-    if any(row.score >= MIN_NAME_SCORE for row in frame.rows(node)):
+    rows = frame.rows(node)
+    if any(row.score >= MIN_NAME_SCORE for row in rows):
         return None
     x, y, width, height = frame.roi(node)
 
-    def read(ratio):
-        crop = [x, y, min(width, round(height * ratio)), height]
+    def read(ratio, inset=0):
+        crop = [x + inset, y + inset, min(width - inset, round(height * ratio)), height - 2 * inset]
         return clean(frame.text(node, roi=crop, only_rec=True, min_score=0.95))
 
     first = read(0.88)
-    return first if len(first) == 1 and first == read(1.22) else None
+    if len(first) == 1 and first == read(1.22):
+        return first
+    # Reduce background bleed only for a single low-confidence glyph.
+    if len(rows) != 1 or len(clean(rows[0].text)) != 1 or rows[0].box[2] > height:
+        return None
+    inset = max(1, round(height * .05))
+    tight = read(.88, inset)
+    return tight if len(tight) == 1 and tight == read(.75, inset) else None
 
 
 def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> dict:

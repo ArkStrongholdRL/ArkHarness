@@ -7,7 +7,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
-from .native import CHECK_NUMBER_BELOW, Frame, completed_data
+from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import clean, detail_name, integer, screen_integer, short_operator
 
@@ -79,15 +79,27 @@ class HandSaleRecognition(CustomRecognition):
         if len(buttons) != 1:
             self.reason = f"Expected one hand sale button, found {len(buttons)}"
             return None
-        names = [detail_name(row.text) for row in frame.rows("Board.CarriedName")]
+        names = [detail_name(row.text) for row in frame.rows("Board.CarriedName")
+                 if len(self.name) > 1 or row.score >= MIN_NAME_SCORE]
         # A clipped detection or stray punctuation is only a reason to re-read.
         # Keep the full line width so a longer name cannot pass as a prefix.
         if len(self.name) > 1 and len(names) == 1 and names[0] != self.name:
             detected = names[0]
             if (len(detected) == 1 and self.name.startswith(detected)) or detected.rstrip("。.,，") == self.name:
                 names = [self.full_name(frame)]
-        if self.name not in names and len(self.name) == 1 and short_operator(frame) == self.name:
-            names.append(self.name)
+            elif detected.startswith(self.name):
+                # A teammate's badge can show through the translucent nameplate.
+                # Require an exact full-width read after removing the dimmer text.
+                line = frame.text("Board.CarriedName", only_rec=True, min_score=0.95, color_filter="OCR.DimName")
+                if detail_name(line) == self.name:
+                    names = [self.name]
+        if len(self.name) == 1:
+            if self.name not in names and short_operator(frame) == self.name:
+                names.append(self.name)
+            if self.name in names:
+                line = self.full_name(frame)
+                if len(line) > 1 and line.startswith(self.name):
+                    names = [line]
         if self.name not in names:
             self.identity_mismatch |= any(names)
             self.reason = f"Expected {self.name} in hand details, read {names}"
