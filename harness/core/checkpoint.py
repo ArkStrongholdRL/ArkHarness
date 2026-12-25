@@ -116,6 +116,8 @@ def snapshot_holdings(track: Track) -> dict:
         "nextUidBase": track._uid,
         "hand": [piece(p) for p in track.hand],
         "temp": [piece(p) for p in track.temp],
+        "rackOverflow": track.rack_overflow,
+        "unknownRack": sorted(track.unknown_rack),
         "board": {key: piece(p) for key, p in track.board.items()},
     }
 
@@ -140,5 +142,7 @@ def restore_track(track: Track, checkpoint: dict) -> bool:
     track._uid = holdings["nextUidBase"]
     track.hand = [piece(p) for p in holdings["hand"]]
     track.temp = [piece(p) for p in holdings["temp"]]
+    track.rack_overflow = holdings.get("rackOverflow", False)
+    track.unknown_rack = set(holdings.get("unknownRack", ()))
     track.board = {key: piece(p) for key, p in holdings["board"].items()}
     return True

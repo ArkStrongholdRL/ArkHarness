@@ -36,6 +36,9 @@
   "EquipChoice.ReplaceConfirm": {
     "recognition": "OCR", "expected": "^确认销毁$"
   },
+  "EquipmentRead.Overflow": {
+    "recognition": "OCR", "roi": [360, 475, 560, 60], "expected": "存在无法放置的单位"
+  },
   "EquipmentRead.ScanBare": {
     "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "EquipmentRead.BareField"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
@@ -54,7 +57,7 @@
     "recognition": "And",
     "all_of": ["Scene.RackVisible", "Screen.BossLeft",
                {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
-                "custom_recognition_param": {"kind": "bare", "dx": 41, "occupancy": false}}],
+                "custom_recognition_param": {"kind": "bare", "dx": 41}}],
     "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.BareSlots": {
@@ -68,23 +71,7 @@
   },
   "EquipmentRead.Visible": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
-    "next": ["EquipmentRead.BareSlotRight", "EquipmentRead.BareSlotLeft", "EquipmentRead.BareSlot", "EquipmentRead.PickRight", "EquipmentRead.PickLeft", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
-  },
-  "EquipmentRead.BareSlot": {
-    "recognition": "Custom", "custom_recognition": "ArkEquipmentRead", "custom_recognition_param": "bareSlot",
-    "pre_delay": 0, "post_delay": 0
-  },
-  "EquipmentRead.BareSlotRight": {
-    "recognition": "And",
-    "all_of": ["Screen.BossRight", {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
-                                    "custom_recognition_param": {"kind": "bareSlot", "dx": -229}}],
-    "pre_delay": 0, "post_delay": 0
-  },
-  "EquipmentRead.BareSlotLeft": {
-    "recognition": "And",
-    "all_of": ["Screen.BossLeft", {"recognition": "Custom", "custom_recognition": "ArkEquipmentRead",
-                                   "custom_recognition_param": {"kind": "bareSlot", "dx": 41, "occupancy": false}}],
-    "pre_delay": 0, "post_delay": 0
+    "next": ["EquipmentRead.PickRight", "EquipmentRead.PickLeft", "EquipmentRead.Pick"], "timeout": 1200, "pre_delay": 0, "post_delay": 0
   },
   "EquipmentRead.PickLeft": {
     "recognition": "And", "all_of": ["Screen.BossLeft", "Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],

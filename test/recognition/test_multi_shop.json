@@ -2,8 +2,18 @@
     "configs": {"name": "商店可操作状态和免费招募分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": "preparation"},
     "cases": [
         {"image": "shop-freeze.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor"]},
-        {"image": "recruitment-hands-full.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward"]},
-        {"image": "recruitment-resumed.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward"]},
-        {"image": "interrupted-board-move.png", "hits": ["Scene.BoardVisible"]}
+        {"image": "recruitment-hands-full.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward", "Shop.HandFull", "Shop.FullToast", "Shop.PurchaseRefused"]},
+        {"image": "recruitment-resumed.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward", "Shop.HandFull", "Shop.FullToast", "Shop.PurchaseRefused"]},
+        {"image": "interrupted-board-move.png", "hits": ["Scene.BoardVisible"]},
+        {"image": "crowded-board-inspect.png", "hits": ["Scene.BoardVisible"]},
+        {"image": "equipment-gold-tea.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor"]},
+        {"image": "equipment-glove-merge.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "Shop.FullToast", "Shop.PurchaseRefused"]},
+        {"image": "equipment-overflow.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "EquipmentRead.Overflow"]},
+        {"image": "equipment-overflow-refused.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "EquipmentRead.Overflow", "Shop.OverflowRefused", "Shop.PurchaseRefused"]},
+        {"image": "equipment-refill.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "EquipmentRead.Overflow"]},
+        {"image": "equipment-overflow-resumed.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "EquipmentRead.Overflow", "Shop.OverflowRefused", "Shop.PurchaseRefused"]},
+        {"image": "boss-rack-overflow.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "Screen.BossLeft", "EquipmentRead.Overflow"]},
+        {"image": "boss-rack-refused.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "Screen.BossLeft", "EquipmentRead.Overflow", "Shop.OverflowRefused", "Shop.PurchaseRefused"]},
+        {"image": "boss-equipment-source.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "Screen.BossLeft", "Shop.FullToast", "Shop.PurchaseRefused"]}
     ]
 }

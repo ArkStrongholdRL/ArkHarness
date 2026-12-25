@@ -498,6 +498,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         M["spRound"] = bool(M.get("spRound"))
         S.setdefault("personalChoice", None)
         shop = S["shop"]
+        if (self.track.unknown_rack and self.track._handslot("item") < 0
+                and not (shop.get("rewardPending") or shop.get("rewardOffer"))):
+            for offer in shop.get("slots") or ():
+                if offer and offer.get("kind") == "item":
+                    offer["sold"] = True
         for row, (game, rnd, held) in list(self._full_rows.items()):
             count = sum(map(bool, S[row][:TEMP if row == "temp" else HAND]))
             if (game, rnd) != (self.state.game, M.get("round")) or count < held:
@@ -696,7 +701,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(ending=self.state.end_round == rnd, started=self.state.prep_round == rnd,
                           previewed=self.state.preview_round == rnd, noBand=not self.state.band_id,
                           noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
-                          dirty=bool(self.state.dirty_areas))
+                          dirty=bool(self.state.dirty_areas), rackRefill=self.track.rack_needs_refill())
 
     def io_commander(self):
         self.state.band_id = self.command_band()
@@ -733,9 +738,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if force:
             self.facts["fullScan"] = self.facts["holdingsApplied"]
 
+    def io_rack_refill(self):
+        self.mark_rack_slots(None)
+        self.facts["dirty"] = True
+
     def io_board_observation(self):
-        # A move changes the ledger, not the shop. Keep the observed offers intact.
-        self.facts["screen"] = "preparation"
+        # Reuse offers and the receipt's balance, never the image from before the move or sale.
+        self.reader.preparation_frame = (None, None)
+        self.facts.update(screen="preparation", dirty=bool(self.state.dirty_areas),
+                          rackRefill=self.track.rack_needs_refill())
         self._bonds_stale = True  # the move may have been made with the shop open, so nothing reread the bond bar
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 

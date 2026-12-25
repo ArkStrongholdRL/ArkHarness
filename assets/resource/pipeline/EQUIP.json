@@ -8,7 +8,12 @@
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickField": {
-    "next": ["Equip.PickRight", "Equip.PickLeft", "Equip.Pick"], "pre_delay": 0, "post_delay": 0
+    "next": ["Equip.SourceChanged", "Equip.PickRight", "Equip.PickLeft", "Equip.Pick"], "pre_delay": 0, "post_delay": 0
+  },
+  "Equip.SourceChanged": {
+    "recognition": "And", "all_of": ["Scene.RackVisible",
+      {"recognition": "Custom", "custom_recognition": "ArkEquip", "custom_recognition_param": "sourceChanged"}],
+    "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickRight": {
     "recognition": "And", "all_of": ["Screen.BossRight", "Scene.RackVisible", "Equip.Before"],

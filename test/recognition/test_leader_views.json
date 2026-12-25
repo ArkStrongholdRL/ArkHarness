@@ -6,6 +6,7 @@
         {"image": "preparation/boss-hand-sale-last.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.RackVisible"]},
         {"image": "boss-left/desert-normal.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.BoardVisible"]},
         {"image": "boss-left/hidden-normal.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.BoardVisible"]},
+        {"image": "boss-left/hidden-interrupted-shift.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.BoardVisible"]},
         {"image": "boss-right/shopExpanded.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.RackVisible"]},
         {"image": "boss-right/ice-sell.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.BoardVisible"]},
         {"image": "preparation/shop-freeze.png", "hits": ["Scene.RackVisible"]},

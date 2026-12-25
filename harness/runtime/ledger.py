@@ -5,7 +5,7 @@ from collections import Counter
 
 from ..core.actions import ACT, TEMP
 from ..core.errors import Retry, Stop
-from .prep_holdings import effect_rack_slots, ITEM_GRANTS, prep_read_details, scheduled_rack_slot
+from .prep_holdings import effect_rack_slots, item_grants, ITEM_GRANTS, prep_read_details, scheduled_rack_slot
 
 
 class LiveLedgerMixin:
@@ -379,7 +379,6 @@ class LiveLedgerMixin:
             self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
                                            for key, piece in self.track.board.items() if piece.items}
             self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
-            self.reader.ledger_completes_merge = self.track._completes_item_merge
             scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
                                  hand_slots=hand_slots,
                                  reviewed=self.track.reviewed_slots(rnd),
@@ -410,11 +409,14 @@ class LiveLedgerMixin:
             if scan["round"] != rnd:
                 raise Retry("preparation round changed during holdings refresh")
             s["self"]["funds"] = scan["funds"]  # a read just after a purchase can still show the old balance
+            rack_grants = (item_grants(self.track, self._item_effects, include_gains=True)
+                           if scan["temp"] is not None else None)
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
-                                     lenient=self.a.lenient)
+                                     lenient=self.a.lenient, item_grants=rack_grants)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
-            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved") if rec.get(key)}
+            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved",
+                                                    "mergedEquipment") if rec.get(key)}
             self.publish_disagreements(rec.get("kept"))
             if not rec["applied"] and self.a.lenient:
                 # Keep the previous ledger and play on instead of stopping on one unreadable slot.
@@ -444,6 +446,8 @@ class LiveLedgerMixin:
                 **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),
                 "facingSource": scan["facingSource"] or "track" if plan else "track", "reads": plan,
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
+                **({"rackOverflow": self.track.rack_overflow,
+                    "unidentifiedRackSlots": sorted(self.track.unknown_rack)} if "temp" in plan else {}),
                 **({"handSlots": hand_slots} if hand_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
 

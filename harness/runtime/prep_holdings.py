@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from ..core.track import AREAS, TEMP, Track, rightmost_free
+from ..core.track import AREAS, TEMP, Track
 
 
 CHESS_GRANTS = {"SERVER_POOL_CHAR", "SERVER_MOST_BOND"}
@@ -28,19 +28,28 @@ def scheduled_rack_slot(track: Track, band_id: str, current_round: int) -> tuple
     item = track.gd.item(item_id)
     if not item or item.get("mergeable") or item.get("canFuse"):
         return None
-    slot = rightmost_free(track.temp[:TEMP])
+    if track.unknown_rack or track.rack_overflow:
+        return None
+    slot = track._handslot("item")
     return (slot, item_id) if slot >= 0 else None
 
 
-def effect_rack_slots(track: Track, effects: list) -> list[int] | None:
-    """Rack slots filled by these item grants; None when a merge or an overflow could change other slots."""
-    if not effects or any(track.temp[TEMP:]):
-        return None
+def item_grants(track: Track, effects: list, *, include_gains: bool = False) -> tuple[set[str], int] | None:
+    """Possible grant IDs and roll count, keeping random draws out of the inventory."""
     ids, count, unknown = set(), 0, False
-    for effect in effects:
+    grants = [(effect, (effect.get("bb") or {}).get("count") or 1) for effect in effects]
+    if include_gains:
+        # _gain_gifts records one entry per roll, including repeats of the same garrison.
+        grants.extend((track.gd.garrison(gid), 1) for _, effect, gid in track.unpredicted
+                      if effect == "SERVER_POOL_EQUIP")
+    if not grants:
+        return None
+    for effect, rolls in grants:
+        if not effect:
+            return None
         key = effect.get("effectKey") or effect.get("effectType")
-        params, cond = effect.get("bb") or {}, effect.get("bbStr") or {}
-        count += params.get("count") or 1
+        cond = effect.get("bbStr") or {}
+        count += rolls
         if key == "SERVER_GAIN_EQUIP" and cond.get("chess"):
             ids.add(cond["chess"])
         elif key == "SERVER_POOL_EQUIP":
@@ -52,7 +61,18 @@ def effect_rack_slots(track: Track, effects: list) -> list[int] | None:
             return None
     owned = {item.id for piece in track.hand + track.temp + list(track.board.values()) if piece
              for item in ([piece] if piece.kind == "item" else piece.items)}
-    for item_id in ids | (owned if unknown else set()):
+    return ids | (owned if unknown else set()), count
+
+
+def effect_rack_slots(track: Track, effects: list) -> list[int] | None:
+    """Rack slots filled by these item grants; None when a merge or an overflow could change other slots."""
+    if not effects or track.unknown_rack or track.rack_overflow or any(track.temp[TEMP:]):
+        return None
+    grants = item_grants(track, effects)
+    if grants is None:
+        return None
+    ids, count = grants
+    for item_id in ids:
         if (track._item_mergeable(item_id)
                 and len(track._item_locs(item_id)) + count >= track._need_item(item_id)):
             return None
@@ -159,4 +179,6 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
         reads.setdefault("hand", "tracked overflow can refill the bench")
     if any(piece.kind == "item" for piece in overflow):
         reads["temp"] = "tracked overflow can refill the rack"
+    if track.rack_overflow or track.unknown_rack:
+        reads.setdefault("temp", "previous rack had pending items")
     return reads, grants

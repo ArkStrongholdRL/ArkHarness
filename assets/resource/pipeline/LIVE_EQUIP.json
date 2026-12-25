@@ -5,12 +5,17 @@
   "LiveEquip.Board": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"area":"board"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_board"],
-    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Replace","LiveEquip.Record"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["LiveEquip.SourceChanged","LiveEquip.Replace","LiveEquip.Record"],"timeout":300
   },
   "LiveEquip.Hand": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"area":"hand"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_hand"],
-    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Replace","LiveEquip.Record"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["LiveEquip.SourceChanged","LiveEquip.Replace","LiveEquip.Record"],"timeout":300
+  },
+  "LiveEquip.SourceChanged": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"sourceChanged":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["rack_refill"],
+    "pre_delay":0,"post_delay":0
   },
   "LiveEquip.Replace": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"replace":true},

@@ -47,8 +47,12 @@ class ShopCommands:
     def io_destroy_item(self):
         from ..screen.equip import destroy_item
         r = self._removal
-        r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd)
-        self.track.destroy(r.piece.uid)
+        r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd,
+                                 expected_item=self.gd.item(r.piece.id))
+        if r.receipt["destroyed"]:
+            self.track.destroy(r.piece.uid)
+        else:
+            self.mark_rack_slots(None)
 
     def io_sell_hand(self):
         from ..screen.hand_sale import sell_hand
@@ -103,7 +107,8 @@ class ShopCommands:
 
     def _shop_survives_sale(self, piece, receipt):
         """Whether the next decision can use the offers read before this sale."""
-        if self._shop_read_blockers():
+        blockers = self._shop_read_blockers()
+        if blockers and not (blockers == ["dirty"] and self.state.dirty_areas == ["temp"]):
             return False
         garrisons = (self.gd.chess(piece.id) or {}).get("garrisonIds") or ()
         if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_CHESS_SOLD" for gid in garrisons):

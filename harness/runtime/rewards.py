@@ -62,7 +62,7 @@ class LiveRewardMixin:
                 target=target, slot=source["idx"], board=board, name=name, carrier=self.name(carrier.id),
                 replace=replace, piece=carrier, item=item_uid, rnd=rnd, execution=execution,
                 areas=areas, mimic=mimic, params=params,
-                options=dict(expected_round=rnd, opens_choice=opens_dialog,
+                options=dict(expected_round=rnd, expected_item=record, opens_choice=opens_dialog,
                              expected_gain=expected_gain, gain_range=gain_range))
             self._equipment.facts = dict(area=target["area"], replace=replace is not None,
                                          reward=reward_kind, consumes=consumes, effect=effect)
@@ -118,12 +118,14 @@ class LiveRewardMixin:
         row, col = map(int, e.target["key"].split(","))
         e.receipt = equip_to_board(e.tasker, self.reader, e.board, e.slot, e.name, row, col,
                                    e.carrier, **e.options)
+        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
 
     def io_equip_hand(self):
         from ..screen.equip import equip_to_hand
         e = self._equipment
         e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
                                   samples=getattr(self.reader, "rack_samples", None), **e.options)
+        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
 
     def io_replace(self):
         from ..screen.navigation.equip_choice import choose_equipment_dialog

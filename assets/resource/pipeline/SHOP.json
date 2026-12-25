@@ -60,8 +60,12 @@
   "Shop.HandFull": {
     "recognition": "OCR", "roi": [440, 475, 400, 60], "expected": "干员已满|无法继续调度干员"
   },
+  "Shop.OverflowRefused": {
+    "recognition": "And", "all_of": ["EquipmentRead.Overflow",
+      {"recognition": "OCR", "roi": [115, 660, 990, 50], "expected": "无法购买"}]
+  },
   "Shop.PurchaseRefused": {
-    "recognition": "And", "all_of": ["Shop.FullToast"], "pre_delay": 0, "post_delay": 0
+    "recognition": "Or", "any_of": ["Shop.FullToast", "Shop.OverflowRefused"], "pre_delay": 0, "post_delay": 0
   },
   "Shop.ConfirmationUnavailable": {"action": "StopTask"},
   "Shop.BuyPopup": {
