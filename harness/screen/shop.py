@@ -221,7 +221,7 @@ class BuyRecognition(CustomRecognition):
         paid_mode = mode if self.reward_kind is None and phase is False else None
         card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind,
                                          reward_phase=phase is True,
-                                         paid_mode=paid_mode)
+                                         paid_mode=paid_mode, positions=positions)
         if self.reward_kind and card and card["kind"] != self.reward_kind:
             return reject("The selected reward has a different kind")
         if pending and card is None and phase is not True and self.expected_id is None:

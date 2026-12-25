@@ -991,7 +991,8 @@ class Reader:
                 output[index] = card
             else:
                 output[index] = self.read_shop_slot(frame, position, reward_kind=reward_kind,
-                                                    reward_phase=reward_phase, paid_mode=paid_mode)
+                                                    reward_phase=reward_phase, paid_mode=paid_mode,
+                                                    positions=positions)
         if report := getattr(self, "report_recognition", None):
             cells = []
             for pos in positions:
@@ -1159,7 +1160,8 @@ class Reader:
         return key
 
     def read_shop_slot(self, frame: Frame, position: dict, *, reward_kind: str | None = None,
-                       reward_phase: bool = False, paid_mode: dict | None = None) -> dict | None:
+                       reward_phase: bool = False, paid_mode: dict | None = None,
+                       positions: list[dict] | None = None) -> dict | None:
         evidence = {}
         if hasattr(frame, "shop_evidence"):
             frame.shop_evidence[str(position["engineIndex"])] = evidence
@@ -1176,6 +1178,14 @@ class Reader:
         artwork = None
         if paid_mode and not reward_phase and not reward_kind:
             artwork = self.templates.identify(frame.image, face_roi, position.get("kind"), self.stand_ins)
+            # Upgrading can insert empty slots ahead of the old item. Only the
+            # first live card after that empty prefix can use the item template.
+            if positions and position.get("kind") == "chess" and not (artwork and artwork.accepted):
+                prefix = positions[:position["screenIndex"]]
+                if prefix and all(p.get("soldROI") and frame.shop_sold(p["soldROI"]) for p in prefix):
+                    item = self.templates.identify(frame.image, face_roi, "item", self.stand_ins)
+                    if item and item.accepted:
+                        artwork = item
         matched = artwork is not None and artwork.accepted
         if matched:
             key, raw_name, score = artwork.key, "", None

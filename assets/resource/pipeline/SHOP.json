@@ -92,7 +92,7 @@
     "next": ["Shop.UpgradeKnownConfirm.0"]
   },
   "Shop.UpgradeKnownConfirm.0": {
-    "action": "Click", "target": [63, 673], "pre_delay": 0, "post_delay": 400,
+    "action": "Click", "target": [63, 673], "pre_delay": 0, "post_delay": 700,
     "next": ["Shop.Submitted"]
   },
   "Shop.RequestUpgrade.1": {
@@ -105,7 +105,7 @@
     "next": ["Shop.UpgradeKnownConfirm.1"]
   },
   "Shop.UpgradeKnownConfirm.1": {
-    "action": "Click", "target": [225, 673], "pre_delay": 0, "post_delay": 400,
+    "action": "Click", "target": [225, 673], "pre_delay": 0, "post_delay": 700,
     "next": ["Shop.Submitted"]
   },
   "Shop.RequestUpgrade.2": {
@@ -118,7 +118,7 @@
     "next": ["Shop.UpgradeKnownConfirm.2"]
   },
   "Shop.UpgradeKnownConfirm.2": {
-    "action": "Click", "target": [387, 673], "pre_delay": 0, "post_delay": 400,
+    "action": "Click", "target": [387, 673], "pre_delay": 0, "post_delay": 700,
     "next": ["Shop.Submitted"]
   },
   "Shop.RequestRefresh": {
