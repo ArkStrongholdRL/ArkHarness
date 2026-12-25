@@ -1118,6 +1118,17 @@ class Reader:
     def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
         # One backup name can represent multiple operators, even within the same match.
         level = self.shop_badge(frame, position)
+        missing_badge = level is None
+        if missing_badge and name in self.stand_ins.values():
+            # Two wider crops of a dim badge can confirm a known substitute.
+            # Do not infer a new mapping from this fallback.
+            x, top, w, h = position["tierROI"]
+            pad = round(w / 5)
+            first = [x - pad, top + round(h * .2), w + 2 * pad, h // 2]
+            second = [x - pad, top + h // 8, w + 2 * pad, h - h // 8]
+            value = tier(frame.text("Screen.ShopCardTier", roi=first, min_score=.95))
+            if value and value == tier(frame.text("Screen.ShopCardTier", roi=second, min_score=.90)):
+                level = value
         _, y, _, height = position["nameROI"]
         roi = self.shop_bond_roi(position)
         rows = frame.rows("Screen.ShopCardTier", roi=roi, only_rec=False)
@@ -1153,6 +1164,8 @@ class Reader:
         if len(slots) != 1:
             return None
         key = slots[0]
+        if missing_badge and self.stand_ins.get(key) != name:
+            return None
         if self.stand_ins.get(key, name) != name:
             return None
         self.stand_ins[key] = name
@@ -1213,6 +1226,16 @@ class Reader:
                     if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
                         key, raw_name, score = None, rows[0].text.strip(), None
         name = clean(raw_name)
+        if (not key and name and self.stand_in_slots and name not in self.stand_in_slots
+                and name not in self.offer_names and position.get("kind") == "chess"):
+            # Long stand-in titles can lose the last stroke on dim cards.
+            # Require an exact title and the usual tier/bond resolution below.
+            x, y, w, h = position["nameROI"]
+            pad = round(h / 10)
+            title = clean(frame.text("Screen.ShopCardName", roi=[x - pad, y, w + 2 * pad, h], min_score=.95))
+            if title in self.stand_in_slots:
+                evidence["rejectedText"] = raw_name
+                name, score = title, None
         if key:
             if matched:
                 evidence.update(source="template", price=price)
