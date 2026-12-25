@@ -96,6 +96,12 @@ def field_identity(reader, row):
     if len(entries) != 1:
         return None
     exact, data = entries[0]
+    # A stand-in shares the regular operator's sprite. Resolve the two
+    # different catalog IDs by reading the displayed name in details.
+    alias = clean(data.get("appellation") or "")
+    if alias and any(label == alias and cid != data.get("baseId", exact)
+                     for cid, label in reader.stand_ins.items()):
+        return None
     if ("gold" in row and "isGolden" in data and row["gold"] != data["isGolden"]
             or "tier" in row and "tier" in data and row["tier"] != data["tier"]):
         return None
