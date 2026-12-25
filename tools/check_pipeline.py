@@ -121,7 +121,10 @@ def valid_shop_reopen(nodes):
     tap = nodes.get(SHOP_OPEN_SLOT, {})
     confirm = nodes.get("Shop.BuyPopup", {})
     taken = nodes.get("Shop.OfferTaken", {})
-    return (initial.get("next") == ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]" + SHOP_REOPEN]
+    reward = nodes.get("Shop.RewardAfterPurchase", {})
+    return (initial.get("next") == ["Shop.BuyPopup", "Shop.RewardAfterPurchase", "Shop.OfferTaken", "[JumpBack]" + SHOP_REOPEN]
+            and reward.get("enabled") is False and not reward.get("action")
+            and reward.get("all_of") == ["InScene.RecruitmentReward"] and reward.get("next") == ["Shop.Submitted"]
             and taken.get("custom_recognition_param") == "taken" and not taken.get("action")
             and taken.get("next") == ["Shop.Submitted"]
             and initial.get("all_of") == ["Shop.ExpectedOffer"] and initial.get("post_delay", 0) >= 250

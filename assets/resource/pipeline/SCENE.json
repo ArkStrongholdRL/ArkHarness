@@ -163,6 +163,9 @@
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.OpenRack"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "InScene.RecruitmentReward": {
+    "recognition": "And", "all_of": ["Shop.FreezeDisabledColor", "Shop.Expanded", "Rest.Text"]
+  },
   "InScene.PurchaseConfirmation": {
     "recognition": "ColorMatch", "roi": "Shop.BuySlot", "roi_offset": [-50, 95, 99, 3],
     "lower": [0, 190, 120], "upper": [85, 255, 230], "count": 300

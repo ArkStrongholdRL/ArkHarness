@@ -267,6 +267,7 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
                              reward_kind=reward_kind)
     override = {
         "Shop.SlotSold": {"enabled": not reward and expected_id is not None},
+        "Shop.RewardAfterPurchase": {"enabled": not reward and (expected_price or 0) > 0},
         "Scene.ReopenPurchase": {"enabled": expected_id is not None and expected_price is not None},
     }
     with task_recognition(tasker, "ArkShopBuy", recognition):
