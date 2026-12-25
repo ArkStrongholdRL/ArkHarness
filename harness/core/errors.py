@@ -13,5 +13,9 @@ class CardNotConfirmed(RuntimeError):
     """A joint draft card was clicked but never confirmed, so nothing was chosen."""
 
 
+class CommanderMissing(RuntimeError):
+    """The commander grid ended without any accepted commander, so nothing was chosen."""
+
+
 class Retry(RuntimeError):
     """Resume dispatch from a fresh screen observation."""

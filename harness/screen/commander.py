@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from maa.tasker import Tasker
 from PIL import Image, ImageDraw
 
+from ..core.errors import CommanderMissing
 from ..paths import STATIC
 from .capture import OCR_RESOURCE, PC_RESOURCE
 from .session import run as run_task
@@ -67,9 +68,9 @@ def slot_of(node_name: str) -> int:
 
 
 def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
-           multiplayer: bool = False) -> dict | None:
+           multiplayer: bool = False) -> dict:
     """Pick by priority: the requested name first, fallbacks in order, never a commander outside the list.
-    None means that the whole grid was read and shows none of them.
+    Raises CommanderMissing when the grid ends without any of them.
 
     Each pass scans the grid for up to CARD_SLOTS candidates. A pass that starts at the top and
     reaches the list end proves those candidates absent; the list is rewound for the next batch.
@@ -80,10 +81,12 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
     remaining = list(dict.fromkeys((name, *fallback_names)))
     from_top = True
     while remaining:
-        # A pass clicks the first card it scrolls past, so the requested name gets a pass of its own.
-        limit = 1 if name in remaining else CARD_SLOTS
-        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:limit]
-        preview = {preview_key(candidate): candidate for candidate in (remaining[:1] if multiplayer else remaining)}
+        # A pass takes the commander already shown or the first card it scrolls past, so the requested name
+        # gets a pass of its own.
+        alone = name in remaining
+        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:1 if alone else CARD_SLOTS]
+        preview = {preview_key(candidate): candidate
+                   for candidate in (remaining[:1] if multiplayer or alone else remaining)}
         pattern = "|".join(map(re.escape, preview))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
         if multiplayer:
@@ -106,8 +109,8 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
         if from_top:
             # Names without a portrait can only be taken from the preview checked at the first page.
             remaining = [candidate for candidate in remaining if candidate not in cards
-                         and available_portraits((candidate,))]
+                         and (candidate not in preview.values() or available_portraits((candidate,)))]
         if remaining and not run_task(tasker, "Commander.Rewind").succeeded:
             raise RuntimeError("Could not scroll the commander list back to the top")
         from_top = True
-    return None
+    raise CommanderMissing(f"No commander from {tuple(dict.fromkeys((name, *fallback_names)))} is available")
