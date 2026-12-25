@@ -182,8 +182,10 @@ class LiveRewardMixin:
         others = Counter(piece.id for piece in self.track.temp[:TEMP] if piece and piece is not item)
         results = {item and item.id, *(record.get(key) for key in ("upgradeChessId", "goldenId", "fuseResult"))} - {None}
         elsewhere = results & (Counter(row["id"] for row in rack) - others).keys()
-        hidden = len(rack) < TEMP or scan["rackOverflow"] or any(
-            not row["id"] and row["status"] != "empty" for row in rack)
+        # A slot that was unreadable before the drop was occupied then, so it says nothing about this item.
+        hidden = len(rack) < TEMP or scan.get("rackOverflow") or any(
+            not row["id"] and row["status"] != "empty" and row["screenSlot"] not in self.track.unknown_rack
+            for row in rack)
         # Without the first click of a replacement, a persistent item has no known place on a full carrier.
         placed = replace if sent["replace"] else execution.consumes
         if not (item and carrier and placed) or elsewhere or hidden:
