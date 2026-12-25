@@ -20,6 +20,7 @@ ArkHarness 随附的第三方资源声明
 4. AlphaArk v0.3.2
    - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2
    - 经济权重和站位生成器均为上游发布的原文件。
+     alpha-ark/ 中的 ONNX 计算图由上游网络源码导出，不含权重。
    - 权重许可 CC BY-NC 4.0，仅供非商业使用。https://creativecommons.org/licenses/by-nc/4.0/
    - 上游源码 GPL-3.0-or-later，版本 7fe74d65d6de1d714be5e34b2bdf54d84c04758b。
      engines/alpha-ark 只含运行时读取的数据表。

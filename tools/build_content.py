@@ -71,6 +71,7 @@ def assemble(out):
     files(
         ASSETS,
         out,
+        "alpha-ark/*",
         "calib/*.json",
         "calib/pc/*.json",
         "resource/default_pipeline.json",
