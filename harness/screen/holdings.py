@@ -45,18 +45,14 @@ class HoldingsRead:
 
     def io_shop_frame(self, view, params):
         """Decode both areas on the same immutable preparation image, without device input."""
-        self.facts["frameComplete"] = False
         model = recognizer()
         if model is None or type(self.deployed) is not int or type(self.deploy_cap) is not int:
             return
         stage = self.board["stageId"]
         hud = dict(round=self.view["round"], funds=self.view["funds"], stageId=stage,
                    remaining=self.deploy_cap - self.deployed)
-        field = hand = None
-        if self.facts["board"]:
-            geometry = self.board["views"].get(view)
-            if not geometry:
-                return
+        geometry = self.board["views"].get(view)
+        if self.facts["board"] and geometry:
             tiles = deployment_tiles(self.reader.stages[stage], "normal")
             points = {(r, c): tile_point(self.board, r, c, view_name=view)
                       for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
@@ -64,18 +60,17 @@ class HoldingsRead:
             result = field_observation(model, self.reader, self.shop_frame, stage, points,
                                        self.saved_ids or {}, self.deployed, params, self.saved_facings,
                                        view=view, reviewed=self.reviewed, board=self.board, rows=rows)
-            if result is None or len(result[1]) != self.deployed:
-                return
-            pieces = list(result[1].values())
-            field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+            if result is not None and len(result[1]) == self.deployed:
+                pieces = list(result[1].values())
+                self.field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+                self.facts["board"] = False
         if self.facts["hand"]:
             slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
-            if sorted(row["screenSlot"] for row in slots) != list(range(HAND)):
-                return
-            hand = dict(hud, slots=[row for row in slots
-                                    if self.hand_slots is None or row["screenSlot"] in self.hand_slots])
-        self.field, self.hand = field, hand
-        self.facts["frameComplete"] = True
+            wanted = self.hand_slots if self.hand_slots is not None else range(HAND)
+            by_slot = {row["screenSlot"]: row for row in slots}
+            if all(slot in by_slot for slot in wanted):
+                self.hand = dict(hud, slots=[by_slot[slot] for slot in sorted(wanted)])
+                self.facts["hand"] = False
 
     def io_view(self, expanded):
         transition = set_shop_open(self.tasker, expanded)
