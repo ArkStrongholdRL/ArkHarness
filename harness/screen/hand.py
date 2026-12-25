@@ -76,6 +76,7 @@ class HandRecognition(CustomRecognition):
         self.center = None
         self.hint = None
         self.anchor = None
+        self.vacant = False  # the scan read the picked summon slot as empty
         self.details = DetailReads()
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -124,6 +125,8 @@ class HandRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud, reviewed=self.reviewed))
         if kind == "pick":
             return self.AnalyzeResult((*self.center, 1, 1), hud)
+        if kind == "vacant" and self.vacant:
+            return hit
         return None
 
 
@@ -139,6 +142,7 @@ class HandRead:
         self.anchor = None
         self.observations = []
         self.variants = {}
+        self.vacant = set()
         self.bare = bare
 
     def io_bare(self):
@@ -160,6 +164,8 @@ class HandRead:
             slot = row["screenSlot"]
             if slot not in self.summons or row.get("kind") == "token":
                 known[slot] = row
+            elif row["status"] == "empty":
+                self.vacant.add(slot)
         self.observations.extend(known[slot] for slot in self.selected if slot in known)
         self.selected = [slot for slot in self.selected if slot not in known]
         self.facts.update(slots=bool(self.selected))
@@ -171,10 +177,15 @@ class HandRead:
         def inspect_slot(screen_tasks, slot):
             recognition.center, recognition.anchor = centers[slot], self.anchor
             recognition.hint = self.variants.get(slot)
+            recognition.vacant = slot in self.vacant
             job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
             result = completed_data(nodes, "Hand.ReadDetails")
             self.anchor = completed_data(nodes, "Hand.Pick")
+            if job.finished("Hand.Vacant") and self.anchor is not None:
+                # A small summon can pass for an empty slot, so the tap decides. It opened nothing: the summon is gone.
+                self.observations.append(empty_slot_row(slot))
+                return
             if not job.succeeded or result is None or self.anchor is None:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")
             result = resolve_hand_details(result, self.variants.get(slot))
