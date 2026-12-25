@@ -19,16 +19,18 @@ def displaced_price_row(image, positions):
         if crop.shape[:2] != (votes.shape[0] + 24, votes.shape[1] + 32):
             continue
         b, g, r = crop.astype(np.int16).transpose(2, 0, 1)
-        gold = (r > 105) & (g > 55) & (r > g) & (b * 2 < g)
-        # Unaffordable cards use a neutral gray rim and a lighter inset.
-        gray = (g > 125) & (abs(r - g) < 8) & (abs(b - g) < 8)
-        rim = gold | gray
-        dark = (g < 90) & (r < 90)
-        votes += (rim[12:-12, :-32] & rim[12:-12, 32:]
-                  & rim[:-24, 16:-16] & rim[24:, 16:-16]
-                  & dark[12:-12, 6:-26] & dark[12:-12, 26:-6])
-    # Allow one badge half-height for different layouts and the raised reward artwork.
-    aligned = votes[:2 * up + 1, dx - up:dx + up + 1]
+        # During refresh the whole card fades in. Both gold and gray rims
+        # retain contrast with their own inset before reaching full brightness.
+        gold = (g > 55) & (r > g) & (b * 2 < g)
+        gray = (g > 70) & (abs(r - g) < 12) & (abs(b - g) < 12)
+        rim = np.where(gold | gray, g, 0)
+        edge = np.minimum(np.minimum(rim[12:-12, :-32], rim[12:-12, 32:]),
+                          np.minimum(rim[:-24, 16:-16], rim[24:, 16:-16]))
+        inset = np.maximum(g[12:-12, 6:-26], g[12:-12, 26:-6])
+        votes += (inset < 90) & (edge >= inset + 14)
+    # Reward artwork can sit higher. Horizontally, a quarter badge width
+    # already puts the digit near the edge of the narrow price ROI.
+    aligned = votes[:2 * up + 1, dx - 8:dx + 9]
     return bool(votes.max() >= 2 and votes.max() > aligned.max())
 
 
