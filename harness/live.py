@@ -763,10 +763,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
         return st
 
+    def io_field_window(self):
+        self.facts.update(pendingField=bool(self.deferred()), fieldDue=self.low_prep_time(),
+                          handFull=all(self.track.hand))
+
+    def io_flush_field(self, reason):
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "field pending",
+                  "reason": reason, "deferred": sorted(self.deferred()),
+                  "estimatedSecondsLeft": self.state.prep_seconds_left()})
+        self.flush_deferred()
+        self.facts["expanded"] = self._shop_open
+
     def io_decide(self):
         self.state.check_prep_time("decide")
-        if self.deferred() and (self.low_prep_time() or all(self.track.hand)):
-            self.flush_deferred()  # out of time, or the game's hand is full although the policy sees room
         self.model_state = st = self.preparation_view(holdings_changed=not self._shop_open)
         self.action, self.row = self.decide(st, "prep")
         history = self.state.move_history
@@ -874,10 +883,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return {int(uid): tile for uid, tile in data["units"].items() if int(uid) in held}
 
     def low_prep_time(self) -> bool:
-        deadline = self.state._deadline
-        if deadline is None:
+        left = self.state.prep_seconds_left()
+        if left is None:
             return self.state.mode_id in MULTI_MODES  # a timed round with an unknown clock: field right away
-        return deadline - time.perf_counter() < 12 + 3 * len(self.deferred())
+        # The first recognized prep frame can lag the server by a full transition.
+        # Move queued operators earlier without ending the turn or shortening the input deadline.
+        return left <= 25 + 3 * len(self.deferred())
 
     def defer_move(self) -> bool:
         """Apply a move to the policy's view only, when nothing on screen has to change for it."""
@@ -1145,11 +1156,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     if self.facts["previous"] == "PrepCutoff":
                         raise Stop(f"Preparation recovery was interrupted: {cutoff}") from cutoff
                     self.facts.update(previous="PrepCutoff", sceneChanged=isinstance(cutoff, SceneBoundary))
+                    pending = sorted(self.deferred())
+                    self.state.deferred_field = None
+                    # On timeout the game can field units from the bench on its own.
+                    self.mark_holdings_dirty("hand", "board")
                     self.state.round = self.state.clock_round or self.state.round
                     self.state.prep_round = self.state.end_round = None
                     self.save()
                     row = {"screen": "preparation", "round": self.state.round,
-                           "decision": "prep cutoff", "skipped": str(cutoff)}
+                           "decision": "prep cutoff", "skipped": str(cutoff), "deferred": pending,
+                           "reason": "scene changed" if self.facts["sceneChanged"] else "local deadline",
+                           "estimatedSecondsLeft": self.state.prep_seconds_left()}
                     if self.a.save_battle_layout:
                         row["battleLayout"] = {"stageId": self.state.stage_id,
                                                "board": self.track.to_screen()["self"]["board"]}
