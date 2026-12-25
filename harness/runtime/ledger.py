@@ -71,14 +71,19 @@ class LiveLedgerMixin:
         """The slots that describe the whole change, when no owned copy could merge with a recruit."""
         return None if self.merging_operators(count) else self.free_hand_slots(count)
 
-    def merge_hidden_by(self, slots, scan):
-        """A recruit that completed a merge leaves its slot empty or turns up elite. A slot the ledger has
-        since filled with a later gain proves nothing, since that gain lands there when the recruit merged away."""
+    def unseen_recruit_areas(self, slots, scan):
+        """The areas to read again when recruits are not in the slots they were owed.
+
+        A recruit that completed a merge leaves its slot empty or turns up elite. A slot the ledger has
+        since filled with a later gain proves nothing, since that gain lands there when the recruit merged away.
+        With no copies to merge with, an empty slot means the frame is older than the recruit."""
         seen = {row["screenSlot"]: row for row in scan["hand"] or ()}
-        return bool(self.merging_operators(len(slots))) and any(
-            self.track.hand[slot] is not None
-            or (row := seen.get(slot, {})).get("status") != "occupied" or self.gd.is_golden(row.get("id"))
-            for slot in slots)
+        missing = any(seen.get(slot, {}).get("status") != "occupied" for slot in slots)
+        if not self.merging_operators(len(slots)):
+            return ("hand",) if missing else ()
+        merged = missing or any(self.track.hand[slot] is not None or self.gd.is_golden(seen[slot].get("id"))
+                                for slot in slots)
+        return ("hand", "board", "temp") if merged else ()
 
     def mark_random_operators(self, count=1):
         """The one rule for random recruits, whatever granted them."""
@@ -401,10 +406,10 @@ class LiveLedgerMixin:
                                  shop_view=shop_view, keep_shop_open=shop_view is not None,
                                  shop_frame=frame, deployed=s["self"].get("deployCount"),
                                  deploy_cap=s["self"].get("deployCap"), lazy_view=lazy_view)
-            # A probed slot that stays empty is the normal case; only an owed recruit can have merged away.
+            # A probed slot that stays empty is the normal case; only an owed recruit can be missing from its slot.
             expected = [slot for slot in hand_slots or () if slot not in self._probe_slots]
-            if expected and self.merge_hidden_by(expected, scan):
-                self.mark_holdings_dirty("hand", "board", "temp")
+            if expected and (areas := self.unseen_recruit_areas(expected, scan)):
+                self.mark_holdings_dirty(*areas)
                 view = scan.get("shopView") or shop_view
                 if view:
                     self._shop_open = view["expanded"]
