@@ -391,6 +391,10 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
     bases = {row.get("baseId") or entity_id for entity_id, row in candidates}
     identity = {"name": name, "id": ids[0] if len(ids) == 1 else None,
                 "baseId": next(iter(bases)) if len(bases) == 1 else None, "candidateIds": ids}
+    if kind == "chess" and len(ids) > 1 and len(levels) == 1 and 0.8 <= levels[0].score < 0.9:
+        # Weak level evidence can corroborate a tracked hand slot but must
+        # never establish a new identity or promotion by itself.
+        identity["levelHint"] = integer(levels[0].text)
     if name is None and kind == "chess":
         # Keep what the name crop did read, so an unresolved slot can be diagnosed from the log alone.
         identity["seen"] = [[row.text, round(row.score, 2)] for row in rows[:4]]

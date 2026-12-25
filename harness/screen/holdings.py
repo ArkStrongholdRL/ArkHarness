@@ -255,6 +255,17 @@ def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
     return prior.id
 
 
+def hand_level_agrees(track: Track, prior, row: dict) -> bool:
+    """The panel and ledger must agree on the operator, slot and unique level."""
+    level = row.get("levelHint")
+    if (row.get("source") != "details" or type(level) is not int or not row.get("name")
+            or row.get("baseId") != track.gd.base_id_of(prior.id)):
+        return False
+    matches = {cid for cid in row["candidateIds"]
+               if (track.gd.chess(cid) or {}).get("status", {}).get("level") == level}
+    return matches == {prior.id}
+
+
 def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: ReviewHints | None = None) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
@@ -325,7 +336,8 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
             kind, exact = "token", old[key].id
             inferred.append(key)
         elif (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
-                and (kind != "chess" or reviewed.get(key) == old[key].id)):
+                and (kind != "chess" or reviewed.get(key) == old[key].id
+                     or key.startswith("hand:") and hand_level_agrees(track, old[key], row))):
             exact = old[key].id
             inferred.append(key)
         lookup = {"chess": track.gd.chess, "item": track.gd.item, "token": track.gd.token}[kind]
