@@ -276,14 +276,29 @@ class LiveLedgerMixin(TradeLedger):
             grants += count
         self._read_plan = (rnd - 1, areas, grants)
 
-    def _carry_round(self, observation, frame, plan, unchanged, grants, supply):
-        """Keep the ledger unless the existing observation contradicts it or a rule requires new information."""
-        from ..screen.vision import rack_conflicts, roster_conflicts
+    def _round_roster(self, observation, plan, unchanged):
+        """Return the areas we can carry and any vacancies still needing a read."""
+        from ..screen.vision import roster_conflicts
 
-        rnd = observation["match"]["round"]
-        conflicts = roster_conflicts(self.reader, observation, self.track, unchanged, round_start=True)
+        # A teammate's beacon can fill any empty slot without a local command.
+        probes = set()
+        if "hand" in unchanged and self.gd.mode.get("type") == "MULTI":
+            probes = {i for i, piece in enumerate(self.track.hand) if piece is None}
+        conflicts = roster_conflicts(self.reader, observation, self.track, unchanged, round_start=True,
+                                     hand_probes=probes)
         for area in conflicts:
             plan[area] = "visible conflict with projected holdings"
+        # A displaced tracked card still requires the normal hand read.
+        if probes and "hand" not in conflicts:
+            plan["hand"] = "possible teammate transfer"
+            return unchanged.difference(plan), sorted(probes)
+        return unchanged.difference(plan), None
+
+    def _round_gains(self, observation, frame, plan, grants, supply):
+        """Apply predictable grants only after determining the full read scope."""
+        from ..screen.vision import rack_conflicts
+
+        rnd = observation["match"]["round"]
         # Never apply part of a scheduled batch when another area could
         # still fail reconciliation and cause the round to be replayed.
         if supply and plan == {"temp": "uncertain change in this area"}:
@@ -291,7 +306,7 @@ class LiveLedgerMixin(TradeLedger):
             if gain:
                 self.track._acquire_item(supply)
                 plan.clear()
-                return unchanged, gain, None, None
+                return gain, None, None
         rack_slots = None
         if not self.state.dirty_areas and plan.get("temp") == "equipment effect at prep start":
             if len(plan) == 1:
@@ -300,7 +315,7 @@ class LiveLedgerMixin(TradeLedger):
                     for draw in draws:
                         self.track._acquire_item(draw["id"])
                     plan.clear()
-                    return unchanged, None, None, draws
+                    return None, None, draws
             rack_slots = scheduled_pool_slots(self.track, self.state.band_id)
         if "temp" not in plan or rack_slots:
             # A predicted draw can mask other new slots if the tracked
@@ -326,12 +341,12 @@ class LiveLedgerMixin(TradeLedger):
                         expected[slot] = key
                         if rack_conflicts(self.reader, frame, expected):
                             plan[area] = "fixed equipment conflicts with visible rack"
-                            return unchanged - conflicts, None, None, None
+                            return None, None, None
                         self.track._acquire_item(key)
                     else:
                         self.track._acquire_chess(key, "prep", observation)
                     del plan[area]
-        return unchanged - conflicts, gain, rack_slots, None
+        return gain, rack_slots, None
 
     def _grant_draws(self, grant, scan, board, frame, shop_view):
         """Return confirmed extra draws, [] for a plain grant, or None to widen the read."""
@@ -410,9 +425,11 @@ class LiveLedgerMixin(TradeLedger):
         carried, gain, draws = set(), None, None
         if previous == rnd - 1:
             self.track.replenish_summons()
+        round_slots = None
         if frame is not None and can_carry_roster(self.state, self.track, s, board, previous, shop_view, force=force):
             start = perf_counter()
-            carried, gain, rack_slots, draws = self._carry_round(s, frame, plan, unchanged, grants, supply)
+            carried, round_slots = self._round_roster(s, plan, unchanged)
+            gain, rack_slots, draws = self._round_gains(s, frame, plan, grants, supply)
             scan_ms += round((perf_counter() - start) * 1000)
         elif previous != rnd:
             # Leader maps, gaps and recovery lack a continuous normal-field baseline.
@@ -421,7 +438,6 @@ class LiveLedgerMixin(TradeLedger):
                 plan.setdefault("board", "round calibration")
         self.reader.preparation_frame = (None, None)
         reuse = {}
-        round_slots = None
         field = (board or {}).get("deployField", "normal")
         if (not force and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
                 and self.state.stage_id == board["stageId"] and field in ("normal", "bossLeft", "bossRight")

@@ -98,11 +98,12 @@ def round_hand_slots(reader, image, track):
 
 
 def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), changed=None, round_start=False,
-                     field="normal"):
+                     field="normal", hand_probes: set[int] | None = None):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
     Check the final destinations of a reward batch and any strong conflicts
     elsewhere. A random grant also needs the expected formation in place.
+    Remove only positively confirmed vacancies from the caller's hand probes.
     """
     from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
     from .hand import bench_rows
@@ -193,6 +194,10 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), c
         rows = bench_rows(reader, image, "shopExpanded", field=field)
         for row in rows:
             slot = row["slot"]
+            if hand_probes and slot in hand_probes:
+                if corroborates(row, None):
+                    hand_probes.remove(slot)
+                continue
             if slot in missing.get("hand", ()) and corroborates(row, track.hand[slot]):
                 missing["hand"].discard(slot)
             if slot not in skip_hand_slots and contradicts(row, track.hand[slot]):
