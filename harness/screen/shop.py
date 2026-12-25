@@ -391,7 +391,7 @@ def _control_after(before: dict, action: str, price: int | None) -> dict:
     return after
 
 
-def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
+def submit_shop_control(tasker: Tasker, action: str, state: dict, *, projected_trade: bool = False) -> dict:
     """Translate a decision from the expanded shop observation into a Pipeline task."""
     own = state["self"]
     shop = own["shop"]
@@ -405,7 +405,12 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
     else:
         entry = "Shop.RequestRefresh"
         price = shop.get("refreshPrice")
-    job = run_task(tasker, entry)
+    # An immediate paid refresh after a projected trade can expose the
+    # intermediate balance before the replacement offers appear on AVD.
+    override = None
+    if action == "refresh" and projected_trade and price and settings("device").controller == "avd":
+        override = {"Shop.RefreshKnown": {"post_delay": 650}}
+    job = run_task(tasker, entry, override)
     if action == "refresh" and job.last == "Shop.RewardInstead":
         return {"action": action, "before": before, "clicked": False, "reason": "reward"}
     if not job.finished("Shop.Submitted"):
