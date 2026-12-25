@@ -23,6 +23,7 @@ from queue import Empty, SimpleQueue
 from maa.custom_recognition import CustomRecognition
 
 from . import engine
+from .adapters import alpha_layout
 from .catalog import GAME_DATA, load
 from .config import settings
 from .core.errors import Stop
@@ -232,7 +233,7 @@ class Observer:
     asking = 0  # Chips on screen that take corrections.
 
     def __init__(self, events, *, stop_event=None, review=None, samples=None):
-        engine.check_files()
+        alpha_layout.prepare()
         self.events, self.stop_event = events, stop_event
         self.gd = load()
         self.stage = self.round = self.band = None
@@ -542,7 +543,7 @@ class Observer:
                    "bonds": derive_bonds(held["board"], self.gd, held["hand"])}
             state = {"config": config, "self": own,
                      "match": {"round": self.round, "stageId": self.stage, "bossId": None, "disabledBonds": []}}
-            row = engine.evaluate(state)
+            row = alpha_layout.evaluate(state)
         except RuntimeError as error:
             return [f"扣血预测失败：{error}"]
         lp = own["lp"]
