@@ -1,5 +1,6 @@
 """Equipment application, reward dialogs, mimicry recruit, and match recovery for Live."""
 
+from collections import Counter
 from types import SimpleNamespace
 
 from ..core.actions import TEMP
@@ -135,8 +136,8 @@ class LiveRewardMixin:
             if e.execution.consumes and (row["id"] or row["status"] == "empty"):
                 return  # It left its slot, so it was used. LiveEquip.Record books it.
             # Worn or unreadable. The ledger may have the carrier wrong, and no read lists what an operator wears.
-            raise Stop(f"{e.name} 拖给 {e.carrier} 后没有出现替换弹窗，原来的装备槽里也没有认出它，"
-                       f"无法确认结果，请在游戏内核对 {e.carrier} 的装备后再继续")
+            self.leave_unsettled(None, e.areas)
+            self.stop_unconfirmed()
         attempt = (self.state.game, e.rnd, e.item)
         if attempt in self._not_asked:
             raise Stop(f"{e.name} 两次拖到装备栏已满的 {e.carrier} 上，都没有出现替换弹窗，也没有离开原来的装备槽")
@@ -153,31 +154,40 @@ class LiveRewardMixin:
         e.facts["unsettled"] = True
         e.receipt.update(after=None, unsettled=True)
 
-    def settle_equip(self, rack):
-        """Book an unsettled equip once the rack shows that its item left the slot."""
-        from ..screen.live_bridge import dispatch
+    def stop_unconfirmed(self):
+        """The record stays in the checkpoint: a resume checks the rack again, and --attach starts without it."""
         sent = self.state.unconfirmed_equip
+        raise Stop(f"{sent['name']} 拖给 {sent['carrier']} 后，无法确认是否生效，请在游戏内核对 {sent['carrier']} 的装备。"
+                   "继续对局会重读装备栏，仍无法确认就会再次停机，这时请改用「接管当前局」（--attach），或手动打完这一局")
+
+    def settle_equip(self, scan):
+        """Book an unsettled equip once the rack shows that its item left the slot. Until then the record stays."""
+        from ..screen.live_bridge import dispatch
+        sent, rack = self.state.unconfirmed_equip, scan["temp"]
         row = next((row for row in rack if row["screenSlot"] == sent["slot"]), None)
         if row is None:
             return
-        self.state.unconfirmed_equip = None
         item, carrier = ((self.track._loc_by_uid(sent[key]) or {}).get("piece") for key in ("item", "target"))
         still = item is not None and row["id"] == item.id
         self.log({"screen": "preparation", "round": self.state.round, "decision": "unsettled equip",
                   "result": {**sent, "stillInSlot": still, "read": row}})
         if still:
+            self.state.unconfirmed_equip = None
             return
         record = item and self.gd.item(item.id) or {}
         execution = equipment_execution(record)
         replace = carrier and next((it for it in carrier.items if it.uid == sent["replace"]), None)
-        # A granted copy can also take the item off the rack, by a merge or a fusion.
-        combined = {row["id"] for row in rack} - {piece.id for piece in self.track.temp if piece}
-        combined &= {record.get(key) for key in ("upgradeChessId", "goldenId", "fuseResult")} - {None}
+        # A granted copy can also take the item off the rack, by a merge or a fusion. Then the rack holds one more of
+        # the result than the other slots of the ledger explain, unless an unread slot or the queue hides it.
+        others = Counter(piece.id for piece in self.track.temp[:TEMP] if piece and piece is not item)
+        results = {item and item.id, *(record.get(key) for key in ("upgradeChessId", "goldenId", "fuseResult"))} - {None}
+        elsewhere = results & (Counter(row["id"] for row in rack) - others).keys()
+        hidden = len(rack) < TEMP or scan["rackOverflow"] or any(
+            not row["id"] and row["status"] != "empty" for row in rack)
         # Without the first click of a replacement, a persistent item has no known place on a full carrier.
         placed = replace if sent["replace"] else execution.consumes
-        if not (item and carrier and placed) or combined or not row["id"] and row["status"] != "empty":
-            raise Stop(f"{sent['name']} 拖给 {sent['carrier']} 后没有看到结果，原来的装备槽里也没有认出它，"
-                       f"无法确认是否生效，请在游戏内核对 {sent['carrier']} 的装备后再继续")
+        if not (item and carrier and placed) or elsewhere or hidden:
+            self.stop_unconfirmed()
         self._equipment = SimpleNamespace(
             item=item.uid, piece=carrier, slot=sent["slot"], rnd=sent["round"], replace=replace, execution=execution,
             areas=AREAS, params=record.get("params") or {}, mimic={}, receipt={},
@@ -188,6 +198,7 @@ class LiveRewardMixin:
         if replace and execution.consumes:
             carrier.items.remove(replace)
         dispatch(self, "LiveEquip.Record", self._equipment.facts)
+        self.state.unconfirmed_equip = None
         self.state.pending_mimic_recruit = None  # this scan has read the hand
         self.apply_round_promotions(self.state.round)
 

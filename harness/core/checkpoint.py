@@ -44,7 +44,7 @@ class GameState:
     pending_equipment_reward: dict | None = None
     pending_mimic_recruit: dict | None = None
     pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
-    unconfirmed_equip: dict | None = None  # dropped; the next rack read says whether the item left its slot
+    unconfirmed_equip: dict | None = None  # dropped, result unseen; kept until a rack read settles it
     tactic_free_refreshes: int = 0
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
     shop_level: int | None = None
