@@ -44,6 +44,11 @@ class HandSaleRecognition(CustomRecognition):
         if kind == "dismiss":
             if not buttons and not frame.hit("Screen.OperatorDetails"):
                 return None
+            # The sale button can appear before the nameplate. Leave the
+            # entry open for HandSale.Click until the name is legible.
+            if not self.inspect and not any(row.score >= MIN_NAME_SCORE and detail_name(row.text)
+                                            for row in frame.rows("Board.CarriedName")):
+                return None
             button = self.sell_button(frame, buttons) if self.inspect else None
             return self.AnalyzeResult((0, 0, 1, 1), {"price": self.quote(frame, button) if button else None})
         if kind != "sell" or self.inspect:
