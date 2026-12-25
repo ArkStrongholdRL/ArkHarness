@@ -149,7 +149,13 @@
   "Prep.Dirty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"dirty":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.Decide"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.RackUnresolved","Prep.Unresolved","Prep.Decide"],"timeout":300
+  },
+  "Prep.RackUnresolved": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact",
+    "custom_recognition_param":{"multi":true,"holdingsApplied":false,"paidShop":true,"rackOnly":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["rack_ready"],
+    "pre_delay":0,"post_delay":0,"next":["Live.BattleWait"],"timeout":300
   },
   "Prep.Unresolved": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"holdingsApplied":false},

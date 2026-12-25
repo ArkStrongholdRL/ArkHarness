@@ -828,8 +828,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_dirty(self, force=False):
         self.refresh_dirty_holdings(self.observed, shop_view=self._collapsed, force=force)
         self.facts["expanded"] = self._shop_open
+        self.facts["rackOnly"] = (
+            set(self.state.dirty_areas) == {"temp"} and not self.state.pending_equipment_reward
+            and self.state.prep_round == self.state.round and self.track.deployed_chess_count() > 0
+            and self.track.deployed_chess_count() == self.observed["self"].get("deployCount"))
         if force:
             self.facts["fullScan"] = self.facts["holdingsApplied"]
+
+    def io_rack_ready(self):
+        # Keep the unread rack dirty. A known deployed team can still fight.
+        self.log({"screen": "preparation", "round": self.state.round,
+                  "decision": "ready with unresolved equipment"})
+        self.ready_battle(self.observed)
+        self.facts["screen"] = "battle"
 
     def io_board_observation(self):
         # A move changes the ledger, not the shop. Keep the observed offers intact.
