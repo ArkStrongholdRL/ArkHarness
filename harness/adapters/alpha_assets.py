@@ -2,6 +2,7 @@
 import hashlib
 
 from ..core.errors import Stop
+from ..paths import assets
 
 RELEASE = "v0.3.2"
 ALPHA_WEIGHT = f"econ-{RELEASE}"
@@ -16,15 +17,15 @@ DIGESTS = {
     ALPHA_WEIGHT + ".json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
 }
 
-# The upstream files read at run time, by Core except for the squad's skills and modules in diy_pool.json.
-SOURCE_FILES = ("LICENSE", "NOTICE.md", "README.md", "training/econ/versions/v3_1_1", "data/pool/diy_pool.json",
-                "engine/tables_v3_1_1.json", "engine/diy_v3_1_1_all.json",
-                "data/simdata_v3_1_1_diy_p1.json")
+# The generated and upstream files read at run time, by Core except for the squad's skills and modules in diy_pool.json.
+SOURCE_FILES = ("LICENSE", "NOTICE.md", "training/econ/versions/v3_1_2", "data/pool/diy_pool.json",
+                "engine/tables_v3_1_2.json", "engine/diy_v3_1_2_all.json",
+                "data/simdata_v3_1_2_diy_p1.json")
 
 
 def alpha_source(root):
     bundled = root / "engines/alpha-ark"
-    return bundled if bundled.is_dir() else root / ".local/alpha-ark"
+    return bundled if bundled.is_dir() else assets(root) / "static/alpha-ark"
 
 
 def read_weight(path, digest=None):

@@ -15,7 +15,7 @@ source .venv/bin/activate
 
 脚本会安装依赖，准备目录数据、识别模型和 AlphaArk，生成 Mac 用的 `config.yaml`，并编译桌面程序。Node.js 和 Rust 只用来编译它，命令行运行不需要。可以重复运行，已有的模型和配置不会被覆盖。
 
-如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于新装的源码。
+如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于 assets/static/alpha-ark。
 
 ## 配置
 

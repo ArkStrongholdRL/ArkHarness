@@ -23,8 +23,8 @@ def check_files():
         import arkguardrl_core.live  # noqa: F401
     except ImportError as error:
         raise Stop(f"ArkGuardRL-Core is unavailable ({error}). Run uv sync --locked") from error
-    if not (SOURCE / "data/simdata_v3_1_1_diy_p1.json").is_file():
-        raise Stop(f"AlphaArk data missing or outdated in {SOURCE}. Move that folder away, then run python tools/install_alpha_ark.py")
+    if not (SOURCE / "data/simdata_v3_1_2_diy_p1.json").is_file():
+        raise Stop(f"AlphaArk data missing or outdated in {SOURCE}. Run git submodule update --init assets/static")
     if not (GAME_DATA / "chess.json").is_file():
         raise Stop("Game data missing. Run git submodule update --init assets/static")
 
