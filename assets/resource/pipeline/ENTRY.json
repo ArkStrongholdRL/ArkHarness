@@ -27,7 +27,7 @@
     "recognition": "And", "all_of": ["Lifecycle.Title"],
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Entry.Access", "Entry.HomeRoute", "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance"],
-    "timeout": 45000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 60000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.HomeRoute": {
     "recognition": "Or", "any_of": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
@@ -101,7 +101,7 @@
     "action": "Click", "post_delay": 400
   },
   "Entry.OpenTerminal": {
-    "max_hit": 3,
+    "max_hit": 1,
     "recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84, "roi": [870, 86, 190, 145],
     "action": "Click", "target": [961, 164], "pre_delay": 0, "post_delay": 1000,
     "pre_wait_freezes": {"time": 800, "target": [888, 110, 165, 104], "timeout": 5000},
