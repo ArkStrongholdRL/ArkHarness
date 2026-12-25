@@ -934,8 +934,10 @@ class ScreenRecognition(CustomRecognition):
         self.reader.read_shop(frame, shop, mode, incomplete, round_no=rnd, verified_level=verified_level)
         if not shop.get("slots") or (not allow_reward and (shop.get("rewardPending") or shop.get("rewardOffer"))):
             return None
-        if all(slot and not slot.get("id") and slot.get("sold") is None for slot in shop["slots"]):
-            return None  # the cards are still dimmed by a refresh: nothing is on offer to read yet
+        # A refresh can still be dealing the cards in: the row sits below its ROIs, dimmed. Deciding now would show
+        # the policy an empty shop, so wait for the next frame. A card that stays unread is accepted after the window.
+        if self.refreshed and None in shop["slots"] and self.waiting():
+            return None
         affected = ("self.shop", "self.funds")
         unread = {key for key in previous["unread"] if not key.startswith(affected)}
         unread.update(unread_fields(shop, "self.shop") | incomplete)
