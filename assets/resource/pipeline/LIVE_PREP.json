@@ -225,12 +225,17 @@
   "Prep.FieldDue": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingField":true,"fieldDue":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["flush_field","time"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Ask"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.HandRefill","Prep.Ask"],"timeout":300
   },
   "Prep.FreeHandSlot": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingField":true,"handFull":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["flush_field","full hand"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Ask"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.HandRefill","Prep.Ask"],"timeout":300
+  },
+  "Prep.HandRefill": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"handRefill":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.Ask"],"timeout":300
   },
   "Prep.Ask": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["decide"],

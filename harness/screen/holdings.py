@@ -198,7 +198,7 @@ def consume_worn_ingredients(track: Track, assigned: dict, grants) -> list[dict]
 
 
 def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bool = False,
-                       item_grants: tuple[set[str], int] | None = None) -> dict:
+                       item_grants: tuple[set[str], int] | None = None, recruit_grants: int = 0) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
@@ -278,6 +278,15 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bo
             kept.append({"slot": key, "ledger": held, "read": exact, "source": row.get("source")})
             exact = held
         identities[key] = (kind, exact, row.get("facing"))
+    pending = track.pending_recruits
+    if scan["hand"] is not None and (pending or recruit_grants > track.hand.count(None)):
+        remaining = track.recruits_after_scan(old.values(), identities.values(), recruit_grants)
+        if all(f"hand:{i}" in identities for i in range(HAND)):
+            pending = remaining
+        elif pending and remaining:
+            issues.append("hand: outstanding recruit has no resolved identity")
+        else:
+            pending = 0
     if issues:
         return {"applied": False, "issues": issues, "reusedIdentityAt": inferred}
 
@@ -345,6 +354,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bo
     if scan["temp"] is not None and not scan.get("rackSlots") and not any(
             key.startswith("temp:") for key in unresolved):
         merges = consume_worn_ingredients(track, assigned, item_grants)
+    track.pending_recruits = pending
     track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]
     track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
     if scan["temp"] is not None:

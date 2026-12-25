@@ -356,6 +356,12 @@ class LiveLedgerMixin:
                     hand_slots = self.state.dirty_hand_slots or None
             elif scheduled_hand in {"operator grant at prep start", "scheduled squad operator"}:
                 hand_slots = self.recruit_slots(grants)
+        refill = self.track.hand_refill_slots()
+        if refill and ("hand" not in plan or hand_slots is not None):
+            # A refill is owed even if a teammate probe covers the same slot.
+            self._probe_slots = set(self._probe_slots).difference(refill)
+            hand_slots = sorted(set(hand_slots or ()).union(refill))
+            plan.setdefault("hand", "pending operator refill")
         self.facts["holdingsApplied"] = True
         if plan:
             owed_whole = "temp" in self.state.dirty_areas and not self.state.dirty_rack_slots
@@ -415,13 +421,13 @@ class LiveLedgerMixin:
             rack_grants = (item_grants(self.track, self._item_effects, include_gains=True)
                            if scan["temp"] is not None else None)
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
-                                     lenient=self.a.lenient, item_grants=rack_grants)
+                                     lenient=self.a.lenient, item_grants=rack_grants, recruit_grants=grants)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
             track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved",
                                                     "mergedEquipment") if rec.get(key)}
             self.publish_disagreements(rec.get("kept"))
-            if not rec["applied"] and self.a.lenient:
+            if not rec["applied"] and self.a.lenient and not refill:
                 # Keep the previous ledger and play on instead of stopping on one unreadable slot.
                 self.facts["holdingsApplied"] = True
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration ignored",
@@ -451,6 +457,7 @@ class LiveLedgerMixin:
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
                 **({"rackOverflow": self.track.rack_overflow,
                     "unidentifiedRackSlots": sorted(self.track.unknown_rack)} if "temp" in plan else {}),
+                **({"pendingRecruits": self.track.pending_recruits} if self.track.pending_recruits else {}),
                 **({"handSlots": hand_slots} if hand_slots is not None else {}),
                 **({"trackDiff": track_diff} if plan and track_diff else {})}
 

@@ -389,7 +389,9 @@ class LiveOpeningMixin:
                 self.mark_holdings_dirty(*areas)
                 for buff in buffs:
                     count = buff.get("bb", {}).get("count", 1)
-                    if buff["key"] == "global_special_choice_refresh_free":
+                    if buff["key"] == "single_special_choice_gain_bond_chess":
+                        self.track.record_recruits(count)
+                    elif buff["key"] == "global_special_choice_refresh_free":
                         self.state.tactic_free_refreshes += count
                     elif buff["key"] == "single_special_choice_gloden_char_chess":
                         self.state.tactic_upgrades["chess"] = count

@@ -72,6 +72,7 @@ class Track:
         self.legacy_equip_snapshot = legacy_equip_snapshot
         self.hand = [None] * HAND
         self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
+        self.pending_recruits = 0  # Unidentified recruits in a batch that overflowed the hand.
         self.rack_overflow = False  # Visible overflow warning with a full rack. Hidden random items have no ID yet.
         self.unknown_rack = set()  # Occupied slots without a usable identity
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
@@ -200,6 +201,28 @@ class Track:
                 if x is loc["piece"]:
                     del hs[i]
                     break
+
+    def record_recruits(self, count):
+        # Ordinary visible grants are handled by the existing hand read. When the
+        # batch spills over, settle the entire batch together, including merges.
+        if self.pending_recruits or count > self.hand.count(None):
+            self.pending_recruits += count
+
+    def hand_refill_slots(self):
+        """Slots owed to recruits, in the same right-to-left order as _stow."""
+        if not self.pending_recruits:
+            return []
+        return [i for i in reversed(range(len(self.hand))) if self.hand[i] is None][:self.pending_recruits]
+
+    def recruits_after_scan(self, previous, observed, scheduled):
+        # Count original copies across hand and board. A merge can absorb a grant
+        # even when no slot was free and the number of visible pieces decreased.
+        def copies(cid):
+            return max(1, self.gd.merge_count(self.gd.base_id_of(cid))) if self.gd.is_golden(cid) else 1
+
+        before = sum(copies(p.id) for p in previous if p.kind == "chess")
+        after = sum(copies(cid) for kind, cid, _ in observed if kind == "chess")
+        return max(0, self.pending_recruits + scheduled - max(0, after - before))
 
     def rack_needs_refill(self) -> bool:
         """An unknown queued item can now enter the visible inventory."""
@@ -421,6 +444,8 @@ class Track:
                             self.guessed.append(("gain", et, gid))
                             self._acquire_item(modal)
             elif et in self._RANDOM_GAIN:
+                if et in {"SERVER_POOL_CHAR", "SERVER_MOST_BOND"}:
+                    self.record_recruits(repeat * _pos((g.get("bb") or {}).get("count"), 1))
                 self.unpredicted.append(("gain", et, gid))
 
     def _pool_gift_rack_slot(self, garrison):
@@ -560,6 +585,7 @@ class Track:
         for gid in (self.gd.chess(piece.id) or {}).get("garrisonIds") or []:
             g = self.gd.garrison(gid) or {}
             if g.get("eventType") == "SERVER_CHESS_SOLD" and g.get("effectType") == "SERVER_MOST_BOND":
+                self.record_recruits(1)
                 self.unpredicted.append(("sell", "SERVER_MOST_BOND", piece.id))
         self._recompute()
         return True
@@ -752,6 +778,7 @@ class Track:
         S = screen["self"]
         self.hand = [None] * HAND
         self.temp = [None] * TEMP
+        self.pending_recruits = 0
         self.rack_overflow = False
         self.unknown_rack.clear()
         self.board = {}
