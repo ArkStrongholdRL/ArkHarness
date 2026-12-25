@@ -43,23 +43,25 @@ def config():
 
 
 def desktop_app():
+    if sys.platform == "win32":
+        from package_windows import build_launcher
+        return build_launcher(ROOT)
     subprocess.run(["npm", "ci"], cwd=ROOT / "ui", check=True)
     subprocess.run(["npx", "tauri", "build", "--no-bundle"], cwd=ROOT / "ui", check=True)
 
 
 def main():
-    mac = sys.platform == "darwin"  # Windows still starts the Tk launcher.
-    missing = [name for name in (("git", "npm", "cargo") if mac else ("git",)) if not shutil.which(name)]
+    mac = sys.platform == "darwin"
+    missing = [name for name in ("git", "npm", "cargo") if not shutil.which(name)]
     if missing:
         sys.exit(f"请先安装：{', '.join(missing)}")
     steps = [("目录数据和头像", static_data), ("识别模型", recognition_models), ("AlphaArk", alpha_ark),
              ("配置", config)]
-    if mac:
-        steps.append(("桌面程序", desktop_app))
+    steps.append(("桌面程序", desktop_app))
     for number, (title, step) in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {title}", flush=True)
         step()
-    start = "ui/src-tauri/target/release/arkharness" if mac else "uv run python -m tools.launcher"
+    start = "ui/src-tauri/target/release/arkharness" if mac else "ArkHarness.exe"
     print(f"\n准备完成。启动：{start}")
 
 

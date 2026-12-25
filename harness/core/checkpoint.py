@@ -120,6 +120,7 @@ def snapshot_holdings(track: Track) -> dict:
         "nextUidBase": track._uid,
         "hand": [piece(p) for p in track.hand],
         "temp": [piece(p) for p in track.temp],
+        "pendingRecruits": track.pending_recruits,
         "rackOverflow": track.rack_overflow,
         "unknownRack": sorted(track.unknown_rack),
         "unpredicted": list(track.unpredicted),
@@ -147,6 +148,7 @@ def restore_track(track: Track, checkpoint: dict) -> bool:
     track._uid = holdings["nextUidBase"]
     track.hand = [piece(p) for p in holdings["hand"]]
     track.temp = [piece(p) for p in holdings["temp"]]
+    track.pending_recruits = holdings.get("pendingRecruits", 0)
     track.rack_overflow = holdings.get("rackOverflow", False)
     track.unknown_rack = set(holdings.get("unknownRack", ()))
     track.unpredicted = [tuple(event) for event in holdings.get("unpredicted", ())]

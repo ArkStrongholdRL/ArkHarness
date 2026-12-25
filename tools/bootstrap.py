@@ -137,7 +137,7 @@ def main():
             restore()
             shutil.rmtree(PENDING, ignore_errors=True)
         started = time.monotonic()
-        code = subprocess.call([sys.executable, "-B", "-X", "utf8", "-m", "tools.launcher", *sys.argv[1:]], cwd=ROOT)
+        code = subprocess.call([ROOT / "tools/ArkHarnessDesktop.exe", *sys.argv[1:]], cwd=ROOT)
         if code == RESTART:
             continue
         if code and fresh and time.monotonic() - started < EARLY_FAILURE and restore():

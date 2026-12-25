@@ -102,6 +102,10 @@ class Bridge:
                 self.ended = False
                 self.failure = None
                 self.last_contact = 0
+        return self.connection_prompt()
+
+    @staticmethod
+    def connection_prompt():
         python = Path(sys.executable)
         if python.name.lower() == "pythonw.exe":
             python = python.with_name("python.exe")

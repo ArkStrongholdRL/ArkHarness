@@ -44,7 +44,8 @@ impl Worker {
     pub fn start(&self, app: AppHandle, flag: &str, selection: &Value) -> Result<(), String> {
         let (probing, status) = match flag {
             "--probe" => (true, "正在检查连接"),
-            "--new" | "--resume" => (false, "对局中"),
+            "--observe" => (false, "观战中"),
+            "--new" | "--resume" | "--attach" => (false, "对局中"),
             _ => return Err(format!("未知操作：{flag}")),
         };
         let mut slot = self.0.lock().unwrap();

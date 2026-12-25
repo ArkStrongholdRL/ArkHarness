@@ -113,6 +113,7 @@ config.yaml
 /config/launcher.lock
 /config/agent-session.*
 /ArkHarness.exe
+/tools/ArkHarnessDesktop.exe
 /engines/
 /assets/resource/model/ocr/
 /integrations/field-recognition/*

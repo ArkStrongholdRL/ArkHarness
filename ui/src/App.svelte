@@ -11,6 +11,7 @@
   let failure = $state('')
   let pick = $state({ model: '', commander: '', bond: '' })
   let run = $state({ running: false, probing: false, stopping: false, status: '就绪', error: null })
+  let watching = $state(false)
   let facts = $state({})
   let decision = $state(null)
   let forecast = $state(null)
@@ -71,7 +72,11 @@
       return (run = { ...run, status: '无法启动', error: String(error) })
     }
     if (flag !== '--probe') [facts, decision, forecast, lines] = [{}, null, null, []]
-    return bridge.start(flag, { ...pick, device }).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
+    const selection = { ...pick, device }
+    watching = flag === '--observe'
+    if (flag !== '--probe') pick.alliance = ''
+    if (flag === '--attach') pick.stage = ''
+    return bridge.start(flag, selection).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
   }
 
   onMount(async () => {
@@ -101,16 +106,19 @@
 {:else}
   <main>
     {#if playing}
-      <Match {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
+      <Match {watching} {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
       <Art />
       <Prepare {info} bind:pick {run} {saved} {refresh} {devices} {search} {start} open={bridge.open} />
       <div class="corner">
+        {#if info.system === 'windows'}
+          <button disabled={run.probing} title="只截图识别，不操作游戏" onclick={() => start('--observe')}>观战</button>
+        {/if}
         <button onclick={() => (run.probing ? bridge.stop() : start('--probe'))}>
           <Icon name="signal" size={16} />{run.probing ? '取消检查' : '检查连接'}
         </button>
         {#if run.status !== '就绪' && !run.error}<span role="status">{run.status}</span>{/if}
-        {#if update}<button class="update" onclick={() => bridge.open('release')}>新版本 {update.latest}</button>{/if}
+        {#if update}<button class="update" onclick={() => bridge.open('release')}>{update.staged ? '重启后更新至' : '新版本'} {update.latest}</button>{/if}
         <button aria-label="设置" title="设置" onclick={() => (settings = true)}><Icon name="settings" /></button>
       </div>
     {/if}

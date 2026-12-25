@@ -23,7 +23,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 从工作区启动
 
-在 Windows 上可直接执行 `& $run -B -X utf8 -m tools.launcher`。如果想双击启动，在项目根目录执行一次下面的命令，生成本地 `ArkHarness.exe`。
+Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run tools/setup_workspace.py` 后双击 `ArkHarness.exe`。已有 Python 环境时，可以单独编译启动器。
 
 ```powershell
 & $run -B tools/package_windows.py --launcher-only
@@ -241,11 +241,11 @@ doctor:
 
 下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，运行 `python tools/install_alpha_ark.py` 下载 AlphaArk 后，从仓库根目录执行
+本地构建需要 Windows x64、Python 3.12、uv、Node.js、Rust MSVC、WebView2 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，运行 `python tools/install_alpha_ark.py` 下载 AlphaArk 后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
-cd ui; npm ci; npm run build; cd ..
+& .\.venv\Scripts\python.exe tools/install_alpha_ark.py --multi
 .\.venv\Scripts\python.exe tools/build_content.py
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```
