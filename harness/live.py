@@ -764,6 +764,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
         self.settle_purchase(s)
+        # A multiplayer timer can advance while a layout gesture is unresolved.
+        # Never apply an old gesture to the next round. Rebuild the roster first.
+        layout = [part for part in (self.state.layout_step, self.state.layout_before) if part]
+        if (self.a.multi and layout and not self.state.pending_action and type(rnd) is int
+                and s["match"].get("stageId") and all(
+                    part.get("stageId") == s["match"]["stageId"] and type(part.get("round")) is int
+                    and part["round"] < rnd for part in layout)):
+            self.mark_holdings_dirty("board", "hand", "temp")
+            self.state.layout_step = self.state.layout_before = None
+            self.state.prep_round = self.state.end_round = None
+            self.save()
+            self.log({"screen": "preparation", "round": rnd, "decision": "discard expired layout",
+                      "result": {"previousRound": layout[0]["round"]}})
         shop = s["self"]["shop"]
         pending = self.state.pending_mimic_recruit or {}
         self._collapsed = None
@@ -1149,11 +1162,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
                     turn = step and step["source"] == step["target"]
-                    # Lenient mode recovers any failed layout gesture, on every platform, up to the same limit.
-                    narrow = (not (AVD if turn else MACOS) or not isinstance(error.__cause__, DirectionPickerMissing)
-                              or not step or step["target"] is None
-                              or self.state.end_round != self.state.round)
-                    if ((narrow and not self.a.lenient) or self.a.multi or not step
+                    # A released AVD board move without a picker can be reconciled
+                    # against the saved source and target before replanning.
+                    released = (step and step["target"] is not None and self.state.end_round == self.state.round
+                                and isinstance(error.__cause__, DirectionPickerMissing))
+                    if self.a.multi:
+                        recoverable = (AVD and released and step["source"] is not None
+                                       and self.state.layout_before and self.state.pending_equipment_reward is None)
+                    else:
+                        recoverable = self.a.lenient or (released and (AVD if turn else MACOS))
+                    if (not recoverable or not step
                             or step["round"] != self.state.round or self.state.pending_action
                             or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
                         raise

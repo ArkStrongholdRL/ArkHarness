@@ -274,7 +274,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     if "Board.ReleaseTarget" in names:
         released = any(node.name == "Board.ReleaseTarget" and node.action is not None and node.action.success
                        for node in job.nodes)
-        if ((MACOS or turn) and released and not (summon or swap)
+        if ((MACOS or (AVD and from_board)) and released and not (summon or swap)
                 and not recognition.saw_picker and "Board.ChooseFacing" not in names):
             raise DirectionPickerMissing(recognition.facing_reason)
         raise RuntimeError(recognition.facing_reason)
