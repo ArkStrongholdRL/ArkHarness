@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "同盟建房与加房", "controller": "ADB", "resource": "Official_CN", "imageRoot": "alliance-room"},
+    "cases": [
+        {"image": "choice.png", "hits": [{"node": "InScene.AllianceChoice"}, {"node": "InScene.CreateButton"}, {"node": "InScene.KeyField"}, {"node": "InScene.JoinButton"}]},
+        {"image": "key-input.png", "hits": [{"node": "InScene.AllianceChoice"}, {"node": "InScene.CreateButton"}, {"node": "InScene.KeyField"}, {"node": "__ScenePrivate.Alliance.Confirm"}]}
+    ]
+}
