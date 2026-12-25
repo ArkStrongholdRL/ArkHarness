@@ -14,6 +14,7 @@ import yaml
 from build_content import BUILD, CONTENT, DIST, ROOT, copy, sha256, take, version
 
 ENV = BUILD / "macos-env"
+MACOS = "13.0"
 
 
 def runtime(dest):
@@ -39,12 +40,23 @@ def configure(out):
     path.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
+def shell(out):
+    """Build the desktop shell with its page. ArkHarness.app loads it from the program folder."""
+    npm, npx = shutil.which("npm"), shutil.which("npx")
+    if not npm or not shutil.which("cargo"):
+        raise SystemExit("Building the desktop app needs Node.js and Rust")
+    subprocess.run([npm, "ci"], cwd=ROOT / "ui", check=True)
+    subprocess.run([npx, "tauri", "build", "--no-bundle", "--ci", "--", "--lib", "--locked"], cwd=ROOT / "ui",
+                   env={**os.environ, "MACOSX_DEPLOYMENT_TARGET": MACOS}, check=True)
+    copy(ROOT / "ui/src-tauri/target/release/libarkharness_lib.dylib", out / "libarkharness.dylib")
+
+
 def bundle(app):
-    """A small native shell. It carries no version, so an unchanged shell keeps its privacy permissions."""
+    """The main program carries no version, so it keeps its signature and with it the privacy permissions."""
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
-    subprocess.run(["clang", "-Os", "-Wall", "-Werror", "-arch", "arm64", "-mmacosx-version-min=13.0",
+    subprocess.run(["clang", "-Os", "-Wall", "-Werror", "-arch", "arm64", f"-mmacosx-version-min={MACOS}",
                     "-framework", "CoreFoundation", "-o", contents / "MacOS/ArkHarness",
                     ROOT / "packaging/ArkHarness.c"], check=True)
     icons = app / "ArkHarness.iconset"
@@ -65,7 +77,7 @@ def bundle(app):
         "CFBundleShortVersionString": "1.0",
         "CFBundleVersion": "1",
         "CFBundleDevelopmentRegion": "zh_CN",
-        "LSMinimumSystemVersion": "13.0",
+        "LSMinimumSystemVersion": MACOS,
         "LSApplicationCategoryType": "public.app-category.utilities",
         "NSHighResolutionCapable": True,
         "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
@@ -76,7 +88,7 @@ def bundle(app):
 def check(package):
     """Start the extracted package once: the window must load, then the default model and the engine."""
     env = {**os.environ, "PATH": "/usr/bin:/bin"}
-    subprocess.run([package / "ArkHarness.app/Contents/MacOS/ArkHarness", "--smoke"], env=env, check=True, timeout=120)
+    subprocess.run([package / "ArkHarness.app/Contents/MacOS/ArkHarness", "--smoke"], env=env, check=True, timeout=180)
     subprocess.run(["codesign", "--verify", "--strict", package / "ArkHarness.app"], check=True)
     out = package / "app"
     code = ("from harness.config import settings; from harness.decision import checkpoint_backend; "
@@ -101,7 +113,8 @@ def main():
         take(args.content, out)
         runtime(out / "runtime")
         configure(out)
-        copy(ROOT / "tools/launcher_app.py", out / "tools/launcher_app.py")
+        copy(ROOT / "tools/desktop.py", out / "tools/desktop.py")
+        shell(out)
         bundle(package / "ArkHarness.app")
         copy(ROOT / "packaging/README-macos.md", package / "使用说明.md")
         # ditto keeps symlinks and executable bits, which zipfile drops.

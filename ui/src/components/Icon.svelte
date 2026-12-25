@@ -1,5 +1,4 @@
 <script>
-  // Same 24-unit shapes as the Tk launcher's icon().
   const SHAPES = {
     play: '<path class="fill" d="M6.5 3 20.5 12 6.5 21z"/>',
     stop: '<path class="fill" d="M5 5h14v14H5z"/>',
@@ -11,6 +10,8 @@
     check: '<path d="m4 12 6 6L21 6"/>',
     refresh: '<path d="M18.5 6A8.8 8.8 0 1 0 20.8 12.8M19 1v6h-6"/>',
     signal: '<path d="M4 20v-4M9 20v-8M14 20V8M19 20V4"/>',
+    close: '<path d="m5 5 14 14M19 5 5 19"/>',
+    chevron: '<path d="m5 9 7 7 7-7"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/>',
     MCP: '<path d="M12 5 5 18h14z"/><circle class="fill" cx="12" cy="5" r="2.75"/><circle class="fill" cx="5" cy="18" r="2.75"/><circle class="fill" cx="19" cy="18" r="2.75"/>',
     model: '<path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
