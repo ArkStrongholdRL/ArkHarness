@@ -297,6 +297,7 @@ class Reader:
     preparation_frame = (None, None)
     field_frame = None
     board_summons = None
+    ledger_ids = {}  # "board:row,col" and "hand:slot" -> the id the ledger holds there, during a holdings scan
     deploy_cap_floor: int = 0
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
