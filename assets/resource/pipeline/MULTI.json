@@ -71,7 +71,7 @@
     "timeout": 10000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Multi.Open": {
-    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
+    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "Entry.SavedMatch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
       "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
       "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal", "[JumpBack]Entry.ResumeTerminated"],
     "timeout": 8000, "on_error": ["Observe.UnexpectedScreen"]

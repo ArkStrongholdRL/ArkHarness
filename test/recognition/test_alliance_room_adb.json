@@ -1,6 +1,6 @@
 {
     "configs": {"name": "同盟入口、建房与限制提示", "controller": "ADB", "resource": "Official_CN", "imageRoot": "."},
-    "misses": ["Entry.OpenTerminal", "Entry.OpenRequestedEvent", "Entry.StartScreen", "Scene.GameHome", "Lifecycle.MultiEntrance"],
+    "misses": ["Entry.OpenTerminal", "Entry.OpenRequestedEvent", "Entry.StartScreen", "Scene.GameHome", "Lifecycle.MultiEntrance", "Entry.SwitchToMulti", "Entry.NoSavedMatch"],
     "cases": [
         {"image": "alliance-room/choice.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "InScene.JoinButton"]},
         {"image": "alliance-room/key-input.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "__ScenePrivate.Alliance.Confirm"]},
@@ -8,6 +8,8 @@
         {"image": "alliance-room/choice-at-launch.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "InScene.JoinButton"]},
         {"image": "multi-restriction/before-entry.png", "hits": ["InScene.MultiRestrictionNotice", "Scene.MultiRestrictionNotice"]},
         {"image": "multi-restriction/after-resume.png", "hits": ["InScene.MultiRestrictionNotice", "Scene.MultiRestrictionNotice"]},
+        {"image": "multi-entrance/solo-reconnect.png", "hits": ["Entry.SavedMatch", "Recovery.ResumeButton"]},
+        {"image": "multi-entrance/solo-reconnect-retry.png", "hits": ["Entry.SavedMatch", "Recovery.ResumeButton"]},
         {"image": "annihilation/stage-from-home.png", "hits": []},
         {"image": "annihilation/stage-on-reentry.png", "hits": []},
         {"image": "login-loading/resume.png", "hits": []}

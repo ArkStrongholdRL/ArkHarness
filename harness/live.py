@@ -974,12 +974,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["start"] = "new"
 
     def io_multi_launch(self, entry):
-        from .screen.session import run
-        job = run(self.tasker, entry)
-        if job.last == "Scene.MultiRestrictionNotice":
-            raise Stop("游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知")
-        if not job.finished("Lifecycle.MultiEntrance"):
-            raise Stop(f"Multiplayer entrance stopped at {job.last or entry}")
+        from .screen.flow import navigate_event_entrance
+        navigate_event_entrance(self.tasker, entry, multiplayer=True)
         self.facts["screen"] = "entrance"
 
     def io_begin(self):
@@ -1261,7 +1257,8 @@ def _run_session(device, a, live_type, launch, stop_event):
         try:
             screen = session(input_methods=MaaAdbInputMethodEnum.Maatouch,
                              mumu=MUMU_PATH if a.use_mumu else None, log_dir=LOGS / "maa", save_on_error=True)
-            navigate_event_entrance(screen.tasker, multiplayer=a.multi, launch=True)
+            entry = "Entry.LaunchMultiEntrance" if a.multi else "Entry.LaunchSoloEntrance"
+            navigate_event_entrance(screen.tasker, entry, multiplayer=a.multi)
         except (OSError, RuntimeError, ValueError) as error:
             print(f"STOP: {error}", file=sys.stderr)
             raise SystemExit(2) from error

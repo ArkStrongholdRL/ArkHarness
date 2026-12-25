@@ -8,7 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..core.errors import CardNotConfirmed
+from ..core.errors import CardNotConfirmed, Stop
 from ..core.wave import match_preview
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .navigation.boss_timing import BossTiming
@@ -46,13 +46,17 @@ ENTRIES = {
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
 
 
-def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool = False) -> None:
-    mode = "Multi" if multiplayer else "Solo"
-    entry = f"Entry.{'Launch' if launch else 'Navigate'}{mode}Entrance"
+ENTRANCE_ERRORS = {
+    "Entry.SavedMatch": "个人模拟尚未结束，联合模拟入口已锁定。请先重连继续或手动结束个人模拟。",
+    "Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知",
+}
+
+
+def navigate_event_entrance(tasker: Tasker, entry: str, *, multiplayer: bool) -> None:
     terminal = "Lifecycle.MultiEntrance" if multiplayer else "Lifecycle.Entrance"
     job = run_task(tasker, entry)
     if not job.finished(terminal):
-        raise RuntimeError(f"Event entrance navigation stopped at {job.last or entry}")
+        raise Stop(ENTRANCE_ERRORS.get(job.last, f"Event entrance navigation stopped at {job.last or entry}"))
 
 
 ERRORS = {

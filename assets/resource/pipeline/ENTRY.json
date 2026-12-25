@@ -121,7 +121,7 @@
     "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.MultiLanding": {
-    "next": ["Lifecycle.MultiEntrance", "[JumpBack]Entry.SwitchToMulti"],
+    "next": ["Lifecycle.MultiEntrance", "Entry.SavedMatch", "[JumpBack]Entry.SwitchToMulti"],
     "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.SoloTab": {
@@ -134,7 +134,7 @@
   },
   "Entry.SwitchToMulti": {
     "max_hit": 3,
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
+    "recognition": "And", "all_of": ["Entry.NoSavedMatch", "Multi.Tab"], "box_index": 1,
     "action": "LongPress", "duration": 120, "post_delay": 450
   },
   "Entry.SquadAnchor": {

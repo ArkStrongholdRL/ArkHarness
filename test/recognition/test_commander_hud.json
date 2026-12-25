@@ -13,10 +13,18 @@
                     "node": "Command.Hud.band_sarkazb"
                 }
             ]
+        },
+        {
+            "image": "solo-attach-as-multi.png",
+            "hits": [
+                {
+                    "node": "Command.Hud.band_bonus"
+                }
+            ]
         }
     ],
     "misses": [
-        "Command.Hud.band_bonus",
+        "Command.Hud.band_damaztic",
         "Command.Hud.band_mlynar",
         "Command.Hud.band_prepfin"
     ]
