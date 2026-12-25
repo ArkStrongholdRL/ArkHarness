@@ -762,6 +762,10 @@ class Reader:
     def printed_name(frame: Frame, position: dict) -> str:
         return frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE)
 
+    def name_confirms(self, frame: Frame, position: dict, key: str) -> bool:
+        name = match_name(clean(self.printed_name(frame, position)), self.offer_names)
+        return any(other == key for other, _ in self.offer_names.get(name, ()))
+
     def shop_face_roi(self, position: dict, *, reward: bool = False) -> list[int]:
         shop = self.slots["shop"]
         left, top, width, height = shop["classifierROI"]
@@ -827,8 +831,9 @@ class Reader:
             title = self.printed_name(frame, position)
             named = self.offer_names.get(clean(title))
             if not named and shop_confirm_box(frame, position):
-                # The confirm button covers the name. The details panel shows it.
-                named = self.offer_names.get(clean(frame.text("Board.CarriedName", min_score=MIN_NAME_SCORE)))
+                # The confirm button covers the name. The details panel shows it, not always in the first row.
+                named = [entry for row in frame.rows("Board.CarriedName") if row.score >= MIN_NAME_SCORE
+                         for entry in self.offer_names.get(clean(row.text), ())]
             if named and all(other != key for other, _ in named):
                 key, raw_name = None, title
         if key:
