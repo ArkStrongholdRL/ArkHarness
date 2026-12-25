@@ -214,10 +214,15 @@
   },
   "Live.End": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchEnded"},
-    "pre_delay":0,"post_delay":0,"next":["Live.Count","Live.ExitMatch"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.SettleMultiResult","Live.Count","Live.ExitMatch"],"timeout":300
+  },
+  "Live.SettleMultiResult": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"counted":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
+    "pre_delay":1500,"post_delay":0,"next":["Live.Count","Live.Yield"],"timeout":300
   },
   "Live.Count": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"counted":false},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchEnded","counted":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["result"],
     "pre_delay":0,"post_delay":0,"next":["Live.ExitMatch"],"timeout":300
   },
