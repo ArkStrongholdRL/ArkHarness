@@ -168,7 +168,8 @@ def _run(tasker, entry, override):
         job = (tasker.post_task(entry, override) if override is not None else tasker.post_task(entry)).wait()
         detail = job.get()
         result = RunResult(job.succeeded, tuple(detail.nodes) if detail else ())
-    if result.finished("Scene.ActionBoundary", "Scene.PreparationClosing"):
+    if result.finished("Scene.ActionBoundary", "Scene.PreparationClosing") or (
+            result.succeeded and "Scene.CancelInterruptedDrag" in result.names):
         from ..core.execution import SceneBoundary
         raise SceneBoundary(entry)
     return result

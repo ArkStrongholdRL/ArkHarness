@@ -62,7 +62,7 @@
     "action": "TouchUp", "pre_delay": 0, "post_delay": 50,
     "rate_limit": 60,
     "next": ["Scene.PreparationClosing", "Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
-    "timeout": 1000
+    "timeout": 1000, "on_error": ["Scene.ActionBoundary", "Observe.UnexpectedScreen"]
   },
   "Board.ChooseFacing": {
     "recognition": "Custom",

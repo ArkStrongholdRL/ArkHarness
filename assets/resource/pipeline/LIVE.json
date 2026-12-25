@@ -4,8 +4,13 @@
     "on_error":["Live.WaitExpired"]
   },
   "Live.WaitTransition": {
-    "next":["Live.StopRequested","Live.Changed"],"timeout":30000,"rate_limit":1000,
+    "next":["Live.StopRequested","Live.Changed","Live.OperationLoading"],"timeout":30000,"rate_limit":1000,
     "on_error":["Live.WaitExpired"]
+  },
+  "Live.OperationLoading": {
+    "recognition":"And","all_of":["InScene.OperationLoading"],
+    "next":["Live.StopRequested","Live.Changed"],"timeout":240000,"rate_limit":1000,
+    "pre_delay":0,"post_delay":0,"on_error":["Live.WaitExpired"]
   },
   "Live.WaitExpired": {
     "action":"StopTask","pre_delay":0,"post_delay":0

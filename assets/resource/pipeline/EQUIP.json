@@ -51,7 +51,7 @@
     "max_hit": 1,
     "next": ["Equip.Drop"],
     "timeout": 3000,
-    "on_error": ["Board.CancelMove"]
+    "on_error": ["Scene.CancelInterruptedDrag", "Board.CancelMove"]
   },
   "Equip.Drop": {
     "recognition": "And",
@@ -75,7 +75,7 @@
     "max_hit": 1,
     "next": ["Equip.DropExpandedHand"],
     "timeout": 3000,
-    "on_error": ["Board.CancelMove"]
+    "on_error": ["Scene.CancelInterruptedDrag", "Board.CancelMove"]
   },
   "Equip.DropExpandedHand": {
     "recognition": "And",

@@ -133,6 +133,14 @@
     "recognition": "Or", "any_of": ["Scene.LeftPreparation", "Bounty.Screen", "Tactic.Screen", "Supply.Screen"],
     "pre_delay": 0, "post_delay": 0
   },
+  "Scene.CancelInterruptedDrag": {
+    "recognition": "And", "all_of": ["Scene.LeftPreparation"],
+    "action": "TouchMove", "target": [35, 690], "pre_delay": 0, "post_delay": 200,
+    "next": ["__ScenePrivate.ReleaseInterruptedDrag"]
+  },
+  "__ScenePrivate.ReleaseInterruptedDrag": {
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 200
+  },
   "Scene.Obstruction": {
     "recognition": "Or",
     "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon",

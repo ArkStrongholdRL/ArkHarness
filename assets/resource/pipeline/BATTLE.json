@@ -6,13 +6,20 @@
     "recognition": "And", "all_of": [
       {"recognition": "Or", "any_of": [
         {"recognition": "And", "all_of": ["Battle.BadgeTop", "Battle.BadgeBottom"]},
-        "Battle.StartBanner"
+        "Battle.StartBanner", "InScene.BattleAlarm"
       ]},
       "Round.Number"
     ]
   },
   "Battle.StartBanner": {
     "recognition": "OCR", "roi": [609, 10, 99, 35], "expected": "^开始作战$"
+  },
+  "InScene.BattleAlarm": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [580, 12, 120, 35],
+       "lower": [0, 130, 100], "upper": [6, 255, 255], "count": 2600},
+      {"recognition": "OCR", "roi": [0, 130, 112, 102], "expected": "^返回战场$"}
+    ]
   },
   "Battle.BadgeTop": {
     "recognition": "ColorMatch", "roi": [573, 9, 134, 6], "method": 40,

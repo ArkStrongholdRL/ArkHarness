@@ -93,7 +93,7 @@
   },
   "EquipmentRead.LiftLeft": {
     "action": "TouchMove", "target_offset": [41, 0, 0, 0], "pre_delay": 0, "post_delay": 450,
-    "next": ["EquipmentRead.Held", "EquipmentRead.Empty"], "timeout": 1500, "on_error": ["EquipmentRead.Cancel"]
+    "next": ["EquipmentRead.Held", "EquipmentRead.Empty"], "timeout": 1500, "on_error": ["Scene.CancelInterruptedDrag", "EquipmentRead.Cancel"]
   },
   "EquipmentRead.PickRight": {
     "recognition": "And", "all_of": ["Screen.BossRight", "Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],
@@ -102,7 +102,7 @@
   },
   "EquipmentRead.LiftRight": {
     "action": "TouchMove", "target_offset": [-229, 0, 0, 0], "pre_delay": 0, "post_delay": 450,
-    "next": ["EquipmentRead.Held", "EquipmentRead.Empty"], "timeout": 1500, "on_error": ["EquipmentRead.Cancel"]
+    "next": ["EquipmentRead.Held", "EquipmentRead.Empty"], "timeout": 1500, "on_error": ["Scene.CancelInterruptedDrag", "EquipmentRead.Cancel"]
   },
   "EquipmentRead.Pick": {
     "recognition": "And", "all_of": ["Rest.Text", "Shop.Expanded", "EquipmentRead.Before"],
@@ -112,7 +112,7 @@
   "EquipmentRead.Lift": {
     "action": "TouchMove", "pre_delay": 0, "post_delay": 450,
     "next": ["EquipmentRead.Held", "EquipmentRead.Empty"],
-    "timeout": 1500, "on_error": ["EquipmentRead.Cancel"]
+    "timeout": 1500, "on_error": ["Scene.CancelInterruptedDrag", "EquipmentRead.Cancel"]
   },
   "EquipmentRead.Held": {
     "pre_delay": 0, "post_delay": 0,
