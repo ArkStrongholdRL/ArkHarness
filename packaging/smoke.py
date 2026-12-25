@@ -12,7 +12,8 @@ import yaml
 from harness.catalog import GAME_DATA, load
 from harness.config import settings
 from harness.decision import checkpoint_backend
-from harness.engine import SOLO, check_files, engine_for, evaluate, layout, squad
+from harness.engine import SOLO, engine_for, squad
+from harness.adapters.alpha_layout import evaluate, layout, prepare
 from harness.adapters.profiles import installed_profiles
 from harness.core.modes import MULTI_MODES
 from harness.live import Live
@@ -81,7 +82,7 @@ finally:
     bridge.close()
 print("OK Agent + guide index", flush=True)
 gd = load()
-check_files()
+prepare()
 assert find_spec("torch") is None
 assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)

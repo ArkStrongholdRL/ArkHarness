@@ -1,4 +1,8 @@
 """Pinned upstream inference inputs shared by setup, packaging and runtime."""
+import hashlib
+
+from ..core.errors import Stop
+
 RELEASE = "v0.3.2"
 ALPHA_WEIGHT = f"econ-{RELEASE}"
 REVISION = "7fe74d65d6de1d714be5e34b2bdf54d84c04758b"
@@ -18,3 +22,10 @@ SOURCE_FILES = ("LICENSE", "NOTICE.md", "README.md", "training/econ/versions/v3_
 def alpha_source(root):
     bundled = root / "engines/alpha-ark"
     return bundled if bundled.is_dir() else root / ".local/alpha-ark"
+
+
+def read_weight(path, digest=None):
+    data = path.read_bytes() if path.is_file() else b""
+    if hashlib.sha256(data).hexdigest() != (digest or DIGESTS[path.name]):
+        raise Stop(f"Missing or invalid AlphaArk weight: {path}")
+    return data

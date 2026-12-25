@@ -66,11 +66,10 @@ def bundle_alpha(out):
 def assemble(out):
     if not (ASSETS / "static/data/act3autochess-v3_1_1").is_dir():
         raise SystemExit("Fetch the static data first: git submodule update --init assets/static")
-    if not (ASSETS / "ui/index.html").is_file():
-        raise SystemExit("Build the launcher page first: npm ci && npm run build in ui/")
     files(
         ASSETS,
         out,
+        "alpha-ark/*",
         "calib/*.json",
         "calib/pc/*.json",
         "resource/default_pipeline.json",
@@ -86,7 +85,6 @@ def assemble(out):
         "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
-        "ui/**/*",
         "public/hero.png",
         "public/hero-compact.png",
     )
