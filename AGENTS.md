@@ -41,7 +41,7 @@
 
 识别节点的截图回归按下面的方式加入测试集，不写新的 Python 测试：
 
-- 截图放在私有子模块 `test/ArkHarnessTestset`，路径为 `<控制器>/<资源服>/<场景>/`。默认不拉取，有权限时运行 `git submodule update --init --checkout test/ArkHarnessTestset`。局内截图默认原样入库，只有画面中实际出现 UID、玩家昵称或聊天内容时才遮挡对应区域。
+- 截图放在私有子模块 `test/ArkHarnessTestset`，路径为 `<控制器>/<资源服>/<场景>/`。默认不拉取，有权限时运行 `git submodule update --init --checkout test/ArkHarnessTestset`。局内停机截图原样入库。
 - 用例写在 `test/recognition/test_*.json`，`hits` 列出该图应命中的节点，可用 `box` 限定识别框范围。同一文件里出现过的节点会在每张图上检查，没列出的必须不命中。
 - 用 `python -m test.node_hits` 运行，缺少测试集或 OCR 模型时跳过。OCR 模型用 `python tools/fetch_ocr.py` 下载。只测单帧识别，依赖 Python 自定义识别的节点不适用。
 - 先推送测试集，再在主仓库提交子模块指针和适用的截图用例。收尾时逐条核对停机记录与测试集截图，缺失现场帧或推送失败时明确报告未入库项和原因。
