@@ -1,0 +1,15 @@
+{
+    "configs": {"name": "首领场地左右视角与普通棋盘", "controller": "ADB", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "preparation/boss-hand-sale.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.RackVisible"]},
+        {"image": "preparation/boss-hand-sale-resumed.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.RackVisible"]},
+        {"image": "preparation/boss-hand-sale-last.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.RackVisible"]},
+        {"image": "boss-left/desert-normal.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.BoardVisible"]},
+        {"image": "boss-left/hidden-normal.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.BoardVisible"]},
+        {"image": "boss-right/shopExpanded.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.RackVisible"]},
+        {"image": "boss-right/ice-sell.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.BoardVisible"]},
+        {"image": "preparation/shop-freeze.png", "hits": ["Scene.RackVisible"]},
+        {"image": "preparation/interrupted-board-move.png", "hits": ["Scene.BoardVisible"]},
+        {"image": "battle/leader-equipment-crossing.png", "hits": []}
+    ]
+}
