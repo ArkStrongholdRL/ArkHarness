@@ -8,7 +8,7 @@ from ..native import MIN_NAME_SCORE
 
 def displaced_price_row(image, positions):
     """Two or more price badges moving together put the whole row outside its calibrated ROIs."""
-    # At 720p the gold rim is 32 x 24 with a dark inset. Sample the four
+    # At 720p the rim is 32 x 24 with a dark inset. Sample the four
     # extremities, leaving the digit itself out of the scene recognition.
     dx, up, down = 40, 12, 90
     votes = np.zeros((up + down + 1, 2 * dx + 1), dtype=np.uint8)
@@ -20,9 +20,12 @@ def displaced_price_row(image, positions):
             continue
         b, g, r = crop.astype(np.int16).transpose(2, 0, 1)
         gold = (r > 105) & (g > 55) & (r > g) & (b * 2 < g)
-        dark = (g < 75) & (r < 85)
-        votes += (gold[12:-12, :-32] & gold[12:-12, 32:]
-                  & gold[:-24, 16:-16] & gold[24:, 16:-16]
+        # Unaffordable cards use a neutral gray rim and a lighter inset.
+        gray = (g > 125) & (abs(r - g) < 8) & (abs(b - g) < 8)
+        rim = gold | gray
+        dark = (g < 90) & (r < 90)
+        votes += (rim[12:-12, :-32] & rim[12:-12, 32:]
+                  & rim[:-24, 16:-16] & rim[24:, 16:-16]
                   & dark[12:-12, 6:-26] & dark[12:-12, 26:-6])
     # Allow one badge half-height for different layouts and the raised reward artwork.
     aligned = votes[:2 * up + 1, dx - up:dx + up + 1]
