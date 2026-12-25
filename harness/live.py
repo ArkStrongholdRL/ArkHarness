@@ -1061,7 +1061,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def run(self, games: int | None, *, stop_event=None):
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
-        from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
         layout_recoveries, sale_recoveries, card_recoveries = {}, {}, {}
         self.stop_event = stop_event
@@ -1077,7 +1076,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
                           loop=self.a.loop, multi=self.a.multi,
                           confirm=self.mode == "confirm",
-                          limit=False, previous=None, collected=False, fullScan=False,
+                          limit=False, previous=None, collected=False, fullScan=False, layoutInterrupted=False,
                           afterBattle=False, blind=False, ownTurn=False)
         try:
             while self.facts["previous"] != "Live.Done":
@@ -1095,18 +1094,18 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     step = self.state.layout_step
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
-                    # Lenient mode recovers any failed layout gesture, on every platform, up to the same limit.
-                    narrow = (not MACOS or not isinstance(error.__cause__, DirectionPickerMissing)
-                              or not step or step["target"] is None or step["source"] == step["target"]
-                              or self.state.end_round != self.state.round)
-                    if ((narrow and not self.a.lenient) or self.a.multi or not step
-                            or step["round"] != self.state.round or self.state.pending_action
+                    if (not step or step["round"] != self.state.round or self.state.pending_action
                             or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
+                        raise
+                    missing_picker = (isinstance(error.__cause__, DirectionPickerMissing)
+                                      and step["target"] is not None and step["source"] != step["target"]
+                                      and self.state.end_round == self.state.round)
+                    if not (self.a.lenient or missing_picker):
                         raise
                     layout_recoveries[key] = attempts + 1
                     self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
                               "error": str(error), "result": {"attempt": attempts + 1, "uid": step["uid"]}})
-                    self.facts.update(previous=None, collected=False)
+                    self.facts.update(previous=None, collected=False, layoutInterrupted=True)
                 except CardNotConfirmed as error:
                     # Nothing was chosen: read the cards again, or move on if the turn has ended.
                     key = (self.state.game, self.state.round)

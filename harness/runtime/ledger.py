@@ -481,6 +481,7 @@ class LiveLedgerMixin:
 
     def io_layout_clear(self):
         self.state.layout_step = self.state.layout_before = None
+        self.facts["layoutInterrupted"] = False
         self.save()
 
     def refresh_dirty_holdings(self, s, *, shop_view=None, force=False):
