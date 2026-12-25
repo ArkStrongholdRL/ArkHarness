@@ -273,7 +273,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             override["Board.LiftHandOpen"] = {"target": [open_source[0], open_source[1] - 80]}
         if summon or swap:
             override["Board.ReleaseTarget"] = {
-                "post_delay": 350, "next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
+                "post_delay": 350, "next": ["Scene.PreparationClosing", "Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
             }
         job = run_task(tasker, "Board.Deploy", override)
     names = job.names

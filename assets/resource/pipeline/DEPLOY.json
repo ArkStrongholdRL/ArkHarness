@@ -61,7 +61,7 @@
   "Board.ReleaseTarget": {
     "action": "TouchUp", "pre_delay": 0, "post_delay": 50,
     "rate_limit": 60,
-    "next": ["Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
+    "next": ["Scene.PreparationClosing", "Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
     "timeout": 1000
   },
   "Board.ChooseFacing": {

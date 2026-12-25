@@ -135,7 +135,8 @@
     "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
-    "recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]
+    "recognition": "Or", "any_of": ["InScene.PreparationClosing",
+      {"recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]}]
   },
   "Battle.CancelReadyText": {
     "recognition": "OCR", "roi": [1147, 94, 108, 39], "expected": "^取消准备$"

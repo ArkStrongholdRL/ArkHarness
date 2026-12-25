@@ -111,6 +111,17 @@
     ],
     "pre_delay": 0, "post_delay": 0
   },
+  "InScene.PreparationClosing": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [1178, 21, 73, 37],
+       "lower": [72, 140, 108], "upper": [86, 255, 215], "count": 950},
+      "Rest.Text"
+    ]
+  },
+  "Scene.PreparationClosing": {
+    "recognition": "And", "all_of": ["InScene.PreparationClosing"],
+    "pre_delay": 0, "post_delay": 0
+  },
   "Scene.LeftPreparation": {
     "recognition": "Or", "any_of": [
       "Battle.Active", "Battle.LeaderActive", "Battle.MultiReadyWaiting",
