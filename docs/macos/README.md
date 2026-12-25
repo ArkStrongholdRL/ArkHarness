@@ -15,7 +15,7 @@ source .venv/bin/activate
 
 脚本会安装依赖，准备目录数据、识别模型和 AlphaArk，生成 Mac 用的 `config.yaml`，并构建启动器界面。默认仅在构建界面时使用 Node.js。可以重复运行，已有的模型和配置不会被覆盖。
 
-如果已有 V3_1_1 模拟器，可以在 `config.yaml` 中保留 `paths.newsim_engine` 指向模拟器目录（例如 `engines/newsim-lifted`）。单人规程 20 的交易会按需启动 Node.js，独立核对规则引擎推演的结果。未配置、启动失败或结果不一致时回退画面校准。多人模式无需启动模拟器。
+如果已有 V3_1_2 模拟器，可以在 `config.yaml` 中保留 `paths.newsim_engine` 指向模拟器目录（例如 `engines/newsim-lifted`）。单人规程 20 的交易会按需启动 Node.js，独立核对规则引擎推演的结果。未配置、启动失败或结果不一致时回退画面校准。多人模式无需启动模拟器。
 
 如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于 assets/static/alpha-ark。
 

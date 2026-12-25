@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const soloLoadout = JSON.parse(readFileSync(new URL('./player_loadout_v3_1_1.json', import.meta.url)));
+const soloLoadout = JSON.parse(readFileSync(new URL('./player_loadout_v3_1_2.json', import.meta.url)));
 
 async function loadEngine(root) {
   const imp = (p) => import(pathToFileURL(resolve(root, p)).href);
@@ -13,7 +13,7 @@ async function loadEngine(root) {
     imp('server/match/Match.js'), imp('server/match/scheduler.js'), imp('server/data.js'),
     imp('server/match/botStrategyContract.js'), imp('server/match/bondsMeta.js'), imp('server/match/pool.js')]);
   const data = getData({ log: { warn() {}, error() {}, info() {} } });
-  if (data.config.version?.id !== 'act3autochess@V3_1_1') throw new Error('Unsupported trade engine version');
+  if (data.config.version?.id !== 'act3autochess@V3_1_2') throw new Error('Unsupported trade engine version');
   return { Match, VirtualScheduler, data, defineBotStrategy, computeBonds, pool };
 }
 

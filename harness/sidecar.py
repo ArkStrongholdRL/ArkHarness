@@ -6,6 +6,7 @@ import sys
 import threading
 from queue import Empty, Queue
 
+from .catalog import load
 from .config import ROOT
 
 
@@ -34,7 +35,7 @@ class TradeSimulator:
             try:
                 if self.process is None:
                     command = ["node", str(ROOT / "bridge/sidecar.mjs"), str(self.engine),
-                               "--version", "act3autochess@V3_1_1"]
+                               "--version", load().raw["config"]["version"]["id"]]
                     self.process = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE,
                                                     stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
                     threading.Thread(target=self._read, args=(self.process.stdout,), daemon=True).start()
