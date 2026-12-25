@@ -19,7 +19,7 @@ class Net:
         expected = json.loads(path.with_suffix(".json").read_bytes())
         if expected["config"] != config:
             raise Stop(f"The weights do not fit {graph}. Export it again with tools/export_alpha_ark.py")
-        values = np.frombuffer(data, "<f4")
+        values = np.frombuffer(data, "<f4").copy()  # A .genrs header leaves its weights unaligned.
         # onnxruntime reads these arrays in place, so they stay referenced for as long as the session.
         self.weights = {name: ort.OrtValue.ortvalue_from_numpy(values[start:start + math.prod(shape)].reshape(shape))
                         for name, shape, start in tensors if name in expected["tensors"]}
