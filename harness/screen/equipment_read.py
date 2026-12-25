@@ -104,20 +104,11 @@ def rack_identities(reader: Reader, scan: dict, selected: list[int]) -> dict[int
     return ledger_items(getattr(reader, "ledger_rack", None) or [], icons, selected)
 
 
-def hud_status(frame: Frame) -> tuple[int, int] | None:
-    """Round and funds on the expanded preparation HUD. The rack does not depend on the shop level (whose heading OCR is unstable)."""
-    if not frame.hit("Rest.Text") or len(frame.rows("Shop.RefreshText")) != 1:
-        return None
-    current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
-    funds = screen_integer(frame, "Screen.Funds")
-    return None if current_round is None or funds is None else (current_round, funds)
-
-
 class EquipmentReadRecognition(CustomRecognition):
     def __init__(self, reader: Reader, expected_hud: tuple[int, int]):
         super().__init__()
         self.reader = reader
-        self.expected_hud = expected_hud
+        self.hud = expected_hud
         self.sample = None
         self.centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
 
@@ -133,15 +124,21 @@ class EquipmentReadRecognition(CustomRecognition):
         if kind == "name":
             identity = catalog_identity(self.reader, frame, "EquipmentRead.Name", "item")
             return self.AnalyzeResult(hit, {"status": "occupied", **identity})
-        if hud_status(frame) != self.expected_hud or frame.hit("Equip.DragHint"):
+        if frame.hit("Equip.DragHint"):
             return None
         if kind == "bare":
-            if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
+            if frame.hit("Shop.DismissibleDetails"):
                 return None
+            # The shop transition can capture a changing balance. Consume the rack
+            # frame's HUD for holdings without making it a condition for recognition.
+            rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
+            funds = screen_integer(frame, "Screen.Funds")
+            self.hud = (rnd if rnd is not None else self.hud[0],
+                        funds if funds is not None else self.hud[1])
             centers = [[x + dx, y] for x, y in self.centers]
             empty, icons, gold = scan_rack(argv.image, centers)
             if samples := getattr(self.reader, "rack_samples", None):
-                self.sample = samples.capture(frame, *self.expected_hud, "scan")
+                self.sample = samples.capture(frame, *self.hud, "scan")
             return self.AnalyzeResult(hit, {"empty": empty, "overflow": not empty and frame.hit("EquipmentRead.Overflow"),
                                             "icons": {str(slot): sorted(ids) for slot, ids in icons.items()},
                                             "gold": {str(slot): value for slot, value in gold.items()}})
@@ -149,9 +146,9 @@ class EquipmentReadRecognition(CustomRecognition):
             if frame.hit("Shop.DismissibleDetails"):
                 return None
             if self.sample is None and (samples := getattr(self.reader, "rack_samples", None)):
-                self.sample = samples.capture(frame, *self.expected_hud, "scan")
+                self.sample = samples.capture(frame, *self.hud, "scan")
             return hit
-        if kind == "empty":
+        if kind == "empty" and frame.hit("Scene.RackVisible"):
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
         return None
@@ -181,6 +178,7 @@ class RackRead:
                               "EquipmentRead.BareSlotsLeft")
         if not job.succeeded or scan is None:
             raise RuntimeError("Equipment rack entry unavailable")
+        self.hud = recognition.hud
         bare = set(self.selected).intersection(scan["empty"])
         self.overflow = scan["overflow"]
         self.sample = recognition.sample
