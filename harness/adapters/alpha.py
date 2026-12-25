@@ -40,6 +40,30 @@ def engine_state(st):
     return {**st, "self": {**own, "shop": {**shop, "slots": slots}}}
 
 
+def full_hand_reward(own):
+    """Resolve a mandatory free recruit when the engine rules out every slot."""
+    shop = own.get("shop") or {}
+    slots = (shop.get("rewardOffer") or {}).get("slots") or []
+    choices = [(i, card) for i, card in enumerate(slots) if card]
+    if (not shop.get("rewardPending") or not shop.get("rewardPhase") or not choices
+            or any(card.get("sold") or card.get("kind") != "chess" or card.get("price") != 0
+                   or not card.get("id") for _, card in choices)):
+        return None
+    gd = load(NEWSIM_CATALOG)
+    if not all(gd.chess(card["id"]) for _, card in choices):
+        return None
+    # Prefer an immediate merge, then another copy. The ledger queues overflow.
+    def priority(choice):
+        cid = choice[1]["id"]
+        copies = sum(1 for piece in owned(own) if piece and piece["kind"] == "chess" and piece["id"] == cid)
+        need = gd.merge_count(cid)
+        return bool(need > 1 and copies + 1 >= need and gd.golden_id_of(cid)), copies
+
+    index, _ = max(choices, key=priority)
+    return dict(action=dict(kind="offer", idx=index), count=len(choices), value=None, probability=None,
+                fallback="full hand recruitment")
+
+
 class AlphaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
@@ -116,7 +140,13 @@ class AlphaPolicy:
                     excluded.append(piece["id"])
                 elif effect == "equip_tier_recr_gift":
                     beacons[piece["uid"]] = piece["id"]
-        result = engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
+        try:
+            result = engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
+        except RuntimeError as error:
+            if (phase == "offer" and str(error) == "no executable offer candidate"
+                    and len(hand) == HAND and all(hand) and (reward := full_hand_reward(own))):
+                return reward
+            raise
         action = result.get("action") or {}
         if (action.get("kind") == "equip" and action["item"] in beacons
                 and not any(p["uid"] == action["target"] for p in hand)):
