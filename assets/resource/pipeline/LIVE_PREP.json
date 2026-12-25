@@ -302,14 +302,14 @@
   "Prep.Buy": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["buy","g.buy"]},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["buy"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.MergeAnimation","Prep.PurchasedNext","Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.PurchaseAnimation","Prep.PurchasedNext","Prep.ShopNext"],"timeout":300
   },
   "Prep.PurchasedNext": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"purchaseLocal":true},
     "pre_delay":0,"post_delay":0
   },
-  "Prep.MergeAnimation": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"purchaseMerge":true},
+  "Prep.PurchaseAnimation": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"purchaseAnimation":true},
     "pre_delay":0,"post_delay":300,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.Level": {

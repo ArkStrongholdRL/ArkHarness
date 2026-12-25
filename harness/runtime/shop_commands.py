@@ -115,7 +115,7 @@ class ShopCommands:
         if receipt.get("shopChanged") or not self._paid_shop or not self._paid_shop.purchased(receipt):
             self._paid_shop = None
             return
-        if (not local or self.facts["purchaseMerge"] or self.state.dirty_areas
+        if (not local or self.facts["purchaseAnimation"] or self.state.dirty_areas
                 or receipt.get("pendingConfirmation") or receipt["slot"] != slot):
             return
         own = self.observed["self"]
@@ -206,6 +206,7 @@ class ShopCommands:
     def _buy(self, a, st, *, slot=None, paid_shop=None, observed_next=False):
         """Click one offer. Settle from the next observation unless a plain purchase can be projected."""
         from ..screen import shop
+        from ..screen.device.hud import AVD
         sh, rnd = st["self"]["shop"], st["match"]["round"]
         i = a - ACT["BUY"] if slot is None else slot
         slots = sh.get("slots") or []
@@ -216,7 +217,7 @@ class ShopCommands:
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd, paid_shop=paid_shop)
         self.observe_balance(r.get("fundsBefore"))
-        self.facts["purchaseMerge"] = False
+        self.facts["purchaseAnimation"] = False
         if r.get("submitted") is False:
             self.backend.purchase_failed(self.state.game, rnd)
             if r.get("reason") == "full":
@@ -226,12 +227,15 @@ class ShopCommands:
                 # The toast wins even when the read disagrees. A sale, deployment or equip lowers the count.
                 self._full_rows = {**self._full_rows, row: (self.state.game, rnd, sum(map(bool, held)))}
             return r
-        self.facts["purchaseMerge"] = merge
+        # A regular observation on AVD can still see the pre-purchase
+        # balance and offer. Local projections can proceed immediately.
+        needs_observation = observed_next and (not paid_shop or r.get("pendingConfirmation") or r.get("shopChanged"))
+        self.facts["purchaseAnimation"] = merge or (AVD and bool(needs_observation))
         offers = [None] * SHOP
         offers[i] = {"id": sl["id"], "kind": sl["kind"]}
         purchase = {"round": rnd, "slot": i, "price": sl["price"], "funds": r["fundsBefore"], "merge": merge,
                     "state": {"self": {"shop": {"slots": offers}, "bonds": st["self"].get("bonds")}}}
-        if observed_next and (not paid_shop or r.get("pendingConfirmation") or r.get("shopChanged")):
+        if needs_observation:
             # Keep the input for engine projection only when the chosen
             # operator can merge or trigger a free refresh on acquisition.
             if sl["kind"] == "chess" and r.get("submitted") and (merge or any(
