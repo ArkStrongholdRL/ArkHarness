@@ -46,11 +46,20 @@ def build_card_templates() -> None:
                 pending.replace(target)
 
 
-def shown_name(job) -> str:
+def preview_key(name: str) -> str:
+    # Only the OCR text may omit quotes. Portraits and band lookup use the exact catalogue name.
+    return re.sub(r"\s+", "", name).strip("“”\"'「」")
+
+
+def shown_name(job, candidates: dict[str, str]) -> str:
     node = next(node for node in job.nodes if node.name == "Commander.PickCurrent")
     texts = [result.get("detail", {}).get("best", {}).get("text", "")
              for result in node.recognition.raw_detail if result.get("name") == "Commander.ExpectedName"]
-    return re.sub(r"[\s“”\"'「」]", "", texts[0] if texts else "")
+    observed = texts[0] if texts else ""
+    chosen = candidates.get(preview_key(observed))
+    if not chosen:
+        raise RuntimeError(f"Commander preview shows {observed}, outside {list(candidates.values())}")
+    return chosen
 
 
 def slot_of(node_name: str) -> int:
@@ -69,8 +78,11 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
     remaining = list(dict.fromkeys((name, *fallback_names)))
     from_top = True
     while remaining:
-        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:CARD_SLOTS]
-        pattern = "|".join(map(re.escape, remaining[:1] if multiplayer else remaining))
+        # A joint grid clicks the first card it scrolls past, so the requested name gets a pass of its own.
+        limit = 1 if multiplayer and name in remaining else CARD_SLOTS
+        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:limit]
+        preview = {preview_key(candidate): candidate for candidate in (remaining[:1] if multiplayer else remaining)}
+        pattern = "|".join(map(re.escape, preview))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
         if multiplayer:
             override["Commander.GridEntry"] = {"all_of": ["Multi.StrategyTurn"]}
@@ -81,9 +93,7 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
         job = run_task(tasker, "Commander.Pick", override)
         if job.finished("Commander.Submit"):
             card = next((node.name for node in job.nodes if node.name.startswith("Commander.Card.")), None)
-            chosen = cards[slot_of(card)] if card else shown_name(job)
-            if chosen not in remaining:
-                raise RuntimeError(f"Commander preview shows {chosen}, outside {remaining}")
+            chosen = cards[slot_of(card)] if card else shown_name(job, preview)
             return {"commander": chosen, "submitted": True}
         if job.succeeded and job.last.startswith("Commander.Taken."):
             remaining.remove(cards[slot_of(job.last)])
@@ -98,4 +108,4 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
         if remaining and not run_task(tasker, "Commander.Rewind").succeeded:
             raise RuntimeError("Could not scroll the commander list back to the top")
         from_top = True
-    raise RuntimeError(f"No commander from {(name, *fallback_names)} is available")
+    raise RuntimeError(f"No commander from {tuple(dict.fromkeys((name, *fallback_names)))} is available")

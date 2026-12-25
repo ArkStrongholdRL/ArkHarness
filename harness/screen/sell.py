@@ -23,7 +23,7 @@ class SellRecognition(CustomRecognition):
         self.inspect = inspect
         self.expected_round = expected_round
         self.reason = "The original preparation board was not recognized"
-        self.identity_mismatch = False
+        self.identity_matched = False
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -47,9 +47,9 @@ class SellRecognition(CustomRecognition):
             return None
         names = [clean(row.text) for row in frame.rows("Board.CarriedName")]
         if self.name not in names:
-            self.identity_mismatch |= any(names)
             self.reason = f"Expected {self.name} in board details, read {names}"
             return None
+        self.identity_matched = True
         buttons = frame.rows("Board.SellButtonText", roi=self.layout["boardDetailsButtonROI"])
         if len(buttons) != 1:
             self.reason = "The sale button in board details was not uniquely verified"
@@ -94,5 +94,7 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
         return {**target, **result}
     if "Board.ClickSell" in job.names:
         raise RuntimeError(f"Sale input did not complete: {recognition.reason}")
+    # An empty tile opens no panel at all. Rebuild the roster before another decision.
+    unresolved = "Board.OpenSellDetails" in job.names and not recognition.identity_matched
     raise SaleNotSent(f"No sale click was sent at ({row}, {col}) for {name}: {recognition.reason}",
-                      stale_area="board" if recognition.identity_mismatch else None)
+                      stale_area="board" if unresolved else None)

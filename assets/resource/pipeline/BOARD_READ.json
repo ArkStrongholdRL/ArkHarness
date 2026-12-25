@@ -24,8 +24,12 @@
     "custom_recognition_param": "pick",
     "action": "Click",
     "pre_delay": 0, "post_delay": 350,
-    "next": ["BoardRead.ReadDetails", "BoardRead.Empty", "Scene.ActionBoundary"],
+    "next": ["BoardRead.ReadDetails", "BoardRead.Empty", "Scene.ActionBoundary", "[JumpBack]Scene.ReopenBoardDetails"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "BoardRead.OccupiedTarget": {
+    "recognition": "Custom", "custom_recognition": "ArkBoardRead",
+    "custom_recognition_param": {"kind": "occupiedTarget", "occupancy": 0.95}
   },
   "BoardRead.ReadDetails": {
     "recognition": "Custom",

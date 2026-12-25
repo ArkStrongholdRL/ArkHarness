@@ -21,7 +21,7 @@ from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame,
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
 from .session import run as run_task, task_recognition
-from .recognition.shop_faces import card_identity
+from .recognition.shop_faces import card_identity, displaced_price_row, portrait_identity
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -709,8 +709,13 @@ class Reader:
         shop["rewardPhase"] = phase
         if phase is True:
             shop["rewardPending"] = True
+            shop["handFull"] = frame.hit("Shop.HandFull")
         positions = self.shop_positions(mode, shop["level"])
         if not positions:
+            return True
+        if displaced_price_row(frame.image, positions):
+            frame.shop_moving = True
+            incomplete.add("self.shop.slots")
             return True
         output = self.read_shop_slots(frame, positions, reward_kind=self.reward_kind_hint, reward_phase=phase is True,
                                       paid_mode=mode if phase is False and self.reward_kind_hint is None else None)
@@ -810,6 +815,9 @@ class Reader:
         key, raw_name, score = card_identity(
             frame, position["nameROI"], self.offer_expected,
             face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys)
+        if reward_phase and not key and not raw_name and frame.hit("Screen.ShopRewardBadge", roi=price_roi):
+            # Some reward portraits share the ordinary shop's vertical alignment.
+            key, score = portrait_identity(frame, self.shop_face_roi(position), self.face_keys)
         if key:
             kind = self.offer_kinds[key]
             evidence.update(source="model", confidence=score, price=price)
@@ -827,6 +835,7 @@ class Reader:
             detail.intersection_update(names)
             if len(detail) == 1:
                 name = detail.pop()
+                evidence.update(source="details", text=name, buttonText=raw_name)
         candidates = names.get(match_name(name, names, approximate=False), [])
         if paid_mode and not candidates and name:
             price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
@@ -854,14 +863,7 @@ class Reader:
 
 
 SHOP_UPDATES = ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop")
-REFRESH_SECONDS = 1.5  # past this, offers identical to the ones before the refresh are taken at face value
-
-
-def awaiting_offers(previous: dict, state: dict) -> bool:
-    """Whether this frame may still show the cards from before a refresh, or cards on their way in."""
-    old, new = ([(slot or {}).get("id") for slot in s["self"]["shop"]["slots"]] for s in (previous, state))
-    return old == new or any(slot and not slot.get("id") and not slot.get("sold")
-                             for slot in state["self"]["shop"]["slots"])
+FUNDS_GLOW_SECONDS = 1.5
 
 
 class ScreenRecognition(CustomRecognition):
@@ -877,7 +879,7 @@ class ScreenRecognition(CustomRecognition):
     def waiting(self) -> bool:
         """Still inside the short window in which a frame may be read again instead of accepted."""
         self.since = self.since or time.monotonic()
-        return time.monotonic() - self.since < REFRESH_SECONDS
+        return time.monotonic() - self.since < FUNDS_GLOW_SECONDS
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
@@ -887,10 +889,9 @@ class ScreenRecognition(CustomRecognition):
             frame = Frame(context, argv.image)
             if json.loads(argv.custom_recognition_param or "null") == "shop":
                 # A miss leaves Pipeline to take the full preparation observation instead.
-                state = self.shop_update and self.read_shop_update(frame, *self.shop_update)
+                state = self.shop_update and self.read_shop_update(
+                    frame, *self.shop_update, allow_reward=not self.refreshed)
                 if not state:
-                    return None
-                if self.refreshed and awaiting_offers(self.shop_update[0], state) and self.waiting():
                     return None
             else:
                 # The balance glows for a moment after it changes and cannot be read. A full read of that
@@ -898,6 +899,8 @@ class ScreenRecognition(CustomRecognition):
                 if self.funds_pending and self.waiting():
                     return None
                 state = self.reader.read(frame)
+                if getattr(frame, "shop_moving", False):
+                    return None
             return self.AnalyzeResult(hit, self.observation(frame, state))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
@@ -937,6 +940,13 @@ class ScreenRecognition(CustomRecognition):
         unread = {key for key in previous["unread"] if not key.startswith(affected)}
         unread.update(unread_fields(shop, "self.shop") | incomplete)
         if bonds:  # buying, selling and equipping move the bond counts and layers
+            # A promotion can remove deployed copies when the reward opens.
+            if shop.get("rewardPending") or shop.get("rewardOffer"):
+                deployment = dict.fromkeys(("deployCap", "deployCount"))
+                self.reader.read_deployment(frame, deployment, previous["match"]["stageId"], True, rnd, mode)
+                own.update(deployment)
+                unread.difference_update(("self.deployCap", "self.deployCount"))
+                unread.update(unread_fields(deployment, "self"))
             leader = rnd in (previous["config"].get("bossRound"), previous["config"].get("hiddenRound"))
             own["bonds"] = self.reader.read_bonds(frame, "preparation", leader=leader)
             unread.add("self.bonds")

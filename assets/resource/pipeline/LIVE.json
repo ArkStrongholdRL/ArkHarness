@@ -4,8 +4,13 @@
     "on_error":["Live.WaitExpired"]
   },
   "Live.WaitTransition": {
-    "next":["Live.StopRequested","Live.Changed"],"timeout":30000,"rate_limit":1000,
+    "next":["Live.StopRequested","Live.Changed","Live.OperationLoading"],"timeout":30000,"rate_limit":1000,
     "on_error":["Live.WaitExpired"]
+  },
+  "Live.OperationLoading": {
+    "recognition":"And","all_of":["InScene.OperationLoading"],
+    "next":["Live.StopRequested","Live.Changed"],"timeout":240000,"rate_limit":1000,
+    "pre_delay":0,"post_delay":0,"on_error":["Live.WaitExpired"]
   },
   "Live.WaitExpired": {
     "action":"StopTask","pre_delay":0,"post_delay":0
@@ -40,7 +45,11 @@
   },
   "Live.Snapshot": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
-    "pre_delay":0,"post_delay":0,"next":["Live.Takeover","Live.MultiLaunch","Live.MultiNavigate","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Attach.Preparation","Live.Transient","Live.Decision","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.Takeover","Live.MultiLaunch","Live.MultiNavigate","Live.AllianceChoice","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Attach.Preparation","Live.Transient","Live.Decision","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
+  },
+  "Live.AllianceChoice": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"start":"new","screen":"allianceChoice"},
+    "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
   },
   "Live.MultiLaunch": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"start":"new","screen":"unknown"},
@@ -192,13 +201,18 @@
     "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
   },
   "Draft.SupplyTurn": {
-    "recognition":"And","all_of":["Supply.Screen","Bounty.MultiTurn"],
-    "pre_delay":0,"post_delay":0,"next":["Draft.Supply"],"timeout":300
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"ownTurn":true},
+    "pre_delay":0,"post_delay":500,"next":["Draft.Supply"],"timeout":300
   },
   "Live.Battle": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["battle","readyWaiting","settlement"]},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase"],
-    "pre_delay":0,"post_delay":0,"next":["Live.BattleWait"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.AwaitReadyScene","Live.BattleWait"],"timeout":300
+  },
+  "Live.AwaitReadyScene": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"readyWaiting"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.Wait"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Live.PrepCutoff": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"PrepCutoff"},
@@ -214,10 +228,15 @@
   },
   "Live.End": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchEnded"},
-    "pre_delay":0,"post_delay":0,"next":["Live.Count","Live.ExitMatch"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.SettleMultiResult","Live.Count","Live.ExitMatch"],"timeout":300
+  },
+  "Live.SettleMultiResult": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"counted":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
+    "pre_delay":1500,"post_delay":0,"next":["Live.Count","Live.Yield"],"timeout":300
   },
   "Live.Count": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"counted":false},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"matchEnded","counted":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["result"],
     "pre_delay":0,"post_delay":0,"next":["Live.ExitMatch"],"timeout":300
   },
@@ -297,7 +316,7 @@
     "pre_delay":0,"post_delay":0,"next":["Draft.Resumed","Draft.Preparation","Live.Snapshot"],"timeout":300
   },
   "Draft.Resumed": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":["Scene.PendingBounty","Scene.PendingMultiBounty","Scene.PendingTactic","Scene.PendingSupply"]},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"phaseNode":["Scene.PendingBounty","Scene.PendingMultiBounty","Scene.PendingTactic","Scene.PendingMultiTactic","Scene.PendingSupply","Scene.PendingMultiSupply"]},
     "pre_delay":0,"post_delay":0,"next":["Draft.AwaitTeam","Draft.AwaitSolo"],"timeout":300
   },
   "Draft.AwaitTeam": {
@@ -327,25 +346,26 @@
   },
   "Draft.MultiBounty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.MultiSelect"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.MultiSelect","Scene.PendingMultiBounty"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Draft.Bounty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":false},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.Select"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","bounty","Bounty.Select","Scene.PendingBounty"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Draft.Blind": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"blind":true},
-    "pre_delay":0,"post_delay":0,"next":["Draft.Next"],"timeout":300
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Scene.AwaitPreparation"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Draft.MultiTactic": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","tactic","Tactic.MultiSelect"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","tactic","Tactic.MultiSelect","Scene.PendingMultiTactic"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Draft.Tactic": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","tactic","Tactic.Select"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_submit","tactic","Tactic.Select","Scene.PendingTactic"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Draft.Supply": {
@@ -354,11 +374,11 @@
   },
   "Draft.MultiSupplySubmit": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_submit","Supply.Submit"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_submit","Supply.Submit","Scene.PendingMultiSupply"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Draft.SupplySubmit": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_submit","Supply.Select"],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["supply_submit","Supply.Select","Scene.PendingSupply"],
     "pre_delay":0,"post_delay":350,"next":["Draft.Next"],"timeout":300
   },
   "Joint.Briefing": {
@@ -517,7 +537,12 @@
   },
   "Opening.FixedSquad": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["fixed_squad","Entry.LiveSquad"],
-    "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Opening.WaitPrep"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Joint.WaitPrep","Opening.WaitPrep"],"timeout":300
+  },
+  "Joint.WaitPrep": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LivePreparation",{"Entry.LivePreparation":{"timeout":240000}}],
+    "pre_delay":0,"post_delay":0,"next":["Prep.SceneChanged","Opening.Roster"],"timeout":300
   },
   "Opening.WaitPrep": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LivePreparation"],

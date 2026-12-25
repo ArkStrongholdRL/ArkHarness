@@ -2,7 +2,7 @@
 from functools import lru_cache
 
 from ..config import settings
-from ..engine import check_files, enemy_scale, engine_for, mode_of
+from ..engine import check_files, enemy_scale, engine_for, engine_view, mode_of
 from .alpha_assets import PLACEMENT, read_weight
 from .alpha_nets import PlacementNet
 
@@ -21,12 +21,12 @@ def prepare():
 
 
 def evaluate(state, actions=()):
-    return engine_for(mode_of(state)).evaluate(state, placement(), actions, enemyScale=enemy_scale(state))
+    return engine_for(mode_of(state)).evaluate(engine_view(state), placement(), actions, enemyScale=enemy_scale(state))
 
 
 def layout(state, *, fill=False):
     """The board to leave the prep with, as the end turn takes it: {board, ops, adapterLayout}."""
-    result = engine_for(mode_of(state)).layout(state, placement(), fill=fill)
+    result = engine_for(mode_of(state)).layout(engine_view(state), placement(), fill=fill)
     own = state["self"]
     pieces = {p["uid"]: p for p in (*own["board"], *own["hand"]) if p}
     board = []

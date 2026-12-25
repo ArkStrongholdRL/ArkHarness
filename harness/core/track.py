@@ -72,6 +72,8 @@ class Track:
         self.legacy_equip_snapshot = legacy_equip_snapshot
         self.hand = [None] * HAND
         self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
+        self.rack_overflow = False  # Visible overflow warning with a full rack. Hidden random items have no ID yet.
+        self.unknown_rack = set()  # Occupied slots without a usable identity
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
         self._uid = 0
         # Exact identities read from details are valid only for this piece at this
@@ -199,10 +201,15 @@ class Track:
                     del hs[i]
                     break
 
+    def rack_needs_refill(self) -> bool:
+        """An unknown queued item can now enter the visible inventory."""
+        return self.rack_overflow and self._handslot("item") >= 0
+
     def _handslot(self, kind) -> int:
         """equipHand: items fill the visible temp row, chess and summons the hand (both rightmost-free)."""
         if kind == "item":
-            return rightmost_free(self.temp[:TEMP])
+            return next((i for i in range(TEMP - 1, -1, -1)
+                         if self.temp[i] is None and i not in self.unknown_rack), -1)
         return rightmost_free(self.hand)
 
     def _stow(self, p):
@@ -335,8 +342,7 @@ class Track:
         elite = self._new("chess", golden)
         deployed = [l for l in consumed if l["area"] == "board"]
         if deployed:
-            # Live games put the elite on the copy with the highest row, then the highest column (13 of 13 logged
-            # merges). newsim assumes another order.
+            # Provisional when several copies were deployed. The next board read resolves the survivor.
             tile = max(deployed, key=lambda l: tuple(map(int, l["key"].split(","))))
             elite.dir = tile["piece"].dir
             self.board[tile["key"]] = elite
@@ -344,9 +350,7 @@ class Track:
         else:
             self._stow(elite)
             where = "hand"
-        for it in items:
-            self._stow(it)
-        self._check_item_merges()
+        self._return_items(items)
         if where == "board":
             self._grant_tokens_for(elite)
         return elite
@@ -406,7 +410,10 @@ class Track:
                 count = min(10, _pos((g.get("bb") or {}).get("count"), 1))
                 for _ in range(repeat):
                     for _ in range(count):
-                        modal = self._modal_pool_item((g.get("bbStr") or {}).get("pool"), golden)
+                        # Live grants are read on the rack. Predicting a roll can consume a worn
+                        # ingredient before we have observed which item the pool actually gave.
+                        modal = (self._modal_pool_item((g.get("bbStr") or {}).get("pool"), golden)
+                                 if self.legacy_equip_snapshot else None)
                         self.gift_rack_slots.append(self._pool_gift_rack_slot(g))
                         if modal is None:
                             self.unpredicted.append(("gain", et, gid))
@@ -418,11 +425,10 @@ class Track:
 
     def _pool_gift_rack_slot(self, garrison):
         slot = self._handslot("item")
-        if slot < 0 or any(self.temp[TEMP:]):
+        if slot < 0 or self.unknown_rack or self.rack_overflow or any(self.temp[TEMP:]):
             return None
         pool_id = (garrison.get("bbStr") or {}).get("pool")
-        pool = (self.gd.raw.get("choices") or {}).get("pools", {}).get(pool_id) or {}
-        items = [row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2]
+        items = self.gd.equipment_pool_ids(pool_id)
         if not items or any(
             not (item := self.gd.item(item_id))
             or self.legacy_equip_snapshot and _consumed_on_gain(item)
@@ -512,24 +518,14 @@ class Track:
         self._recompute()
         return piece
 
-    def _check_item_merges(self):
-        """engine checkItemMerges: scan hand, temp, then equipped; the first id with enough copies merges; repeat."""
-        for _ in range(200):  # loop-cap
-            counts: dict = {}
-            for p in self.hand + self.temp:
-                if p is not None and p.kind == "item" and self._item_mergeable(p.id):
-                    counts[p.id] = counts.get(p.id, 0) + 1
-            for h in self._all_chess():
-                for it in h.items:
-                    if self._item_mergeable(it.id):
-                        counts[it.id] = counts.get(it.id, 0) + 1
-            did = False
-            for pid, n in counts.items():
-                if n >= self._need_item(pid):
-                    did = self._merge_item(pid, None) is not None
-                    break
-            if not did:
-                return
+    def _return_items(self, items):
+        """Only returned equipment can trigger a merge on sale or operator promotion."""
+        for item in items:
+            self._stow(item)
+        for pid in dict.fromkeys(item.id for item in items):
+            if self._item_mergeable(pid):
+                while len(self._item_locs(pid)) >= self._need_item(pid):
+                    self._merge_item(pid, None)
 
     # ---------- intents ----------
     def _owned(self):
@@ -559,14 +555,12 @@ class Track:
             return False
         self._detach(loc)
         self._remove_tokens_of(piece.uid)
-        for it in piece.items:
-            self._stow(it)
+        self._return_items(piece.items)
         piece.items = []
         for gid in (self.gd.chess(piece.id) or {}).get("garrisonIds") or []:
             g = self.gd.garrison(gid) or {}
             if g.get("eventType") == "SERVER_CHESS_SOLD" and g.get("effectType") == "SERVER_MOST_BOND":
                 self.unpredicted.append(("sell", "SERVER_MOST_BOND", piece.id))
-        self._check_item_merges()
         self._recompute()
         return True
 
@@ -706,9 +700,7 @@ class Track:
             return False
         self._detach(loc)
         self._remove_tokens_of(uid)
-        for item in loc["piece"].items:
-            self._stow(item)
-        self._check_item_merges()
+        self._return_items(loc["piece"].items)
         self._recompute()
         return True
 
@@ -760,6 +752,8 @@ class Track:
         S = screen["self"]
         self.hand = [None] * HAND
         self.temp = [None] * TEMP
+        self.rack_overflow = False
+        self.unknown_rack.clear()
         self.board = {}
         for i, p in enumerate((S.get("hand") or [])[:HAND]):
             if p:

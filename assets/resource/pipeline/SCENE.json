@@ -19,13 +19,13 @@
     "recognition": "OCR", "roi": [1005, 22, 170, 42], "expected": "^选择同盟方式$"
   },
   "InScene.CreateButton": {
-    "recognition": "OCR", "roi": [828, 312, 120, 42], "expected": "^创建同盟$"
+    "recognition": "OCR", "roi": [778, 308, 170, 48], "expected": "^创建同盟$"
   },
   "InScene.KeyField": {
-    "recognition": "OCR", "roi": [900, 535, 190, 36], "expected": "^输入同盟密钥$"
+    "recognition": "OCR", "roi": [885, 535, 205, 56], "expected": "^输入同盟密钥$"
   },
   "InScene.JoinButton": {
-    "recognition": "OCR", "roi": [826, 597, 120, 42], "expected": "^加入同盟$"
+    "recognition": "OCR", "roi": [779, 595, 167, 70], "expected": "^加入同盟$"
   },
   "Scene.OpenAlliance": {
     "max_hit": 3,
@@ -44,6 +44,12 @@
   },
   "__ScenePrivate.Alliance.Type": {
     "action": "Custom", "custom_action": "ArkAllianceKey", "pre_delay": 0, "post_delay": 400,
+    "next": ["__ScenePrivate.Alliance.Confirm", "__ScenePrivate.Alliance.Submit"],
+    "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Alliance.Confirm": {
+    "recognition": "OCR", "roi": [1160, 655, 110, 55], "expected": "^确定$",
+    "action": "Click", "pre_delay": 0, "post_delay": 500,
     "next": ["__ScenePrivate.Alliance.Submit"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "__ScenePrivate.Alliance.Submit": {
@@ -68,7 +74,7 @@
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.ExitResult": {
-    "next": ["Scene.Home", "Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "next": ["Scene.Home", "Scene.MultiRestrictionNotice", "Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ReturnFromResult": {
@@ -76,8 +82,16 @@
     "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 400
   },
+  "InScene.MultiRestrictionNotice": {
+    "recognition": "OCR", "roi": [270, 277, 740, 88], "expected": "限制联合模拟"
+  },
+  "Scene.MultiRestrictionNotice": {
+    "recognition": "And", "all_of": ["InScene.MultiRestrictionNotice",
+      {"recognition": "OCR", "roi": [603, 447, 113, 71], "expected": "^确认$"}],
+    "action": "StopTask"
+  },
   "Scene.AwaitHome": {
-    "next": ["Scene.Home", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "next": ["Scene.Home", "Scene.MultiRestrictionNotice", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
     "timeout": 30000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.Preparation": {
@@ -97,6 +111,17 @@
     ],
     "pre_delay": 0, "post_delay": 0
   },
+  "InScene.PreparationClosing": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [1178, 21, 73, 37],
+       "lower": [72, 140, 108], "upper": [86, 255, 215], "count": 950},
+      "Rest.Text"
+    ]
+  },
+  "Scene.PreparationClosing": {
+    "recognition": "And", "all_of": ["InScene.PreparationClosing"],
+    "pre_delay": 0, "post_delay": 0
+  },
   "Scene.LeftPreparation": {
     "recognition": "Or", "any_of": [
       "Battle.Active", "Battle.LeaderActive", "Battle.MultiReadyWaiting",
@@ -108,10 +133,18 @@
     "recognition": "Or", "any_of": ["Scene.LeftPreparation", "Bounty.Screen", "Tactic.Screen", "Supply.Screen"],
     "pre_delay": 0, "post_delay": 0
   },
+  "Scene.CancelInterruptedDrag": {
+    "recognition": "And", "all_of": ["Scene.LeftPreparation"],
+    "action": "TouchMove", "target": [35, 690], "pre_delay": 0, "post_delay": 200,
+    "next": ["__ScenePrivate.ReleaseInterruptedDrag"]
+  },
+  "__ScenePrivate.ReleaseInterruptedDrag": {
+    "action": "TouchUp", "pre_delay": 0, "post_delay": 200
+  },
   "Scene.Obstruction": {
     "recognition": "Or",
-    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
-               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]}]
+    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon",
+               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.ConfirmLevelText", "Shop.Expanded"]}]
   },
   "Scene.DirectionPicker": {
     "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]
@@ -138,6 +171,9 @@
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.OpenRack"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "InScene.RecruitmentReward": {
+    "recognition": "And", "all_of": ["Shop.FreezeDisabledColor", "Shop.Expanded", "Rest.Text"]
+  },
   "InScene.PurchaseConfirmation": {
     "recognition": "ColorMatch", "roi": "Shop.BuySlot", "roi_offset": [-50, 95, 99, 3],
     "lower": [0, 190, 120], "upper": [85, 255, 230], "count": 300
@@ -158,7 +194,7 @@
   "Scene.ConfirmPurchase": {
     "max_hit": 1,
     "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "confirm",
-    "action": "Click", "pre_delay": 0, "post_delay": 420, "next": ["Shop.Submitted"]
+    "action": "Click", "pre_delay": 0, "post_delay": 550, "next": ["Shop.Submitted"]
   },
   "Scene.ConfirmUpgrade": {
     "recognition": "Custom", "custom_recognition": "ArkShopControl", "custom_recognition_param": "confirm_level",
@@ -199,17 +235,25 @@
     "recognition": "And", "all_of": ["Shop.ExpandText", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0
   },
+  "Scene.ReopenBoardDetails": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible", "BoardRead.OccupiedTarget"],
+    "box_index": 1, "max_hit": 1, "pre_delay": 0, "post_delay": 0,
+    "next": ["__ScenePrivate.Board.OpenDetails"]
+  },
+  "__ScenePrivate.Board.OpenDetails": {
+    "action": "Click", "target": "Scene.ReopenBoardDetails", "pre_delay": 0, "post_delay": 600
+  },
   "Scene.RackVisible": {
     "recognition": "And", "all_of": ["Shop.Expanded", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.FoldShop": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
-    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 350
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 250
   },
   "Scene.OpenRack": {
     "recognition": "And", "all_of": ["Scene.BoardVisible"], "box_index": 0,
-    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 350
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 250
   },
   "Scene.CloseMatchInfo": {
     "recognition": "And", "all_of": ["Screen.MatchInfoPanel", "Screen.MatchInfoCross"], "box_index": 1,
@@ -265,10 +309,20 @@
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
+  "Scene.PendingMultiTactic": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Tactic.MultiResumeConfirm"],
+    "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
   "Scene.PendingTactic": {
     "enabled": false,
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.PendingMultiSupply": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Supply.Screen", "Supply.MultiConfirmation"],
+    "box_index": 1, "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingSupply": {
     "enabled": false,

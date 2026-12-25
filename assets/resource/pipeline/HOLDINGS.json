@@ -10,7 +10,7 @@
     "pre_delay":0,"post_delay":0,"next":["Holdings.ShopReady","Holdings.Collapse"],"timeout":300
   },
   "Holdings.ShopReady": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"frameComplete":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"board":false,"hand":false},
     "pre_delay":0,"post_delay":0,"next":["Holdings.Rack"],"timeout":300
   },
   "Holdings.Collapse": {

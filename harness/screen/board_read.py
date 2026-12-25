@@ -11,8 +11,8 @@ from maa.tasker import Tasker
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
-from .board.field import (confident_identity, deployment_count, deployment_rows, field_observation, recognizer,
-                          token_identity)
+from .board.field import (confident_identity, deployment_count, deployment_rows, field_observation, field_rows,
+                          recognizer, token_identity)
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import DetailReads, Reader, chess_identity, screen_integer
 
@@ -136,6 +136,18 @@ class BoardReadRecognition(CustomRecognition):
                     return self.AnalyzeResult(hit, {"kind": "token", "name": "重构体", "id": token,
                                                     "baseId": token, "candidateIds": [token]})
             return hit if self.allow_missing else None
+        if kind == "occupiedTarget":
+            if self.tile is None or self.allow_missing or self.tile not in self.facings:
+                return None
+            model = recognizer()
+            if model is None:
+                return None
+            # Use this frame alone. A smoothed field observation can outlive its target.
+            rows = field_rows(model, argv.image, self.stage, {self.tile: self.points[self.tile]},
+                              params, field=self.field, all_points=True, include_empty=True)
+            if deployment_count(rows, {self.tile}, 1, occupancy=params["occupancy"]) != 1:
+                return None
+            return (*self.points[self.tile], 1, 1)
         if kind == "pick":
             if self.tile is None:
                 return None

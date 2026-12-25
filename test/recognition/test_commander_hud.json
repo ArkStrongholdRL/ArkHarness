@@ -1,0 +1,31 @@
+{
+    "configs": {
+        "name": "局内指挥官头像",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "preparation"
+    },
+    "cases": [
+        {
+            "image": "commander-hud-sarkazb.png",
+            "hits": [
+                {
+                    "node": "Command.Hud.band_sarkazb"
+                }
+            ]
+        },
+        {
+            "image": "solo-attach-as-multi.png",
+            "hits": [
+                {
+                    "node": "Command.Hud.band_bonus"
+                }
+            ]
+        }
+    ],
+    "misses": [
+        "Command.Hud.band_damaztic",
+        "Command.Hud.band_mlynar",
+        "Command.Hud.band_prepfin"
+    ]
+}

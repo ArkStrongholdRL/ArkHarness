@@ -47,8 +47,12 @@ class ShopCommands:
     def io_destroy_item(self):
         from ..screen.equip import destroy_item
         r = self._removal
-        r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd)
-        self.track.destroy(r.piece.uid)
+        r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd,
+                                 expected_item=self.gd.item(r.piece.id))
+        if r.receipt["destroyed"]:
+            self.track.destroy(r.piece.uid)
+        else:
+            self.mark_rack_slots(None)
 
     def io_sell_hand(self):
         from ..screen.hand_sale import sell_hand
@@ -56,6 +60,7 @@ class ShopCommands:
         self._shop_open = False
         r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd,
                               base_price=self.gd.sell_price(r.piece.id))
+        self._shop_open = r.receipt.get("expanded", False)
 
     def io_sell_board(self):
         from ..screen.sell import sell_board
@@ -68,13 +73,12 @@ class ShopCommands:
     def io_sold(self):
         r = self._removal
         index = next(i for i, piece in enumerate(self.track._owned()) if piece is r.piece)
-        returned = list(r.piece.items)
         if not self.track._sell(index):
             raise Stop(f"Cannot record sale of UID {r.piece.uid}")
         if r.equipped:
-            # Returned items take the first empty rack slots; a merge or an overflow leaves no slot to name.
-            slots = [next((i for i, held in enumerate(self.track.temp[:TEMP]) if held is item), None) for item in returned]
-            self.mark_rack_slots(None if None in slots else slots)
+            # A predicted return can shift every subsequent source if an earlier
+            # equip or merge was missed. Resolve the rack in the next holdings phase.
+            self.mark_rack_slots(None)
         self.note_track_gifts()
 
     def _submit_shop(self, send):
@@ -96,16 +100,15 @@ class ShopCommands:
         receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"])
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
         self.note_track_gifts()
-        self._receipt(receipt["receipt"])
         self.facts["shopKept"] = self._shop_survives_sale(piece, receipt["receipt"])
+        if not self.facts["shopKept"]:
+            receipt["receipt"]["reread"] = self._shop_read_blockers() or ["on-sell effect or unknown funds"]
+        self._receipt(receipt["receipt"])
 
     def _shop_survives_sale(self, piece, receipt):
-        """Whether the next decision can use the offers read before this sale, leaving the shop folded."""
-        shop = self.observed["self"]["shop"]
-        if (self.state.dirty_areas or self.track.unpredicted or self.track.guessed
-                or self.state.pending_equipment_reward or self.state.pending_mimic_recruit
-                or not shop.get("slots") or shop.get("rewardPending") or shop.get("rewardOffer")
-                or shop.get("levelPreview")):
+        """Whether the next decision can use the offers read before this sale."""
+        blockers = self._shop_read_blockers()
+        if blockers and not (blockers == ["dirty"] and self.state.dirty_areas == ["temp"]):
             return False
         garrisons = (self.gd.chess(piece.id) or {}).get("garrisonIds") or ()
         if any((self.gd.garrison(gid) or {}).get("eventType") == "SERVER_CHESS_SOLD" for gid in garrisons):
@@ -113,17 +116,29 @@ class ShopCommands:
         funds = receipt["after"]["funds"]
         if funds is None:
             return False
-        # The sale folded the shop. The balance on screen lags the click, so keep the receipt's and do not reread it.
-        self._collapsed = {"round": self.state.round, "funds": funds, "expanded": False}
-        self._shop_open = self.facts["expanded"] = False
+        # The balance on screen lags the click, so keep the receipt's and do not reread it.
+        expanded = receipt.get("expanded", False)
+        self._collapsed = None if expanded else {"round": self.state.round, "funds": funds, "expanded": False}
+        self._shop_open = self.facts["expanded"] = expanded
+        self._bonds_stale = self._bonds_stale or expanded  # the bond bar was read before this sale
         self.observed["self"]["funds"] = funds
         return True
+
+    def _shop_read_blockers(self) -> list:
+        """What is waiting on the screen that only a shop observation would settle."""
+        shop = self.observed["self"]["shop"]
+        waiting = {"dirty": sorted(self.state.dirty_areas), "unpredicted": self.track.unpredicted,
+                   "guessed": self.track.guessed, "equipmentReward": self.state.pending_equipment_reward,
+                   "mimic": self.state.pending_mimic_recruit, "noOffers": not shop.get("slots"),
+                   "shopReward": shop.get("rewardPending") or shop.get("rewardOffer"),
+                   "levelPreview": shop.get("levelPreview")}
+        return [name for name, value in waiting.items() if value]
 
     def io_level(self):
         self._submit_shop(self._level)
 
-    def io_refresh(self):
-        self._submit_shop(self._refresh)
+    def io_refresh(self, entry):
+        self._submit_shop(lambda action, st: self._refresh(action, st, entry))
 
     def io_freeze(self):
         self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
@@ -143,6 +158,10 @@ class ShopCommands:
         self.facts["purchaseMerge"] = False
         if r.get("submitted") is False:
             self.backend.purchase_failed(self.state.game, rnd)
+            if r.get("reason") == "sold":
+                # The previous observation can precede settlement. A sold slot invalidates
+                # the affected holdings, but does not authorize another purchase.
+                self.note_uncertain_action(ACT["BUY"] + i, st)
             if r.get("reason") == "full":
                 # The game refused the purchase, so the tracked row is short of pieces: read it again.
                 row, held = ("temp", self.track.temp[:TEMP]) if sl.get("kind") == "item" else ("hand", self.track.hand)
@@ -177,9 +196,9 @@ class ShopCommands:
         receipt["estimated"] = True
         return receipt
 
-    def _refresh(self, action, st):
+    def _refresh(self, action, st, entry):
         from ..screen.shop import submit_shop_control
-        receipt = submit_shop_control(self.tasker, "refresh", st)
+        receipt = submit_shop_control(self.tasker, "refresh", st, entry=entry)
         if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
         return receipt

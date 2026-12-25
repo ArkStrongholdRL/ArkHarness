@@ -75,8 +75,12 @@ class GameState:
         elif self._deadline is None:
             self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
 
+    def prep_seconds_left(self):
+        return None if self._deadline is None else self._deadline - time.perf_counter()
+
     def check_prep_time(self, action):
-        if self._deadline is not None and self._deadline - time.perf_counter() <= 3:
+        left = self.prep_seconds_left()
+        if left is not None and left <= 3:
             raise PrepCutoff(action)
 
     def disarm_prep_clock(self):
@@ -116,6 +120,9 @@ def snapshot_holdings(track: Track) -> dict:
         "nextUidBase": track._uid,
         "hand": [piece(p) for p in track.hand],
         "temp": [piece(p) for p in track.temp],
+        "rackOverflow": track.rack_overflow,
+        "unknownRack": sorted(track.unknown_rack),
+        "unpredicted": list(track.unpredicted),
         "board": {key: piece(p) for key, p in track.board.items()},
     }
 
@@ -140,5 +147,8 @@ def restore_track(track: Track, checkpoint: dict) -> bool:
     track._uid = holdings["nextUidBase"]
     track.hand = [piece(p) for p in holdings["hand"]]
     track.temp = [piece(p) for p in holdings["temp"]]
+    track.rack_overflow = holdings.get("rackOverflow", False)
+    track.unknown_rack = set(holdings.get("unknownRack", ()))
+    track.unpredicted = [tuple(event) for event in holdings.get("unpredicted", ())]
     track.board = {key: piece(p) for key, p in holdings["board"].items()}
     return True

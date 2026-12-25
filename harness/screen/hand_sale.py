@@ -14,9 +14,11 @@ from .read import clean, integer, screen_integer
 
 class HandSaleRecognition(CustomRecognition):
     def __init__(self, source: tuple[int, int], name: str, base_price: int | None, *,
-                 expected_round: int | None = None, inspect: bool = False):
+                 expected_round: int | None = None, inspect: bool = False,
+                 expanded_source: tuple[int, int] | None = None):
         super().__init__()
         self.source = (*source, 1, 1)
+        self.expanded_source = (*(expanded_source or source), 1, 1)
         self.name = name
         self.base_price = base_price
         self.inspect = inspect
@@ -30,11 +32,13 @@ class HandSaleRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         if kind == "open":
-            # Scene.BoardVisible anchors this node; round and balance only fill the receipt.
+            # The node anchors the view; round and balance only fill the receipt. With the shop open the bench
+            # sits higher, and tapping an operator there folds the shop by itself.
             state = self.balance(frame)
             if state["round"] is None:
                 state["round"] = self.expected_round
-            return self.AnalyzeResult(self.source, state)
+            state["expanded"] = frame.hit("Shop.Expanded")
+            return self.AnalyzeResult(self.expanded_source if state["expanded"] else self.source, state)
         if not frame.hit("Rest.Text"):
             return None
         if not frame.in_preparation() or frame.hit("Shop.Expanded"):
@@ -110,7 +114,8 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(centers):
         raise ValueError("An exact displayed name and valid zero-based hand slot are required")
     recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, base_price,
-                                      expected_round=expected_round, inspect=inspect)
+                                      expected_round=expected_round, inspect=inspect,
+                                      expanded_source=tuple(slots["hand"]["centersByView"].get("shopExpanded", centers)[hand_slot]))
     with task_recognition(tasker, "ArkHandSale", recognition):
         override = {"HandSale.Open": {"next": ["HandSale.Dismiss", "HandSale.CloseBond"]},
                     "HandSale.Reopen": {"next": ["HandSale.Dismiss"]}} if inspect else None
@@ -122,11 +127,12 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if job.finished(terminal) and before is not None and result is not None and (not inspect or result["price"] is not None):
         price = result["price"]
         funds = before["funds"]
+        expanded = before.pop("expanded", False)  # the game returns to the view the sale started from
         after = before.copy()
         if not inspect:
             after["funds"] = funds + price if funds is not None and price is not None else None
         return {"handSlot": hand_slot, "name": name, "price": price, "estimated": not inspect,
-                "before": before, "after": after}
+                "expanded": expanded, "before": before, "after": after}
     # A click with no target box fails before any input is sent.
     if any(node.name == "HandSale.Click" and node.action is not None
            and (node.action.success or any(node.action.box)) for node in nodes):

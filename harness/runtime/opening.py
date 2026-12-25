@@ -1,7 +1,6 @@
 """Match opening, multiplayer briefing/attach, and combat draft flows for Live."""
 
 import re
-import time
 from functools import lru_cache
 
 from ..core.bond_derive import disabled_bonds_from_choice
@@ -341,12 +340,10 @@ class LiveOpeningMixin:
         return saved + 1
 
     def io_draft_encode(self, kind):
-        entered_at = time.perf_counter()
         s = self.read()
         if self.state.mode_id is None and s["config"].get("modeId") is not None:
             self.use_mode(s["config"]["modeId"])
         s["match"]["round"] = self.draft_round(s["match"], kind)
-        self.start_prep_timer(s["match"]["round"], entered_at)
         self.apply_round_promotions(s["match"]["round"])
         s["match"]["stageId"] = self.state.stage_id
         st = self.screen_state(s)
@@ -370,7 +367,7 @@ class LiveOpeningMixin:
         self.facts["blind"] = True
         self.log({"screen": "draft", "round": self.state.round, "decision": "blind pick", "result": {"kind": kind}})
 
-    def io_draft_submit(self, kind, entry):
+    def io_draft_submit(self, kind, entry, pending):
         st, row, card = self.model_state, self.row, self.offer
         tactic = kind == "tactic"
         buffs = self.gd.raw.get("effects", {}).get(card["id"], {}).get("buffs", []) if tactic else []
@@ -401,29 +398,28 @@ class LiveOpeningMixin:
             else:
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]
-        self._draft_binding = (entry, f"select-{kind}", card["idx"], card["id"], rec["round"])
+        self._draft_binding = (pending, f"select-{kind}", card["idx"], card["id"], rec["round"])
         self.log({**row, "decision": "tactic draft" if tactic else row["decision"], "result": rec})
 
     def io_draft_phase(self, entry):
         """Expose the preceding command only to its own next phase entrance."""
-        from ..screen.flow import NavigationRecognition, draft_binding
+        from ..screen.flow import NavigationRecognition, multi_confirm_roi
         from ..screen.session import task_recognition
 
-        source, action, slot, card_id, rnd = self._draft_binding
+        pending, action, slot, card_id, rnd = self._draft_binding
         self._draft_binding = None
         recognition = NavigationRecognition(self.slots["buttons"], action, None, self.reader, rnd,
                                             bounty=(slot, card_id))
         with task_recognition(self.tasker, "ArkNavigation", recognition):
-            self.io_phase_entry(entry, draft_binding(source, slot))
+            self.io_phase_entry(entry, {pending: {"enabled": True},
+                                        "Bounty.MultiConfirm": {"roi": multi_confirm_roi(slot)}})
 
     def io_supply_encode(self):
-        entered_at = time.perf_counter()
         s = self.read()
         offers = s.get("equipmentOffers") or []
         if not offers:
             raise Retry("No equipment offer could be identified")
         rnd = self.draft_round(s["match"], "supply")
-        self.start_prep_timer(rnd, entered_at)
         self.apply_round_promotions(rnd)
         decision = {"screen": "equipmentSelection", "round": rnd, "decision": "supply draft"}
         if self.backend.capabilities.supply == "model":
@@ -443,7 +439,7 @@ class LiveOpeningMixin:
             ))
         self.offer, self.row = offer, decision
 
-    def io_supply_submit(self, entry):
+    def io_supply_submit(self, entry, pending):
         offer, decision = self.offer, self.row
         rnd = decision["round"]
         with device_action(self.state, self.save, "supply", ("temp",)):
@@ -451,5 +447,5 @@ class LiveOpeningMixin:
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
             self.mark_holdings_dirty("temp")
-        self._draft_binding = (entry, "select-equipment", offer["idx"], offer["id"], receipt["round"])
+        self._draft_binding = (pending, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

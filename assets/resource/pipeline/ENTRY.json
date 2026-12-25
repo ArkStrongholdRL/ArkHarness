@@ -27,7 +27,7 @@
     "recognition": "And", "all_of": ["Lifecycle.Title"],
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Entry.Access", "Entry.HomeRoute", "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance"],
-    "timeout": 45000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 60000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.HomeRoute": {
     "recognition": "Or", "any_of": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
@@ -49,9 +49,9 @@
     "recognition": "OCR", "roi": [1150, 625, 100, 40], "expected": "^已终止$"
   },
   "Entry.LeaveTerminated": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 400,
-    "timeout": 30000
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Scene.AwaitHome"],
+    "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.AnnouncementLoading": {
     "recognition": "And", "all_of": ["Entry.Announcement", "Entry.NetworkFeedback"],
@@ -101,9 +101,10 @@
     "action": "Click", "post_delay": 400
   },
   "Entry.OpenTerminal": {
-    "max_hit": 3,
+    "max_hit": 1,
     "recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84, "roi": [870, 86, 190, 145],
-    "action": "Click", "target": [961, 164], "pre_delay": 300, "post_delay": 0,
+    "action": "Click", "target": [961, 164], "pre_delay": 0, "post_delay": 1000,
+    "pre_wait_freezes": {"time": 800, "target": [888, 110, 165, 104], "timeout": 5000},
     "post_wait_freezes": {"time": 500, "target": [955, 305, 295, 92], "timeout": 5000}
   },
   "Entry.ProtocolCard": {
@@ -120,7 +121,7 @@
     "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.MultiLanding": {
-    "next": ["Lifecycle.MultiEntrance", "[JumpBack]Entry.SwitchToMulti"],
+    "next": ["Lifecycle.MultiEntrance", "Entry.SavedMatch", "[JumpBack]Entry.SwitchToMulti"],
     "timeout": 5000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.SoloTab": {
@@ -133,7 +134,7 @@
   },
   "Entry.SwitchToMulti": {
     "max_hit": 3,
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
+    "recognition": "And", "all_of": ["Entry.NoSavedMatch", "Multi.Tab"], "box_index": 1,
     "action": "LongPress", "duration": 120, "post_delay": 450
   },
   "Entry.SquadAnchor": {

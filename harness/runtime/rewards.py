@@ -62,7 +62,7 @@ class LiveRewardMixin:
                 target=target, slot=source["idx"], board=board, name=name, carrier=self.name(carrier.id),
                 replace=replace, piece=carrier, item=item_uid, rnd=rnd, execution=execution,
                 areas=areas, mimic=mimic, params=params,
-                options=dict(expected_round=rnd, opens_choice=opens_dialog,
+                options=dict(expected_round=rnd, expected_item=record, opens_choice=opens_dialog,
                              expected_gain=expected_gain, gain_range=gain_range))
             self._equipment.facts = dict(area=target["area"], replace=replace is not None,
                                          reward=reward_kind, consumes=consumes, effect=effect)
@@ -118,12 +118,14 @@ class LiveRewardMixin:
         row, col = map(int, e.target["key"].split(","))
         e.receipt = equip_to_board(e.tasker, self.reader, e.board, e.slot, e.name, row, col,
                                    e.carrier, **e.options)
+        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
 
     def io_equip_hand(self):
         from ..screen.equip import equip_to_hand
         e = self._equipment
         e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
                                   samples=getattr(self.reader, "rack_samples", None), **e.options)
+        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
 
     def io_replace(self):
         from ..screen.navigation.equip_choice import choose_equipment_dialog
@@ -210,6 +212,37 @@ class LiveRewardMixin:
         if self.observed is None:
             raise Stop(f"No {kind} reward entry")
 
+    def io_reward_capacity(self):
+        shop = self.observed["self"]["shop"]
+        self.facts.update(handBlocked=bool(shop.get("handFull")), deferredField=bool(self.deferred()),
+                          dirty=bool(self.state.dirty_areas))
+
+    def io_reward_flush(self):
+        self.flush_deferred()
+
+    def io_reward_space(self):
+        self.state.check_prep_time("reward space")
+        self.model_state = st = self.preparation_view()
+        own = st["self"]
+        own["shop"].update(slots=[], rewardOffer=None)
+        deploy = getattr(self.backend, "reward_deployment", None)
+        self.command = deploy(st) if deploy else None
+        if self.command:
+            self.row = dict(screen="prep", round=self.state.round, decision="reward deployment",
+                            command=self.command, state=st)
+        else:
+            self.action, self.row = self.decide(st, "prep")
+        target = self.command.get("to") or {}
+        self.facts.update(
+            command=self.command["name"],
+            handSource=any(p and p["uid"] == self.command.get("uid") for p in own["hand"]),
+            freeTile=target.get("area") == "board" and
+                     f"{target.get('row')},{target.get('col')}" not in self.track.board,
+        )
+
+    def io_reward_deploy(self):
+        self._receipt(self.execute_move(self.command))
+
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 
@@ -226,6 +259,8 @@ class LiveRewardMixin:
         self.reward_slot = screen_slots[index]
         self.offer = shop["rewardOffer"]["slots"][index]
 
+    _reward_missed = False
+
     def io_reward_submit(self, decision, consume_target):
         from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
@@ -237,19 +272,24 @@ class LiveRewardMixin:
         with device_action(self.state, self.save, decision, areas):
             receipt = pick_reward(self.tasker, self.reader, slot, expected_id=offer["id"], expected_round=rnd,
                                   kind=reward_kind)
-            if pending and not self.track.destroy(pending["item"]):
-                self.mark_holdings_dirty("temp")
-            if consume_target:
-                self.track.destroy_chess(pending["target"])
-                self.mark_holdings_dirty(*areas)
-            elif not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None):
-                self.mark_holdings_dirty(*gain_areas)
-            if reward_kind == "item":
-                self.mark_holdings_dirty("temp")
-            self.state.pending_equipment_reward = None
-            self.reader.reward_kind_hint = None
-            self.note_track_gifts()
+            missed = receipt.get("reason") == "mismatch"  # nothing was clicked: the offers were stale
+            if not missed:
+                if pending and not self.track.destroy(pending["item"]):
+                    self.mark_holdings_dirty("temp")
+                if consume_target:
+                    self.track.destroy_chess(pending["target"])
+                    self.mark_holdings_dirty(*areas)
+                elif not self.record_gain(action, st, offer["id"] if reward_kind == "chess" else None):
+                    self.mark_holdings_dirty(*gain_areas)
+                if reward_kind == "item":
+                    self.mark_holdings_dirty("temp")
+                self.state.pending_equipment_reward = None
+                self.reader.reward_kind_hint = None
+                self.note_track_gifts()
         self.log({**row, "decision": decision, "result": {**(pending or {}), "receipt": receipt}})
+        if missed and self._reward_missed:
+            raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")
+        self._reward_missed = missed  # the next step reads the shop again and decides afresh
         return receipt
 
     def io_closed_reward(self, consume_target):

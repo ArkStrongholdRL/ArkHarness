@@ -45,18 +45,14 @@ class HoldingsRead:
 
     def io_shop_frame(self, view, params):
         """Decode both areas on the same immutable preparation image, without device input."""
-        self.facts["frameComplete"] = False
         model = recognizer()
         if model is None or type(self.deployed) is not int or type(self.deploy_cap) is not int:
             return
         stage = self.board["stageId"]
         hud = dict(round=self.view["round"], funds=self.view["funds"], stageId=stage,
                    remaining=self.deploy_cap - self.deployed)
-        field = hand = None
-        if self.facts["board"]:
-            geometry = self.board["views"].get(view)
-            if not geometry:
-                return
+        geometry = self.board["views"].get(view)
+        if self.facts["board"] and geometry:
             tiles = deployment_tiles(self.reader.stages[stage], "normal")
             points = {(r, c): tile_point(self.board, r, c, view_name=view)
                       for r, c, *_ in geometry["groundCenters"] if (r, c) in tiles}
@@ -64,18 +60,17 @@ class HoldingsRead:
             result = field_observation(model, self.reader, self.shop_frame, stage, points,
                                        self.saved_ids or {}, self.deployed, params, self.saved_facings,
                                        view=view, reviewed=self.reviewed, board=self.board, rows=rows)
-            if result is None or len(result[1]) != self.deployed:
-                return
-            pieces = list(result[1].values())
-            field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+            if result is not None and len(result[1]) == self.deployed:
+                pieces = list(result[1].values())
+                self.field = dict(hud, pieces=pieces, fieldIdentities=len(pieces), facingSource="field", unreadTiles=[])
+                self.facts["board"] = False
         if self.facts["hand"]:
             slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed)
-            if sorted(row["screenSlot"] for row in slots) != list(range(HAND)):
-                return
-            hand = dict(hud, slots=[row for row in slots
-                                    if self.hand_slots is None or row["screenSlot"] in self.hand_slots])
-        self.field, self.hand = field, hand
-        self.facts["frameComplete"] = True
+            wanted = self.hand_slots if self.hand_slots is not None else range(HAND)
+            by_slot = {row["screenSlot"]: row for row in slots}
+            if all(slot in by_slot for slot in wanted):
+                self.hand = dict(hud, slots=[by_slot[slot] for slot in sorted(wanted)])
+                self.facts["hand"] = False
 
     def io_view(self, expanded):
         transition = set_shop_open(self.tasker, expanded)
@@ -127,13 +122,14 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
         reader.ledger_ids = {}
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
-    if len({(part["round"], part["funds"]) for part in phases}) != 1:
-        raise RuntimeError("Round or funds changed during the holdings scan")
+    if len({part["round"] for part in phases}) != 1:
+        raise RuntimeError("Round changed during the holdings scan")
     if hand and (hand["stageId"] != board["stageId"] or field and hand["remaining"] != field["remaining"]):
         raise RuntimeError("The hand and board were read from different preparation states")
-    return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],
+    return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[-1]["funds"],  # the balance lags a purchase
             "remaining": field["remaining"] if field else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
+            "rackOverflow": temp.get("overflow") if temp else None,
             "rackSlots": rack_slots, "handSlots": hand_slots,
             "shopView": shop_view,
             "board": field["pieces"] if field else None, "facingSource": field["facingSource"] if field else None,
@@ -163,7 +159,46 @@ def unconfirmed_promotions(track: Track, scan: dict) -> set[str]:
             and not row.get("source", "").startswith("details")}
 
 
-def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bool = False) -> dict:
+def consume_worn_ingredients(track: Track, assigned: dict, grants) -> list[dict]:
+    """A newly observed golden item can have used a copy worn by a surviving operator."""
+    if not grants or track.unknown_rack or track.rack_overflow:
+        return []
+    ids, count = grants
+    merges = []
+    for normal in sorted(ids):
+        if not track._item_mergeable(normal):
+            continue
+        item = track.gd.item(normal)
+        golden = item.get("upgradeChessId") or item.get("goldenId")
+        if golden in ids:  # The gift itself could have been golden.
+            continue
+        before = sum(loc["area"] != "equipped" or loc["holder"] not in assigned.values()
+                     for loc in track._item_locs(golden))
+        after = sum(p.kind == "item" and p.id == golden for p in assigned.values())
+        if after <= before:
+            continue
+        ingredients = track._item_locs(normal)
+        if (not ingredients or len(ingredients) >= track._need_item(normal)
+                or any(loc["area"] != "equipped" or loc["holder"] not in assigned.values()
+                       for loc in ingredients)):
+            continue
+        needed = track._need_item(normal) - len(ingredients)
+        if needed > count:
+            continue
+        merges.append((normal, golden, ingredients, needed))
+    if sum(needed for _, _, _, needed in merges) > count:
+        return []
+    changes = []
+    for normal, golden, ingredients, _ in merges:
+        for loc in ingredients:
+            track._detach(loc)
+            changes.append({"holder": loc["holder"].uid, "item": loc["piece"].uid,
+                            "from": normal, "to": golden})
+    return changes
+
+
+def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bool = False,
+                       item_grants: tuple[set[str], int] | None = None) -> dict:
     """Replace only the observed areas after their identities reconcile."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
@@ -219,7 +254,7 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bo
             # that slot: keep it rather than leave the whole refresh, and every decision after it, unresolved.
             kind, exact = "token", old[key].id
             inferred.append(key)
-        elif (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
+        elif (exact is None and kind != "item" and key in old and old[key].kind == kind and old[key].id in candidates
                 and (kind != "chess" or reviewed.get(key) == old[key].id)):
             exact = old[key].id
             inferred.append(key)
@@ -228,9 +263,9 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bo
             if not lenient:
                 issues.append(f"{key}: exact identity unresolved")
                 continue
-            # Skip this one slot: keep what the ledger has there and commit everything else.
+            # An unidentified item still occupies its slot, without authorizing a drag.
             unresolved.append(key)
-            if key in old:
+            if key in old and kind != "item":
                 identities[key] = (old[key].kind, old[key].id, row.get("facing"))
             continue
         prior = old.get(key)
@@ -238,7 +273,8 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bo
         merged = bool(prior) and sum(p.id == prior.id for p in old.values()) - sum(
             other["id"] == prior.id for _, other in rows.values()) - sum(
             identity[1] == prior.id for slot, identity in identities.items() if slot not in rows) >= 2
-        if kind != "token" and (held := ledger_identity(track, prior, row, exact, merged)) != exact:
+        # An equipment slot can refill with a different copy of the very same icon.
+        if kind == "chess" and (held := ledger_identity(track, prior, row, exact, merged)) != exact:
             kept.append({"slot": key, "ledger": held, "read": exact, "source": row.get("source")})
             exact = held
         identities[key] = (kind, exact, row.get("facing"))
@@ -305,9 +341,23 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, lenient: bo
                      if kind == "chess" and row.get("source") == "details" and row.get("id")}
         track.reviews = {piece: (key, piece.id) for key, piece in assigned.items()
                          if key in confirmed or reviewed.get(key) == piece.id}
+    merges = []
+    if scan["temp"] is not None and not scan.get("rackSlots") and not any(
+            key.startswith("temp:") for key in unresolved):
+        merges = consume_worn_ingredients(track, assigned, item_grants)
     track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]
     track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
+    if scan["temp"] is not None:
+        for row in scan["temp"]:
+            slot = row["screenSlot"]
+            if f"temp:{slot}" in unresolved:
+                track.unknown_rack.add(slot)
+            else:
+                track.unknown_rack.discard(slot)
+        if scan.get("rackOverflow") is not None:
+            track.rack_overflow = bool(scan["rackOverflow"] and track._handslot("item") < 0)
     if scan["board"] is not None:
         track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
     return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created,
-            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched], "kept": kept, "unresolved": unresolved, "droppedItems": dropped}
+            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched], "kept": kept, "unresolved": unresolved,
+            "droppedItems": dropped, "mergedEquipment": merges}
