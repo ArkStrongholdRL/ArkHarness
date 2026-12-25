@@ -9,11 +9,11 @@ from pathlib import Path
 
 from PIL import Image
 
-from harness.paths import ASSETS
+from harness.paths import STATIC
 
 
 # On-screen icon size at 1280 x 720. PC draws the cards at 0.9 of the ADB size.
-TARGETS = {ASSETS / "resource/image/bounty-portrait": 86, ASSETS / "resource_pc/image/pc/bounty-portrait": 77}
+TARGETS = {STATIC / "resource/image/bounty-portrait": 86, STATIC / "resource_pc/image/pc/bounty-portrait": 77}
 MARGIN = 8  # Leaves out the frame around the portrait.
 BACKGROUND = (40, 40, 40, 255)
 

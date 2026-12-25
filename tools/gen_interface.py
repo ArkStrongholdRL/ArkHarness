@@ -24,8 +24,8 @@ HEADER = {
                     "permission_required": True,
                     "win32": {"class_regex": "UnityWndClass", "window_regex": "明日方舟|Arknights",
                               "screencap": "FramePool", "mouse": "Seize", "keyboard": "Seize"},
-                    "attach_resource_path": ["./resource_pc", "./resource_pc_keys"]}],
-    "resource": [{"name": "ArkHarness", "label": "ArkHarness", "path": ["./resource"]}],
+                    "attach_resource_path": ["./resource_pc", "./static/resource_pc", "./resource_pc_keys"]}],
+    "resource": [{"name": "ArkHarness", "label": "ArkHarness", "path": ["./resource", "./static/resource"]}],
     "group": [
         {"name": "probe", "label": "纯识别（可单独运行）", "default_expand": True},
         {"name": "flow", "label": "流程入口（依赖 Python 自定义识别）", "default_expand": False},
