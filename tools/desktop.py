@@ -7,7 +7,8 @@
   run FLAG      read the selection from stdin, then play; stdout carries one JSON event per line and another
                 line on stdin asks the match to stop after its current action
 
-Event kinds are listed in ui/src/bridge.js.
+Event kinds are listed in ui/src/bridge.js. One more, `end`, is for the shell alone: its `status` or `error` replaces
+what the exit code would say.
 """
 
 import contextlib
@@ -155,6 +156,8 @@ class EventStream(io.TextIOBase):
             return
         if "No saved match found" in text:
             text = "STOP: 当前模型没有可继续的存档。"
+        if text.startswith("连接成功"):
+            self.send("end", status=text)
         self.send("line", time=strftime("%H:%M:%S"), text=text.rstrip(), tag="error" if text.startswith(ERRORS) else "")
 
 
@@ -220,8 +223,10 @@ def native_output(stream):
             for line in lines:
                 if line.strip():
                     if "[ERR]" in line and CAPTURE_FAILED in line and not stopped.is_set():
+                        # The match stops as if asked to, so say why before it ends without an error.
+                        stream.send("end", error="截图失败，已停止。请检查游戏窗口或设备连接。")
                         stream.send("line", time=strftime("%H:%M:%S"), tag="error",
-                                    text="运行停止  ·  截图失败，正在安全停止。请检查游戏窗口或设备连接。")
+                                    text="运行停止  ·  截图失败，正在安全停止。")
                         stopped.set()
                     stream.line(line.rstrip("\n"))
 

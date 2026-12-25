@@ -68,7 +68,7 @@ export default {
   async start(flag) {
     if (flag !== '--probe') return play()
     state({ running: true, probing: true, status: '正在检查连接' })
-    setTimeout(() => { line('连接成功  ·  当前界面 entrance', 'accent'); state({ status: '连接成功' }) }, 1200)
+    setTimeout(() => { line('连接成功  ·  当前界面 entrance', 'accent'); state({ status: '连接成功  ·  当前界面 entrance' }) }, 1200)
   },
   async stop() {
     clearInterval(timer)

@@ -110,14 +110,20 @@ fn follow(
         let _ = stderr.read_to_end(&mut text);
         let _ = early_sender.send(String::from_utf8_lossy(&text).into_owned());
     });
+    // The last error line, and what the process itself says about how it ended.
     let reason = Arc::new(Mutex::new(None));
+    let verdict = Arc::new(Mutex::new(Value::Null));
     let (finished, end) = channel::<()>();
     {
-        let (app, reason) = (app.clone(), reason.clone());
+        let (app, reason, verdict) = (app.clone(), reason.clone(), verdict.clone());
         thread::spawn(move || {
             let _finished = finished; // Dropped at the end of the stream.
             for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
                 let Ok(event) = serde_json::from_slice::<Value>(&line) else { continue };
+                if event["kind"] == "end" {
+                    *verdict.lock().unwrap() = event;
+                    continue;
+                }
                 if event["tag"] == "error" {
                     *reason.lock().unwrap() = event["text"].as_str().map(|t| {
                         t.trim_start_matches("STOP:").trim_start_matches("harness startup:").trim().to_owned()
@@ -139,16 +145,19 @@ fn follow(
     let _ = end.recv_timeout(DRAIN);
     let early = early.recv_timeout(DRAIN).unwrap_or_default();
     let reason = reason.lock().unwrap().take();
+    let verdict = verdict.lock().unwrap().take();
     let Some(m) = app.state::<Worker>().0.lock().unwrap().take() else { return };
     if m.closing {
         return app.exit(0);
     }
-    let (status, error) = if m.timed_out {
+    let (status, error) = if let Some(error) = verdict["error"].as_str() {
+        (if m.probing { "连接失败" } else { "对局停下了" }, Some(error.to_owned()))
+    } else if m.timed_out {
         ("连接失败", Some("一分钟内没有连上游戏。".to_owned()))
     } else if m.stopping {
         ("已停止", None)
     } else if code == Some(0) {
-        (if m.probing { "连接成功" } else { "对局已结束" }, None)
+        (if m.probing { verdict["status"].as_str().unwrap_or("连接成功") } else { "对局已结束" }, None)
     } else {
         let fallback = || early.trim().lines().last().unwrap_or("程序异常退出，详情见日志。").to_owned();
         (if m.probing { "连接失败" } else { "对局停下了" }, Some(reason.unwrap_or_else(fallback)))

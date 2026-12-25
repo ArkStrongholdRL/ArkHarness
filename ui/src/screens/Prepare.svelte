@@ -2,8 +2,14 @@
   import Icon from '../components/Icon.svelte'
   import Select from '../components/Select.svelte'
 
-  let { info, pick = $bindable(), run, saved, devices, search, start, open } = $props()
+  let { info, pick = $bindable(), run, saved, refresh, devices, search, start, open } = $props()
   let confirming = $state(false)
+  let checking = $state(false)
+
+  $effect(() => {
+    pick.model
+    confirming = false
+  })
 
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const bonds = $derived(profile.commanders.find((c) => c.key === pick.commander)?.bonds ?? [])
@@ -14,8 +20,21 @@
     devices === null ? [{ key: '', name: '正在搜索…' }]
     : devices.length ? devices : [{ key: '', name: '没有找到' }])
 
-  function fresh() {
-    if (saved && !confirming) return (confirming = true)
+  // Look again right before starting: a new match gives up the saved one.
+  async function fresh() {
+    if (!confirming) {
+      const model = pick.model
+      checking = true
+      try {
+        const unfinished = await refresh()
+        if (model !== pick.model) return
+        if (unfinished) return (confirming = true)
+      } catch {
+        return (confirming = true)
+      } finally {
+        checking = false
+      }
+    }
     confirming = false
     start('--new')
   }
@@ -29,7 +48,7 @@
     </div>
   {:else if confirming}
     <div class="notice" role="alert">
-      <p><b>还有一局没打完</b>开始新局后，就不能再继续它了。</p>
+      <p><b>{saved ? '还有一局没打完' : '没能确认有没有存档'}</b>开始新局后，就不能再继续{saved ? '它' : '之前的对局'}了。</p>
       <button class="link" onclick={() => (confirming = false)}>取消</button>
     </div>
   {:else}
@@ -49,10 +68,10 @@
     <Select label="主盟约" choices={[{ key: '', name: '自动' }, ...bonds]} bind:value={pick.bond} />
     <div class="actions">
       {#if saved && !confirming}
-        <button class="solid" onclick={fresh}>开始新局</button>
+        <button class="solid" onclick={fresh} disabled={checking}>开始新局</button>
         <button class="solid primary" onclick={() => start('--resume')}><Icon name="resume" />继续对局</button>
       {:else}
-        <button class="solid primary" onclick={fresh}><Icon name="play" />{confirming ? '仍要开始新局' : '开始新局'}</button>
+        <button class="solid primary" onclick={fresh} disabled={checking}><Icon name="play" />{confirming ? '仍要开始新局' : '开始新局'}</button>
       {/if}
     </div>
   </div>

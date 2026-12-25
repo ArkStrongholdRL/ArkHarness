@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { bridge } from './bridge.js'
   import Art from './components/Art.svelte'
   import Icon from './components/Icon.svelte'
@@ -23,9 +23,9 @@
   const playing = $derived(run.running && !run.probing)
 
   const on = {
-    async state({ kind, ...next }) {
+    state({ kind, ...next }) {
       run = next
-      if (!next.running) saved = await bridge.saved(pick.model)
+      if (!next.running) refresh().catch(() => {})
     },
     facts({ kind, ...next }) {
       if (next.round !== undefined && next.round !== facts.round) forecast = null
@@ -35,6 +35,23 @@
     decision(next) { decision = next },
     forecast(next) { forecast = next },
   }
+
+  // Only the answer to the latest question counts: the model may change while one is on its way.
+  let asked = 0
+  async function refresh() {
+    const id = ++asked
+    const answer = await bridge.saved(pick.model)
+    if (id === asked) saved = answer
+    return answer
+  }
+
+  $effect(() => {
+    if (!info || !pick.model) return
+    untrack(() => {
+      saved = false
+      refresh().catch(() => {})
+    })
+  })
 
   async function search() {
     devices = null
@@ -59,10 +76,12 @@
 
   onMount(async () => {
     try {
-      info = await bridge.init()
-      pick = info.selected
-      saved = await bridge.saved(pick.model)
+      // Listen first, and show the buttons last: a match started earlier would run without a way to stop it.
       await bridge.listen((event) => on[event.kind]?.(event))
+      const loaded = await bridge.init()
+      pick = loaded.selected
+      saved = await bridge.saved(pick.model)
+      info = loaded
       bridge.ready()
       if (info.system === 'windows') search()
       update = await bridge.checkUpdate().catch(() => null)
@@ -85,7 +104,7 @@
       <Match {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
       <Art />
-      <Prepare {info} bind:pick {run} {saved} {devices} {search} {start} open={bridge.open} />
+      <Prepare {info} bind:pick {run} {saved} {refresh} {devices} {search} {start} open={bridge.open} />
       <div class="corner">
         <button onclick={() => (run.probing ? bridge.stop() : start('--probe'))}>
           <Icon name="signal" size={16} />{run.probing ? '取消检查' : '检查连接'}
