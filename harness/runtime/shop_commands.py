@@ -69,14 +69,12 @@ class ShopCommands:
     def io_sold(self):
         r = self._removal
         index = next(i for i, piece in enumerate(self.track._owned()) if piece is r.piece)
-        returned = list(r.piece.items)
         if not self.track._sell(index):
             raise Stop(f"Cannot record sale of UID {r.piece.uid}")
         if r.equipped:
-            # Returned items take the first empty rack slots, which the ledger already holds. Only an item that
-            # overflowed the rack has no slot to name.
-            if any(all(held is not item for held in self.track.temp[:TEMP]) for item in returned):
-                self.mark_rack_slots(None)
+            # A predicted return can shift every subsequent source if an earlier
+            # equip or merge was missed. Resolve the rack in the next holdings phase.
+            self.mark_rack_slots(None)
         self.note_track_gifts()
 
     def _submit_shop(self, send):

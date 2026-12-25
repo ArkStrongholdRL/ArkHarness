@@ -56,7 +56,9 @@ def ledger_items(expected: list, icons: dict[int, set[str]], selected: list[int]
     found = {slot: item for slot, item in held.items() if item in icons.get(slot, ())}
     spare = [item for slot, item in held.items() if slot not in found]
     for slot in selected:
-        if slot not in found and (item := next((x for x in spare if x in icons.get(slot, ())), None)):
+        matches = set(spare).intersection(icons.get(slot, ()))
+        if slot not in found and len(matches) == 1:
+            item = matches.pop()
             spare.remove(item)
             found[slot] = item
     return found
@@ -168,9 +170,10 @@ class RackRead:
         bare = set(self.selected).intersection(scan["empty"])
         self.sample = recognition.sample
         self.observations.extend(dict(empty_slot_row(slot), source="rack_occupancy") for slot in bare)
-        self.selected = [slot for slot in self.selected if slot not in bare]
+        # An empty source can still explain an icon at a different slot.
         icons = {int(slot): set(ids) for slot, ids in scan.get("icons", {}).items()}
         known = ledger_items(getattr(self.reader, "ledger_rack", None) or [], icons, self.selected)
+        self.selected = [slot for slot in self.selected if slot not in bare]
         if completes_merge := getattr(self.reader, "ledger_completes_merge", None):
             gold = {int(slot): value for slot, value in scan.get("gold", {}).items()}
             for slot in self.selected:
