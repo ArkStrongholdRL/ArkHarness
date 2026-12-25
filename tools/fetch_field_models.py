@@ -1,7 +1,8 @@
-"""Download the board, hand and equipment models from pinned ModelScope commits. Files already in place are kept.
+"""Download the board, hand and equipment models from pinned ModelScope commits. Files already in place are kept,
+except the versions this script installed earlier.
 
 field_infer.py and field_geom.json belong to this repository and are not downloaded.
-To switch models, change the commit and the digests together. The digests are in SHA256SUMS of the model repository.
+To switch models, change the commit and the digests together, and move the old digests to SUPERSEDED. The digests are in SHA256SUMS of the model repository.
 """
 
 import hashlib
@@ -24,6 +25,11 @@ FILES = {
     "item_meta.json": (EQUIPMENT, "26b1f23fe87df90b0eb6e112c426319f3cae8d0f94e118355a73669b0b4f94d5"),
     "item_gold.onnx": (EQUIPMENT, "af8161e7a878ad05eb43b106013c83118099c434e7edb34a4dba90ce22d25a91"),
 }
+# Digests this script installed before. They are upgraded in place, unlike a model someone put there.
+SUPERSEDED = {
+    "e619078c321b161999e6011f264ca863df702f40f5debd6b3f99316682ae917b",  # field_model.onnx v5
+    "cc97609d8e49a2b0a6eb3c9e0547cee00da5f5ce562f604d2b158aa6ca26b83c",  # field_meta.json v5
+}
 
 
 def download(url, attempts=3):
@@ -39,21 +45,30 @@ def download(url, attempts=3):
 
 def main():
     TARGET.mkdir(parents=True, exist_ok=True)
-    for name, (commit, digest) in FILES.items():
+    missing = []
+    for name, (_, digest) in FILES.items():
         path = TARGET / name
-        if path.is_file():
-            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                # Never replace a model someone put there on purpose.
-                sys.exit(f"{path} differs from the pinned model. Remove it to download again.")
+        found = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        if found == digest:
             print(f"ok       {name}")
-            continue
+        elif found is None or found in SUPERSEDED:
+            missing.append(name)
+        else:
+            # Never replace a model someone put there on purpose.
+            sys.exit(f"{path} differs from the pinned model. Remove it to download again.")
+    # Everything arrives before anything is replaced, so a failed download never leaves weights with another vocabulary.
+    pending = []
+    for name in missing:
+        commit, digest = FILES[name]
         data = download(f"{URL}{commit}/{name}")
         if hashlib.sha256(data).hexdigest() != digest:
             sys.exit(f"Checksum mismatch: {URL}{commit}/{name}")
-        pending = path.with_name(path.name + ".tmp")
-        pending.write_bytes(data)
-        pending.replace(path)
-        print(f"fetched  {name}  {len(data)}")
+        path = TARGET / (name + ".tmp")
+        path.write_bytes(data)
+        pending.append(path)
+    for path in pending:
+        path.replace(path.with_suffix(""))
+        print(f"fetched  {path.stem}")
 
 
 if __name__ == "__main__":

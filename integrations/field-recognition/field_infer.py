@@ -68,8 +68,8 @@ class FieldRecognizer:
         p=np.zeros((h,w,3),np.uint8); sx0,sy0=max(0,x0),max(0,y0); sx1,sy1=min(1280,x0+w),min(720,y0+h)
         if sx1>sx0 and sy1>sy0: p[sy0-y0:sy1-y0,sx0-x0:sx1-x0]=im[sy0:sy1,sx0:sx1]
         return np.asarray(Image.fromarray(p).resize((OW,OH),Image.BILINEAR))
-    def _owners_seen(self,pc):   # 这张截图里模型自己看到的召唤物主人（前三名里概率 >=0.2 就算），不用账本
-        q=np.asarray(pc)[:,1:]; q=q/np.maximum(q.sum(1,keepdims=True),1e-9); top=q>=.2
+    def _owners_seen(self,pc):   # 这张截图里模型自己看到的召唤物主人（概率 >=0.2 就算），不用账本；只看确定有人的格，空格去掉空类重新归一会凭空冒出主人
+        pc=np.asarray(pc); q=pc[pc[:,0]<=.2,1:]; q=q/np.maximum(q.sum(1,keepdims=True),1e-9); top=q>=.2
         return {self.vocab[1+int(k)] for k in np.nonzero(top.any(0))[0]}
     def _check_owner(self,row,seen):   # 主人不在画面里的召唤物：不改名，只降成“不确定”，交给点开确认
         n=row.get('summon')
@@ -116,7 +116,7 @@ class FieldRecognizer:
             if not occ and not include_empty: continue
             row={'slot':i,'occupied':occ,'p_empty':round(pe,4)}
             if occ:
-                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6))
+                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6),tier_confidence=round(float(pt[i].max()),4))
             out.append(self._check_substitute(row))
         return out
     def _check_substitute(self,row):

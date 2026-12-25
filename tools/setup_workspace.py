@@ -1,7 +1,7 @@
 """Prepare a source checkout: uv run tools/setup_workspace.py
 
 uv installs the locked dependencies first. Finished steps are skipped, so it is safe to run again after an update.
-Existing models and config.yaml are never replaced.
+Your own models and config.yaml are never replaced. Models installed by an earlier run are upgraded.
 """
 
 import shutil

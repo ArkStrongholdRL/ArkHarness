@@ -1,5 +1,6 @@
 """Translate a preparation frame into board observations in its original view."""
 import importlib.util
+import json
 from copy import copy
 from functools import lru_cache
 
@@ -82,6 +83,12 @@ def field_differences(board, rows, name_of):
     return len(expected), sorted(unsure), diffs
 
 
+def outdated_model():
+    """Whether the installed weights predate summons. Such a model needs a stricter identity bar than this code uses."""
+    vocabulary = ROOT / "integrations" / "field-recognition" / "field_meta.json"
+    return vocabulary.is_file() and "summons" not in json.loads(vocabulary.read_text(encoding="utf8"))
+
+
 @lru_cache(maxsize=1)
 def recognizer():
     folder = ROOT / "integrations" / "field-recognition"
@@ -107,7 +114,7 @@ def token_identity(reader, row, key):
 
 def substitute_identity(reader, row, key=None):
     """A substitute stands in for several operators. The ledger's one counts first, then the only one of its tier."""
-    if type(row.get("gold")) is not bool or row.get("tier_confidence", 1) < FIELD_CONFIDENCE:
+    if type(row.get("gold")) is not bool or row.get("tier_confidence", 0) < FIELD_CONFIDENCE:
         return None
     entries = {cid: name for name in map(clean, row["candidates"].get(str(row.get("tier")), ()))
                for kind, cid, data in reader.shop_names.get(name, ())
@@ -129,7 +136,7 @@ def field_identity(reader, row, key=None):
     entries = [(key, data) for kind, key, data in reader.shop_names.get(name, ()) if kind == "chess"]
     if len(entries) > 1:
         if (type(row.get("gold")) is not bool or not row.get("tier")
-                or row.get("tier_confidence", 1) < FIELD_CONFIDENCE):
+                or row.get("tier_confidence", 0) < FIELD_CONFIDENCE):
             return None
         entries = [(key, data) for key, data in entries
                    if data.get("tier") == row["tier"] and bool(data.get("isGolden")) == row["gold"]]
