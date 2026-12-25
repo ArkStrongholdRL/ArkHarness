@@ -39,7 +39,7 @@
     "action": "Click",
     "pre_delay": 0,
     "post_delay": 600,
-    "next": ["Hand.ReadDetails", "Scene.ActionBoundary", "[JumpBack]Scene.ReopenHandDetails"],
+    "next": ["Hand.ReadDetails", "Hand.ReadSummon", "Scene.ActionBoundary", "[JumpBack]Scene.ReopenHandDetails"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.InspectTarget": {
