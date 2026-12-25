@@ -66,8 +66,10 @@ def slot_of(node_name: str) -> int:
     return int(node_name.rsplit(".", 1)[1])
 
 
-def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), multiplayer: bool = False) -> dict:
+def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
+           multiplayer: bool = False) -> dict | None:
     """Pick by priority: the requested name first, fallbacks in order, never a commander outside the list.
+    None means that the whole grid was read and shows none of them.
 
     Each pass scans the grid for up to CARD_SLOTS candidates. A pass that starts at the top and
     reaches the list end proves those candidates absent; the list is rewound for the next batch.
@@ -78,8 +80,8 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
     remaining = list(dict.fromkeys((name, *fallback_names)))
     from_top = True
     while remaining:
-        # A joint grid clicks the first card it scrolls past, so the requested name gets a pass of its own.
-        limit = 1 if multiplayer and name in remaining else CARD_SLOTS
+        # A pass clicks the first card it scrolls past, so the requested name gets a pass of its own.
+        limit = 1 if name in remaining else CARD_SLOTS
         cards = [candidate for candidate in remaining if available_portraits((candidate,))][:limit]
         preview = {preview_key(candidate): candidate for candidate in (remaining[:1] if multiplayer else remaining)}
         pattern = "|".join(map(re.escape, preview))
@@ -108,4 +110,4 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (), m
         if remaining and not run_task(tasker, "Commander.Rewind").succeeded:
             raise RuntimeError("Could not scroll the commander list back to the top")
         from_top = True
-    raise RuntimeError(f"No commander from {tuple(dict.fromkeys((name, *fallback_names)))} is available")
+    return None
