@@ -1,7 +1,21 @@
 {
   "HandSale.Run": {
-    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "HandSale.Open"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "HandSale.SelectView"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "HandSale.SelectView": {
+    "next": ["HandSale.BossView", "HandSale.Open", "Scene.ActionBoundary"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "HandSale.BossView": {
+    "recognition": "Or", "any_of": ["Screen.BossLeft", "Screen.BossRight"],
+    "next": ["HandSale.BoardReady", "Scene.ActionBoundary", "[JumpBack]Scene.FoldShop"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "HandSale.BoardReady": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible"],
+    "pre_delay": 0, "post_delay": 0, "next": ["HandSale.Open"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "HandSale.Open": {
     "recognition": "And", "box_index": 1, "all_of": [{"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]},
