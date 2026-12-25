@@ -522,7 +522,12 @@
   },
   "Opening.FixedSquad": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["fixed_squad","Entry.LiveSquad"],
-    "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Opening.WaitPrep"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Opening.AlreadyReady","Joint.WaitPrep","Opening.WaitPrep"],"timeout":300
+  },
+  "Joint.WaitPrep": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LivePreparation",{"Entry.LivePreparation":{"timeout":240000}}],
+    "pre_delay":0,"post_delay":0,"next":["Prep.SceneChanged","Opening.Roster"],"timeout":300
   },
   "Opening.WaitPrep": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["phase_entry","Entry.LivePreparation"],
