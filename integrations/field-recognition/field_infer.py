@@ -68,12 +68,11 @@ class FieldRecognizer:
         p=np.zeros((h,w,3),np.uint8); sx0,sy0=max(0,x0),max(0,y0); sx1,sy1=min(1280,x0+w),min(720,y0+h)
         if sx1>sx0 and sy1>sy0: p[sy0-y0:sy1-y0,sx0-x0:sx1-x0]=im[sy0:sy1,sx0:sx1]
         return np.asarray(Image.fromarray(p).resize((OW,OH),Image.BILINEAR))
-    def _owners_seen(self,pc):   # 这张截图里模型自己看到的召唤物主人（概率 >=0.2 就算），不用账本；只看确定有人的格，空格去掉空类重新归一会凭空冒出主人
-        pc=np.asarray(pc); q=pc[pc[:,0]<=.2,1:]; q=q/np.maximum(q.sum(1,keepdims=True),1e-9); top=q>=.2
-        return {self.vocab[1+int(k)] for k in np.nonzero(top.any(0))[0]}
-    def _check_owner(self,row,seen):   # 主人不在画面里的召唤物：不改名，只降成“不确定”，交给点开确认
-        n=row.get('summon')
-        if n and seen is not None and SUMMON_OWNER.get(n) not in seen: row.update(summon=None,summon_id=None,confidence=min(row['confidence'],.5),owner_missing=True)
+    def _owners_seen(self,tiles,pc):   # {格子: 模型在这格看到的名字（概率 >=0.2 就算）}，不用账本；只看确定有人的格，空格去掉空类重新归一会凭空冒出主人
+        return {t:{self.vocab[1+int(k)] for k in np.nonzero(p[1:]>=.2*max(float(p[1:].sum()),1e-9))[0]} for t,p in zip(tiles,np.asarray(pc)) if p[0]<=.2}
+    def _check_owner(self,row,seen):   # 主人必须在另一格看到，本格的次选不算；否则不改名，只降成“不确定”，交给点开确认
+        n=row.get('summon'); here=(row.get('row'),row.get('col'))
+        if n and seen is not None and not any(SUMMON_OWNER.get(n) in names for t,names in seen.items() if t!=here): row.update(summon=None,summon_id=None,confidence=min(row['confidence'],.5),owner_missing=True)
         return row
     def _name(self,n,conf):   # 召唤物单独放在 summon，operator 只会是干员
         if conf<self.threshold: return {'operator':None}
@@ -89,7 +88,7 @@ class FieldRecognizer:
         pc,pd,pt=self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in tiles]); seen=None
         if self.summons and any(int(np.argmax(p))>0 and self.vocab[int(np.argmax(p))] in self.summons for p in pc):   # 认出召唤物才整盘找一遍主人
             al=[tuple(t) for t in self.stages[st]['tiles'] if view!='normal' or tuple(t) in self.gc] if st else tiles
-            seen=self._owners_seen(pc if set(al)<=set(tiles) else self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in al])[0]); self.last_seen=seen
+            seen=self._owners_seen(tiles,pc) if set(al)<=set(tiles) else self._owners_seen(al,self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in al])[0]); self.last_seen=seen
         out=[]
         for i,(r,col) in enumerate(tiles):
             pe=float(pc[i,0]); occ=pe<0.5
