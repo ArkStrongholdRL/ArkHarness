@@ -86,7 +86,7 @@ prepare()
 assert find_spec("torch") is None
 assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)
-assert set(profiles) == {"AlphaArk"}, profiles
+assert set(profiles) == {"AlphaArk", "AlphaArk 多指挥官"}, profiles
 assert paths.fallback_policy.resolve() == root / profiles["AlphaArk"].path
 assert config["live"]["policy"] == profiles["AlphaArk"].path
 for profile in profiles.values():

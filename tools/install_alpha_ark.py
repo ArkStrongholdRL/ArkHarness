@@ -1,20 +1,46 @@
 """Install the pinned upstream AlphaArk sources and weights."""
 import argparse
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.request import Request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
-from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, RELEASE, REVISION
+from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION
 
 REPO = "Archettto/alpha-ark"
 SOURCE = ROOT / ".local/alpha-ark"
 WEIGHTS = ROOT / "models/alpha-ark"
+MULTI_REVISION = "d3f8859d072a821777386d62e01ee8a4fe287605"
+
+
+def install_multi():
+    dest = ROOT / MULTI_PATH
+    if not dest.is_file():
+        token = os.environ.get("MODELSCOPE_TOKEN", "").strip()
+        if not token:
+            raise SystemExit("Set MODELSCOPE_TOKEN with read access to HarcoChen/arkharness-alpha-multi")
+        url = f"https://modelscope.cn/models/HarcoChen/arkharness-alpha-multi/resolve/{MULTI_REVISION}/{dest.name}"
+        request = Request(url)
+        # The signed storage redirect must not receive the ModelScope credential.
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        data = download(request)
+        if hashlib.sha256(data).hexdigest() != MULTI_SHA256:
+            raise SystemExit(f"Invalid download for {dest.name}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=dest.parent) as temp:
+            pending = Path(temp) / dest.name
+            pending.write_bytes(data)
+            pending.replace(dest)
+    if hashlib.sha256(dest.read_bytes()).hexdigest() != MULTI_SHA256:
+        raise SystemExit(f"Unexpected local weights at {dest}. Move them aside before downloading.")
+    print(f"AlphaArk multi verified: {dest}")
 
 
 def install():
@@ -48,5 +74,9 @@ def install():
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
-    install()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--multi", action="store_true", help="Install only the private multi-commander archive")
+    if parser.parse_args().multi:
+        install_multi()
+    else:
+        install()

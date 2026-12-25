@@ -9,6 +9,8 @@
         {"image": "boss-left/hidden-interrupted-shift.png", "hits": ["Screen.BossLeft", "HandSale.BossView", "Scene.BoardVisible"]},
         {"image": "boss-right/shopExpanded.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.RackVisible"]},
         {"image": "boss-right/ice-sell-first-tap.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.BoardVisible"]},
+        {"image": "boss-right/hidden-sell-first-tap.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.BoardVisible"]},
+        {"image": "boss-right/hidden-rack-after-sale.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.RackVisible"]},
         {"image": "boss-right/ice-sell.png", "hits": ["Screen.BossRight", "HandSale.BossView", "Scene.BoardVisible"]},
         {"image": "preparation/shop-freeze.png", "hits": ["Scene.RackVisible"]},
         {"image": "preparation/interrupted-board-move.png", "hits": ["Scene.BoardVisible"]},

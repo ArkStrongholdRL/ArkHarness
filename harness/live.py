@@ -1047,8 +1047,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_after_battle(self):
         self._shop_open = False
-        after, seen_at = self._battle_exit
-        self.start_prep_timer(after.get("round"), seen_at)
+        self._observation, self._snapshot_at = self._battle_exit
+        self.start_prep_timer(self._observation.get("round"), self._snapshot_at)
         self.facts.update(afterBattle=False, screen="preparation")
 
     def io_result(self):
