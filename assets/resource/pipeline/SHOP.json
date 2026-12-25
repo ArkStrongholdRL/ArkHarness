@@ -249,7 +249,7 @@
   "Screen.ShopLevelStroke.Left": {"recognition": "ColorMatch", "roi": [203, 590, 16, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 105},
   "Screen.ShopLevelStroke.Right": {"recognition": "ColorMatch", "roi": [231, 590, 16, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 105},
   "Screen.ShopLevelStroke.Center": {"recognition": "ColorMatch", "roi": [223, 590, 5, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 85},
-  "Screen.ShopLevelFlash": {"recognition": "ColorMatch", "roi": [187, 590, 10, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 232},
+  "Screen.ShopLevelFlash": {"recognition": "ColorMatch", "roi": [187, 590, 10, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 58},
   "Screen.ShopLevelCollapsed": {
     "recognition": "OCR",
     "roi": [1104, 591, 25, 36],
