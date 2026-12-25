@@ -225,7 +225,8 @@ class LiveOpeningMixin:
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
         name = self.gd.band(band)["name"]
         try:
-            choice = select(self.tasker, name, fallback_names=tuple(options), multiplayer=True)
+            choice = select(self.tasker, name, fallback_names=tuple(options),
+                            multiplayer=True, resume=self.a.start == "resume")
         except CommanderMissing as error:
             raise Stop(self.commander_missing(name, *options, joint=True)) from error
         self.state.band_id = next((key for key in self.gd.band_ids()

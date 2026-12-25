@@ -68,7 +68,7 @@ def slot_of(node_name: str) -> int:
 
 
 def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
-           multiplayer: bool = False) -> dict:
+           multiplayer: bool = False, resume: bool = False) -> dict:
     """Pick by priority: the requested name first, fallbacks in order, never a commander outside the list.
     Raises CommanderMissing when the grid ends without any of them.
 
@@ -79,7 +79,8 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
     if not name:
         raise ValueError("select requires the exact displayed commander name")
     remaining = list(dict.fromkeys((name, *fallback_names)))
-    from_top = True
+    # On reconnect the scrollbar can be anywhere. A partial scan proves no absence.
+    from_top = not resume
     while remaining:
         # A pass takes the commander already shown or the first card it scrolls past, so the requested name
         # gets a pass of its own.
