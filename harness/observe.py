@@ -201,7 +201,9 @@ class Review:
 
     def weak(self, row):
         return (row.get("confidence", 0) < FIELD_PARAMS["identity"]
-                or "substitute" in row and len(row["candidates"].get(str(row["tier"]), ())) != 1
+                or "substitute" in row and (
+                    len(row["candidates"].get(str(row["tier"]), ())) != 1
+                    or row.get("tier_confidence", 0) < FIELD_PARAMS["occupancy"])
                 or 1 - row.get("p_empty", 0) < FIELD_PARAMS["occupancy"]
                 or ("row" in row and row.get("dir_confidence", 1) < FIELD_PARAMS["direction"]))
 
@@ -223,7 +225,7 @@ class Review:
             row = dict(row, dir=label["dir"], dir_confidence=1.0)
         for key in ("gold", "tier"):
             if key in label:
-                row = dict(row, **{key: label[key]})
+                row = dict(row, **{key: label[key]}, tier_confidence=1.0)
         return row
 
 
