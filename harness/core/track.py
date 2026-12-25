@@ -335,8 +335,7 @@ class Track:
         elite = self._new("chess", golden)
         deployed = [l for l in consumed if l["area"] == "board"]
         if deployed:
-            # Live games put the elite on the copy with the highest row, then the highest column (13 of 13 logged
-            # merges). newsim assumes another order.
+            # Provisional when several copies were deployed. The next board read resolves the survivor.
             tile = max(deployed, key=lambda l: tuple(map(int, l["key"].split(","))))
             elite.dir = tile["piece"].dir
             self.board[tile["key"]] = elite

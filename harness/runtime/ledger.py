@@ -154,7 +154,7 @@ class LiveLedgerMixin:
         return None
 
     def record_gain(self, action, st, chess_id):
-        """The ledger applies every known gain, merges included. Screen reads resolve only random rolls."""
+        """Apply known gains and flag ambiguous merge positions for the next decision."""
         if not chess_id:
             return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
         buying = ACT["BUY"] <= action < ACT["SELL"]
@@ -165,7 +165,11 @@ class LiveLedgerMixin:
         upgraded = self.tactic_chess_purchase(chess_id) if buying else None
         if upgraded:
             self.state.tactic_upgrades["chess"] -= 1
-        return self.track._acquire_chess(upgraded or chess_id, "buy" if buying else "reward", st) is not None
+        cid = upgraded or chess_id
+        sources = self.track.merge_chess_sources(cid)
+        if sum(loc["area"] == "board" for loc in sources) > 1:
+            self.mark_holdings_dirty("board")
+        return self.track._acquire_chess(cid, "buy" if buying else "reward", st) is not None
 
     def record_purchase(self, purchase):
         """Enter a purchase into the ledger, merges included."""
