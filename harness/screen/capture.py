@@ -19,7 +19,7 @@ from numpy import ndarray
 from PIL import Image
 
 from ..config import settings
-from ..paths import ASSETS
+from ..paths import ASSETS, STATIC
 from .session import SessionRecognizers
 
 if TYPE_CHECKING:
@@ -156,6 +156,12 @@ def capture(controller: Controller) -> ndarray:
     return image
 
 
+def load_templates(resource: Resource, bundle: Path) -> None:
+    images = STATIC / bundle.name / "image"
+    if not images.is_dir() or not resource.post_image(images).wait().succeeded:
+        raise RuntimeError(f"无法加载识别模板 {images}，请检查 assets/static 子模块或重新解压发行包。")
+
+
 def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
     model_dir = resource_path / "model" / "ocr"
     for name in ("det.onnx", "rec.onnx", "keys.txt"):
@@ -177,6 +183,7 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
         raise RuntimeError(f"MaaFramework 资源包加载失败（{resource_path}），请查看 maafw.log 中的首条 ERR，"
                            "或运行 python tools/check_pipeline.py 检查节点引用")
     if resource_path.resolve() == OCR_RESOURCE.resolve():
+        load_templates(resource, OCR_RESOURCE)
         overlays = ()
         if _device.controller == "win32":
             overlays = (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,)
@@ -185,6 +192,8 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
         for overlay in overlays:
             if not resource.post_bundle(overlay).wait().succeeded:
                 raise RuntimeError(f"Could not load {_device.controller} overrides from {overlay}")
+            if overlay == PC_RESOURCE:
+                load_templates(resource, overlay)
     tasker = Tasker()
     if not tasker.bind(resource, controller):
         raise RuntimeError("Could not bind MaaFramework resources and controller")

@@ -62,7 +62,7 @@ def installed_profiles(root):
         if name == ALPHA_WEIGHT and not (root / path.with_name(name + ".json")).is_file():
             continue
         if name in ALPHA_NAMES and not (find_spec("arkguardrl_core") and all((root / file).is_file() for file in (
-            alpha_source(root) / "engine/diy_v3_1_1_all.json", Path("models/alpha-ark") / PLACEMENT))):
+            alpha_source(root) / "engine/diy_v3_1_2_all.json", Path("models/alpha-ark") / PLACEMENT))):
             continue
         if (root / path).is_file():
             installed[profile.label] = profile

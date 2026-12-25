@@ -58,7 +58,7 @@ class PlacementNet(Net):
         size = int.from_bytes(bundle[8:16], "little")
         header = json.loads(bundle[16:16 + size])
         super().__init__("placement.onnx", header["cfg"], header["tensors"], memoryview(bundle)[16 + size:])
-        self.vocabulary = json.dumps(header["tab"])
+        self.vocabulary = header["tab"]
 
     def decode(self, inputs):
         """Place the operators one by one, each time the best of every piece, tile and facing: (tile, facing) of every slot."""

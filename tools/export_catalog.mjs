@@ -1,9 +1,9 @@
-// Export the engine's catalogue (server/data.js getData(), `--version act3autochess@V3_1_1`) for the Python harness: assets/static/data/catalog-newsim.json.
+// Export the engine's catalogue (server/data.js getData(), `--version act3autochess@V3_1_2`) for the Python harness: assets/static/data/catalog-newsim.json.
 // The Python side (harness/catalog.py) ports the GameData accessors it needs on top of this; the derived lists whose
 // order matters (gd.bondIds, gd.bandIds()) and the mode constants are exported as the engine computes them.
 // assets/static is the ArkHarness-static submodule. Commit a new catalogue there.
 //
-//   node tools/export_catalog.mjs [engine-root] [--version act3autochess@V3_1_1]
+//   node tools/export_catalog.mjs [engine-root] [--version act3autochess@V3_1_2]
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 const root = resolve(process.argv[2] || process.env.ARK_ENGINE || 'E:/ArkHarness-engine/sp-label');
 const imp = (p) => import(pathToFileURL(`${root}/${p}`).href);
 const version = process.argv.indexOf('--version');
-if (version < 0) process.argv.push('--version', process.env.ARK_ENGINE_VERSION || 'act3autochess@V3_1');
+if (version < 0) process.argv.push('--version', process.env.ARK_ENGINE_VERSION || 'act3autochess@V3_1_2');
 await imp('tools/versions/runtime.mjs');
 const { getData } = await imp('server/data.js');
 const { GameData } = await imp('server/match/gamedata.js');
@@ -22,7 +22,7 @@ const data = getData({ log: { warn() {}, error() {}, info() {} } });
 const modeId = 'mode_single_20';
 const gd = new GameData(data, modeId);
 const raw = Object.fromEntries(Object.entries(data).filter(([k]) => k !== 'backups'));
-const newsim = data.config.version?.id === 'act3autochess@V3_1_1';
+const newsim = data.config.version?.id === 'act3autochess@V3_1_2';
 const keys = (table) => Object.keys(raw[table] || {}).sort();
 const pieces = [...new Set(keys('chess').map((id) => gd.baseIdOf(id)))].sort();
 const pieceKeys = [...new Set([...pieces, ...keys('items'), ...keys('tokens')])];
@@ -33,7 +33,7 @@ const vocabHash = hash(vocab);
 const dataId = `${DEFAULT_VERSION}-${vocabHash}`;
 const upperDataId = `${DEFAULT_VERSION}-${hash([...vocab, 'v8'])}`;
 if (newsim && (dataId !== 'act2autochess-d87e59f85a0b' || upperDataId !== 'act2autochess-5a8178dd043f')) {
-  throw new Error(`V3_1_1 vocab mismatch: ${dataId}, ${upperDataId}`);
+  throw new Error(`V3_1_2 vocab mismatch: ${dataId}, ${upperDataId}`);
 }
 const out = {
   defaultVersion: DEFAULT_VERSION, modeId,

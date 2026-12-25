@@ -14,7 +14,7 @@ from pathlib import Path
 from .paths import STATIC
 
 CATALOG = STATIC / "data" / "catalog-newsim.json"
-GAME_DATA = STATIC / "data" / "act3autochess-v3_1_1"  # the same release as separate tables, for the engine and the reader
+GAME_DATA = STATIC / "data" / "act3autochess-v3_1_2"  # the same release as separate tables, for the engine and the reader
 MODE_ID = "mode_single_20"
 POOL_COPIES_DEFAULT = {1: 12, 2: 14, 3: 18, 4: 16, 5: 8, 6: 5}  # gamedata.js DEFAULTS.poolCopies
 

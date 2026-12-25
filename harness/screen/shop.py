@@ -193,7 +193,7 @@ class BuyRecognition(CustomRecognition):
         phase = shop_reward_phase(frame)
         if self.reward_kind is None:
             roi = position.get("soldROI")
-            taken = phase is False and roi and frame.hit("Screen.ShopSold", roi=roi)
+            taken = phase is False and roi and frame.confirm_shop_sold(roi)
         elif phase:
             # The next reward group replaced this one. An unreadable card proves nothing.
             card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind, reward_phase=True)
@@ -213,7 +213,7 @@ class BuyRecognition(CustomRecognition):
             return reject(f"Engine slot {self.slot} has no calibrated position for this shop")
         if sold:
             roi = position.get("soldROI")
-            if roi and frame.hit("Screen.ShopSold", roi=roi):
+            if roi and frame.confirm_shop_sold(roi):
                 return self.AnalyzeResult(tuple(roi), {"slot": self.slot, "fundsBefore": funds})
             return None
         if pending:

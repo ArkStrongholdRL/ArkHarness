@@ -350,5 +350,6 @@
     "recognition": "TemplateMatch", "template": "shop/sold-label.png", "threshold": 0.30,
     "attach": {"confirmed": 0.86}
   },
-  "Screen.ShopSold": {"recognition": "OCR", "only_rec": true, "expected": "NO\\s*INFO"}
+  "Screen.ShopSold": {"recognition": "TemplateMatch", "template": "shop/sold.png", "threshold": 0.75},
+  "Screen.ShopSoldText": {"recognition": "OCR", "only_rec": true, "expected": "NO\\s*INFO"}
 }

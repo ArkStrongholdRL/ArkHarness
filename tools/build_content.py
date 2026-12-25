@@ -44,14 +44,14 @@ def sha256(path):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, REVISION, SOURCE_FILES
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, SOURCE_FILES
 
-    src = ROOT / ".local/alpha-ark"
-    # Export only tracked upstream files from the pinned commit.
+    src = ASSETS / "static/alpha-ark"
+    # Export only tracked runtime files from the static submodule.
     paths = subprocess.check_output(
-        ["git", "-C", src, "ls-tree", "-r", "--name-only", REVISION, "--", *SOURCE_FILES], text=True,
+        ["git", "-C", src, "ls-tree", "-r", "--name-only", "HEAD", "--", *SOURCE_FILES], text=True,
     ).splitlines()
-    subprocess.run(["git", "-C", src, "diff", "--exit-code", REVISION, "--", *paths], check=True)
+    subprocess.run(["git", "-C", src, "diff", "--exit-code", "HEAD", "--", *paths], check=True)
     for name in paths:
         if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
@@ -65,7 +65,7 @@ def bundle_alpha(out):
 
 
 def assemble(out):
-    if not (ASSETS / "static/data/act3autochess-v3_1_1").is_dir():
+    if not (ASSETS / "static/data/act3autochess-v3_1_2").is_dir():
         raise SystemExit("Fetch the static data first: git submodule update --init assets/static")
     files(
         ASSETS,
@@ -76,13 +76,19 @@ def assemble(out):
         "resource/default_pipeline.json",
         "resource/model/classify/shop_faces.onnx",
         "resource/pipeline/*.json",
-        "resource/image/**/*.png",
+        "resource/image/board/hand-monstr-prosthesis.png",
+        "resource/image/board/hand-sale*.png",
+        "resource/image/deploy/leader-marker*.png",
+        "resource/image/entry/activity-time.png",
+        "resource/image/preparation/*-label.png",
+        "resource/image/shop/*-label.png",
+        "static/resource/image/**/*.png",
         "resource_pc/pipeline/*.json",
-        "resource_pc/image/**/*.png",
+        "static/resource_pc/image/**/*.png",
         "resource_pc_keys/pipeline/*.json",
         "resource_macos/pipeline/*.json",
         "static/data/catalog-newsim.json",
-        "static/data/act3autochess-v3_1_1/*.json",
+        "static/data/act3autochess-v3_1_2/*.json",
         "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",

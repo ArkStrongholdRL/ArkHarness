@@ -163,7 +163,11 @@ class Frame:
                     return False
                 if label.best_result.score >= self.attach("Screen.ShopSoldLabel")["confirmed"]:
                     return True
-        return self.hit("Screen.ShopSold", roi=roi)
+        return self.confirm_shop_sold(roi)
+
+    def confirm_shop_sold(self, roi: list[int]) -> bool:
+        """Confirm a purchase even when the fast label crop missed the marker."""
+        return self.hit("Screen.ShopSold", roi=roi) or self.hit("Screen.ShopSoldText", roi=roi)
 
     def stage_id(self) -> str | None:
         matches = [key for key, node in STAGE_MARKERS if self.hit(node)]

@@ -17,7 +17,7 @@ source .venv/bin/activate
 
 如果已有 V3_1_1 模拟器，可以在 `config.yaml` 中保留 `paths.newsim_engine` 指向模拟器目录（例如 `engines/newsim-lifted`）。单人规程 20 的交易会按需启动 Node.js，独立核对规则引擎推演的结果。未配置、启动失败或结果不一致时回退画面校准。多人模式无需启动模拟器。
 
-如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于新装的源码。
+如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于 assets/static/alpha-ark。
 
 ## 配置
 

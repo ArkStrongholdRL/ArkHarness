@@ -28,7 +28,7 @@ def recognition_models():
 def alpha_ark():
     install_alpha_ark.install()
     if (ROOT / "engines/alpha-ark").is_dir():
-        print("注意：engines/alpha-ark 会优先于刚安装的 .local/alpha-ark。如果是旧版本，请移走它。")
+        print("注意：engines/alpha-ark 会优先于 assets/static/alpha-ark。如果是旧版本，请移走它。")
 
 
 def config():

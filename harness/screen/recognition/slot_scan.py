@@ -5,7 +5,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from ..capture import OCR_RESOURCE
+from ...paths import STATIC
 
 
 PATCHES = {"hand": (-24, -86, 24, 38), "rack": (-22, -22, 22, 22)}
@@ -13,7 +13,7 @@ PATCHES = {"hand": (-24, -86, 24, 38), "rack": (-22, -22, 22, 22)}
 
 @lru_cache(maxsize=len(PATCHES))
 def empty_references(area: str) -> np.ndarray | None:
-    path = OCR_RESOURCE / "image" / "prep-slots" / f"{area}.png"
+    path = STATIC / "resource/image" / "prep-slots" / f"{area}.png"
     if not path.is_file():
         return None
     with Image.open(path) as image:
