@@ -99,12 +99,12 @@ class LiveOpeningMixin:
         opening = self.state.pending_opening
         choose_bond_group(self.tasker, self.reader, opening["group"], expected_groups=opening["groups"])
 
-    def io_solo_commander(self):
+    def io_solo_commander(self, resume=False):
         from ..screen.commander import select
         opening = self.state.pending_opening
         fallbacks = self.opening_commander_fallbacks(opening["passive"])
         try:
-            choice = select(self.tasker, opening["name"], fallback_names=fallbacks)
+            choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
         except CommanderMissing as error:
             raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
         selected = choice["commander"]
