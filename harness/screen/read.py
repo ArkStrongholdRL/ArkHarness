@@ -886,7 +886,8 @@ class ScreenRecognition(CustomRecognition):
             frame = Frame(context, argv.image)
             if json.loads(argv.custom_recognition_param or "null") == "shop":
                 # A miss leaves Pipeline to take the full preparation observation instead.
-                state = self.shop_update and self.read_shop_update(frame, *self.shop_update)
+                state = self.shop_update and self.read_shop_update(
+                    frame, *self.shop_update, allow_reward=not self.refreshed)
                 if not state:
                     return None
                 if self.refreshed and awaiting_offers(self.shop_update[0], state) and self.waiting():
@@ -936,6 +937,13 @@ class ScreenRecognition(CustomRecognition):
         unread = {key for key in previous["unread"] if not key.startswith(affected)}
         unread.update(unread_fields(shop, "self.shop") | incomplete)
         if bonds:  # buying, selling and equipping move the bond counts and layers
+            # A promotion can remove deployed copies when the reward opens.
+            if shop.get("rewardPending") or shop.get("rewardOffer"):
+                deployment = dict.fromkeys(("deployCap", "deployCount"))
+                self.reader.read_deployment(frame, deployment, previous["match"]["stageId"], True, rnd, mode)
+                own.update(deployment)
+                unread.difference_update(("self.deployCap", "self.deployCount"))
+                unread.update(unread_fields(deployment, "self"))
             leader = rnd in (previous["config"].get("bossRound"), previous["config"].get("hiddenRound"))
             own["bonds"] = self.reader.read_bonds(frame, "preparation", leader=leader)
             unread.add("self.bonds")
