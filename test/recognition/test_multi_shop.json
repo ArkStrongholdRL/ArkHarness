@@ -2,6 +2,8 @@
     "configs": {"name": "商店可操作状态和免费招募分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": "preparation"},
     "cases": [
         {"image": "shop-freeze.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor"]},
+        {"image": "full-bench-rack-inspect.png", "hits": ["Scene.RackVisible", "Shop.FreezeEnabledColor", "Shop.HandFull", "Shop.FullToast", "Shop.PurchaseRefused"]},
+        {"image": "recruitment-after-purchase.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward"]},
         {"image": "recruitment-hands-full.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward", "Shop.HandFull", "Shop.FullToast", "Shop.PurchaseRefused"]},
         {"image": "recruitment-resumed.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor", "InScene.RecruitmentReward", "Shop.HandFull", "Shop.FullToast", "Shop.PurchaseRefused"]},
         {"image": "interrupted-board-move.png", "hits": ["Scene.BoardVisible"]},

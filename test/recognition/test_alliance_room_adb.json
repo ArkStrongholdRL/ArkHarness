@@ -1,7 +1,15 @@
 {
-    "configs": {"name": "同盟建房与加房", "controller": "ADB", "resource": "Official_CN", "imageRoot": "alliance-room"},
+    "configs": {"name": "同盟入口、建房与限制提示", "controller": "ADB", "resource": "Official_CN", "imageRoot": "."},
+    "misses": ["Entry.OpenTerminal", "Entry.OpenRequestedEvent", "Entry.StartScreen", "Scene.GameHome", "Lifecycle.MultiEntrance"],
     "cases": [
-        {"image": "choice.png", "hits": [{"node": "InScene.AllianceChoice"}, {"node": "InScene.CreateButton"}, {"node": "InScene.KeyField"}, {"node": "InScene.JoinButton"}]},
-        {"image": "key-input.png", "hits": [{"node": "InScene.AllianceChoice"}, {"node": "InScene.CreateButton"}, {"node": "InScene.KeyField"}, {"node": "__ScenePrivate.Alliance.Confirm"}]}
+        {"image": "alliance-room/choice.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "InScene.JoinButton"]},
+        {"image": "alliance-room/key-input.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "__ScenePrivate.Alliance.Confirm"]},
+        {"image": "alliance-room/choice-before-relaunch.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "InScene.JoinButton"]},
+        {"image": "alliance-room/choice-at-launch.png", "hits": ["InScene.AllianceChoice", "InScene.CreateButton", "InScene.KeyField", "InScene.JoinButton"]},
+        {"image": "multi-restriction/before-entry.png", "hits": ["InScene.MultiRestrictionNotice", "Scene.MultiRestrictionNotice"]},
+        {"image": "multi-restriction/after-resume.png", "hits": ["InScene.MultiRestrictionNotice", "Scene.MultiRestrictionNotice"]},
+        {"image": "annihilation/stage-from-home.png", "hits": []},
+        {"image": "annihilation/stage-on-reentry.png", "hits": []},
+        {"image": "login-loading/resume.png", "hits": []}
     ]
 }

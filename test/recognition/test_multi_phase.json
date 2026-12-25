@@ -1,6 +1,7 @@
 {
     "configs": {"name": "联合模拟加载、整备、选卡与开战的分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": "."},
     "cases": [
+        {"image": "device/shutdown.png", "hits": []},
         {"image": "battle-loading/joint-operation.png", "hits": ["InScene.OperationLoading"]},
         {"image": "battle-loading/first-round.png", "hits": ["InScene.RoundIncome"]},
         {"image": "preparation/interrupted-board-move.png", "hits": ["Scene.Preparation"]},
@@ -12,6 +13,12 @@
         ]},
         {"image": "equipment-selection/teammate-turn.png", "hits": ["Scene.ActionBoundary", "Supply.Screen"]},
         {"image": "ready-waiting/ready-waiting.png", "hits": [
+            "Scene.ActionBoundary", "Scene.CancelInterruptedDrag", "Scene.PreparationClosing", "Battle.MultiReadyWaiting"
+        ]},
+        {"image": "ready-waiting/shift-crossing.png", "hits": [
+            "Scene.ActionBoundary", "Scene.CancelInterruptedDrag", "Scene.PreparationClosing", "Battle.MultiReadyWaiting"
+        ]},
+        {"image": "ready-waiting/deploy-after-resume.png", "hits": [
             "Scene.ActionBoundary", "Scene.CancelInterruptedDrag", "Scene.PreparationClosing", "Battle.MultiReadyWaiting"
         ]},
         {"image": "battle/battle.png", "hits": ["Scene.ActionBoundary", "Scene.CancelInterruptedDrag", "Battle.LeaderActive"]},
