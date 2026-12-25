@@ -157,7 +157,7 @@
   "Prep.EndDirty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"ending":true,"dirty":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.EndResume"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.MergeAnimation","Prep.EndResume"],"timeout":300
   },
   "Prep.EndResume": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"ending":true},

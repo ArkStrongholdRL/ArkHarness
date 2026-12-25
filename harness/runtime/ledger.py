@@ -62,8 +62,16 @@ class LiveLedgerMixin:
         copies = Counter(piece.id for _, piece in owned)
         return [(area, piece) for area, piece in owned if copies[piece.id] + count >= self.gd.merge_count(piece.id) > 0]
 
-    def owned_elites(self):
-        return Counter(loc["piece"].id for loc in self.track._chess_locs() if self.gd.is_golden(loc["piece"].id))
+    def owned_operators(self):
+        return Counter(loc["piece"].id for loc in self.track._chess_locs())
+
+    def may_have_merged(self, before, recruits):
+        """A merge the ledger did not record leaves a new elite, or takes the copies of an elite the ledger
+        already had, or takes a recruit that is then nowhere."""
+        now = self.owned_operators()
+        gained, gone = now - before, before - now
+        return sum(gained.values()) < recruits or any(
+            cid in gained or self.gd.base_id_of(cid) in gone for cid in now if self.gd.is_golden(cid))
 
     def free_hand_slots(self, count):
         """Recruits fill the rightmost free hand slots. None when there are too few."""
@@ -332,7 +340,7 @@ class LiveLedgerMixin:
         if again.get("shopView"):
             scan["shopView"] = again["shopView"]
 
-    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
+    def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False, recruits=0):
         """Build the round roster from the screen and refresh changed areas between decisions."""
         from ..screen.holdings import reconcile_holdings, scan_holdings, unconfirmed_promotions
 
@@ -412,7 +420,7 @@ class LiveLedgerMixin:
                 if view:
                     self._shop_open = view["expanded"]
                 result = self.refresh_holdings(s, board, shop_view=shop_view and view, read_plan=read_plan,
-                                               force=force, lazy_view=lazy_view)
+                                               force=force, lazy_view=lazy_view, recruits=len(expected))
                 return {**result, "scanMs": result["scanMs"] + scan["totalMs"]}
             if doubted := unconfirmed_promotions(self.track, scan):
                 self.confirm_promotions(scan, doubted, board, shop_view)
@@ -423,13 +431,12 @@ class LiveLedgerMixin:
             s["self"]["funds"] = scan["funds"]  # a read just after a purchase can still show the old balance
             rack_grants = (item_grants(self.track, self._item_effects, include_gains=True)
                            if scan["temp"] is not None else None)
-            elites = self.owned_elites()
+            before = self.owned_operators()
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
                                      lenient=self.a.lenient, item_grants=rack_grants, recruit_grants=grants)
             self.facts["holdingsApplied"] = rec["applied"]
-            if self.owned_elites() - elites:
-                # Copies may have merged since the shop was read, and a merge puts a free recruitment on offer.
-                self.facts["merged"] = True
+            if self.may_have_merged(before, recruits or len(expected)):
+                self.facts["merged"] = True  # A merge puts a free recruitment on offer: read the shop again.
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
             track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved",
                                                     "mergedEquipment") if rec.get(key)}
