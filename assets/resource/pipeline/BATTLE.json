@@ -6,13 +6,20 @@
     "recognition": "And", "all_of": [
       {"recognition": "Or", "any_of": [
         {"recognition": "And", "all_of": ["Battle.BadgeTop", "Battle.BadgeBottom"]},
-        "Battle.StartBanner"
+        "Battle.StartBanner", "InScene.BattleAlarm"
       ]},
       "Round.Number"
     ]
   },
   "Battle.StartBanner": {
     "recognition": "OCR", "roi": [609, 10, 99, 35], "expected": "^开始作战$"
+  },
+  "InScene.BattleAlarm": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [580, 12, 120, 35],
+       "lower": [0, 130, 100], "upper": [6, 255, 255], "count": 2600},
+      {"recognition": "OCR", "roi": [0, 130, 112, 102], "expected": "^返回战场$"}
+    ]
   },
   "Battle.BadgeTop": {
     "recognition": "ColorMatch", "roi": [573, 9, 134, 6], "method": 40,
@@ -64,7 +71,7 @@
   "Battle.ReadyOnce": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText", "Battle.RememberRound"],
     "box_index": 1, "pre_delay": 0, "post_delay": 0,
-    "next": ["Battle.ClickReady"]
+    "next": ["Battle.ClickReady", "Scene.ActionBoundary"], "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Battle.ClickReady": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"], "max_hit": 1,
@@ -138,7 +145,8 @@
     "on_error": ["Battle.WaitExpired"], "rate_limit": 1500, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
-    "recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]
+    "recognition": "Or", "any_of": ["InScene.PreparationClosing",
+      {"recognition": "And", "all_of": ["Rest.Text", "Battle.CancelReadyText"]}]
   },
   "Battle.CancelReadyText": {
     "recognition": "OCR", "roi": [1147, 94, 108, 39], "expected": "^取消准备$"

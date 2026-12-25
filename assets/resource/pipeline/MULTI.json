@@ -3,7 +3,7 @@
     "recognition": "Or", "any_of": ["Multi.HostRoom", "Multi.GuestRoom"]
   },
   "Multi.HostRoom": {
-    "recognition": "OCR", "roi": [826, 20, 99, 46], "expected": "^同盟密钥$"
+    "recognition": "OCR", "roi": [786, 20, 168, 46], "expected": "^同盟密钥$"
   },
   "Multi.GuestRoom": {
     "recognition": "OCR", "roi": [87, 14, 230, 40], "expected": "同盟将自动销毁"
@@ -11,6 +11,15 @@
   "Multi.PrivateOpen": {
     "next": ["Lifecycle.Briefing", "Multi.LaunchPrivate", "Multi.ReadyGuest"],
     "timeout": 180000, "rate_limit": 350
+  },
+  "Multi.PrivateSearch": {
+    "next": ["Lifecycle.Briefing", "Multi.SearchPrivate", "Multi.ReadyGuest"],
+    "timeout": 180000, "rate_limit": 350
+  },
+  "Multi.SearchPrivate": {
+    "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.SearchStart"], "box_index": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
+    "next": ["Lifecycle.Briefing", "Multi.LaunchPrivate"], "timeout": 180000, "rate_limit": 350
   },
   "Multi.LaunchPrivate": {
     "recognition": "And", "all_of": ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"],
@@ -62,7 +71,7 @@
     "timeout": 10000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Multi.Open": {
-    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
+    "next": ["Lifecycle.Briefing", "Multi.StartSearch", "Entry.SavedMatch", "[JumpBack]Multi.OpenSearch", "[JumpBack]Entry.SwitchToMulti",
       "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
       "[JumpBack]Entry.OpenRequestedEvent", "[JumpBack]Entry.OpenTerminal", "[JumpBack]Entry.ResumeTerminated"],
     "timeout": 8000, "on_error": ["Observe.UnexpectedScreen"]

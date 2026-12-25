@@ -48,25 +48,36 @@
   "Shop.BuySlot": {
     "recognition": "And", "all_of": ["Shop.ExpectedOffer"],
     "action": "Click",
-    "pre_delay": 0, "post_delay": 450, "max_hit": 1,
-    "next": ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]Scene.ReopenPurchase"],
-    "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.PurchaseRefused", "Shop.ConfirmationUnavailable"]
+    "pre_delay": 0, "post_delay": 400, "max_hit": 1,
+    "next": ["Shop.BuyPopup", "Shop.RewardAfterPurchase", "Shop.OfferTaken", "[JumpBack]Scene.ReopenPurchase"],
+    "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.PurchaseRefused", "Scene.ActionBoundary", "Shop.ConfirmationUnavailable"]
+  },
+  "Shop.RewardAfterPurchase": {
+    "enabled": false, "recognition": "And", "all_of": ["InScene.RecruitmentReward"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Shop.Submitted"]
   },
   "Shop.OfferTaken": {
     "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "taken",
     "pre_delay": 0, "post_delay": 0, "next": ["Shop.Submitted"]
   },
   "Shop.FullToast": {
-    "recognition": "OCR", "roi": [384, 471, 512, 65], "expected": "已满|无法继续(?:购买|调度)|存在无法放置的单位"
+    "recognition": "OCR", "roi": [384, 471, 512, 65], "expected": "已满|无法继续(?:购买|调度)"
+  },
+  "Shop.HandFull": {
+    "recognition": "OCR", "roi": [440, 475, 400, 60], "expected": "干员已满|无法继续调度干员"
+  },
+  "Shop.OverflowRefused": {
+    "recognition": "And", "all_of": ["EquipmentRead.Overflow",
+      {"recognition": "OCR", "roi": [115, 660, 990, 50], "expected": "无法购买"}]
   },
   "Shop.PurchaseRefused": {
-    "recognition": "And", "all_of": ["Shop.FullToast"], "pre_delay": 0, "post_delay": 0
+    "recognition": "Or", "any_of": ["Shop.FullToast", "Shop.OverflowRefused"], "pre_delay": 0, "post_delay": 0
   },
   "Shop.ConfirmationUnavailable": {"action": "StopTask"},
   "Shop.BuyPopup": {
     "recognition": "And", "all_of": ["InScene.PurchaseConfirmation", "Shop.Expanded"],
     "target": "Shop.BuySlot", "target_offset": [0, 65, 0, 0],
-    "action": "Click", "pre_delay": 0, "post_delay": 400, "max_hit": 1,
+    "action": "Click", "pre_delay": 0, "post_delay": 550, "max_hit": 1,
     "next": ["Shop.Submitted"]
   },
   "Shop.ConfirmBuyText": {"recognition": "OCR", "color_filter": "OCR.LightText", "expected": "^(?:通\\s*)?确认购买$",
@@ -128,6 +139,10 @@
   "Shop.RewardInstead": {
     "recognition": "And", "all_of": ["Shop.FreezeDisabledColor", "Scene.RackVisible"],
     "pre_delay": 0, "post_delay": 0
+  },
+  "Shop.ContinueRefresh": {
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Shop.RefreshKnown"},
+    "next": ["Shop.RefreshKnown", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Shop.RefreshKnown": {
     "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],

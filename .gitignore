@@ -119,6 +119,7 @@ config.yaml
 /config/launcher.lock
 /config/agent-session.*
 /ArkHarness.exe
+/tools/ArkHarnessDesktop.exe
 /engines/
 /assets/resource/model/ocr/
 /integrations/field-recognition/*
@@ -126,7 +127,7 @@ config.yaml
 !/integrations/field-recognition/field_geom.json
 /config/github_token
 
-# Launcher page
+# Desktop app
 node_modules/
-/assets/ui/
+/ui/dist/
 maa-traces/

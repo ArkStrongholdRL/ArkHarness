@@ -29,7 +29,7 @@ def forward(msg, session_file):
         finally:
             conn.close()
     except (OSError, HTTPException, ValueError, TypeError, AttributeError):
-        text = "无法连接 ArkHarness。请打开启动器，在 MCP 页复制 Prompt 后重新读取局面。"
+        text = "无法连接 ArkHarness。请在启动器选择 MCP 并开始或继续对局，再重新读取局面。"
         return {"jsonrpc": "2.0", "id": msg["id"],
                 "result": {"isError": True, "content": [{"type": "text", "text": text}]}}
 

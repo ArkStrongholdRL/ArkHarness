@@ -31,7 +31,19 @@
     "recognition": "Or",
     "any_of": ["Screen.BondPanel", "Screen.EnemyPanel", "Screen.Drag", "Bounty.Screen",
       "Supply.Screen", "Tactic.Screen", "Screen.CommandDetails", "Screen.PrepHud",
-      "Battle.Settlement", "Battle.Active", "Battle.LeaderActive"]
+      "Battle.Settlement", "Battle.Active", "Battle.LeaderActive", "InScene.OperationLoading", "InScene.RoundIncome"]
+  },
+  "InScene.OperationLoading": {
+    "recognition": "And", "all_of": [
+      {"recognition": "OCR", "roi": [527, 275, 226, 55], "only_rec": true, "expected": "^OPERATION$"},
+      {"recognition": "OCR", "roi": [380, 330, 520, 98], "only_rec": true, "expected": "^AC-"}
+    ]
+  },
+  "InScene.RoundIncome": {
+    "recognition": "And", "all_of": [
+      {"recognition": "OCR", "roi": [608, 293, 124, 115], "expected": "^回合$"},
+      {"recognition": "OCR", "roi": [768, 302, 101, 62], "expected": "获得"}
+    ]
   },
   "InScene.PrepOverlay": {
     "recognition": "Or", "any_of": ["Screen.BondPanel", "Screen.EnemyPanel", "Screen.Drag", "Command.Panel"],
@@ -49,7 +61,7 @@
   "Screen.Lifecycle": {
     "recognition": "Or",
     "any_of": ["Recovery.Notice", "Lifecycle.Title", "Lifecycle.GameHome", "Lifecycle.Entrance", "Lifecycle.MultiEntrance",
-      "Lifecycle.Difficulty", "Lifecycle.PrivateRoom", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
+      "Lifecycle.Difficulty", "Lifecycle.PrivateRoom", "InScene.AllianceChoice", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
       "Lifecycle.LeaveConfirm", "Lifecycle.AbandonConfirm", "Lifecycle.Interrupted", "Lifecycle.Completed",
       "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning", "Multi.PersonalCompleted"]
   },

@@ -1,0 +1,82 @@
+// Recorded-looking data for designing in a browser. ?view=match|error|resume|opening|broken picks a starting point.
+const view = new URLSearchParams(location.search).get('view') ?? ''
+const listeners = new Set()
+const send = (event) => listeners.forEach((f) => f(event))
+const time = () => new Date().toLocaleTimeString('zh-CN', { hour12: false })
+const line = (text, tag = '') => send({ kind: 'line', time: time(), text, tag })
+let timer, step = 0, saved = view === 'resume' || view === 'error'
+
+const SCRIPT = [
+  () => { send({ kind: 'facts', round: 6, funds: 18, band: '复奏', bond: '乌萨斯', enemies: '源石虫 ×12、重装防御者 ×3' }); line('第 6 回合', 'round') },
+  () => { decide(.58, [['买入 早露（3 费）', .71, 1], ['刷新商店', .18], ['升级商店', .06]]); line('购买 早露 · 资金 18 → 15'); send({ kind: 'facts', funds: 15 }) },
+  () => { decide(.59, [['刷新商店', .52, 1], ['买入 古米（2 费）', .37], ['结束准备', .08]]); line('刷新商店 · 资金 15 → 14'); send({ kind: 'facts', funds: 14 }) },
+  () => { decide(.61, [['结束准备', .83, 1], ['冻结商店', .11], ['刷新商店', .04]]); line('部署 早露 至 (2, 4)，朝右') },
+  () => { send({ kind: 'forecast', loss: .4, hp: 26 }); line('开始战斗') },
+  () => { send({ kind: 'facts', round: 7, funds: 22, enemies: '高阶术师 ×4、无人机 ×6' }); line('第 7 回合', 'round') },
+  () => { line('场上合成 · 古米 · 位置 (3, 2)'); decide(.64, [['买入 凛冬（4 费）', .62, 1], ['升级商店', .21], ['刷新商店', .13]]) },
+  () => { line('购买 凛冬 · 资金 22 → 18 · 触发合成'); send({ kind: 'facts', funds: 18 }) },
+  () => { decide(.66, [['升级商店', .55, 1], ['结束准备', .3], ['刷新商店', .12]]) },
+]
+// AlphaArk reports only its choice. ?view=match&options shows a model that reports the alternatives too.
+const full = new URLSearchParams(location.search).has('options')
+const bonds = [['乌萨斯', 5, 2, 14], ['突袭', 3, 1, 6], ['灵巧', 2, 1, 0], ['奇迹', 1, 0, 0]].map(([name, count, tier, layers]) => ({ name, count, tier, layers }))
+const decide = (winProb, rows) =>
+  send({ kind: 'decision', hp: 26, level: 4, bonds, winProb: full ? winProb : null,
+         options: rows.slice(0, full ? 3 : 1).map(([label, prob, chosen]) => ({ label, prob, chosen: !!chosen })) })
+const state = (rest) => send({ kind: 'state', running: false, probing: false, stopping: false, status: '就绪', error: null, ...rest })
+
+function play() {
+  state({ running: true, status: '对局中' })
+  if (view === 'match') { SCRIPT.forEach((f) => f()); step = SCRIPT.length }
+  timer = setInterval(() => SCRIPT[step++ % SCRIPT.length](), 1500)
+}
+
+const profile = {
+  name: 'AlphaArk',
+  commanders: [
+    { key: '', name: '自动', bonds: [] },
+    { key: 'band_bonus', name: '复奏', bonds: [{ key: 'ursusShip', name: '乌萨斯' }, { key: 'yanShip', name: '炎' }] },
+    { key: 'band_b', name: '先攻', bonds: [{ key: 'kjeragShip', name: '谢拉格' }] },
+  ],
+}
+
+export default {
+  async init() {
+    if (view === 'opening') await new Promise(() => {})
+    if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
+    return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: [profile], maps: ["M02", "M05"],
+             selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', device: '', input: 'seize', stage: '', record: false } }
+  },
+  listen(f) {
+    listeners.add(f)
+    if (view === 'match') play()
+    if (view === 'error') {
+      line('正在继续对局  ·  AlphaArk', 'accent')
+      line('STOP: 商店读数与账本不一致：第 3 格', 'error')
+      state({ status: '对局停下了', error: '商店读数与账本不一致：第 3 格' })
+    }
+  },
+  async ready() {},
+  async devices() {
+    return { selected: '127.0.0.1:16384', found: [
+      { key: 'window:1', name: 'PC 客户端', window: '1:2', settings: { controller: 'win32' } },
+      { key: '127.0.0.1:16384', name: 'MuMu  ·  127.0.0.1:16384', settings: { controller: 'adb' } },
+    ] }
+  },
+  async elevate() { throw '没有获得管理员权限，无法控制 PC 客户端。' },
+  async saved() { return saved },
+  async start(flag) {
+    if (flag === '--observe') return state({ running: true, status: '观战中' })
+    if (flag !== '--probe') return play()
+    state({ running: true, probing: true, status: '正在检查连接' })
+    setTimeout(() => { line('连接成功  ·  当前界面 entrance', 'accent'); state({ status: '连接成功  ·  当前界面 entrance' }) }, 1200)
+  },
+  async stop() {
+    clearInterval(timer)
+    saved = true
+    state({ running: true, stopping: true, status: '正在停止' })
+    setTimeout(() => state({ status: '已停止' }), 900)
+  },
+  async checkUpdate() { return { latest: 'v0.5.1', url: '#' } },
+  async open() {},
+}

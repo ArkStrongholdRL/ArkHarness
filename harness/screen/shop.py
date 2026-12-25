@@ -3,6 +3,7 @@
 import json
 import logging
 
+import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
@@ -150,12 +151,18 @@ class BuyRecognition(CustomRecognition):
         self.expected_round = expected_round
         self.reward_kind = reward_kind
         self.paid_shop = paid_shop
+        self._offer_probe = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
+        # OfferTaken and ReopenPurchase can inspect the same pixels in one next list.
+        # Reuse only per-node observations, never a click decision or a MaaFW context.
+        probe, self._offer_probe = self._offer_probe, None
+        if kind == "target" and probe is not None and np.array_equal(probe[0], argv.image):
+            frame.results.update(probe[1])
         status = shop_status(frame, self.reader.shop_level_hint)
         if status is None:
             return None
@@ -170,7 +177,10 @@ class BuyRecognition(CustomRecognition):
         if kind == "confirm":
             return self.confirm(frame, *status)
         if kind == "taken":
-            return self.taken(frame, status[1])
+            result = self.taken(frame, status[1])
+            if result is None:
+                self._offer_probe = argv.image.copy(), frame.results
+            return result
         return None
 
     def taken(self, frame: Frame, level: int) -> CustomRecognition.AnalyzeResult | None:
@@ -293,6 +303,7 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
                              reward_kind=reward_kind, paid_shop=paid_shop)
     override = {
         "Shop.SlotSold": {"enabled": not reward and expected_id is not None},
+        "Shop.RewardAfterPurchase": {"enabled": not reward and (expected_price or 0) > 0},
         "Scene.ReopenPurchase": {"enabled": expected_id is not None and expected_price is not None},
     }
     if paid_shop is not None and not reward and settings("device").controller == "avd":
@@ -307,7 +318,7 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
     if job.finished("Shop.Submitted") and (prior := completed_data(job.nodes, *BUY_CLICKS)):
         purchase = prior["purchase"]
         return {**purchase, "submitted": True}
-    if not reward and "Observe.UnexpectedScreen" in job.names and not set(BUY_CLICKS) & set(job.names):
+    if "Observe.UnexpectedScreen" in job.names and not set(BUY_CLICKS) & set(job.names):
         # The expected card never appeared and nothing was clicked: the offers were stale. Read the shop again.
         return {"slot": slot, "submitted": False, "reason": "mismatch"}
     if job.finished("Shop.PurchaseRefused"):

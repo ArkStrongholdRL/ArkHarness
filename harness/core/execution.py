@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
+from .errors import CardNotConfirmed
 from .actions import ACT, action_name
 
 if TYPE_CHECKING:
@@ -172,7 +173,7 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
         state.pending_action = None
         save()
         raise
-    except ShopLevelNotSent:
+    except (ShopLevelNotSent, CardNotConfirmed):
         state.pending_action = None
         save()
         raise

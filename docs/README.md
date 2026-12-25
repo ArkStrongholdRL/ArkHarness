@@ -23,7 +23,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 从工作区启动
 
-在 Windows 上可直接执行 `& $run -B -X utf8 -m tools.launcher`。如果想双击启动，在项目根目录执行一次下面的命令，生成本地 `ArkHarness.exe`。
+Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run tools/setup_workspace.py` 后双击 `ArkHarness.exe`。已有 Python 环境时，可以单独编译启动器。
 
 ```powershell
 & $run -B tools/package_windows.py --launcher-only
@@ -106,10 +106,10 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 ```
 
 - **接管当前局**　选好模式和模型，在任意回合的准备界面点击「接管当前局」。战斗、等待就绪或结算时会等到准备阶段，期间遇到选牌请手动完成。地图被遮挡时，在按钮旁手选地图，命令行可加 `--attach-stage M02`（按实际地图替换）。接管会新建独立存档，只运行这一局。无法从画面还原的历史操作不会补记。
-- **继续对局**　启动器的「继续对局」和 `--resume` 共用入口。个人模拟显示「独立模拟」时自动开新局，显示「当前回合」但缺少本地存档时保留进度并停止。联合模拟沿用私人房流程，不会自动搜寻队友。
+- **继续对局**　启动器的「继续对局」和 `--resume` 共用入口。个人模拟显示「独立模拟」时自动开新局，显示「当前回合」但缺少本地存档时保留进度并停止。联合模拟沿用私人房流程，只有开启 `live.search` 才会搜寻队友。
 - **连续开局**　设置 `live.loop: true` 和 `live.mode: auto`，使用 `--new`。按 `Ctrl+C` 停止脚本。
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
-- **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。续跑时保持同一份多人配置。
+- **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动；`live.room` 设为 `create` 或 `join` 时由脚本建房或加房（macOS 客户端除外）。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。启动器的「搜寻队友」（`live.search`，默认关闭）开启后，房主需在房间内自己切到搜寻模式，脚本看到「开始搜寻」后点击。续跑时保持同一份多人配置。
 - **多人结算**　自己被淘汰后脚本等待同盟结算。`passedRounds` 记录同盟通过回合数。达到设定局数后停留在结算页，可手动选择「回到同盟」。
 
 ### 指定配置文件
@@ -260,11 +260,11 @@ doctor:
 
 下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，运行 `python tools/install_alpha_ark.py` 下载 AlphaArk 后，从仓库根目录执行
+本地构建需要 Windows x64、Python 3.12、uv、Node.js、Rust MSVC、WebView2 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，运行 `python tools/install_alpha_ark.py` 下载 AlphaArk 后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
-cd ui; npm ci; npm run build; cd ..
+& .\.venv\Scripts\python.exe tools/install_alpha_ark.py --multi
 .\.venv\Scripts\python.exe tools/build_content.py
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```

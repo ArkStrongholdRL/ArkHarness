@@ -27,7 +27,7 @@
     "recognition": "And", "all_of": ["Lifecycle.Title"],
     "pre_delay": 0, "post_delay": 0,
     "next": ["[Anchor]Entry.Access", "Entry.HomeRoute", "[JumpBack]Entry.StartScreen", "[JumpBack]Entry.WakeForEntrance"],
-    "timeout": 45000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
+    "timeout": 60000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.HomeRoute": {
     "recognition": "Or", "any_of": ["Entry.DailySupply", "Entry.Calendar", "Entry.Announcement",
@@ -49,9 +49,9 @@
     "recognition": "OCR", "roi": [1150, 625, 100, 40], "expected": "^已终止$"
   },
   "Entry.LeaveTerminated": {
-    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
-    "action": "Click", "pre_delay": 0, "post_delay": 400,
-    "timeout": 30000
+    "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Scene.AwaitHome"],
+    "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.AnnouncementLoading": {
     "recognition": "And", "all_of": ["Entry.Announcement", "Entry.NetworkFeedback"],
@@ -138,7 +138,7 @@
   },
   "Entry.SwitchToMulti": {
     "max_hit": 3,
-    "recognition": "And", "all_of": ["Lifecycle.Entrance", "Multi.Tab"], "box_index": 1,
+    "recognition": "And", "all_of": ["Entry.NoSavedMatch", "Multi.Tab"], "box_index": 1,
     "action": "LongPress", "duration": 120, "post_delay": 450
   },
   "Entry.SquadAnchor": {

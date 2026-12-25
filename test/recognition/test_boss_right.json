@@ -4,6 +4,9 @@
         {"image": "normal.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
         {"image": "drag.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
         {"image": "drag2.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
-        {"image": "shopExpanded.png", "hits": [{"node": "Screen.BossRight", "box": [737, 306, 47, 32]}]}
-    ]
+        {"image": "shopExpanded.png", "hits": [{"node": "Screen.BossRight", "box": [737, 306, 47, 32]}]},
+        {"image": "ice-sell.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]},
+        {"image": "ice-deploy.png", "hits": [{"node": "Screen.BossRight", "box": [796, 390, 55, 36]}]}
+    ],
+    "misses": ["Screen.BossLeft"]
 }

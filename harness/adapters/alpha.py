@@ -1,15 +1,18 @@
-"""AlphaArk v0.3.2 decisions and layouts, computed in process by ArkGuardRL-Core."""
+"""AlphaArk v0.3.2 decisions: ArkGuardRL-Core lists the actions and the networks' inputs, the networks choose."""
 import hashlib
 import time
+import zipfile
 from pathlib import Path
 
-from ..catalog import GAME_DATA, load
+from ..catalog import load
 from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
-from ..engine import SOURCE, check_weight, enemy_scale, layout, mode_of
+from ..engine import enemy_scale, engine_for, engine_view, mode_of
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from .alpha_assets import RELEASE
+from .alpha_assets import RELEASE, read_weight
+from .alpha_layout import layout
+from .alpha_nets import DecisionNet
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
 MOVE, EQUIP = 200, 201
@@ -61,21 +64,13 @@ class AlphaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
         self.alpha_multi = self.checkpoint.name == ALPHA_MULTI
-        if self.alpha_multi:
-            import tempfile
-            self.cache = tempfile.TemporaryDirectory(prefix="alpha-multi-")
-        else:
-            check_weight(self.checkpoint)
-            check_weight(self.checkpoint.with_name(self.checkpoint.name + ".json"))
-        self.loaded = None
+        self.loaded = None if self.alpha_multi else (BAND, DecisionNet(
+            read_weight(self.checkpoint), read_weight(self.checkpoint.with_name(self.checkpoint.name + ".json"))))
 
-    def materialize(self, band):
-        import zipfile
+    def unpack(self, band):
+        """A commander's weights: the base's bytes XOR its own difference."""
         if band not in ALPHA_BANDS or band == "band_gain":
             raise Stop(f"Unsupported AlphaArk commander: {band}")
-        dest = Path(self.cache.name) / band
-        if dest.exists():
-            return dest
         with zipfile.ZipFile(self.checkpoint) as archive:
             raw = archive.read("base.bin")
             if band != BAND:
@@ -84,25 +79,19 @@ class AlphaPolicy:
             spec = archive.read(band + ".json")
         if tuple(hashlib.sha256(v).hexdigest() for v in (raw, spec)) != ALPHA_BANDS[band][1:]:
             raise Stop(f"Invalid AlphaArk commander weights: {band}")
-        dest.with_suffix(".json").write_bytes(spec)
-        dest.write_bytes(raw)
-        return dest
+        return raw, spec
 
-    def engine(self, st):
-        """The engine of this commander and mode. A match keeps both, so only the latest stays loaded."""
-        from arkguardrl_core.live import LiveEngine
+    def net(self, st):
+        """The network of this commander. A match keeps it, so only the latest stays loaded."""
         band = st["self"].get("bandId") if self.alpha_multi else BAND
-        key = band, mode_of(st)
-        if self.loaded is None or self.loaded[0] != key:
-            self.loaded = None
-            net = self.materialize(band) if self.alpha_multi else self.checkpoint
-            self.loaded = key, LiveEngine(SOURCE, GAME_DATA, net, mode=key[1])
+        if self.loaded is None or self.loaded[0] != band:
+            self.loaded = band, DecisionNet(*self.unpack(band))
         return self.loaded[1]
 
     def predict(self, st, phase, **options):
         scale = enemy_scale(st)
-        engine = self.engine(st)
-        view = engine_state(st)
+        engine = engine_for(mode_of(st))
+        view = engine_view(engine_state(st))
         excluded = list(EXCLUDED)
         own = st["self"]
         hand = (own.get("hand") or [])[:HAND]
@@ -119,8 +108,14 @@ class AlphaPolicy:
                     excluded.append(piece["id"])
                 elif effect == "equip_tier_recr_gift":
                     beacons[piece["uid"]] = piece["id"]
+
+        def decide():
+            inputs, actions = engine.inputs(view, phase, enemyScale=scale, exclude=excluded, **options)
+            best, probability, value = self.net(st).choose(inputs)
+            return dict(value=value, probability=probability, count=len(actions), action=actions[best])
+
         try:
-            result = engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
+            result = decide()
         except RuntimeError as error:
             if (phase == "offer" and str(error) == "no executable offer candidate"
                     and len(hand) == HAND and all(hand) and (reward := full_hand_reward(own))):
@@ -130,7 +125,7 @@ class AlphaPolicy:
         if (action.get("kind") == "equip" and action["item"] in beacons
                 and not any(p["uid"] == action["target"] for p in hand)):
             excluded.extend(beacons.values())
-            return engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
+            return decide()
         return result
 
 
@@ -168,6 +163,28 @@ class AlphaBackend(DecisionBackend):
     def plan_end(self, st):
         return layout(engine_state(st))  # The net fields, benches and equips by itself.
 
+    def reward_deployment(self, st):
+        """Use the placement model's extra operator, leaving existing units in place."""
+        from ..planning.layout import as_tile, permits, piece_features
+        own = st["self"]
+        if not own.get("deployCap") or own["deployCount"] >= own["deployCap"]:
+            return None
+        occupied = {(p["row"], p["col"]) for p in own["board"]}
+        tiles = own.get("deployTiles") or {}
+        hand = {p["uid"] for p in own["hand"] if p}
+        for p in layout(st, fill=True)["board"]:
+            if p.get("uid") not in hand:
+                continue
+            record = self.gd.chess(p["id"])
+            if not record or record.get("chessType") == "DIY" and not record.get("position"):
+                continue
+            profile = piece_features(record)
+            free = [t for t in map(as_tile, tiles) if t not in occupied and permits(tiles, profile, t)]
+            if free:
+                row, col = min(free, key=lambda t: abs(t[0] - p["row"]) + abs(t[1] - p["col"]))
+                return dict(name="move", uid=p["uid"], to=dict(area="board", row=row, col=col), dir=p["dir"])
+        return None
+
     def checkpoint_ref(self):
         return self.policy.checkpoint
 
@@ -189,8 +206,12 @@ class AlphaBackend(DecisionBackend):
         return {**max(options, key=value), "bond": None}
 
     def commander_options(self, state, game, rules, seed):
-        band = (state["self"].get("bandId") or BAND) if self.policy.alpha_multi else BAND
-        return band, {self.gd.band(band)["name"]: band}, {"source": "alpha-ark"}
+        chosen = state["self"].get("bandId")
+        band = (chosen or BAND) if self.policy.alpha_multi else BAND
+        # A teammate can hold the default first, so every other supported commander backs it up.
+        others = ([key for key in ALPHA_BANDS if key not in (band, "band_gain") and self.gd.band_allowed(key)]
+                  if self.policy.alpha_multi and not chosen else [])
+        return band, {self.gd.band(key)["name"]: key for key in (band, *others)}, {"source": "alpha-ark"}
 
     def purchase_failed(self, game, rnd):
         if self.turn == (game, rnd) and self.counts["buys"]:

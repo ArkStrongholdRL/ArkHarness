@@ -462,6 +462,7 @@ class Reader:
     field_frame = None
     bench_frame = None
     board_summons = None
+    ledger_ids = {}  # "board:row,col" and "hand:slot" -> the id the ledger holds there, during a holdings scan
     deploy_cap_floor: int = 0
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
@@ -1289,6 +1290,7 @@ class Reader:
             detail.intersection_update(names)
             if len(detail) == 1:
                 name = detail.pop()
+                evidence.update(source="details", text=name, buttonText=raw_name)
         candidates = names.get(match_name(name, names, approximate=False), [])
         if not candidates and artwork and position.get("kind") == "item" and name:
             # Dim cards lose strokes near the edge of the name strip. A weak icon

@@ -9,6 +9,10 @@ class Unsupported(Stop):
     """A decision whose executor is not wired yet."""
 
 
+class CardNotConfirmed(RuntimeError):
+    """A joint draft card was clicked but never confirmed, so nothing was chosen."""
+
+
 class Retry(RuntimeError):
     """Resume dispatch from a fresh screen observation."""
 

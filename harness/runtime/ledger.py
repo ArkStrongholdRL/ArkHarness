@@ -460,6 +460,9 @@ class LiveLedgerMixin(TradeLedger):
             hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force, reused=carried)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
+            ledger_ids = {} if force else {
+                **{f"board:{key}": piece.id for key, piece in self.track.board.items()},
+                **{f"hand:{i}": piece.id for i, piece in enumerate(self.track.hand) if piece}}
             self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
             self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
                                            for key, piece in self.track.board.items() if piece.items}
@@ -469,7 +472,7 @@ class LiveLedgerMixin(TradeLedger):
                 rack_slots = list(grant.returned) or None
                 areas = {"hand", "temp"} if rack_slots else {"hand"}
                 scan = scan_holdings(self.tasker, self.reader, board, areas=areas, hand_slots=hand_slots,
-                                     rack_slots=rack_slots,
+                                     rack_slots=rack_slots, ledger_ids=ledger_ids,
                                      reviewed=hints, shop_view=shop_view, keep_shop_open=True, shop_frame=frame,
                                      deployed=s["self"]["deployCount"], deploy_cap=s["self"]["deployCap"],
                                      lazy_view=lazy_view)
@@ -494,7 +497,7 @@ class LiveLedgerMixin(TradeLedger):
                         shop_view, frame = scan["shopView"], None
             if not hand_slots:
                 scan = scan_holdings(self.tasker, self.reader, board, areas=set(plan), rack_slots=rack_slots,
-                                     reviewed=hints, hand_slots=round_slots,
+                                     reviewed=hints, hand_slots=round_slots, ledger_ids=ledger_ids,
                                      saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
                                                 if p.kind == "chess" and not force and (previous == rnd or stable_board)},
                                      saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()

@@ -33,6 +33,8 @@ SCENES = {
     "Battle.Settlement": "settlement",
     "Battle.Active": "battle",
     "Battle.LeaderActive": "battle",
+    "InScene.OperationLoading": "transition",
+    "InScene.RoundIncome": "transition",
 }
 
 

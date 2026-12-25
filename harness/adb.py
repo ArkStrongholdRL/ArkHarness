@@ -1,7 +1,37 @@
 """Bounded Android startup checks shared by the launcher and the CLI."""
 
+from contextlib import contextmanager
+import os
+import re
 import socket
 import subprocess
+
+
+@contextmanager
+def claim_device(device, directory):
+    """Share one input owner across CLI and launcher, including ADB aliases of a local AVD."""
+    if device.controller not in ("adb", "avd", "modavd"):
+        yield
+        return
+    address = device.address.strip().lower()
+    emulator = re.fullmatch(r"emulator-(\d+)", address)
+    if emulator:
+        address = f"127.0.0.1:{int(emulator[1]) + 1}"
+    address = address.replace("localhost:", "127.0.0.1:")
+    key = re.sub(r"[^a-z0-9.-]", "_", address)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / f"adb-{key}.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise SystemExit(f"无法独占设备 {address}，请检查是否已有 ArkHarness 进程在操作该设备。") from exc
+        yield
 
 
 def check_endpoint(address):

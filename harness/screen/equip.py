@@ -9,6 +9,7 @@ from maa.tasker import Tasker
 from ..core.execution import EquipmentDragCancelled, EquipmentDragUncleared
 from .board_read import read_board_tiles
 from .deploy import tile_point
+from .equipment_read import equipment_recognizer, rack_shift, scan_rack
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import Reader, clean, screen_integer
@@ -26,12 +27,25 @@ class EquipRecognition(CustomRecognition):
         self.expanded_hand_highlight_roi = None
         self.samples = None
         self.sample = None
+        self.expected_item = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
+        if kind == "sourceChanged":
+            if not self.expected_item or equipment_recognizer() is None:
+                return None
+            x, y = self.source
+            empty, icons, gold = scan_rack(argv.image, [(x + rack_shift(frame), y)])
+            expected = self.expected_item
+            candidates = icons.get(0, ())
+            wrong_grade = len(candidates) > 1 and 0 in gold and gold[0] != expected.get("isGolden", False)
+            if empty or wrong_grade or (candidates and expected["id"] not in candidates):
+                return self.AnalyzeResult((0, 0, 1, 1), {"empty": bool(empty), "ids": sorted(icons.get(0, ())),
+                                                        "gold": gold.get(0)})
+            return None
         if kind == "handHighlight":
             # The detail panel can shade the slot under the pointer. Only
             # accept a dim glow inside a matching equipment slot frame.
@@ -62,13 +76,14 @@ class EquipRecognition(CustomRecognition):
 def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: int,
                   name: str, *, expected_gain: int | None = None,
                   expected_round: int | None = None, opens_choice: bool = False,
-                  gain_range: tuple[int, int | None] | None = None, samples=None) -> dict:
+                  gain_range: tuple[int, int | None] | None = None, samples=None, expected_item=None) -> dict:
     centers = calibration["hand"]["centersByView"]
     targets = centers["drag"]
     if type(hand_slot) is not int or not 0 <= hand_slot < len(targets):
         raise ValueError("A valid zero-based hand slot is required")
     recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
     recognition.samples = samples
+    recognition.expected_item = expected_item
     result = drag_equipment(tasker, calibration, item_slot, name, targets[hand_slot], recognition,
                             entry="Equip.Hand", opens_choice=opens_choice,
                             expanded_hand_target=centers["shopExpanded"][hand_slot])
@@ -78,7 +93,7 @@ def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: 
 def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, name: str,
                    row: int, col: int, operator_name: str, *, expected_gain: int | None = None,
                    expected_round: int | None = None, opens_choice: bool = False,
-                   gain_range: tuple[int, int | None] | None = None) -> dict:
+                   gain_range: tuple[int, int | None] | None = None, expected_item=None) -> dict:
     """Drag to the verified board occupant and return the observed release result."""
     validate_equipment(reader.slots, item_slot, name, expected_gain)
     operator_name = clean(operator_name)
@@ -93,6 +108,7 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
         expected_round = snapshot["round"]
     recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
     recognition.samples = getattr(reader, "rack_samples", None)
+    recognition.expected_item = expected_item
     result = drag_equipment(tasker, reader.slots, item_slot, name, target, recognition, entry="Equip.Board",
                             tracked=tracked, opens_choice=opens_choice)
     return {"stageId": board["stageId"], "row": row, "col": col,
@@ -100,12 +116,13 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
 
 
 def destroy_item(tasker: Tasker, reader: Reader, item_slot: int, name: str, *,
-                 expected_round: int) -> dict:
+                 expected_round: int, expected_item=None) -> dict:
     """Drag an item to the visible destroy control."""
     recognition = EquipRecognition(None, expected_round=expected_round)
+    recognition.expected_item = expected_item
     result = drag_equipment(tasker, reader.slots, item_slot, name, (1188, 650), recognition,
                             entry="Equip.Destroy")
-    return {**result, "destroyed": True}
+    return {**result, "destroyed": result.get("submitted") is not False}
 
 
 def validate_equipment(calibration: dict, item_slot: int, name: str, expected_gain: int | None) -> None:
@@ -162,8 +179,12 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
     if not tracked:
         override.setdefault("Equip.Drop", {})["next"] = [terminal]
     with task_recognition(tasker, "ArkEquip", recognition):
+        recognition.source = (sx, sy)
         recognition.item_slot, recognition.item_name = item_slot, name
         job = run_task(tasker, entry, override)
+    if job.finished("Equip.SourceChanged"):
+        return {"itemSlot": item_slot, "name": name, "submitted": False, "reason": "rack changed",
+                "observed": completed_data(job.nodes, "Equip.SourceChanged")}
     before = completed_data(job.nodes, "Equip.Pick", "Equip.PickRight", "Equip.PickLeft")
     if recognition.samples is not None and recognition.sample is not None and before is not None:
         recognition.samples.save(recognition.sample)

@@ -32,6 +32,10 @@ def equipment_recognizer():
 ICON_CONFIDENCE = 0.8
 
 
+def rack_shift(frame: Frame) -> int:
+    return -229 if frame.hit("Screen.BossRight") else 41 if frame.hit("Screen.BossLeft") else 0
+
+
 def scan_rack(image, centers) -> tuple[list[int], dict[int, set[str]], dict[int, bool]]:
     """Clearly empty slots; for confident icons the item IDs that wear them, and whether the copy is golden."""
     model = equipment_recognizer()

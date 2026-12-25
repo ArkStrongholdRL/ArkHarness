@@ -2,6 +2,7 @@
 
 Cases live in test/recognition/test_*.json, screenshots in the test/ArkHarnessTestset submodule. Every node named
 anywhere in a file is checked on every image of that file, so a node missing from "hits" must not hit.
+A file lists under "misses" the nodes that no case of it hits.
 """
 import argparse
 import json
@@ -26,11 +27,13 @@ OCR = ASSETS / "resource/model/ocr"
 
 class Probe(CustomRecognition):
     """Evaluate nodes on the current frame inside one task. Nothing is clicked."""
-    nodes, results, error = (), {}, None
+    nodes, results, error, prices, problems = (), {}, None, None, ()
 
     def analyze(self, context, argv):
         try:
-            self.results = {}
+            self.results, self.problems = {}, []
+            if self.prices:
+                self.problems = check_prices(context, argv.image, self.prices)
             for name in self.nodes:
                 if context.get_node_data(name) is None:
                     raise ValueError(f"unknown node {name}")
@@ -62,20 +65,33 @@ def inside(box, area):
             and box[0] + box[2] <= area[0] + area[2] and box[1] + box[3] <= area[1] + area[3])
 
 
-def check(runtime, image, nodes, hits):
+def check_prices(context, image, prices):
+    """Shop price badges have no fixed node box: read each calibrated crop of one layout."""
+    layout = json.loads((ASSETS / "calib/slots.json").read_text(encoding="utf-8"))["shop"]["layouts"][prices["layout"]]
+    problems = []
+    for index, (slot, want) in enumerate(zip(layout, prices["values"], strict=True)):
+        detail = context.run_recognition("Screen.ShopCardPrice", image,
+                                         {"Screen.ShopCardPrice": {"roi": slot["priceROI"]}})
+        got = int(detail.best_result.text) if detail is not None and detail.hit else None
+        if got != want:
+            problems.append(f"price {index} read {got}, expected {want}")
+    return problems
+
+
+def check(runtime, image, nodes, hits, prices=None):
     tasker, controller, probe = runtime
     with Image.open(image) as source:
         controller.image = np.asarray(source.convert("RGB"))[:, :, ::-1].copy()
     if controller.image.shape != (720, 1280, 3):
         return [f"expected 1280 x 720, got {controller.image.shape}"]
-    probe.nodes, probe.results, probe.error = nodes, {}, None
+    probe.nodes, probe.results, probe.error, probe.prices = nodes, {}, None, prices
     job = tasker.post_task("Replay.Probe", {"Replay.Probe": {
         "recognition": "Custom", "custom_recognition": "Probe", "pre_delay": 0, "post_delay": 0}}).wait()
     if probe.error:
         return [str(probe.error)]
     if not job.succeeded or set(probe.results) != set(nodes):
         return ["the probe task did not run"]
-    problems = []
+    problems = list(probe.problems)
     for name, box in probe.results.items():
         if name not in hits:
             if box:
@@ -104,16 +120,17 @@ def main():
         data = json.loads(path.read_text(encoding="utf-8"))
         config = data["configs"]
         cases = [(case["image"], {hit["node"]: hit.get("box") for hit in
-                                  (h if isinstance(h, dict) else {"node": h} for h in case["hits"])})
+                                  (h if isinstance(h, dict) else {"node": h} for h in case["hits"])},
+                  case.get("prices"))
                  for case in data["cases"]]
-        nodes = sorted({name for _, hits in cases for name in hits})
-        assert nodes, f"{path.name} names no node"
+        nodes = sorted({name for _, hits, _ in cases for name in hits} | set(data.get("misses", ())))
+        assert nodes or any(prices for *_, prices in cases), f"{path.name} checks nothing"
         name = config["controller"]
         runtime = runtimes.get(name) or runtimes.setdefault(name, load(name))
-        for image, hits in cases:
+        for image, hits, prices in cases:
             count += 1
             source = TESTSET / name / config["resource"] / config["imageRoot"] / image
-            problems = check(runtime, source, nodes, hits) if source.is_file() else ["missing screenshot"]
+            problems = check(runtime, source, nodes, hits, prices) if source.is_file() else ["missing screenshot"]
             failures += [f"{path.name} {image}: {problem}" for problem in problems]
     print(*failures, f"{count} screenshots, {len(failures)} problems", sep="\n")
     return int(bool(failures) or not count)

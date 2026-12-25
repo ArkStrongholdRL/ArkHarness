@@ -10,7 +10,10 @@
   "Scene.FoldShop": {"target": [1200, 675]},
   "Shop.RefreshText": {"roi": [1135, 463, 130, 44]},
   "Shop.ClickRefresh": {"post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [290, 525, 770, 45]}},
-  "Shop.RefreshKnown": {"target": [1200, 484]},
+  "Shop.RefreshKnown": {
+    "target": [1200, 484], "post_delay": 150,
+    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [290, 525, 770, 45]}
+  },
   "Shop.FreezeText": {"roi": [1003, 463, 128, 44]},
   "Shop.LevelHeading": {"roi": [120, 644, 410, 46], "expected": "^(确认)?升级$"},
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},

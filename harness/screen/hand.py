@@ -13,8 +13,8 @@ from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
 from .read import DetailReads, Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
-from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, ReviewHints, confident_operator, field_identity, recognizer,
-                          reviewed_identity)
+from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, ReviewHints, confident_identity, field_identity, recognizer,
+                          reviewed_identity, token_identity)
 
 
 def report_bench(reader, rows, view="normal"):
@@ -63,15 +63,16 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None,
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:
             matches.append(empty_slot_row(slot))
-        elif confident_operator(row):
-            if identity := field_identity(reader, row):
+        elif confident_identity(row):
+            read = token_identity if row.get("summon") else field_identity
+            if identity := read(reader, row, f"hand:{slot}"):
                 matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
         elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}", image, view,
                                            centers[slot] if centers else None):
             matches.append(dict(screenSlot=slot, status="occupied", **identity))
         elif variants is not None and 1 - row["p_empty"] >= FIELD_CONFIDENCE and row.get("top"):
             # Keep an uncertain top prediction separate until the detail panel supplies the name.
-            hint = field_identity(reader, dict(row, operator=row["top"][0][0]))
+            hint = field_identity(reader, dict(row, operator=row["top"][0][0]), f"hand:{slot}")
             if hint:
                 variants.append(dict(screenSlot=slot, **hint))
     return matches
@@ -213,7 +214,7 @@ class HandRead:
         known = {slot: empty_slot_row(slot) for slot in clear}
         for row in scan.get("bench", ()):
             slot = row["screenSlot"]
-            if slot not in self.summons:
+            if slot not in self.summons or row.get("kind") == "token":
                 known[slot] = row
             elif row["status"] == "empty":
                 self.vacant_summons.add(slot)

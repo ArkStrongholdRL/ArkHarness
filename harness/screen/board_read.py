@@ -11,7 +11,8 @@ from maa.tasker import Tasker
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
-from .board.field import ReviewHints, deployment_count, deployment_rows, field_observation, recognizer
+from .board.field import (ReviewHints, confident_identity, deployment_count, deployment_rows, field_observation, field_rows,
+                          recognizer, token_identity)
 from .session import RunResult, run as run_task, run_sequence, task_recognition
 from .read import DetailReads, Reader, chess_identity, remaining_deployments, screen_integer
 
@@ -36,6 +37,7 @@ class BoardReadRecognition(CustomRecognition):
         self.saved_facings = {}
         self.field_pieces = {}
         self.summons = frozenset()
+        self.tokens = {}
         self.uncertain_tiles = set()
         self.board = None
         self.include_hand = False
@@ -116,6 +118,10 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = f"Field could not reconcile positions for {expected} operators on {self.stage}"
                 return None
             self.facings, self.field_pieces = result
+            self.tokens = {tile: identity for row in rows
+                           if (tile := (row["row"], row["col"])) in self.summons and row.get("summon")
+                           and confident_identity(row, params["identity"])
+                           and (identity := token_identity(self.reader, row, f"board:{tile[0]},{tile[1]}"))}
             self.hud = (*hud, self.deploy_cap - expected)
             if self.include_hand:
                 from .hand import bare_hand
@@ -132,6 +138,18 @@ class BoardReadRecognition(CustomRecognition):
                     return self.AnalyzeResult(hit, {"kind": "token", "name": "重构体", "id": token,
                                                     "baseId": token, "candidateIds": [token]})
             return hit if self.allow_missing else None
+        if kind == "occupiedTarget":
+            if self.tile is None or self.allow_missing or self.tile not in self.facings:
+                return None
+            model = recognizer()
+            if model is None:
+                return None
+            # Use this frame alone. A smoothed field observation can outlive its target.
+            rows = field_rows(model, argv.image, self.stage, {self.tile: self.points[self.tile]},
+                              params, field=self.field, all_points=True, include_empty=True)
+            if deployment_count(rows, {self.tile}, 1, occupancy=params["occupancy"]) != 1:
+                return None
+            return (*self.points[self.tile], 1, 1)
         if kind == "pick":
             if self.tile is None:
                 return None
@@ -227,12 +245,15 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
             require_terminal(tasker, "BoardRead.Scan", "BoardRead.Anchor")
         except RuntimeError as error:
             raise RuntimeError(f"{error}: {recognition.scan_reason}") from error
-        # Summons are outside the operator model and HUD count. Inspect saved
-        # positions only when no operator occupies the tile.
+        # Summons are outside the HUD count. A saved one the model names again is settled;
+        # inspect the other saved positions when no operator occupies the tile.
         for tile, facing in (board_summons or {}).items():
             if tile in points and tile not in recognition.facings:
-                summon_tiles.add(tile)
                 recognition.facings[tile] = facing
+                if token := recognition.tokens.get(tile):
+                    pieces[tile] = {"row": tile[0], "col": tile[1], "facing": facing, "source": "field", **token}
+                else:
+                    summon_tiles.add(tile)
         pieces.update(recognition.field_pieces)
         run_sequence(tasker, [partial(inspect, tile=tile) for tile in recognition.facings if tile not in pieces],
                      name="BoardRead.InspectCandidates")

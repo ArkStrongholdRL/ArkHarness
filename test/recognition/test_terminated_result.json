@@ -1,0 +1,24 @@
+{
+    "configs": {
+        "name": "旧对局结算页",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "settlement"
+    },
+    "cases": [
+        {
+            "image": "terminated-result.png",
+            "hits": [
+                {
+                    "node": "Result.EndPanel"
+                },
+                {
+                    "node": "Result.HomeButton"
+                }
+            ]
+        }
+    ],
+    "misses": [
+        "Scene.Home"
+    ]
+}

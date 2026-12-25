@@ -61,22 +61,22 @@
   "Bounty.ConfirmRight": {"recognition": "OCR", "roi": [847, 449, 302, 67], "expected": "^[☑✓✔]?\\s*确认选择$"},
   "Bounty.MultiName0": {"recognition":"OCR","roi":[277,127,180,56]},
   "Bounty.MultiPortrait0": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [175, 108, 110, 122], "threshold": 0.8},
-  "Bounty.MultiTaken0": {"recognition":"ColorMatch","method":40,"roi":[281,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiTaken0": {"recognition":"ColorMatch","method":40,"roi":[281,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":400},
   "Bounty.MultiName1": {"recognition":"OCR","roi":[619,127,180,56]},
   "Bounty.MultiPortrait1": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [517, 108, 110, 122], "threshold": 0.8},
-  "Bounty.MultiTaken1": {"recognition":"ColorMatch","method":40,"roi":[623,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiTaken1": {"recognition":"ColorMatch","method":40,"roi":[623,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":400},
   "Bounty.MultiName2": {"recognition":"OCR","roi":[961,127,180,56]},
   "Bounty.MultiPortrait2": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [859, 108, 110, 122], "threshold": 0.8},
-  "Bounty.MultiTaken2": {"recognition":"ColorMatch","method":40,"roi":[965,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiTaken2": {"recognition":"ColorMatch","method":40,"roi":[965,185,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":400},
   "Bounty.MultiName3": {"recognition":"OCR","roi":[277,424,180,56]},
   "Bounty.MultiPortrait3": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [175, 405, 110, 122], "threshold": 0.8},
-  "Bounty.MultiTaken3": {"recognition":"ColorMatch","method":40,"roi":[281,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiTaken3": {"recognition":"ColorMatch","method":40,"roi":[281,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":400},
   "Bounty.MultiName4": {"recognition":"OCR","roi":[619,424,180,56]},
   "Bounty.MultiPortrait4": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [517, 405, 110, 122], "threshold": 0.8},
-  "Bounty.MultiTaken4": {"recognition":"ColorMatch","method":40,"roi":[623,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiTaken4": {"recognition":"ColorMatch","method":40,"roi":[623,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":400},
   "Bounty.MultiName5": {"recognition":"OCR","roi":[961,424,180,56]},
   "Bounty.MultiPortrait5": {"recognition": "TemplateMatch", "template": "bounty-portrait", "roi": [859, 405, 110, 122], "threshold": 0.8},
-  "Bounty.MultiTaken5": {"recognition":"ColorMatch","method":40,"roi":[965,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":1700},
+  "Bounty.MultiTaken5": {"recognition":"ColorMatch","method":40,"roi":[965,482,148,17],"lower":[0,0,105],"upper":[179,50,240],"count":400},
   "Bounty.Select": {
     "next": ["Bounty.ConfirmSlot", "[JumpBack]Scene.EnterBountyConfirmation"],
     "timeout": 3500, "rate_limit": 200, "on_error": ["Bounty.ConfirmationUnavailable"]
@@ -140,6 +140,9 @@
   "Supply.ConfirmSlot": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
     "pre_delay": 0, "post_delay": 0, "next": ["Supply.SendConfirm"], "timeout": 300
+  },
+  "Supply.MultiConfirmation": {
+    "recognition": "And", "all_of": ["Bounty.MultiTurn", "Bounty.MultiConfirm"], "box_index": 1
   },
   "Supply.SendConfirm": {
     "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 250,

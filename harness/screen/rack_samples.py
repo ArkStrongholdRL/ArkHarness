@@ -5,6 +5,8 @@ from time import time_ns
 
 from PIL import Image
 
+from .equipment_read import rack_shift
+
 log = logging.getLogger(__name__)
 
 
@@ -29,7 +31,7 @@ class RackSamples:
                     or frame.hit("Shop.DismissibleDetails")):
                 return None
             # The boss rounds pan the camera. Record where the rack is in this frame, as the Pipeline branches do.
-            shift = -229 if frame.hit("Screen.BossRight") else 41 if frame.hit("Screen.BossLeft") else 0
+            shift = rack_shift(frame)
             meta = dict(schema=1, rackShift=shift, capturedNs=time_ns(), game=live.state.game, round=rnd, funds=funds,
                         mode=live.state.mode_id, stage=live.state.stage_id, source=source,
                         centers=[[x + shift, y] for x, y in

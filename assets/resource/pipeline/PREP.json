@@ -65,14 +65,17 @@
     "recognition": "TemplateMatch", "roi": [720, 285, 155, 165],
     "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png",
                  "deploy/leader-marker.png", "deploy/leader-marker-expanded.png"],
-    "threshold": [0.82, 0.80, 0.86, 0.86]
+    "threshold": [0.70, 0.70, 0.86, 0.86]
   },
   "Screen.BossLeft": {
-    "recognition": "OCR",
-    "roi": [443, 21, 74, 24],
-    "only_rec": true,
-    "expected": "^回合\\s*1[45]$",
-    "replace": [["^回?合\\s*([?？]|[?？2]{2})$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
+    "recognition": "And", "all_of": [
+      {"recognition": "OCR", "roi": [443, 21, 74, 24], "only_rec": true,
+       "expected": "^回合\\s*1[45]$",
+       "replace": [["^回?合\\s*([?？]|[?？2]{2})$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]},
+      "Rest.Text",
+      {"recognition": "TemplateMatch", "roi": [306, 290, 138, 151],
+       "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"], "threshold": 0.52}
+    ]
   },
   "Screen.Mode": {
     "recognition": "OCR",

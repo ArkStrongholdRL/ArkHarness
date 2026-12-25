@@ -12,7 +12,8 @@ import yaml
 from harness.catalog import GAME_DATA, load
 from harness.config import settings
 from harness.decision import checkpoint_backend
-from harness.engine import SOLO, check_files, engine_for, evaluate, layout, squad
+from harness.engine import SOLO, engine_for, squad
+from harness.adapters.alpha_layout import evaluate, layout, prepare
 from harness.adapters.profiles import installed_profiles
 from harness.core.modes import MULTI_MODES
 from harness.live import Live
@@ -31,7 +32,8 @@ manifest = json.loads((root / "version.json").read_text(encoding="utf-8"))
 for name, value in manifest["files"].items():
     assert digest(root / name) == value, f"version.json does not match {name}"
 assert (root / "tools/bootstrap.py").is_file() and "tools/bootstrap.py" not in manifest["files"]
-subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=30)
+assert find_spec("tkinter") is None
+subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=180)
 assert Path(sys.executable).parent == root / "runtime"
 assert not any((root / "logs/live").rglob("state.json")), "Only run in a fresh extraction"
 # Resume can now attach without a checkpoint. Stop deterministically at the
@@ -81,11 +83,11 @@ finally:
     bridge.close()
 print("OK Agent + guide index", flush=True)
 gd = load()
-check_files()
+prepare()
 assert find_spec("torch") is None
 assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)
-assert set(profiles) == {"AlphaArk"}, profiles
+assert set(profiles) == {"AlphaArk", "AlphaArk 多指挥官"}, profiles
 assert paths.fallback_policy.resolve() == root / profiles["AlphaArk"].path
 assert config["live"]["policy"] == profiles["AlphaArk"].path
 for profile in profiles.values():

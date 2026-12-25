@@ -49,8 +49,12 @@ class ShopCommands:
     def io_destroy_item(self):
         from ..screen.equip import destroy_item
         r = self._removal
-        r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd)
-        self.track.destroy(r.piece.uid)
+        r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd,
+                                 expected_item=self.gd.item(r.piece.id))
+        if r.receipt["destroyed"]:
+            self.track.destroy(r.piece.uid)
+        else:
+            self.mark_rack_slots(None)
 
     def io_sell_hand(self):
         from ..screen.hand_sale import sell_hand
@@ -58,6 +62,7 @@ class ShopCommands:
         self._shop_open = False
         r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd, reader=self.reader,
                               base_price=self.gd.sell_price(r.piece.id))
+        self._shop_open = r.receipt.get("expanded", False)
 
     def io_sell_board(self):
         from ..screen.sell import sell_board
@@ -220,6 +225,10 @@ class ShopCommands:
         self.facts["purchaseAnimation"] = False
         if r.get("submitted") is False:
             self.backend.purchase_failed(self.state.game, rnd)
+            if r.get("reason") == "sold":
+                # The previous observation can precede settlement. A sold slot invalidates
+                # the affected holdings, but does not authorize another purchase.
+                self.note_uncertain_action(ACT["BUY"] + i, st)
             if r.get("reason") == "full":
                 # The game refused the purchase, so the tracked row is short of pieces: read it again.
                 row, held = ("temp", self.track.temp[:TEMP]) if sl.get("kind") == "item" else ("hand", self.track.hand)

@@ -1,0 +1,29 @@
+:root {
+  /* Taken from the hero art. Jade marks the program, amber marks what the model chose. */
+  --bg: #0b1118; --panel: #121b24; --field: #0d151d; --raised: #1c2833; --line: #263440;
+  --ink: #eef1ec; --muted: #a3b2bf; --faint: #74838f;
+  --jade: #5fe0c4; --jade-hover: #93f0dc; --jade-dim: #17403b;
+  --amber: #f5b04c; --amber-dim: #46351c; --danger: #ff9d85; --danger-dim: #43262a;
+  --pad: 24px;
+  color-scheme: dark;
+  font: 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--bg); color: var(--ink); user-select: none; cursor: default; }
+h2, h3, p, dl, dd, ol { margin: 0; padding: 0; }
+h2 { font-size: 15px; }
+button, select, input { font: inherit; color: inherit; border-radius: 0; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; background: none; }
+button:enabled { cursor: pointer; }
+button:disabled { opacity: .45; }
+:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+.solid { padding: 0 18px; height: 42px; font-weight: 600; background: var(--raised); }
+.solid:hover:enabled { background: #283846; }
+.solid.primary { color: #06201b; background: var(--jade); }
+.solid.primary:hover:enabled { background: var(--jade-hover); }
+.solid.stop { color: var(--danger); background: var(--danger-dim); }
+.link { padding: 0; color: var(--jade); }
+.link:hover:enabled { color: var(--jade-hover); text-decoration: underline; text-underline-offset: 3px; }
+.num { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -44,7 +44,7 @@ def sha256(path):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION, SOURCE_FILES
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, REVISION, SOURCE_FILES
 
     src = ROOT / ".local/alpha-ark"
     # Export only tracked upstream files from the pinned commit.
@@ -55,10 +55,11 @@ def bundle_alpha(out):
     for name in paths:
         if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
-    for name, digest in DIGESTS.items():
-        weight = Path("models/alpha-ark") / name
+    weights = {Path("models/alpha-ark") / name: digest for name, digest in DIGESTS.items()}
+    weights[Path(MULTI_PATH)] = MULTI_SHA256
+    for weight, digest in weights.items():
         if sha256(ROOT / weight) != digest:
-            raise ValueError(f"Invalid AlphaArk weight: {name}")
+            raise ValueError(f"Invalid AlphaArk weight: {weight}")
         copy(ROOT / weight, out / weight)
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
@@ -66,11 +67,10 @@ def bundle_alpha(out):
 def assemble(out):
     if not (ASSETS / "static/data/act3autochess-v3_1_1").is_dir():
         raise SystemExit("Fetch the static data first: git submodule update --init assets/static")
-    if not (ASSETS / "ui/index.html").is_file():
-        raise SystemExit("Build the launcher page first: npm ci && npm run build in ui/")
     files(
         ASSETS,
         out,
+        "alpha-ark/*",
         "calib/*.json",
         "calib/pc/*.json",
         "resource/default_pipeline.json",
@@ -86,7 +86,6 @@ def assemble(out):
         "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
-        "ui/**/*",
         "public/hero.png",
         "public/hero-compact.png",
     )

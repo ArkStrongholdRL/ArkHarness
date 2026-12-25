@@ -1,6 +1,6 @@
 # 决策模型
 
-`live.policy` 指定权重路径，相对路径从项目根目录解析。目前只支持 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
+`live.policy` 指定权重路径，相对路径从项目根目录解析。默认使用 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
 
 Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。
 
@@ -12,14 +12,24 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
 
-推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济决策和站位都由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内计算，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型和站位生成器由 [`harness/adapters`](../harness/adapters/alpha_nets.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
 
 普通和首领回合均使用上游网页评估的贪心站位模式。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
 
 升级后，旧配置和存档中的默认路径 `models/alpha-ark/econ-v0.3.0` 在读取时映射到 `econ-v0.3.2`，即便旧文件仍在。配置和存档不会被改写。独立的多指挥官权重包继续使用自己的经济权重。
 
+`assets/alpha-ark` 只存两个网络的 ONNX 计算图，不含权重，运行时直接读取上游发布的权重文件。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。
+
 [上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及站位生成器，仅供非商业使用。
+
+## AlphaArk 多指挥官
+
+发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。
+
+权重保存在 [ModelScope 私有仓库](https://modelscope.cn/models/HarcoChen/arkharness-alpha-multi)。源码运行默认模型无需私有仓库权限。需要多指挥官时，可以从发行包复制该文件，也可以设置有读取权限的环境变量 `MODELSCOPE_TOKEN` 并运行 `python tools/install_alpha_ark.py --multi`。
+
+Release 工作流只在下载步骤注入同名 GitHub Actions Secret。更换版本时同步更新 `tools/install_alpha_ark.py` 里的 `MULTI_REVISION`、`harness/adapters/alpha_assets.py` 里的 `MULTI_SHA256` 和 `harness/adapters/profiles.py` 中各指挥官的校验值。只提交代码与校验值，压缩包留在 Git 忽略目录。
 
 ## 引擎负责什么
 
-MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态，引擎据此计算特征和候选动作。实机战斗仍由游戏完成。
+MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态，引擎据此计算特征和候选动作，模型从中选出要执行的动作。实机战斗仍由游戏完成。

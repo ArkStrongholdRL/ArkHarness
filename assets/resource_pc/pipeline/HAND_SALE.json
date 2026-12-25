@@ -1,0 +1,3 @@
+{
+  "HandSale.Run": {"anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "HandSale.Open"}}
+}

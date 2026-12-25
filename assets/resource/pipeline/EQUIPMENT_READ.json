@@ -1,4 +1,7 @@
 {
+  "EquipmentRead.Overflow": {
+    "recognition": "OCR", "roi": [360, 475, 560, 60], "expected": "存在无法放置的单位"
+  },
   "EquipChoice.ReadCommands": {"next": ["EquipChoice.Commands"], "timeout": 1500},
   "EquipChoice.Commands": {
     "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "commands"

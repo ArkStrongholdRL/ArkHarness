@@ -62,7 +62,7 @@ class LiveRewardMixin:
                 target=target, slot=source["idx"], board=board, name=name, carrier=self.name(carrier.id),
                 replace=replace, piece=carrier, item=item_uid, rnd=rnd, execution=execution,
                 areas=areas, mimic=mimic, params=params,
-                options=dict(expected_round=rnd, opens_choice=opens_dialog,
+                options=dict(expected_round=rnd, expected_item=record, opens_choice=opens_dialog,
                              expected_gain=expected_gain, gain_range=gain_range))
             self._equipment.facts = dict(area=target["area"], replace=replace is not None,
                                          reward=reward_kind, consumes=consumes, effect=effect)
@@ -118,12 +118,18 @@ class LiveRewardMixin:
         row, col = map(int, e.target["key"].split(","))
         e.receipt = equip_to_board(e.tasker, self.reader, e.board, e.slot, e.name, row, col,
                                    e.carrier, **e.options)
+        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
 
     def io_equip_hand(self):
         from ..screen.equip import equip_to_hand
         e = self._equipment
         e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
                                   samples=getattr(self.reader, "rack_samples", None), **e.options)
+        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
+
+    def io_rack_refill(self):
+        # The source no longer matches. No drag was sent and the target is unchanged.
+        self.mark_rack_slots(None)
 
     def io_replace(self):
         from ..screen.navigation.equip_choice import choose_equipment_dialog
@@ -244,6 +250,8 @@ class LiveRewardMixin:
         return bool(self.gd.item(key) and not self.track._completes_item_merge(key)
                     and self.track._item_fusion_partner(key) is None)
 
+    _reward_missed = None
+
     def io_reward_submit(self, decision, consume_target):
         from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
@@ -255,25 +263,31 @@ class LiveRewardMixin:
         with device_action(self.state, self.save, decision, areas):
             receipt = pick_reward(self.tasker, self.reader, slot, expected_id=offer["id"], expected_round=rnd,
                                   kind=reward_kind)
-            if pending and not self.track.destroy(pending["item"]):
-                self.mark_holdings_dirty("temp")
-            known_rack = (not consume_target and reward_kind == "item"
-                          and self._plain_equipment_reward(pending, offer, receipt))
-            if consume_target:
-                self.track.destroy_chess(pending["target"])
-                self.mark_holdings_dirty(*areas)
-            elif (receipt.get("submitted") is not True or receipt.get("id") != offer["id"]
-                    or not self.record_gain(ACT["REWARD"] + self.command["slot"], st,
-                                            offer["id"] if reward_kind == "chess" else None,
-                                            receipt=None if pending else receipt)):
-                self.invalidate_trade()
-                self.mark_holdings_dirty(*gain_areas)
-            if reward_kind == "item" and not known_rack:
-                self.mark_holdings_dirty("temp")
-            self.state.pending_equipment_reward = None
-            self.reader.reward_kind_hint = None
-            self.note_track_gifts()
+            missed = receipt.get("reason") == "mismatch"
+            if not missed:
+                if pending and not self.track.destroy(pending["item"]):
+                    self.mark_holdings_dirty("temp")
+                known_rack = (not consume_target and reward_kind == "item"
+                              and self._plain_equipment_reward(pending, offer, receipt))
+                if consume_target:
+                    self.track.destroy_chess(pending["target"])
+                    self.mark_holdings_dirty(*areas)
+                elif (receipt.get("submitted") is not True or receipt.get("id") != offer["id"]
+                        or not self.record_gain(ACT["REWARD"] + self.command["slot"], st,
+                                                offer["id"] if reward_kind == "chess" else None,
+                                                receipt=None if pending else receipt)):
+                    self.invalidate_trade()
+                    self.mark_holdings_dirty(*gain_areas)
+                if reward_kind == "item" and not known_rack:
+                    self.mark_holdings_dirty("temp")
+                self.state.pending_equipment_reward = None
+                self.reader.reward_kind_hint = None
+                self.note_track_gifts()
         self.log({**row, "decision": decision, "result": {**(pending or {}), "receipt": receipt}})
+        choice = (self.state.game, rnd, slot, offer["id"])
+        if missed and self._reward_missed == choice:
+            raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")
+        self._reward_missed = choice if missed else None
         return receipt
 
     def io_closed_reward(self, consume_target):
