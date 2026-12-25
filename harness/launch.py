@@ -1,4 +1,4 @@
-"""Parse CLI options before importing device, policy or sidecar settings."""
+"""Parse CLI options before importing device, policy or engine settings."""
 import argparse
 import os
 from pathlib import Path

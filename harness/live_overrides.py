@@ -6,7 +6,6 @@ if __name__ == "__main__":
 
 from .core.actions import ACT, SHOP, TEMP, action_name
 from .core.execution import device_action
-from .adapters.opening import NEWSIM_TRAINING_COMMANDERS
 from .live import Live, main
 
 
@@ -15,7 +14,6 @@ DOLL_MIN_ROUNDS_LEFT = {
     "chess_item_2_05_e_a": 5,  # 精打细算玩偶
     "chess_item_2_07_e_a": 1,  # 见钱眼开玩偶
 }
-TALULAH_IDS = {"chess_char_6_16_a", "chess_char_6_16_b"}
 
 
 def doll_id(gd, item_id):
@@ -25,13 +23,6 @@ def doll_id(gd, item_id):
 
 
 class LiveOverrides(Live):
-    def opening_commander_options(self, state, game):
-        if self.newsim:
-            return super().opening_commander_options(state, game)
-        ids = NEWSIM_TRAINING_COMMANDERS
-        candidates = {self.gd.band(cid)["name"]: cid for cid in ids}
-        return ids[0], candidates, {"forced": ids[0], "allowed": list(ids), "pairs": []}
-
     def opening_commander_fallbacks(self, options):
         return tuple(options)
 
@@ -109,9 +100,6 @@ class LiveOverrides(Live):
         doll_uids = {piece.uid for piece in self.track.temp
                      if piece and piece.kind == "item" and doll_id(self.gd, piece.id)}
         return [op for op in ops if op["op"] != "equip" or op["item"] not in doll_uids]
-
-    def leader_facing_overrides(self, state):
-        return {piece["uid"]: "RIGHT" for piece in state["pieces"] if piece["id"] in TALULAH_IDS}
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Ported from the engine (GPL, read only), sources and functions:
   server/match/botBondGroups.js        botPickBondGroup                  -> Rules.bond_group
-  server/match/bot.js                  botBandWeights, botPickBand,      -> Rules.band_weights, Rules.band_pick
+  server/match/bot.js                  botBandWeights,                   -> Rules.band_weights
                                        pagerPick, bandStrength, BAND_STRENGTH
   server/match/bot.js                  pagerUse, pagerPlan, pagerSeat,   -> Rules.pager, Rules.pager_plan, Rules.pager_seat
                                        pagerCarrier, pagerEligible, bondReach
@@ -17,17 +17,17 @@ Ported from the engine (GPL, read only), sources and functions:
   server/match/aiEconomy.js            planProtected (natPlan: bonds only) -> Rules.plan_protected
   server/match/aiPlan.js               planMain / planOf (natPlan P)     -> Rules.plan_main, Rules.legacy_plan_p
 
-Inputs: a ScreenState (bridge/screen.mjs fromEngine shape; `self.command`, `self.commandDrafts`, `self.pagerSeat` are
+Inputs: a ScreenState (Track.to_screen plus the screen reading; `self.command`, `self.commandDrafts`, `self.pagerSeat` are
 track fields) and the shared pool `pool` (visible base id -> copies left). The pool is not on the screen: pass None and
 the approximation `pool_approx` (catalogue copies minus the seat's own copies) is used.
 
-Randomness: the engine's draws are not reproduced. `band_pick` takes our rng; `auto_pick_commands` takes the drawn card
+Randomness: the engine's draws are not reproduced. `auto_pick_commands` takes the drawn card
 index of each pick, so a recorded draw replays exactly.
 
 Approximations (each one is named where it happens and measured by tools/rules_parity.py):
   - pool copies left (pool_approx), pieceValue (sell choice), makeHandRoom's item branch, planItemRoomFor's junk
     item, MAP_TILE commands (need the field's deploy map and enemy routes), gold-unlock commands (gold not on screen),
-    selfPlan's main (stays in Node: planMain uses only the natPlan P here).
+    selfPlan's main (not ported: planMain uses only the natPlan P here).
 """
 
 from __future__ import annotations
@@ -183,7 +183,7 @@ class Rules:
         return next((b for b in NAT_PLAN["order"] if b in pl), None)
 
     def plan_main(self, s: dict):
-        """planMain: the plan's highest-priority core bond. selfPlan's own bonds (a Node-side plan) are not modelled."""
+        """planMain: the plan's highest-priority core bond. selfPlan's own bonds are not modelled."""
         p = self.legacy_plan_p(s)
         if p is None or not (self.gd.bond(p) or {}).get("isCore") or p in self.gd.mode_inactive_bonds:
             return None
@@ -265,25 +265,6 @@ class Rules:
 
     def _is_solo_abyss(self, s: dict) -> bool:
         return self._is_solo(s) and self.gd.difficulty == "ABYSS"
-
-    @staticmethod
-    def band_pick(weights: dict, rng) -> str | None:
-        """Our own draw over the engine's weights (botPickBand's cumulative order): forced, else weighted."""
-        if weights["forced"]:
-            return weights["forced"]
-        total = sum(w for _, w in weights["pairs"])
-        if not total > 0:
-            return None
-        r = rng.random() * total
-        last = None
-        for b, w in weights["pairs"]:
-            if not w > 0:
-                continue
-            last = b
-            r -= w
-            if r < 0:
-                return b
-        return last
 
     # ------------------------------------------------------------------ 3. commands (bot.js, bandCommands.js)
     def _activate(self, cmd: dict, skill: dict, rnd: int) -> None:

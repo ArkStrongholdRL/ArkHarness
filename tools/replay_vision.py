@@ -10,8 +10,7 @@ import numpy as np
 from maa.custom_recognition import CustomRecognition
 from PIL import Image
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
+from harness.catalog import GAME_DATA
 from harness.screen.capture import session
 from harness.screen.device.hud import load_slots
 from harness.screen.native import Frame, OfflineController
@@ -94,7 +93,7 @@ def read_frame(context, reader, image, case, previous, paid_shop, *, reuse, rost
 
 
 def make_reader(case, slots):
-    reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, slots)
+    reader = Reader(GAME_DATA, slots)
     reader.save_board_samples = False
     reader.mode_id_hint = case.get("mode")
     reader.stage_hint = case.get("stage")

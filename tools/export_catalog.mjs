@@ -1,4 +1,4 @@
-// Export the engine's catalogue (server/data.js getData(), act3autochess@V3_1) for the Python harness: assets/static/data/catalog.json.
+// Export the engine's catalogue (server/data.js getData(), `--version act3autochess@V3_1_1`) for the Python harness: assets/static/data/catalog-newsim.json.
 // The Python side (harness/catalog.py) ports the GameData accessors it needs on top of this; the derived lists whose
 // order matters (gd.bondIds, gd.bandIds()) and the mode constants are exported as the engine computes them.
 // assets/static is the ArkHarness-static submodule. Commit a new catalogue there.

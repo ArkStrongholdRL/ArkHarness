@@ -14,7 +14,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
-from ..config import settings
+from ..catalog import GAME_DATA
 from ..core.shop_derive import known_upgrade_price
 from ..paths import ASSETS
 from .capture import save_board_sample
@@ -30,7 +30,7 @@ from .recognition.shop_faces import aligned_shop_positions, card_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOP_LEVEL_BADGES = {f"Shop.LevelBadge.{number}": number for number in range(1, 7)}
-CATALOG = settings("paths").catalog
+CATALOG = GAME_DATA
 CONFIG_FIELDS = ("modeId", "difficulty", "lastRound", "bossRound", "hiddenRound")
 MATCH_FIELDS = ("round", "stageId", "bossId", "hiddenBossId", "disabledBonds", "bondChoice", "spRound", "sp")
 SELF_FIELDS = ("playerId", "lp", "funds", "bandId", "canReady", "deployCap", "deployCount",
@@ -283,14 +283,14 @@ def item_description(rows) -> str:
 @lru_cache(maxsize=1)
 def detail_aliases() -> dict[str, str]:
     """Only map unique catalogue appellations on the operator detail panel."""
-    from ..catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, load
+    from ..catalog import load
 
-    raw = load(NEWSIM_CATALOG).raw
+    raw = load().raw
     names = {clean(row["name"]) for row in raw["chess"].values() if row.get("name")}
     names.update(clean(row["name"]) for row in raw.get("tokens", {}).values() if row.get("name"))
     # A replacement's displayed name can also be a regular operator's
     # English appellation. Keep the literal name for the match's slot index.
-    backups = settings("paths").newsim_engine / NEWSIM_DATA_DIR / "backups.json"
+    backups = GAME_DATA / "backups.json"
     if backups.is_file():
         names.update(clean(row["name"]) for row in read_json(backups).get("units", {}).values()
                      if row.get("name") and row.get("standsIn"))

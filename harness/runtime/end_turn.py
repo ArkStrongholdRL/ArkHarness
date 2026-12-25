@@ -7,8 +7,9 @@ from types import SimpleNamespace
 
 from ..core.actions import TEMP
 from ..core.checkpoint import snapshot_holdings
-from ..core.execution import EQUIPMENT_MUTATIONS, device_action
-from ..core.errors import Stop, Unsupported
+from ..core.execution import device_action
+from ..core.errors import Unsupported
+from ..engine import engine_for, mode_of
 
 
 class LiveEndTurnMixin:
@@ -162,10 +163,6 @@ class LiveEndTurnMixin:
                     "stageId": self.state.stage_id,
                     "board": self.track.to_screen()["self"]["board"],
                 }
-                if self.state.layout_rng and self.state.layout_rng["round"] == rnd:
-                    row["battleLayout"].update({
-                        key: self.state.layout_rng[key] for key in ("rngState", "rngStateAfter")
-                    })
             if self.a.field_check:
                 row["fieldCheck"] = self.field_check(rnd)
             try:
@@ -195,39 +192,17 @@ class LiveEndTurnMixin:
         return ops
 
     def io_end_plan(self):
-        from ..planning.layout import calibrated_layout_tiles
-
         e = self.end
         cmd = self.rules.command_end(e.st)
         if cmd and "effectId" in cmd:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
-        options = {}
-        if e.rnd not in (self.gd.boss_round, self.gd.hidden_round):
-            options["normalLayout"] = {"calibratedTiles": sorted(calibrated_layout_tiles(e.board))}
-        plan = e.plan = self.backend.plan_end(self.sc, e.st, **options)
-        e.rng = {key: plan[key] for key in ("rngState", "rngStateAfter") if key in plan}
-        if e.rng:
-            self.state.layout_rng = {"round": e.rnd, "stageId": e.stage, **e.rng}
-            self.save()
-        e.room = next((op for op in plan["ops"] if op["op"] in {"sell", "destroy"}), None)
-        self.facts.update(makeRoom=e.room is not None)
+        e.plan = self.backend.plan_end(e.st)
 
     def end_pending(self):
         state = self.state
         self.facts.update(endPending=bool(state.pending_equipment_reward or state.pending_mimic_recruit
                                           or state.dirty_areas))
-
-    def io_end_room(self):
-        e = self.end
-        uid = e.room["uid"]
-        if uid in e.removed:
-            raise Stop(f"Layout requested an already removed UID {uid}")
-        action = self.remove_visible(e.room["op"], uid, e.rnd, e.stage)
-        e.removed.add(uid)
-        e.receipts.setdefault("makeRoom", []).append(action)
-        self.log({"screen": "prep", "round": e.rnd, "decision": "make room", **e.rng, "result": [action]})
-        self.end_pending()
 
     def io_end_rebuild(self, key, overflow):
         e = self.end
@@ -238,42 +213,19 @@ class LiveEndTurnMixin:
         e = self.end
         plan = e.plan
         ops = self.end_operations(plan["ops"])
-        e.receipts["sidecar"] = {"ops": ops, "ms": plan.get("ms"), **e.rng}
+        e.receipts["plan"] = {"ops": ops}
         e.final = [p for p in plan["board"] if p["kind"] == "chess"]
         e.tokens = deque(p for p in plan["board"] if p["kind"] == "token")
         e.equipment = deque(op for op in ops if op["op"] == "equip")
-        e.projected = [p["uid"] for p in e.final if self.track._loc_by_uid(p["uid"]) is None]
-        self.facts.update(projected=bool(e.projected), autoEquip=self.mode == "auto")
-
-    def io_end_recruit(self):
-        e = self.end
-        for operation in e.equipment:
-            source = self.track._loc_by_uid(operation["item"])
-            target = self.track._loc_by_uid(operation["target"])
-            if (source is None or source["area"] != "temp" or target is None
-                    or target["area"] not in {"hand", "board"} or target["piece"].kind != "chess"):
-                continue
-            item_id = source["piece"].id
-            effect = next((buff.get("key") for buff in (self.gd.item(item_id) or {}).get("buffs") or []), None)
-            if ("hand" in EQUIPMENT_MUTATIONS.get(effect, ())
-                    or self.rules.effect_key(item_id) == "use_equip_reward_char_chess"):
-                e.equipment = deque([operation])
-                return
-        raise Stop(f"Projected operators {e.projected} have no executable recruitment equipment")
+        self.facts.update(autoEquip=self.mode == "auto")
 
     def io_end_layout(self):
         e = self.end
-        state, layout = self.choose_end_layout(e.st, e.plan, e.board, e.final, e.receipts)
-        source = e.receipts.get("adapterLayout", {}).get("source")
-        e.receipts["rosterSource"] = source or (
-            "leader" if e.board.get("deployField") in ("bossLeft", "bossRight")
-            else "normal-rule" if e.receipts.get("normalLayout", {}).get("model") else "legacy"
-        )
-        e.receipts["rosterUids"] = [entry["uid"] for entry in layout.get("board", [])]
+        state, layout = self.choose_end_layout(e.st, e.plan, e.board, e.final)
+        e.receipts["adapterLayout"] = e.plan["adapterLayout"]
+        e.receipts["rosterSource"] = e.plan["adapterLayout"]["source"]
+        e.receipts["rosterUids"] = [entry["uid"] for entry in layout["board"]]
         self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts)
-        report = e.receipts.get("leaderModel") or e.receipts.get("normalLayout") or {}
-        if report.get("lpLoss") is not None and not report.get("executionFallback"):
-            self.events.emit("forecast", self.state.game, e.rnd, loss=report["lpLoss"], hp=e.st["self"].get("lp"))
 
     def after_preparation_actions(self, st, receipts, *, include_overflow=False):
         """Rebuild holdings from the tracker and carry forward verified funds."""
@@ -284,88 +236,14 @@ class LiveEndTurnMixin:
                 own["funds"] = after["funds"]
         return self.screen_state({**st, "self": own}, include_overflow=include_overflow, holdings_changed=True)
 
-    def choose_leader_layout(self, screen, projected, board, state):
-        from ..planning.layout import calibrated_layout_tiles, plan_layout
-
-        calibrated = calibrated_layout_tiles(board)
-        own = {**screen["self"], **{key: projected[key] for key in ("board", "hand", "temp", "bonds")}}
-        report = self.sc.request("leaderLayout", {**screen, "self": own},
-                                 prepExpiresAt=self.state.prep_expires_at,
-                                 template=state["bossTemplate"], calibratedTiles=sorted(calibrated),
-                                 facings=self.leader_facing_overrides(state))
-        placements = report.pop("board", None)
-        if report["status"] != "selected" or placements is None:
-            return None, report
-        candidate = {"board": placements}
-        try:
-            plan_layout(self.track, state, candidate, calibrated)
-        except ValueError as error:
-            return None, {**report, "status": "layout_preflight_failed", "reason": str(error)}
-        return candidate, report
-
-    def leader_facing_overrides(self, state):
-        """Fixed facings for mobile leader candidates, keyed by operator UID."""
-        return {}
-
-    def choose_end_layout(self, st, plan, board, final, receipts):
-        """Select a calibrated formation from the sidecar plan."""
+    def choose_end_layout(self, st, plan, board, final):
+        """The planned formation, checked against the calibrated board before any motion."""
         from ..planning.layout import build_layout_state, calibrated_layout_tiles, plan_layout
 
-        rnd = st["match"]["round"]
         result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final]}
-        leader = board.get("deployField") in ("bossLeft", "bossRight")
-        bonds = plan.get("bonds") if leader else None
         state = build_layout_state(self.track, st, [p["uid"] for p in final],
-                                   side="R" if board.get("deployField") == "bossRight" else None,
-                                   boss_template=self.state.leader_template, tracked_bonds=bonds,
-                                   require_bonds=bonds is not None)
-        if "adapterLayout" in plan:
-            plan_layout(self.track, state, result, calibrated_layout_tiles(board))
-            receipts["adapterLayout"] = plan["adapterLayout"]
-            return state, result
-        if leader:
-            if bonds is None:
-                raise Stop("Leader layout requires the projected bond state")
-            planned_items = {p["uid"]: p.get("items", []) for p in final}
-            for profile in state["pieces"]:
-                profile["items"] = planned_items[profile["uid"]]
-            strict, report = self.choose_leader_layout(st, plan, board, state)
-            if strict is None:
-                self.log({"screen": "preparation", "round": rnd, "decision": "leader layout", "result": report})
-                raise Stop(f"{report['source']} layout unavailable: {report['status']}")
-            result, receipts["leaderModel"] = strict, report
-            self.log({"screen": "preparation", "round": rnd, "decision": "leader layout",
-                      "result": receipts["leaderModel"]})
-        elif plan.get("normalLayout") is not None:
-            normal = dict(plan["normalLayout"])
-            placements = normal.pop("board", None)
-            direct = normal.get("source") == "direct-student"
-            adopted = False
-            if placements is not None:
-                candidate = {"board": placements}
-                preflight_started = time.perf_counter()
-                try:
-                    plan_layout(self.track, state, candidate, calibrated_layout_tiles(board))
-                except ValueError as error:
-                    normal.update(source="sidecar", executionFallback=str(error))
-                else:
-                    result = candidate
-                    adopted = True
-                if direct:
-                    normal["preflightMs"] = round((time.perf_counter() - preflight_started) * 1000, 1)
-            if direct and not adopted:
-                normal["attemptedSource"] = "direct-student"
-                normal["executionSource"] = "sidecar" if normal["fallbackAllowed"] else "aborted"
-                normal.setdefault("executionFallback", normal.get("reason"))
-                normal["rejectedLayout"] = placements
-                normal["observedHoldings"] = snapshot_holdings(self.track)
-                normal["projectedHoldings"] = {key: plan[key] for key in ("board", "hand", "temp")}
-            receipts["normalLayout"] = normal
-            self.log({"screen": "preparation", "round": rnd, "decision": "normal layout", "result": normal})
-            if not adopted and normal.get("fallbackAllowed") is False:
-                reason = normal.get("executionFallback") or normal.get("reason")
-                raise Stop(f"Normal rule layout unavailable and fallback violates a map rule: {reason}")
-
+                                   side="R" if board.get("deployField") == "bossRight" else None)
+        plan_layout(self.track, state, result, calibrated_layout_tiles(board))
         return state, result
 
     def execute_end_layout(self, st, board, final, state, layout, receipts):
@@ -385,7 +263,6 @@ class LiveEndTurnMixin:
             self.state.layout_step = None
             self.save()
 
-        layout_started = time.perf_counter()
         with device_action(self.state, self.save, "layout"):
             self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
                                         "holdings": snapshot_holdings(self.track)}
@@ -405,8 +282,6 @@ class LiveEndTurnMixin:
                     self.mark_holdings_dirty("board")
                 raise
             self.state.layout_before = None
-        if receipts.get("normalLayout", {}).get("model"):
-            receipts["normalLayout"]["executionMs"] = round((time.perf_counter() - layout_started) * 1000, 1)
 
     def io_end_equipment(self):
         self.facts.update(hasEquipment=bool(self.end.equipment))
@@ -488,8 +363,9 @@ class LiveEndTurnMixin:
 
     def io_end_tail(self):
         e = self.end
-        plan = self.sc.request("tail", e.st, ops=[])
-        e.queue = deque((op["op"], op["uid"]) for op in plan["ops"])
+        full = all(e.st["self"]["hand"])
+        uid = engine_for(mode_of(e.st)).weakest(e.st) if full else None
+        e.queue = deque([] if uid is None else [("sell", uid)])
 
     def io_end_head(self):
         self.facts.update(endOp=self.end.queue[0][0] if self.end.queue else None)

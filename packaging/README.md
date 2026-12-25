@@ -1,7 +1,7 @@
 # ArkHarness · Windows x64
 
 请先完整解压到可写的短路径，例如 D:\ArkHarness。双击 ArkHarness.exe。
-内含 AlphaArk、MCP、Python 和 Node.js，以及商店、棋盘、手牌和装备栏识别模型。
+内含 AlphaArk、MCP 和 Python，以及商店、棋盘、手牌和装备栏识别模型。
 首次启动默认选择 MuMu。使用其他模拟器时请先切换连接方式。
 
 1. 打开模拟器，将分辨率设为 1280 × 720，进入「卫戍协议」活动入口。
@@ -36,7 +36,7 @@
 ## 更新
 
 启动器打开后会检查新版本。同一运行环境内的修复会在后台下载，点击日志栏右上角的「更新并重启」或下次启动时生效，设置和存档保持不变。
-更换模型、Python 依赖或引擎的版本需要下载完整包，启动器会提示并打开下载页。
+更换模型或 Python 依赖的版本需要下载完整包，启动器会提示并打开下载页。
 更新后若启动器无法打开，会自动回滚到上一版，记录在 logs/update.log。
 
 ## Agent 决策
@@ -60,7 +60,7 @@
 游戏客户端以管理员权限运行，选择 Win32 时启动器会提示以管理员身份重启，否则点击无效。前台（推荐）用 Seize，会接管鼠标，用 FramePool 截图。后台（实验）用 PostMessage-WindowPos，不占用鼠标，点击时游戏窗口会短暂移动，用 PrintWindow 截图。两种都请留意购买、部署拖拽和朝向选择，反馈时附上输入方式。
 
 AlphaArk 来自 https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2 ，由 https://github.com/ArkStrongholdRL/ArkGuardRL-Core 执行。权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。
-包含 ArkHarness、AlphaArk、Stronghold Protocol 引擎及本地推理和识别资源。
+包含 ArkHarness、AlphaArk 及本地推理和识别资源。
 项目许可见 LICENSE。
-引擎上游 https://github.com/sganggs/Stronghold-Protocol ，本包包含适配后的运行源码。
-Python 和 Node.js 许可见 runtime，Python 依赖许可见对应发行包目录。
+部分规则移植自 https://github.com/sganggs/Stronghold-Protocol 。
+Python 许可见 runtime，Python 依赖许可见对应发行包目录。

@@ -6,9 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
-import urllib.request
 from pathlib import Path
 
 import yaml
@@ -16,8 +14,6 @@ import yaml
 from build_content import BUILD, CONTENT, DIST, ROOT, copy, sha256, take, version
 
 ENV = BUILD / "macos-env"
-NODE = "node-v24.12.0-darwin-arm64"
-NODE_SHA = "319f221adc5e44ff0ed57e8a441b2284f02b8dc6fc87b8eb92a6a93643fd8080"
 
 
 def runtime(dest):
@@ -33,16 +29,6 @@ def runtime(dest):
         "__pycache__", "site-packages", "idlelib", "ensurepip", "test", "include", "pkgconfig", "share"))
     shutil.copytree(ENV / lib / "site-packages", dest / lib / "site-packages", symlinks=True,
                     ignore=shutil.ignore_patterns("__pycache__", "_virtualenv.*", "*.pth", "tests"))
-    archive = BUILD / f"{NODE}.tar.gz"
-    if not archive.exists():
-        urllib.request.urlretrieve(f"https://nodejs.org/dist/{NODE.split('-')[1]}/{archive.name}", archive)
-    if sha256(archive) != NODE_SHA:
-        raise SystemExit(f"Unexpected Node.js archive: {archive}")
-    with tarfile.open(archive) as bundle:
-        for member, target in (("bin/node", "bin/node"), ("LICENSE", "NODE-LICENSE.txt")):
-            with bundle.extractfile(f"{NODE}/{member}") as src, (dest / target).open("wb") as out:
-                shutil.copyfileobj(src, out)
-    (dest / "bin/node").chmod(0o755)
 
 
 def configure(out):
@@ -88,14 +74,14 @@ def bundle(app):
 
 
 def check(package):
-    """Start the extracted package once: the window must load, then the default model and engine."""
+    """Start the extracted package once: the window must load, then the default model and the engine."""
     env = {**os.environ, "PATH": "/usr/bin:/bin"}
     subprocess.run([package / "ArkHarness.app/Contents/MacOS/ArkHarness", "--smoke"], env=env, check=True, timeout=120)
     subprocess.run(["codesign", "--verify", "--strict", package / "ArkHarness.app"], check=True)
     out = package / "app"
     code = ("from harness.config import settings; from harness.decision import checkpoint_backend; "
-            "from harness.sidecar import Sidecar; import maa.tasker; "
-            "checkpoint_backend(settings('live').policy); sc = Sidecar(); sc.request('capabilities', {}); sc.close()")
+            "from harness.engine import SOLO, check_files, engine_for; import maa.tasker; "
+            "checkpoint_backend(settings('live').policy); check_files(); engine_for(SOLO)")
     env["PATH"] = f"{out / 'runtime/bin'}:/usr/bin:/bin"
     subprocess.run([out / "runtime/bin/python3.12", "-B", "-X", "utf8", "-c", code], cwd=out, env=env, check=True,
                    timeout=120)

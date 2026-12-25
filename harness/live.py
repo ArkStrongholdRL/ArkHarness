@@ -2,12 +2,12 @@
 
 import json
 import os
-import random
 import re
 import sys
 import time
 import traceback
 from contextlib import nullcontext
+from importlib import metadata
 from types import SimpleNamespace
 from uuid import uuid4
 from pathlib import Path
@@ -20,7 +20,7 @@ if __name__ == "__main__":
     raise SystemExit(cli(launch=launch))
 
 from .adb import require_online
-from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
+from .catalog import GAME_DATA, load
 from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
                                fill_unread_bonds, merge_disabled_bonds)
 from .runtime.shop_commands import ShopCommands
@@ -41,9 +41,9 @@ from .runtime.ledger import LiveLedgerMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
-from .sidecar import Sidecar, SidecarError
 from .core.track import Track
 from .core.wave import resolve_leader_names
+from .engine import SOLO, check_files, engine_for, squad
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
@@ -59,10 +59,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     _fresh_opening = False
     _prep_timer = None
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
-
-    @property
-    def newsim(self) -> bool:
-        return self.backend.newsim
 
     def __init__(self, a):
         self.a = a
@@ -119,52 +115,35 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 endpoint_model=getattr(a, "endpoint_model", None),
                 endpoint_key_env=getattr(a, "endpoint_key_env", None),
                 endpoint_format=getattr(a, "endpoint_format", "openai"),
-                newsim=True,
             )
-        self.newsim_engine = paths.newsim_engine if self.newsim else None
-        if self.newsim and self.newsim_engine is None:
-            raise Stop("Set paths.newsim_engine to the V3_1_1 engine and run python -m harness.catalog")
-        self.gd = load(NEWSIM_CATALOG) if self.newsim else load()
-        self.rng = random.Random(self.SEED)
+        self.gd = load()
         self.state = GameState()
         if a.start == "attach":
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
-        print("正在初始化对局引擎…", file=sys.stderr, flush=True)
-        self.sc = (Sidecar(str(self.newsim_engine), version=NEWSIM_VERSION)
-                   if self.newsim else Sidecar())
-        try:
-            self.engine_info = self.sc.request("capabilities", {})
-            expected_version = (self.gd.raw.get("config", {}).get("version") or {}).get("id")
-            if expected_version and self.engine_info["version"] != expected_version:
-                raise Stop(f"Sidecar version {self.engine_info['version']} differs from catalog {expected_version}")
-            names = self.backend.capabilities.squad_picks
-            squad = self.sc.request("squadCatalog", {}, names=names,
-                                    adapter=self.backend.capabilities.adapter) if names else {}
-            self.squad_records = squad.get("records", {})
-            self.squad_loadouts = squad.get("picks", {})
-            self.gd = self.gd.with_squad(self.squad_records)
-            self.configure_encoder()
-            self.check_policy_width()
-            self.rules = Rules(self.gd)
-            self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
-            self.backend.bind_engine(self.sc)
-            if hasattr(self.backend, "on_transcript"):
-                self.backend.on_transcript = self.write_transcript
-            print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
-            self._connect()
-            print("设备已连接，正在识别当前界面…", file=sys.stderr, flush=True)
-        except Exception:
-            self.sc.close()
-            raise
+        check_files()
+        names = self.backend.capabilities.squad_picks
+        # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
+        saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
+        self.squad_records, self.squad_loadouts = squad(names, saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
+        self.gd = self.gd.with_squad(self.squad_records)
+        self.configure_encoder()
+        self.check_policy_width()
+        self.rules = Rules(self.gd)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
+        if hasattr(self.backend, "on_transcript"):
+            self.backend.on_transcript = self.write_transcript
+        print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
+        self._connect()
+        print("设备已连接，正在识别当前界面…", file=sys.stderr, flush=True)
 
     # ---------- device ----------
     def _connect(self):
         from maa.define import MaaAdbInputMethodEnum
 
         from .screen.capture import ADB_ADDRESS, ADB_PATH, MUMU_PATH, session
-        from .screen.read import CATALOG, read_json
-        self.catalog_dir = self.newsim_engine / NEWSIM_DATA_DIR if self.newsim else CATALOG
+        from .screen.read import read_json
+        self.catalog_dir = GAME_DATA
         screen = session(ADB_PATH, ADB_ADDRESS, read_only=self.mode == "observe",
                          input_methods=MaaAdbInputMethodEnum.Maatouch,
                          mumu=MUMU_PATH if self.a.use_mumu else None, catalog=self.catalog_dir,
@@ -291,7 +270,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         # Preserve the interrupted layout for reconciliation before the next decision.
         if isinstance(getattr(self, "backend", None), McpDecisionBackend):
             saved.pop("end_round", None)
-        for key in ("blocked_level_offer", "blocked_board_sales", "blocked_hand_sales"):
+        for key in ("blocked_level_offer", "blocked_board_sales", "blocked_hand_sales", "bot_self", "layout_rng"):
             saved.pop(key, None)
         if pager := saved.pop("pending_pager", None):
             saved.setdefault("pending_equipment_reward", {**pager, "kind": "chess", "effect": "use_equip_spe_goods_first_bond"})
@@ -518,11 +497,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             snapshot = self.flow("observe")
         result = {"screen": snapshot, "supportedRegulation": list(self.backend.capabilities.regulation),
                   "adapter": self.backend.capabilities.describe(),
-                  "engine": {key: self.engine_info[key] for key in (
-                      "version", "normalRehearsal", "normalLayout", "enginePath", "dataPack", "botSha256", "directModel"
-                  ) if key in self.engine_info},
+                  "engine": {"core": metadata.version("arkguardrl-core"),
+                             "gameData": self.gd.raw["config"]["version"]["id"]},
                   "screenCatalog": str(self.catalog_dir),
-                  "leaderLayout": self.engine_info.get("leaderLayout", {"giant": "boss9", "mobile": "blue-gate"}),
                   "policy": self.backend.probe_info()}
         if snapshot["screen"] == "preparation":
             state = self.read()
@@ -608,7 +585,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     for bond in S["bonds"] or [] if bond.get("bondId") and bond.get("layers") is not None
                 ]
             S["bonds"] = fill_unread_bonds(S["bonds"], derive_bonds(S["board"], self.gd, S["hand"]))
-        S["botSelf"] = self.state.bot_self
         return st
 
     def io_preview(self):
@@ -651,24 +627,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 self.state.hidden_boss_id = boss_id
             else:
                 self.state.boss_id = boss_id
-        state = {"config": {"modeId": self.gd.mode_id}}
-        inputs = {"round": rnd, "bossId": boss_id, "bounties": bounties,
-                  "factions": s["match"].get("factions")}
-        try:
-            p = self.sc.request("preview", state, kinds=kinds, allowPartial=True, **inputs)
-        except SidecarError as error:
-            if str(error).startswith("preview: no template pick matches"):
-                self.log({"screen": "preparation", "round": rnd, "decision": "enemy preview skipped",
-                          "result": {"reason": str(error), "kinds": kinds}})
-                self.state.preview, self.state.preview_round = [], rnd
-                return
-            raise
+        factions = s["match"].get("factions")
+        p = engine_for(self.gd.mode_id).preview(rnd, kinds, boss_id, bounties, factions, partial=True)
+        if p["preview"] is None:
+            self.log({"screen": "preparation", "round": rnd, "decision": "enemy preview skipped",
+                      "result": {"reason": "no template pick matches", "kinds": kinds}})
+            self.state.preview, self.state.preview_round = [], rnd
+            return
         self.state.preview, self.state.preview_round = p["preview"], rnd
         self.log({"screen": "preparation", "round": rnd, "decision": "enemy preview",
                   "result": {"kinds": kinds, "ambiguousNames": ambiguous, "template": p["templateId"],
                              "enemyCounts": [(e["enemyKey"], e["count"]) for e in p["preview"]],
                              "approx": bool(p.get("approx")), "partial": bool(p.get("partial")),
-                             "factionFallback": bool(p.get("factionFallback")), "factions": inputs["factions"]}})
+                             "factionFallback": bool(p.get("factionFallback")), "factions": factions}})
         if leader:
             self.state.leader_template = p.get("templateId")
 
@@ -693,7 +664,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         telemetry = {} if self.events.wants("decision") or self.choice_source else None
         view = self.backend.model_view(st, self.state)
         prediction = self.backend.decide(
-            view, kind, ctx=self._ctx(kind), preview=self.state.preview, sc=self.sc, state=self.state,
+            view, kind, ctx=self._ctx(kind), preview=self.state.preview, state=self.state,
             save=self.save, telemetry=telemetry,
             overrides=bool(getattr(self.a, "overrides", False)),
             preferred_fn=self.preferred_prep_action, only=only, selected_uid=selected_uid,
@@ -826,16 +797,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_plan(self):
         rnd = self.state.round
-        st = self.backend.model_view(self.screen_state(self.observed), self.state)
-        self.backend.ensure_plan(st, ctx=self._ctx("prep"), preview=self.state.preview,
-                                 sc=self.sc, state=self.state, save=self.save)
-        self.state.bot_self = None if not self.backend.capabilities.self_plan else self.sc.request("selfPlan", st)["botSelf"]
         self.facts["expanded"] = self._shop_open
         self.state.prep_round = rnd
         self.log({"screen": "preparation", "round": rnd, "decision": "prep start",
                   "result": {**self._holdings, "previewMs": self._preview_ms,
-                             "prepMs": round((time.perf_counter() - self._prep_start) * 1000),
-                             "botSelf": self.state.bot_self}})
+                             "prepMs": round((time.perf_counter() - self._prep_start) * 1000)}})
         self.save()
 
     def io_dirty(self, force=False):
@@ -1339,7 +1305,7 @@ def main(live_type=None, *, launch=None, stop_event=None):
         routes = getattr(live.backend, "primary_routes", ())
         hooks = SimpleNamespace(publish=live.publish, add_node_sink=live.tasker.add_context_sink,
                                 reader=live.reader, board_on_screen=live.overlay_board)
-        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, live.newsim, routes,
+        live.choice_source, live.primary_poll = attach(live.events, live.log_dir, routes,
                                                        recognition_overlay=a.recognition_overlay, hooks=hooks)
         if live.events.wants("recognition"):
             live.reader.report_recognition = live.publish  # Raw reads go out only while someone listens.
@@ -1370,7 +1336,6 @@ def main(live_type=None, *, launch=None, stop_event=None):
     finally:
         live.events.close()
         live.backend.close()
-        live.sc.close()
         from maa.tasker import Tasker
         Tasker.flush_plugins()  # A recorder plugin buffers events; the stop it should explain is in that tail.
     if pending:  # The device session is closed, so the resumed process can take it.

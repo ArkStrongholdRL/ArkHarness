@@ -33,7 +33,6 @@ class GameState:
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     start_uids: list = field(default_factory=list)
-    bot_self: dict | None = None
     policy_plan: dict | None = None
     preview: list | None = None
     preview_round: int | None = None
@@ -57,7 +56,6 @@ class GameState:
     end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
-    layout_rng: dict | None = None
     holdings_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
     dirty_rack_slots: list[int] | None = None

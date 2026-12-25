@@ -8,7 +8,7 @@
 
 ## 首次准备
 
-从源码运行需要 Windows、Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Node.js 22 或更高版本，Python 3.12 由 uv 自动安装。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。Mac 见 [macOS 说明](macos/README.md)。
+从源码运行需要 Windows、Git 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，Python 3.12 由 uv 自动安装。使用模拟器时准备 ADB 并将分辨率设为 **1280 × 720**。以下命令在项目根目录的 PowerShell 中运行。Mac 见 [macOS 说明](macos/README.md)。
 
 ### 1. 准备工作区
 
@@ -17,7 +17,7 @@ uv run tools/setup_workspace.py
 $run = '.\.venv\Scripts\python.exe'
 ```
 
-uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk、模拟引擎，并生成 `config.yaml`。引擎取自 v0.5.0 便携包，需要下载约 240 MB。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型、引擎和配置不会被覆盖。
+uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk，并生成 `config.yaml`。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型和配置不会被覆盖。
 
 已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
@@ -60,7 +60,6 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 | 设置 | 用途 |
 | --- | --- |
 | `device.mumu`、`device.adb`、`device.address` | MuMu 安装目录、ADB 程序和实例地址 |
-| `paths.engine`、`paths.newsim_engine`、`paths.catalog` | 引擎、V3_1_1 引擎和游戏数据目录 |
 | `paths.models`、`live.policy` | 模型目录和本次使用的权重文件 |
 | `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
@@ -77,7 +76,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 准备脚本从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
 
-切换引擎或数据版本后运行 `python -m harness.catalog` 重新导出，在子模块里提交，再更新主仓库的子模块指向。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录，和引擎的数据表一起在子模块里提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
 
 ## 启动
 
@@ -128,7 +127,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 续跑与排查
 
-续跑时保持原模型、引擎和模拟器对局一致。脚本按存档读取已记录的格位。如果提示位置无法读取，先保留现场和日志，避免手动移动干员后继续使用旧账本。
+续跑时保持原模型和模拟器对局一致。脚本按存档读取已记录的格位。如果提示位置无法读取，先保留现场和日志，避免手动移动干员后继续使用旧账本。
 
 | 模型 | 对局记录 |
 | --- | --- |
@@ -217,7 +216,7 @@ HUD 是直播画面上显示胜负、模型动作和概率的面板。默认同�
 
 在直播姬添加浏览器素材，或在 OBS 添加浏览器源。完整直播布局使用 `http://127.0.0.1:8765/?layout=deck`，推荐尺寸 1920×1080。把游戏画面放在浏览器源下层，对齐中间的透明区域。只需要窄面板时使用 `http://127.0.0.1:8765/obs_hud.html`，尺寸设为 360×900。
 
-完整布局的底栏显示本回合采用的布阵方案在预演中的平均扣血。预演结果可能与实战有差异。没有可用预演时显示「—」。右侧金色区域显示下一局主盟约的实时领票者和各盟约票数。
+完整布局的底栏显示结束准备时预演一战的扣血。预演结果可能与实战有差异。首领回合和没有敌情时显示「—」。右侧金色区域显示下一局主盟约的实时领票者和各盟约票数。
 AlphaArk 提供选中动作的概率。模型未提供的数据留空。HUD 根据当日结算日志恢复胜负，同一局只计一次。
 
 - `hud.enabled` 控制 OBS 服务。只开显示时，模型不会等待投票。
@@ -261,18 +260,18 @@ doctor:
 
 下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，再准备好 newsim-lifted 引擎后，从仓库根目录执行
+本地构建需要 Windows x64、含 Tcl/Tk 的 Python 3.12、uv、Node.js 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，运行 `python tools/install_alpha_ark.py` 下载 AlphaArk 后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
 cd ui; npm ci; npm run build; cd ..
-.\.venv\Scripts\python.exe tools/build_content.py --engine ..\ArkHarness-engine\newsim-lifted
+.\.venv\Scripts\python.exe tools/build_content.py
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```
 
-默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型、引擎）一致时使用，否则提示下载完整包。
+默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型）一致时使用，否则提示下载完整包。
 
-打包分两步。`build_content.py` 从当前工作区选取引擎、模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+打包分两步。`build_content.py` 从当前工作区选取模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
@@ -282,12 +281,7 @@ cd ui; npm ci; npm run build; cd ..
 
 草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
-识别模型、目录数据和头像都按固定版本下载。只有 newsim-lifted 引擎还从 v0.3.0 的 Full 包里取，等 ArkGuardRL-Core 替换 Node 后就不再需要。要换引擎包时，进入仓库 Settings → Secrets and variables → Actions → Variables 设置两个变量。
-
-- `RELEASE_FULL_URL` 指向含该引擎的 ZIP，可以用已发布版本的 GitHub Release 附件直链。
-- `RELEASE_FULL_SHA256` 填写构建时打印的 64 位哈希值，已发布的附件也可在 Release 页面查看。
-
-也可以在 Run workflow 中临时填入 `full_url` 和 `full_sha256`。脚本先验证整包哈希，再提取引擎。Python 环境按 uv.lock 重建，并在构建目录和中文空格路径下各跑一次离线冒烟测试。
+识别模型、目录数据和头像都按固定版本下载。Python 环境按 uv.lock 重建，并在构建目录和中文空格路径下各跑一次离线冒烟测试。
 
 识别模型发布在 ModelScope 的 [ark-field](https://modelscope.cn/models/HarcoChen/ark-field)，更换时修改 `tools/fetch_field_models.py` 里的提交号和校验值。
 

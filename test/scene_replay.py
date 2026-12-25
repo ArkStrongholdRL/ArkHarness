@@ -6,8 +6,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
+from harness.catalog import GAME_DATA
 from harness.core.checkpoint import GameState
 from harness.core.errors import Stop
 from harness.live import Live
@@ -48,7 +47,7 @@ def main():
     controller.clicks = []
     controller.set_screenshot_use_raw_size(True)
     controller.post_connection().wait()
-    screen = session(controller=controller, catalog=settings("paths").newsim_engine / NEWSIM_DATA_DIR,
+    screen = session(controller=controller, catalog=GAME_DATA,
                      log_dir=Path("debug/scene-replay").resolve())
     live = ReplayLive.__new__(ReplayLive)
     live.tasker, live.reader, live.slots = screen.tasker, screen.reader, screen.reader.slots

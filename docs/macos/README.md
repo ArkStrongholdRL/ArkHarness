@@ -13,13 +13,13 @@ uv run tools/setup_workspace.py
 source .venv/bin/activate
 ```
 
-脚本会安装依赖，准备目录数据、识别模型、AlphaArk 和模拟引擎，生成 Mac 用的 `config.yaml`，并构建启动器界面。引擎取自 v0.5.0 便携包，需要下载约 240 MB。可以重复运行，已有的模型、引擎和配置不会被覆盖。
+脚本会安装依赖，准备目录数据、识别模型和 AlphaArk，生成 Mac 用的 `config.yaml`，并构建启动器界面。Node.js 只用来构建界面。可以重复运行，已有的模型和配置不会被覆盖。
 
 如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于新装的源码。
 
 ## 配置
 
-已有 `config.yaml` 时脚本不会改它，请自行确认 `device.controller` 是 `macos`，`paths` 指向 `engines/newsim-lifted`。
+已有 `config.yaml` 时脚本不会改它，请自行确认 `device.controller` 是 `macos`。
 
 将 `live.policy` 和 `paths.fallback_policy` 都设为 `models/alpha-ark/econ-v0.3.2`。保持 `live.games` 为 1，将 `live.use_mumu` 设为 `false`，关闭多人、连打、自动重开、规则覆盖和录制。也可以用 `--config 文件路径` 指定独立配置。
 

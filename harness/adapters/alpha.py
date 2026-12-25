@@ -1,27 +1,20 @@
 """AlphaArk v0.3.2 decisions and layouts, computed in process by ArkGuardRL-Core."""
 import hashlib
-import json
 import time
 from pathlib import Path
 
-from ..catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, load
-from ..config import ROOT, settings
+from ..catalog import GAME_DATA, load
 from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
+from ..engine import SOURCE, check_weight, enemy_scale, layout, mode_of
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from .alpha_assets import DIGESTS, PLACEMENT, RELEASE, alpha_source
+from .alpha_assets import RELEASE
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
-SOURCE = alpha_source(ROOT)
 MOVE, EQUIP = 200, 201
-SOLO = "mode_single_20"
 # Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
 EXCLUDED = ("chess_item_5_06",)
-
-
-def mode_of(st):
-    return (st.get("config") or {}).get("modeId") or SOLO
 
 
 def engine_state(st):
@@ -49,7 +42,7 @@ def full_hand_reward(own):
             or any(card.get("sold") or card.get("kind") != "chess" or card.get("price") != 0
                    or not card.get("id") for _, card in choices)):
         return None
-    gd = load(NEWSIM_CATALOG)
+    gd = load()
     if not all(gd.chess(card["id"]) for _, card in choices):
         return None
     # Prefer an immediate merge, then another copy. The ledger queues overflow.
@@ -67,26 +60,13 @@ def full_hand_reward(own):
 class AlphaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
-        try:
-            from arkguardrl_core.live import LiveEngine
-        except ImportError as error:
-            raise Stop(f"ArkGuardRL-Core is unavailable ({error}). Run uv sync --locked") from error
-        self.create = LiveEngine
-        if not (SOURCE / "engine/diy_v3_1_1_all.json").is_file():
-            raise Stop("AlphaArk source missing. Run python tools/install_alpha_ark.py")
         self.alpha_multi = self.checkpoint.name == ALPHA_MULTI
-        self.layout_dir = ROOT / "models/alpha-ark" if self.alpha_multi else self.checkpoint.parent
         if self.alpha_multi:
             import tempfile
             self.cache = tempfile.TemporaryDirectory(prefix="alpha-multi-")
-        for file, digest in DIGESTS.items():
-            if self.alpha_multi and file != PLACEMENT:
-                continue
-            path = self.layout_dir / file
-            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                raise Stop(f"Missing or invalid AlphaArk weight: {path}")
-        rows = json.loads((ROOT / "bridge/live_normal_enemy_scale.json").read_bytes())["regulation20"]
-        self.enemy_scale = [(hp, speed) for hp, _, _, speed in rows]
+        else:
+            check_weight(self.checkpoint)
+            check_weight(self.checkpoint.with_name(self.checkpoint.name + ".json"))
         self.loaded = None
 
     def materialize(self, band):
@@ -110,18 +90,17 @@ class AlphaPolicy:
 
     def engine(self, st):
         """The engine of this commander and mode. A match keeps both, so only the latest stays loaded."""
+        from arkguardrl_core.live import LiveEngine
         band = st["self"].get("bandId") if self.alpha_multi else BAND
         key = band, mode_of(st)
         if self.loaded is None or self.loaded[0] != key:
             self.loaded = None
             net = self.materialize(band) if self.alpha_multi else self.checkpoint
-            data = settings("paths").newsim_engine / NEWSIM_DATA_DIR
-            self.loaded = key, self.create(SOURCE, data, net, self.layout_dir / PLACEMENT, key[1])
+            self.loaded = key, LiveEngine(SOURCE, GAME_DATA, net, mode=key[1])
         return self.loaded[1]
 
     def predict(self, st, phase, **options):
-        rnd = st["match"]["round"]
-        scale = self.enemy_scale[rnd - 1] if mode_of(st) == SOLO and 1 <= rnd <= len(self.enemy_scale) else None
+        scale = enemy_scale(st)
         engine = self.engine(st)
         view = engine_state(st)
         excluded = list(EXCLUDED)
@@ -130,7 +109,7 @@ class AlphaPolicy:
         # The pager grants a recruit immediately. A beacon frees its target's slot first.
         beacons = {}
         if phase == "econ" and len(hand) == HAND and all(hand):
-            gd = load(NEWSIM_CATALOG)
+            gd = load()
             for piece in own.get("temp") or ():
                 if not piece:
                     continue
@@ -154,9 +133,6 @@ class AlphaPolicy:
             return engine.decide(view, phase, enemyScale=scale, exclude=excluded, **options)
         return result
 
-    def layout(self, st):
-        return self.engine(st).layout(engine_state(st))
-
 
 def decode(choice, own):
     kind = choice["kind"]
@@ -178,29 +154,19 @@ def decode(choice, own):
 
 
 class AlphaBackend(DecisionBackend):
-    newsim = True
     log_subdir = "alpha-ark"
     capabilities = Capabilities(
         "alpha-ark", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
         SHOP_COMMANDS + ("move", "equip", "end"), commander="fixed", bond_group="model",
-        reward_slots=6, supply="model", self_plan=False, regulation=(20, 20),
+        reward_slots=6, supply="model", regulation=(20, 20),
         squad_picks=("赤刃明霄陈", "莫菲丝"))
 
     def __init__(self, policy):
         self.policy = policy
         self.turn = None
 
-    def plan_end(self, sc, st, **options):
-        board = [p for p in st["self"]["board"] if p and p["kind"] == "chess"]
-        if not board:
-            return dict(board=[], ops=[], adapterLayout=dict(source="alpha-ark", changed=False, fallback=None))
-        result = self.policy.layout(st)
-        targets = {uid: (*map(int, tile.split(",")), direction) for uid, tile, direction in result.pop("plan")}
-        placements = []
-        for piece in board:
-            row, col, direction = targets[piece["uid"]]
-            placements.append(dict(piece, row=row, col=col, dir=direction))
-        return dict(board=placements, ops=[], adapterLayout=dict(source="alpha-ark", **result))
+    def plan_end(self, st):
+        return layout(engine_state(st))  # The net fields, benches and equips by itself.
 
     def checkpoint_ref(self):
         return self.policy.checkpoint
@@ -222,7 +188,7 @@ class AlphaBackend(DecisionBackend):
 
         return {**max(options, key=value), "bond": None}
 
-    def commander_options(self, state, game, rules, seed, rng):
+    def commander_options(self, state, game, rules, seed):
         band = (state["self"].get("bandId") or BAND) if self.policy.alpha_multi else BAND
         return band, {self.gd.band(band)["name"]: band}, {"source": "alpha-ark"}
 
@@ -230,7 +196,7 @@ class AlphaBackend(DecisionBackend):
         if self.turn == (game, rnd) and self.counts["buys"]:
             self.counts["buys"] -= 1
 
-    def decide(self, st, kind, *, ctx, sc, state, telemetry=None, **kwargs):
+    def decide(self, st, kind, *, ctx, state, telemetry=None, **kwargs):
         started = time.perf_counter()
         rnd, own = st["match"]["round"], st["self"]
         if self.turn != (state.game, rnd):

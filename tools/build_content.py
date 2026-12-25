@@ -1,4 +1,4 @@
-"""Build the platform independent part of a release package: engines, models, resources, code and settings.
+"""Build the platform independent part of a release package: models, resources, code and settings.
 
 tools/package_windows.py and tools/package_macos.py each add a runtime, a launcher and device settings to it.
 """
@@ -20,7 +20,6 @@ ASSETS = ROOT / "assets"
 BUILD = ROOT / "build"
 CONTENT = BUILD / "content"
 DIST = ROOT / "dist"
-ENGINE = Path("engines/newsim-lifted")
 OCR_FILES = ("resource/model/ocr/keys.txt", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx")
 
 
@@ -64,8 +63,8 @@ def bundle_alpha(out):
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
-def assemble(out, engine):
-    if not (ASSETS / "static/data/catalog.json").is_file():
+def assemble(out):
+    if not (ASSETS / "static/data/act3autochess-v3_1_1").is_dir():
         raise SystemExit("Fetch the static data first: git submodule update --init assets/static")
     if not (ASSETS / "ui/index.html").is_file():
         raise SystemExit("Build the launcher page first: npm ci && npm run build in ui/")
@@ -82,7 +81,8 @@ def assemble(out, engine):
         "resource_pc/image/**/*.png",
         "resource_pc_keys/pipeline/*.json",
         "resource_macos/pipeline/*.json",
-        "static/data/*.json",
+        "static/data/catalog-newsim.json",
+        "static/data/act3autochess-v3_1_1/*.json",
         "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
@@ -95,9 +95,6 @@ def assemble(out, engine):
         out,
         "harness/**/*.py",
         "harness/**/*.html",
-        "bridge/*.mjs",
-        "bridge/*.json",
-        "package.json",
         "LICENSE",
         "NOTICE",
         "licenses/*.txt",
@@ -130,39 +127,15 @@ def assemble(out, engine):
     # Without the golden model the harness settles golden copies from the ledger and the detail panel.
     if (ROOT / field / "item_gold.onnx").is_file():
         copy(ROOT / field / "item_gold.onnx", out / field / "item_gold.onnx")
-    files(
-        engine,
-        out / ENGINE,
-        "package.json",
-        "LICENSE*",
-        "NOTICE*",
-        "server/**/*.js",
-        "shared/**/*.js",
-        "server/**/*.json",
-        "shared/**/*.json",
-        "tools/rl/**/*.json",
-        "server/**/*.mjs",
-        "shared/**/*.mjs",
-        "data/*.json",
-        "data/versions/act3autochess-v3_1/*.json",
-        "data/versions/act3autochess-v3_1_1/*.json",
-        "tools/rl/**/*.mjs",
-        "tools/rl/py/model*.py",
-        "tools/versions/*.mjs",
-        "schemas/*.json",
-    )
     default_policy = bundle_alpha(out)
     write_config(out, default_policy)
 
 
 def write_config(out, policy):
-    """The example settings with the engine and models inside the application folder."""
+    """The example settings with the models inside the application folder."""
     cfg = yaml.safe_load((ROOT / "config_example.yaml").read_text(encoding="utf8"))
     cfg["paths"] = {
-        "engine": ENGINE.as_posix(),
-        "newsim_engine": ENGINE.as_posix(),
         "models": "models",
-        "catalog": (ENGINE / "data/versions/act3autochess-v3_1_1").as_posix(),
         "fallback_policy": policy,
     }
     cfg["live"].update(policy=policy, restart=False, loop=False, multi=False, games=1)
@@ -183,12 +156,10 @@ def take(source, out):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", type=Path, default=ROOT.parent / "ArkHarness-engine/newsim-lifted")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
     out = CONTENT
     shutil.rmtree(out, ignore_errors=True)
-    assemble(out, args.engine)
+    assemble(out)
     print(out, sum(p.stat().st_size for p in out.rglob("*") if p.is_file()), flush=True)
 
 

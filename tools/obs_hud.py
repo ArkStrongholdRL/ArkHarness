@@ -245,7 +245,6 @@ class Hud:
     def __init__(self, port=PORT, room_id=None, danmaku_control=False, danmaku_wait_seconds=8, *, log_dir=None):
         self.pending = deque(maxlen=32)
         self.stopped = Event()
-        self.sidecar = None
         self.room_id = room_id
         self.danmaku_control = bool(danmaku_control)
         self.danmaku_wait_seconds = float(danmaku_wait_seconds)
@@ -281,8 +280,6 @@ class Hud:
 
     def close(self):
         self.stopped.set()
-        if self.sidecar is not None:
-            self.sidecar.close()
 
     def _poll_now_playing(self):
         ps = (
@@ -527,15 +524,11 @@ class Hud:
         enemy = gd.enemy(card.get("enemyKey")) or {}
         chance = None
         if match.get("stageId") and own.get("nextEnemies"):
-            from harness.sidecar import Sidecar
+            from harness.engine import engine_for, mode_of
 
             try:
-                if self.sidecar is None:
-                    self.sidecar = Sidecar()
-                if not self.stopped.is_set():
-                    chance = self.sidecar.request("killChance", state, card={**card, "kind": "bounty"})["p"]
-                    self.sidecar.ms.clear()
-            except (OSError, RuntimeError, ValueError):
+                chance = engine_for(mode_of(state)).kill_chance(state, {**card, "kind": "bounty"})
+            except RuntimeError:
                 LOG.debug("HUD bounty estimate unavailable", exc_info=True)
         return {"active": True, "cardName": f"悬赏 · {enemy.get('name') or '目标'}", "killChance": chance}
 

@@ -6,8 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
+from harness.catalog import GAME_DATA
 from harness.screen.capture import session
 from harness.screen.flow import execute
 from harness.screen.native import OfflineController
@@ -27,7 +26,7 @@ def main(solo, joint):
     controller = Replay(np.zeros((720, 1280, 3), dtype=np.uint8))
     controller.set_screenshot_use_raw_size(True)
     controller.post_connection().wait()
-    catalog = settings("paths").newsim_engine / NEWSIM_DATA_DIR
+    catalog = GAME_DATA
     screen = session(controller=controller, catalog=catalog, log_dir=Path("debug/bounty-roi").resolve())
     for path, ids, taken in [(solo, [19, 12, 21], []), (joint, [13, 5, 3, 1, 17, 6], [2])]:
         controller.image = np.asarray(Image.open(path).convert("RGB"))[:, :, ::-1].copy()

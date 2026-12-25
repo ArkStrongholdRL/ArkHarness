@@ -653,7 +653,7 @@ class Track:
             return True
         return True  # END / refresh / level / freeze: no holding changes
 
-    # ---------- layout operations (sidecar output; UNVERIFIED: the teacher prep does not run them) ----------
+    # ---------- layout operations (engine plans; UNVERIFIED: the teacher prep does not run them) ----------
     def _loc_by_uid(self, uid):
         for area, row in (("hand", self.hand), ("temp", self.temp[:TEMP])):
             for i, p in enumerate(row):
@@ -676,7 +676,7 @@ class Track:
         return sum(piece.kind == "chess" for piece in self.board.values())
 
     def move(self, uid, to, dir_="RIGHT", *, hand_swap=False) -> bool:
-        """sidecar `move {uid, to:[row,col], dir}`: a board tile (empty, or a swap with its occupant), from hand, temp or board."""
+        """`move {uid, to:[row,col], dir}`: a board tile (empty, or a swap with its occupant), from hand, temp or board."""
         loc = self._loc_by_uid(uid)
         if loc is None:
             return False
@@ -729,7 +729,7 @@ class Track:
                      if self.hand[i] is None or (self.hand[i].kind == "token" and self.hand[i].owner == uid)), -1)
 
     def bench(self, uid) -> bool:
-        """sidecar `bench {uid}`: a board piece back to the hand."""
+        """`bench {uid}`: a board piece back to the hand."""
         loc = self._loc_by_uid(uid)
         if loc is None or loc["area"] != "board":
             return False
@@ -804,7 +804,7 @@ class Track:
         return results
 
     def equip(self, item_uid, target_uid, replace_uid=None, *, promotion_round: int | None = None) -> bool:
-        """sidecar `equip {item, target}`: a loose item onto a chess (a full carrier replaces replace_uid or the oldest)."""
+        """`equip {item, target}`: a loose item onto a chess (a full carrier replaces replace_uid or the oldest)."""
         loc = self._loc_by_uid(item_uid)
         tgt = self._loc_by_uid(target_uid)
         if loc is None or tgt is None or loc["piece"].kind != "item" or tgt["piece"].kind != "chess" or loc["area"] == "board":
