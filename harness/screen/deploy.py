@@ -253,6 +253,10 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             # Leaving and returning to the same tile must register as a drag, even
             # while the unit is settling after a swap. Use the existing pickup path.
             override["Board.PickHand"]["next"] = ["Board.NudgeHand"]
+            # A just-closed picker can linger in the AVD frame. Wait before
+            # navigation captures it, not between recognition and a retry:
+            # a second swipe on the bare tile would move the operator.
+            override["Board.ChooseFacing"] = {**direction, "post_delay": 350}
         if chained:
             # The previous step of one layout sequence left the board open: try the pickup first and fall back
             # to the full navigation (panel recovery included) only when the board is not ready.
@@ -268,7 +272,8 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
     no_facing = (summon or swap) and job.finished("Board.PlacementWithoutSwipe")
     if faced or no_facing:
         if faced:
-            tasker.screen_recognizers.pending_facing = (recognition, direction)
+            retry = {**direction, "pre_delay": 0} if turn else direction
+            tasker.screen_recognizers.pending_facing = (recognition, retry)
         return {"name": name, "stageId": stage, "row": row, "col": col, "round": expected_round,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:
