@@ -10,7 +10,7 @@ from ..config import settings
 LOG = logging.getLogger(__name__)
 
 
-def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=False, hooks=None):
+def attach(events, log_dir, primary_routes=(), *, recognition_overlay=False, hooks=None):
     doctor = settings("doctor")
     if doctor.enabled:
         from .doctor import Doctor
@@ -41,8 +41,8 @@ def attach(events, log_dir, newsim, primary_routes=(), *, recognition_overlay=Fa
         return None, None
     try:
         from .broadcast import Broadcast, CardVote
-        plugin = Broadcast(config, log_dir, newsim)
-        events.subscribe(plugin, "capabilities", "decision", "phase", "receipt", "match_result", "forecast")
+        plugin = Broadcast(config, log_dir)
+        events.subscribe(plugin, "capabilities", "decision", "phase", "receipt", "match_result")
         if config.danmaku_primary and primary_routes:
             from tools.obs_hud import PrimaryPoll
             plugin.hud.primary = PrimaryPoll({key: plugin.catalog.bond(key)["name"] for key in primary_routes})

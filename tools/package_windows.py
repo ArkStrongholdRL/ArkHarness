@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -57,15 +56,6 @@ def runtime(out):
     if not crt:
         raise SystemExit("Install the Visual Studio C++ x64 redistributable build files")
     files(crt[-1], dest, "*.dll")
-    node = Path(shutil.which("node.exe"))
-    version = subprocess.check_output([node, "-v"], text=True).strip()
-    license_file = BUILD / f"node-{version}-LICENSE"
-    if not license_file.exists():
-        urllib.request.urlretrieve(f"https://cdn.jsdelivr.net/gh/nodejs/node@{version}/LICENSE", license_file)
-    if not license_file.read_text(encoding="utf8").startswith("Node.js is licensed"):
-        raise ValueError("Missing Node.js license")
-    copy(license_file, dest / "NODE-LICENSE.txt")
-    copy(node, dest / "node.exe")
     build_launcher(out)
 
 
@@ -113,10 +103,9 @@ def write_manifest(out, version):
             packages = [p for p in lock["package"] if p["name"] != "arkharness"]
             base.append((name, hashlib.sha256(json.dumps(packages, sort_keys=True).encode()).hexdigest()))
         elif name.split("/")[0] != "runtime" and name not in {"ArkHarness.exe", "config.yaml", "version.json"}:
-            # The bundled Python and node are identified by version and uv.lock, not by bytes.
+            # The bundled Python is identified by version and uv.lock, not by bytes.
             base.append((name, sha256(path)))
-    node = subprocess.check_output([out / "runtime/node.exe", "-v"], text=True).strip()
-    identity = json.dumps({"python": sys.version.split()[0], "node": node, "files": base}, sort_keys=True)
+    identity = json.dumps({"python": sys.version.split()[0], "files": base}, sort_keys=True)
     manifest = {"version": version, "variant": "portable", "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
     (out / "version.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest

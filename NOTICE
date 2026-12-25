@@ -14,7 +14,8 @@ ArkHarness 随附的第三方资源声明
    - ArkHarness 自训数字识别器 v4，使用游戏画面裁片和合成数字从头训练，未使用 PaddleOCR 权重。
 
 3. Stronghold Protocol 引擎
-   - 引擎目录 engines/ 内自带各自的 LICENSE 与 NOTICE 文件，请参阅其内容。
+   - 来源 https://github.com/sganggs/Stronghold-Protocol ，GPL-3.0。
+   - harness/ 中的部分对局规则移植自该引擎，static/data/catalog-newsim.json 由它导出。包内不含引擎本身。
 
 4. AlphaArk v0.3.2
    - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2

@@ -9,9 +9,10 @@ DIGESTS = {
     ALPHA_WEIGHT + ".json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
 }
 
-# The upstream files read at run time. Core takes the tables, the sidecar the squad's skills and modules.
+# The upstream files read at run time, by Core except for the squad's skills and modules in diy_pool.json.
 SOURCE_FILES = ("LICENSE", "NOTICE.md", "README.md", "training/econ/versions/v3_1_1", "data/pool/diy_pool.json",
-                "engine/tables_v3_1_1.json", "engine/diy_v3_1_1_all.json")
+                "engine/tables_v3_1_1.json", "engine/diy_v3_1_1_all.json",
+                "data/simdata_v3_1_1_diy_p1.json")
 
 
 def alpha_source(root):

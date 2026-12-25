@@ -106,10 +106,10 @@ class Api:
 
     def init(self):
         from harness.adapters.profiles import routes_for
-        from harness.catalog import NEWSIM_CATALOG, load
+        from harness.catalog import load
         from harness.screen.commander import available_portraits
 
-        gd = load(NEWSIM_CATALOG)
+        gd = load()
         portraits = available_portraits(gd.band(key)["name"] for key in gd.band_ids())
         profiles = []
         for name, profile in self._profiles.items():

@@ -22,7 +22,8 @@ from queue import Empty, SimpleQueue
 
 from maa.custom_recognition import CustomRecognition
 
-from .catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, NEWSIM_VERSION, load
+from . import engine
+from .catalog import GAME_DATA, load
 from .config import settings
 from .core.errors import Stop
 from .core.events import Events
@@ -231,13 +232,9 @@ class Observer:
     asking = 0  # Chips on screen that take corrections.
 
     def __init__(self, events, *, stop_event=None, review=None, samples=None):
-        paths = settings("paths")
-        if paths.newsim_engine is None:
-            raise Stop("Set paths.newsim_engine to the V3_1_1 engine and run python -m harness.catalog")
+        engine.check_files()
         self.events, self.stop_event = events, stop_event
-        self.gd = load(NEWSIM_CATALOG)
-        self.catalog_dir = paths.newsim_engine / NEWSIM_DATA_DIR
-        self.engine = paths.newsim_engine
+        self.gd = load()
         self.stage = self.round = self.band = None
         self.game, self.frame_key = 0, None
         self.bench_rows, self.field_rows = [], []
@@ -249,7 +246,6 @@ class Observer:
         self.board_pieces, self.hand_pieces, self.hand_slots = [], [], []
         self.own = {}  # The latest preparation HUD read: lp, funds, deploy cap.
         self.enemies = self.preview = self.forecast = None
-        self.sc = None
         self.tasker, self.reader = self._connect()
         self.reader.report_recognition = self.publish
 
@@ -263,7 +259,7 @@ class Observer:
         if device.controller == "win32" and not device.win32_ipc:
             from .screen.device.win32 import connect_window
             controller = connect_window("observe")  # Screenshots only: no mouse or keyboard method.
-        screen = session(ADB_PATH, ADB_ADDRESS, controller=controller, catalog=self.catalog_dir, log_dir=LOGS / "maa")
+        screen = session(ADB_PATH, ADB_ADDRESS, controller=controller, catalog=GAME_DATA, log_dir=LOGS / "maa")
         return screen.tasker, screen.reader
 
     def read(self, *, manual=False):
@@ -500,7 +496,7 @@ class Observer:
         return {"kind": "chess", "id": key, "items": []} if key else None
 
     def forecast_lines(self):
-        """The loss of the current roster against this round's enemies, after the engine's quick formation."""
+        """The loss of the current roster against this round's enemies, after an automatic formation."""
         if self.round is None or not (self.board_pieces or self.hand_pieces):
             return []
         if self.round in (self.gd.boss_round, self.gd.hidden_round):
@@ -529,14 +525,12 @@ class Observer:
     def evaluate(self):
         from .core.bond_derive import derive_bonds
         from .core.track import Track
-        from .sidecar import Sidecar, SidecarError
-        if self.sc is None:
-            self.sc = Sidecar(str(self.engine), version=NEWSIM_VERSION)
         config = {"modeId": self.gd.mode_id}
         try:
             if self.preview is None or self.preview[0] != self.enemies:
-                found = self.sc.request("preview", {"config": config}, kinds=list(self.enemies[1]), allowPartial=True,
-                                        round=self.round, bossId=None, bounties=[], factions=None)
+                found = engine.engine_for(self.gd.mode_id).preview(self.round, self.enemies[1], partial=True)
+                if found["preview"] is None:
+                    return ["扣血预测失败：没有与画面相符的敌情"]
                 self.preview = self.enemies, [{key: enemy[key] for key in ("enemyKey", "count", "fly", "elite", "boss", "gate")}
                                               for enemy in found["preview"]]
             track = Track(self.gd, legacy_equip_snapshot=False)
@@ -548,11 +542,12 @@ class Observer:
                    "bonds": derive_bonds(held["board"], self.gd, held["hand"])}
             state = {"config": config, "self": own,
                      "match": {"round": self.round, "stageId": self.stage, "bossId": None, "disabledBonds": []}}
-            row = self.sc.request("evaluateLineup", state, actions=[])
-        except SidecarError as error:
-            return [f"扣血预测失败：{str(error).split(': ', 1)[-1]}"]
-        self.forecast_row = {key: row[key] for key in ("loss", "leaks", "defeated")}
-        verdict = "预测出局" if row["defeated"] else f"预测扣血 {row['loss']}"
+            row = engine.evaluate(state)
+        except RuntimeError as error:
+            return [f"扣血预测失败：{error}"]
+        lp = own["lp"]
+        self.forecast_row = {"loss": row["loss"], "leaks": row["leaks"], "defeated": lp is not None and row["loss"] >= lp}
+        verdict = "预测出局" if self.forecast_row["defeated"] else f"预测扣血 {row['loss']}"
         return [f"{verdict}  ·  漏怪 {row['leaks']}（按当前棋子自动布阵估算）"]
 
     def guides(self):
@@ -596,8 +591,6 @@ class Observer:
     def close(self):
         if self.samples:
             self.samples.flush(self.publish)
-        if self.sc is not None:
-            self.sc.close()
 
 
 # Boxes keep the top-1 name. Only occupied tiles participate in forecasts and direction prompts.

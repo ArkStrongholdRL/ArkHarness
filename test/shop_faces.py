@@ -8,8 +8,7 @@ from maa.custom_recognition import CustomRecognition
 import numpy as np
 from PIL import Image
 
-from harness.catalog import NEWSIM_DATA_DIR
-from harness.config import settings
+from harness.catalog import GAME_DATA
 from harness.screen.device.hud import load_slots
 from harness.screen.read import Reader
 from harness.screen.recognition.shop_faces import card_identity
@@ -34,7 +33,7 @@ CASES = [
 def pc_faces(context):
     # Scale only the artwork from the repository fixture. Leave the name strip blank.
     with patch("harness.screen.device.hud.PC", True):
-        reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
+        reader = Reader(GAME_DATA, load_slots())
     mode = reader.mode_records["mode_single_20"]
     pos = next(p for p in reader.shop_positions(mode, 1) if p["engineIndex"] == 1)
     assert reader.shop_face_roi(pos) == [859, 555, 97, 94]
@@ -69,7 +68,7 @@ def replay(context):
     if classify_portrait(image, [490, 540, 108, 104]):
         raise ValueError("Background accepted as a character")
     with patch("harness.screen.device.hud.PC", False):
-        reader = Reader(settings("paths").newsim_engine / NEWSIM_DATA_DIR, load_slots())
+        reader = Reader(GAME_DATA, load_slots())
     mode = reader.mode_records["mode_single_20"]
     # Keep the real name strip but give the classifier a blank input.
     with Image.open("samples/boss-right/shopExpanded.png") as source:
