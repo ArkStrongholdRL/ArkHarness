@@ -155,6 +155,10 @@ class ShopCommands:
         self.facts["purchaseMerge"] = False
         if r.get("submitted") is False:
             self.backend.purchase_failed(self.state.game, rnd)
+            if r.get("reason") == "sold":
+                # The previous observation can precede settlement. A sold slot invalidates
+                # the affected holdings, but does not authorize another purchase.
+                self.note_uncertain_action(ACT["BUY"] + i, st)
             if r.get("reason") == "full":
                 # The game refused the purchase, so the tracked row is short of pieces: read it again.
                 row, held = ("temp", self.track.temp[:TEMP]) if sl.get("kind") == "item" else ("hand", self.track.hand)
