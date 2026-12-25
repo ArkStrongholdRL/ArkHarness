@@ -293,7 +293,20 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         # not a pre-interruption subset (including legacy single-slot hints).
         saved.pop("dirty_rack_slot", None)
         saved.pop("dirty_rack_slots", None)
+        # Upstream can queue deployments. We deploy immediately, so recover the
+        # observed holdings and reconcile affected areas before deciding again.
+        deferred = saved.pop("deferred_field", None)
+        hand_slots = saved.pop("dirty_hand_slots", None)
         self.state = GameState(**saved)
+        holdings = doc.get("track", {})
+        if deferred and deferred.get("units"):
+            self.mark_holdings_dirty("hand", "board")
+        if hand_slots or holdings.get("pendingRecruits"):
+            self.mark_holdings_dirty("hand")
+        if holdings.get("rackOverflow") or holdings.get("unknownRack"):
+            self.mark_holdings_dirty("temp")
+        if holdings.get("unpredicted"):
+            self.mark_holdings_dirty("hand", "board", "temp")
         # The UI could have advanced during an interruption, including between
         # two free picks. Keep the projected pieces as hints until calibration.
         self.invalidate_trade()
