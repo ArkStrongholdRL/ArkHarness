@@ -121,8 +121,9 @@ def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: 
     with task_recognition(tasker, "ArkEquipChoice", recognition):
         job = run_task(tasker, entry)
     selection = completed_data(job.nodes, "EquipChoice.Pick")
-    if job.finished("Scene.LeftPreparation"):
+    if job.finished("Scene.LeftPreparation") and (selection or replace_on):
         # The round ended first, so nothing shows whether the drop or the first click went through.
+        # A command that was never picked still stops below.
         return {"id": selection and selection["id"], "round": expected_round, "confirmed": False}
     if job.finished("EquipChoice.CommandOpened"):
         return {"id": None, "round": expected_round}

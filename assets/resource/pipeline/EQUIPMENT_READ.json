@@ -5,7 +5,7 @@
   },
   "EquipChoice.Start": {
     "next": ["EquipChoice.Pick"],
-    "timeout": 4500, "on_error": ["EquipChoice.NotOpened", "Observe.UnexpectedScreen"]
+    "timeout": 4500, "on_error": ["EquipChoice.NotOpened", "Scene.LeftPreparation", "Observe.UnexpectedScreen"]
   },
   "EquipChoice.StartConsumable": {
     "next": ["EquipChoice.Pick"],
@@ -27,7 +27,7 @@
     "action": "Click",
     "max_hit": 1,
     "timeout": 4500,
-    "post_delay": 350, "next": ["EquipChoice.Confirm", "EquipChoice.Submitted", "Scene.LeftPreparation"]
+    "post_delay": 350, "next": ["EquipChoice.Confirm", "Scene.LeftPreparation", "EquipChoice.Submitted"]
   },
   "EquipChoice.Confirm": {
     "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "confirm",
