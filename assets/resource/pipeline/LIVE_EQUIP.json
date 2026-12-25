@@ -20,7 +20,12 @@
   "LiveEquip.Replace": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"replace":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["replace"],
-    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Record"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["LiveEquip.NotAsked","LiveEquip.Record"],"timeout":300
+  },
+  "LiveEquip.NotAsked": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"asked":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["replace_not_asked"],
+    "pre_delay":0,"post_delay":0
   },
   "LiveEquip.Record": {
     "pre_delay":0,"post_delay":0,"next":["LiveEquip.Command","LiveEquip.Reward","LiveEquip.Consume","LiveEquip.ProjectNext","LiveEquip.Attach"],"timeout":300

@@ -67,6 +67,9 @@ class EquipmentChoice(CustomRecognition):
         if not frame.hit("Rest.Text"):
             return None
         opened = frame.hit("EquipChoice.ReplaceTitle")
+        if kind == "notOpened":
+            # Asked only after the wait expired. A dialog that is open but could not be answered still stops.
+            return (0, 0, 1, 1) if not opened and frame.hit("Scene.RackVisible") else None
         if not opened or rnd != self.round:
             return None
         if kind == "confirm":
@@ -106,10 +109,13 @@ def command_options(tasker, catalog, rnd):
 
 
 def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: dict[str, str],
-                            expected_round: int, *, replace_on: str | None = None) -> dict:
+                            expected_round: int, *, replace_on: str | None = None) -> dict | None:
+    """The submitted choice. None when no replacement dialog opened and the preparation screen is back."""
     recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on)
     with task_recognition(tasker, "ArkEquipChoice", recognition):
         job = run_task(tasker, "EquipChoice.Start")
+    if job.finished("EquipChoice.NotOpened"):
+        return None
     selection = completed_data(job.nodes, "EquipChoice.Pick")
     if not job.finished("EquipChoice.Confirm", "EquipChoice.Submitted") or selection is None:
         raise RuntimeError(f"Equipment choice input did not complete for {' / '.join(headings)}")

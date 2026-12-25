@@ -114,6 +114,18 @@ class LiveRewardMixin:
         elif due is not None:
             e.receipt["promotionRound"] = due
 
+    _not_asked = frozenset()
+
+    def io_replace_not_asked(self):
+        """The ledger was wrong about the carrier or the drop missed. Only a new read tells which."""
+        e = self._equipment
+        attempt = (self.state.game, e.rnd, e.item)
+        if attempt in self._not_asked:
+            raise Stop(f"{e.name} 两次拖到装备栏已满的 {e.carrier} 上，都没有出现替换弹窗")
+        self._not_asked = self._not_asked | {attempt}
+        self.mark_holdings_dirty(*e.areas)
+        e.receipt["reason"] = "no replacement dialog"
+
     def io_equip_board(self):
         from ..screen.equip import equip_to_board
         e = self._equipment
@@ -132,9 +144,12 @@ class LiveRewardMixin:
     def io_replace(self):
         from ..screen.navigation.equip_choice import choose_equipment_dialog
         e = self._equipment
-        choose_equipment_dialog(e.tasker, ("替换装备", "装备替换", "请选择要替换的装备"),
-                                {self.name(e.replace.id): e.replace.id}, e.options["expected_round"],
-                                replace_on=e.carrier)
+        choice = choose_equipment_dialog(e.tasker, ("替换装备", "装备替换", "请选择要替换的装备"),
+                                         {self.name(e.replace.id): e.replace.id}, e.options["expected_round"],
+                                         replace_on=e.carrier)
+        e.facts["asked"] = choice is not None
+        if choice is None:
+            return
         e.receipt["replaced"] = e.replace.id
         if not e.execution.reward:
             known = e.options["gain_range"] is None and not e.options["expected_gain"]

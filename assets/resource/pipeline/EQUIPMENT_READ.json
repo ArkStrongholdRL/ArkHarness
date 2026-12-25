@@ -5,7 +5,11 @@
   },
   "EquipChoice.Start": {
     "next": ["EquipChoice.Pick"],
-    "timeout": 4500
+    "timeout": 4500, "on_error": ["EquipChoice.NotOpened", "Observe.UnexpectedScreen"]
+  },
+  "EquipChoice.NotOpened": {
+    "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "notOpened",
+    "pre_delay": 0, "post_delay": 0
   },
   "EquipChoice.Pick": {
     "recognition": "Custom",
