@@ -19,7 +19,7 @@ if __name__ == "__main__":
     from .live import main as cli
     raise SystemExit(cli(launch=launch))
 
-from .adb import require_online
+from .adb import claim_device, require_online
 from .catalog import GAME_DATA, load
 from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
                                fill_unread_bonds, merge_disabled_bonds)
@@ -1208,6 +1208,15 @@ def main(live_type=None, *, launch=None, stop_event=None):
         require_online(settings("device"))
         from .observe import run
         return run(stop_event)
+    with claim_device(device, LOGS) if launch.start != "probe" else nullcontext():
+        pending = _run_session(device, a, live_type, launch, stop_event)
+    if pending:  # Release device ownership before the babysitter launches a replacement.
+        from .plugins.babysitter import babysit
+        agent = settings("doctor").agent
+        raise SystemExit(babysit("claude" if agent == "local" else agent, *pending, launch, stop_event))
+
+
+def _run_session(device, a, live_type, launch, stop_event):
     if a.start != "resume":
         require_online(device)
     if launch.start == "entrance":
@@ -1287,8 +1296,5 @@ def main(live_type=None, *, launch=None, stop_event=None):
         live.backend.close()
         from maa.tasker import Tasker
         Tasker.flush_plugins()  # A recorder plugin buffers events; the stop it should explain is in that tail.
-    if pending:  # The device session is closed, so the resumed process can take it.
-        from .plugins.babysitter import babysit
-        agent = settings("doctor").agent
-        raise SystemExit(babysit("claude" if agent == "local" else agent, live.log_dir, live.game_dir(),
-                                 pending[0], launch, stop_event))
+    if pending:
+        return live.log_dir, live.game_dir(), pending[0]
