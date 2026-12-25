@@ -62,6 +62,9 @@ class LiveLedgerMixin:
         copies = Counter(piece.id for _, piece in owned)
         return [(area, piece) for area, piece in owned if copies[piece.id] + count >= self.gd.merge_count(piece.id) > 0]
 
+    def owned_elites(self):
+        return Counter(loc["piece"].id for loc in self.track._chess_locs() if self.gd.is_golden(loc["piece"].id))
+
     def free_hand_slots(self, count):
         """Recruits fill the rightmost free hand slots. None when there are too few."""
         free = [i for i in range(len(self.track.hand) - 1, -1, -1) if self.track.hand[i] is None][:count]
@@ -420,9 +423,13 @@ class LiveLedgerMixin:
             s["self"]["funds"] = scan["funds"]  # a read just after a purchase can still show the old balance
             rack_grants = (item_grants(self.track, self._item_effects, include_gains=True)
                            if scan["temp"] is not None else None)
+            elites = self.owned_elites()
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
                                      lenient=self.a.lenient, item_grants=rack_grants, recruit_grants=grants)
             self.facts["holdingsApplied"] = rec["applied"]
+            if self.owned_elites() - elites:
+                # Copies may have merged since the shop was read, and a merge puts a free recruitment on offer.
+                self.facts["merged"] = True
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
             track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved",
                                                     "mergedEquipment") if rec.get(key)}

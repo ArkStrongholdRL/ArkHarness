@@ -155,7 +155,7 @@ class ShopCommands:
         merge = sl.get("kind") == "chess" and self.track._completes_chess_merge(sl["id"])
         r = shop.buy_slot(self.tasker, self.reader, i, expected_id=sl.get("id"), expected_price=sl.get("price"),
                           expected_round=rnd)
-        self.facts["purchaseMerge"] = False
+        self.facts["merged"] = False
         if r.get("submitted") is False:
             self.backend.purchase_failed(self.state.game, rnd)
             if r.get("reason") == "sold":
@@ -169,7 +169,7 @@ class ShopCommands:
                 # The toast wins even when the read disagrees. A sale, deployment or equip lowers the count.
                 self._full_rows = {**self._full_rows, row: (self.state.game, rnd, sum(map(bool, held)))}
             return r
-        self.facts["purchaseMerge"] = merge
+        self.facts["merged"] = merge
         offers = [None] * SHOP
         offers[i] = {"id": sl["id"], "kind": sl["kind"]}
         purchase = {"round": rnd, "slot": i, "price": sl["price"], "funds": r["fundsBefore"], "merge": merge,

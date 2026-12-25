@@ -220,7 +220,7 @@
   },
   "Prep.Decide": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["field_window"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.FieldDue","Prep.FreeHandSlot","Prep.Ask"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.MergeAnimation","Prep.FieldDue","Prep.FreeHandSlot","Prep.Ask"],"timeout":300
   },
   "Prep.FieldDue": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingField":true,"fieldDue":true},
@@ -235,7 +235,7 @@
   "Prep.HandRefill": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"handRefill":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.Ask"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.MergeAnimation","Prep.Ask"],"timeout":300
   },
   "Prep.Ask": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["decide"],
@@ -371,7 +371,7 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.MergeAnimation","Prep.ShopNext"],"timeout":300
   },
   "Prep.MergeAnimation": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"purchaseMerge":true},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"merged":true},
     "pre_delay":0,"post_delay":300,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.Level": {
