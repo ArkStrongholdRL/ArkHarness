@@ -120,7 +120,7 @@ config.yaml
 !/integrations/field-recognition/field_geom.json
 /config/github_token
 
-# Launcher page
+# Desktop app
 node_modules/
-/assets/ui/
+/ui/dist/
 maa-traces/

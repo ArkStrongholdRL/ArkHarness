@@ -42,27 +42,25 @@ def config():
     print("created  config.yaml")
 
 
-def launcher_page():
-    # npm is a .cmd file on Windows, which only which() resolves.
-    npm = shutil.which("npm")
-    subprocess.run([npm, "ci"], cwd=ROOT / "ui", check=True)
-    subprocess.run([npm, "run", "build", "--", "--logLevel", "error"], cwd=ROOT / "ui", check=True)
+def desktop_app():
+    subprocess.run(["npm", "ci"], cwd=ROOT / "ui", check=True)
+    subprocess.run(["npx", "tauri", "build", "--no-bundle"], cwd=ROOT / "ui", check=True)
 
 
 def main():
-    mac = sys.platform == "darwin"  # The Windows launcher does not use the page npm builds.
-    missing = [name for name in ("git", "npm")[:1 + mac] if not shutil.which(name)]
+    mac = sys.platform == "darwin"  # Windows still starts the Tk launcher.
+    missing = [name for name in (("git", "npm", "cargo") if mac else ("git",)) if not shutil.which(name)]
     if missing:
         sys.exit(f"请先安装：{', '.join(missing)}")
     steps = [("目录数据和头像", static_data), ("识别模型", recognition_models), ("AlphaArk", alpha_ark),
              ("配置", config)]
     if mac:
-        steps.append(("启动器界面", launcher_page))
+        steps.append(("桌面程序", desktop_app))
     for number, (title, step) in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {title}", flush=True)
         step()
-    module = "tools.launcher_app" if mac else "tools.launcher"
-    print(f"\n准备完成。启动：uv run python -m {module}")
+    start = "ui/src-tauri/target/release/arkharness" if mac else "uv run python -m tools.launcher"
+    print(f"\n准备完成。启动：{start}")
 
 
 if __name__ == "__main__":

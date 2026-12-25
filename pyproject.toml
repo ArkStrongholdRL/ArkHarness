@@ -14,7 +14,6 @@ dependencies = [
     "psutil>=5.9",
     "onnxruntime>=1.22,<2",
     "PyYAML>=6.0.2,<7",
-    "pywebview>=6.2.1,<7; sys_platform == 'darwin'",
 ]
 
 [dependency-groups]
