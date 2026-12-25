@@ -386,6 +386,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 raise RuntimeError(f"Unexpected shop level {level} after an interrupted upgrade from {self.state.shop_level}")
             if self.state.shop_level_uncertain and self.state.shop_level is not None and self.state.shop_level != level:
                 self.state.shop_level_round = self.state.pending_upgrade_round or rnd
+            self.note_upgrade_result(rnd, level, own.get("funds"))
             self.state.shop_level = self.reader.shop_level_hint = level
             self.state.shop_level_uncertain = False
             self.state.pending_upgrade_round = None
@@ -522,6 +523,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             S["diy"] = {key: pick for key, pick in loadouts.items() if key in seen}
         if shop.get("upgradePrice") is None:
             shop["upgradePrice"] = known_upgrade_price(self.gd.mode, self.state, shop.get("level"), M.get("round"))
+        if refused := self.refused_upgrade_price(M.get("round"), shop.get("level"), S.get("funds")):
+            shop["upgradePrice"] = max(shop["upgradePrice"] or 0, refused)
         if shop.get("refreshPrice") is None:
             shop["refreshPrice"] = refresh_price(self.gd, self.state.tactic_free_refreshes)
         if shop.get("frozen") is not None:  # the shop freeze holds every unsold card (engine setShopSlot)

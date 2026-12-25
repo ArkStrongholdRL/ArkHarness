@@ -9,6 +9,8 @@ from ..core.errors import Stop, Unsupported
 
 class ShopCommands:
     _full_rows = {}  # row -> (game, round, pieces tracked when the game refused a purchase)
+    _upgrade_sent = None  # (game, round, level, funds) of the last upgrade click
+    _upgrade_refused = None, 0  # the same key, and how often in a row the click changed nothing
 
     def io_shop(self, expanded):
         self.state.check_prep_time("shop")
@@ -193,8 +195,28 @@ class ShopCommands:
         self.state.pending_upgrade_round = receipt["before"]["round"]
         self.state.shop_level_uncertain = True
         self.reader.shop_level_hint = None
+        self._upgrade_sent = (self.state.game, *(receipt["before"].get(key) for key in ("round", "level", "funds")))
         receipt["estimated"] = True
         return receipt
+
+    def note_upgrade_result(self, rnd, level, funds):
+        """Count upgrade clicks that left both the level and the balance alone."""
+        sent, self._upgrade_sent = self._upgrade_sent, None
+        if sent is None or funds is None or sent != (self.state.game, rnd, level, funds):
+            self._upgrade_refused = None, 0
+            return
+        key, times = self._upgrade_refused
+        self._upgrade_refused = sent, times + 1 if key == sent else 1
+
+    def refused_upgrade_price(self, rnd, level, funds):
+        """The least the upgrade can cost after the game refused it twice, whatever price was read.
+
+        One unchanged frame can still be the shop catching up with the click.
+        """
+        key, times = self._upgrade_refused
+        if times < 2 or funds is None or key[:3] != (self.state.game, rnd, level) or funds > key[3]:
+            return None
+        return key[3] + 1
 
     def _refresh(self, action, st, entry):
         from ..screen.shop import submit_shop_control
