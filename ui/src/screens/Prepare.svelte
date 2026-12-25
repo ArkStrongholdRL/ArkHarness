@@ -71,7 +71,13 @@
         {/if}
       {/if}
       <label><input type="checkbox" bind:checked={pick.loop} />连续开局</label>
-      <button class="link attach" onclick={() => start('--attach')}>接管当前局</button>
+      <div class="attach">
+        <select aria-label="接管地图" title="仅本次接管使用" bind:value={pick.stage}>
+          <option value="">自动识图</option>
+          {#each info.maps as stage}<option value={stage}>{stage}</option>{/each}
+        </select>
+        <button class="link" onclick={() => start('--attach')}>接管当前局</button>
+      </div>
     </div>
     {#if pick.model === 'MCP'}
       <div class="agent">
@@ -139,7 +145,7 @@
   .modes label { display: flex; align-items: center; gap: 6px; }
   .modes input { accent-color: var(--jade); }
   .modes input[type=password] { width: 140px; }
-  .attach { margin-left: auto; }
+  .attach { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .agent span { color: var(--muted); }
   .agent textarea { width: 100%; height: 74px; user-select: text; }
   .actions { display: flex; gap: 8px; margin-left: 16px; }

@@ -83,6 +83,10 @@ def profiles():
     return found
 
 
+def attach_maps(gd):
+    return sorted(key.split("_")[-1].upper() for key in gd.raw["stages"] if key.startswith("act3autochess_m"))
+
+
 def options():
     from harness.adapters.profiles import routes_for
     from harness.catalog import load
@@ -116,9 +120,9 @@ def options():
     selected.update(device="", input=load_config()["device"].get("win32_input") or "seize",
                     multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
                     search=live.get("search", False), loop=live.get("loop", False),
-                    overlay=live.get("recognition_overlay", False))
+                    overlay=live.get("recognition_overlay", False), record=live.get("observe_record", False), stage="")
     return dict(version=local_version(), system="windows", admin=is_admin(), token=token, profiles=rows, prompt=Bridge.connection_prompt(),
-                selected=selected)
+                selected=selected, maps=attach_maps(gd))
 
 
 def update():
@@ -287,7 +291,7 @@ def run(flag):
         cfg["live"].update(use_mumu=bool(chosen.get("mumu")), restart=flag == "--new" and not multi,
                            multi=multi, room=room, search=multi and room != "join" and selection["search"],
                            backend="mcp" if selection["model"] == "MCP" else "local",
-                           loop=selection["loop"], recognition_overlay=selection["overlay"])
+                           loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
         os.environ["ARK_HARNESS_WINDOW"] = chosen.get("window") or ""
     cfg["live"].update(policy=profiles()[selection["model"]].path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
@@ -301,9 +305,15 @@ def run(flag):
     sys.stdout = sys.stderr = stream
     sys.argv[1:] = ["--config", str(SETTINGS), flag]
 
+    if flag == "--attach" and selection.get("stage"):
+        from harness.catalog import load
+        if selection["stage"] not in attach_maps(load()):
+            raise SystemExit("接管地图无效，请重新选择。")
+        sys.argv.extend(["--attach-stage", selection["stage"]])
+
     from harness.launch import parse_launch
 
-    if not MAC:
+    if not MAC and flag != "--observe":
         hotkey = force_stop_key(stream)  # noqa: F841  keeps the hook alive
         if flag == "--probe":
             from tools.launcher import worker
@@ -323,7 +333,7 @@ def run(flag):
         return
 
     agent = None
-    if cfg["live"]["backend"] == "mcp":
+    if launch.start != "observe" and cfg["live"]["backend"] == "mcp":
         from tools.agent_bridge import Bridge, decision_client
         agent = Bridge(SETTINGS.with_name("agent-session.json"))
         launch.mcp_handler = decision_client(agent.start())

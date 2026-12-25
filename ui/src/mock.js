@@ -44,8 +44,8 @@ export default {
   async init() {
     if (view === 'opening') await new Promise(() => {})
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
-    return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: [profile],
-             selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', device: '', input: 'seize' } }
+    return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: [profile], maps: ["M02", "M05"],
+             selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', device: '', input: 'seize', stage: '', record: false } }
   },
   listen(f) {
     listeners.add(f)
@@ -66,6 +66,7 @@ export default {
   async elevate() { throw '没有获得管理员权限，无法控制 PC 客户端。' },
   async saved() { return saved },
   async start(flag) {
+    if (flag === '--observe') return state({ running: true, status: '观战中' })
     if (flag !== '--probe') return play()
     state({ running: true, probing: true, status: '正在检查连接' })
     setTimeout(() => { line('连接成功  ·  当前界面 entrance', 'accent'); state({ status: '连接成功  ·  当前界面 entrance' }) }, 1200)

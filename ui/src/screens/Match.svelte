@@ -3,14 +3,17 @@
   import Icon from '../components/Icon.svelte'
   import Timeline from '../components/Timeline.svelte'
 
-  let { run, facts, decision, forecast, lines, stop } = $props()
+  let { watching, run, facts, decision, forecast, lines, stop } = $props()
   const percent = (p) => (p == null ? '—' : `${Math.round(p * 100)}%`)
 </script>
 
 <img src={strip} alt="ArkHarness" draggable="false" />
 
 <div class="bar">
-  <strong class="num">{facts.round ? `第 ${facts.round} 回合` : '准备开局'}</strong>
+  <strong class="num">{watching ? '观战中' : facts.round ? `第 ${facts.round} 回合` : '准备开局'}</strong>
+  {#if watching}
+    <span>只识别画面，由你操作游戏</span>
+  {:else}
   <dl>
     <div><dt>生命</dt><dd class="num">{decision?.hp ?? '—'}</dd></div>
     <div><dt>资金</dt><dd class="num">{facts.funds ?? '—'}</dd></div>
@@ -18,10 +21,12 @@
     <div><dt>指挥官</dt><dd>{facts.band ?? '—'}</dd></div>
     <div><dt>主盟约</dt><dd>{facts.bond ?? '—'}</dd></div>
   </dl>
-  <button class="solid stop" onclick={stop}><Icon name="stop" size={14} />{run.stopping ? '强制停止' : '停止'}</button>
+  {/if}
+  <button class="solid stop" onclick={stop}><Icon name="stop" size={14} />{run.stopping ? '强制停止' : watching ? '停止观战' : '停止'}</button>
 </div>
 
-<div class="columns">
+<div class="columns" class:watching>
+  {#if !watching}
   <section class="thinking">
     <h2>当前决策</h2>
     {#if decision}
@@ -50,6 +55,7 @@
       </ul>
     {/if}
   </section>
+  {/if}
   <section class="log">
     <h2>对局记录</h2>
     <div><Timeline {lines} /></div>
@@ -61,6 +67,8 @@
   .bar { display: flex; align-items: center; gap: 36px; padding: 14px var(--pad); background: var(--panel); border-bottom: 1px solid var(--line); }
   strong { font-size: 22px; }
   dt { color: var(--muted); }
+  .bar span { flex: 1; }
+  .columns.watching { grid-template-columns: 1fr; }
   .bar dl { flex: 1; display: flex; gap: 32px; }
   .bar dd { font-size: 15px; font-weight: 600; }
   .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
