@@ -6,7 +6,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..core.execution import EquipmentDragUncleared
+from ..core.execution import EquipmentDragCancelled, EquipmentDragUncleared
 from .board_read import read_board_tiles
 from .deploy import tile_point
 from .native import Frame, completed_data
@@ -179,7 +179,12 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
             raise RuntimeError(f"Equipment input sequence did not finish ({detail})")
         if {"Equip.Pick", "Equip.PickRight", "Equip.PickLeft"}.intersection(job.names) and "Board.CancelDrag" not in completed:
             raise EquipmentDragUncleared(f"Equipment drag cancellation failed ({detail})")
-        raise RuntimeError(f"Equip did not reach a verified item and highlighted target ({detail})")
+        message = f"Equip did not reach a verified item and highlighted target ({detail})"
+        if (entry in ("Equip.Hand", "Equip.Board") and "Equip.Hover" in completed
+                and {"Board.CancelMove", "Board.CancelDrag"} <= completed
+                and not {"Equip.Drop", "Equip.DropExpandedHand", "Equip.DropTracked", "Equip.DestroyDrop"}.intersection(job.names)):
+            raise EquipmentDragCancelled(message)
+        raise RuntimeError(message)
     after = None
     if not opens_choice and recognition.gain_range is None:
         funds = before["funds"]

@@ -89,6 +89,10 @@ class PendingAction(TypedDict):
     areas: list[str]
 
 
+class EquipmentDragCancelled(RuntimeError):
+    """A pickup was cancelled before attempting any drop."""
+
+
 class EquipmentDragUncleared(RuntimeError):
     """The executor could not verify that equipment dragging ended."""
 

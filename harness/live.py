@@ -1090,6 +1090,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         )
 
     def run(self, games: int | None, *, stop_event=None):
+        from .core.execution import EquipmentDragCancelled
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
         from .screen.withdraw import WithdrawMismatch
@@ -1097,7 +1098,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.live_bridge import dispatch
         layout_recoveries, sale_recoveries = {}, {}
         last_funds_change = None
-        stale_board = None
+        stale_board = cancelled_equip = None
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -1155,6 +1156,22 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     self.save()
                     self.log({"screen": "preparation", "round": self.state.round,
                               "decision": "discard stale withdrawal", "error": str(error)})
+                except EquipmentDragCancelled as error:
+                    # The failed action already invalidated the rack and its target.
+                    # Reacquire the scene and let the policy decide from a fresh scan.
+                    state = self.state
+                    key = state.game, state.round
+                    if (not self.a.multi or key == cancelled_equip or state.pending_action
+                            or state.pending_equipment_reward or "temp" not in state.dirty_areas
+                            or state.end_round == state.round or state.layout_step or state.layout_before):
+                        raise
+                    cancelled_equip = key
+                    self.invalidate_trade()
+                    self._paid_shop = None
+                    self.reader.preparation_frame = (None, None)
+                    self.facts.update(previous=None, collected=False)
+                    self.log({"screen": "preparation", "round": state.round,
+                              "decision": "equipment drag cancelled", "error": str(error)})
                 except LayoutUnverified as error:
                     # Never replay a gesture. Return to the scene dispatcher with
                     # the interrupted step intact so Recovery can reconcile it.
