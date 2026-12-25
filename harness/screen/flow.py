@@ -44,6 +44,7 @@ ENTRIES = {
     "recover-match": "Recovery.Route",
 }
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
+MULTI_DRAFT_ENTRIES = ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit")
 
 
 ENTRANCE_ERRORS = {
@@ -70,21 +71,6 @@ ERRORS = {
     "Bounty.ConfirmationUnavailable": "Bounty selection interrupted before confirmation: no confirmation button recognized for the chosen card",
 }
 ENTRY_CHECKPOINTS = ("briefing", "squadSelection")
-
-
-def draft_binding(source, slot):
-    """Encode the selected card layout for the device task. No default confirmation."""
-    node = {
-        "Bounty.Select": "Scene.PendingBounty", "Bounty.MultiSelect": "Scene.PendingMultiBounty",
-        "Tactic.Select": "Scene.PendingTactic", "Supply.Select": "Scene.PendingSupply",
-        "Supply.Submit": "Scene.PendingSupply",
-    }[source]
-    override = {node: {"enabled": True}}
-    if source in ("Bounty.MultiSelect", "Supply.Submit"):
-        override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(slot)}
-    if source == "Supply.Submit":
-        override[node]["all_of"] = ["Supply.Screen", "Supply.MultiConfirmation"]
-    return override
 
 
 def multi_confirm_roi(slot):
@@ -275,7 +261,7 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     override = {}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-    if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit"):
+    if entry in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
     if entry == "Supply.Submit":
         override["Supply.ConfirmSlot"] = {"all_of": ["Supply.Screen", "Supply.MultiConfirmation"]}
@@ -468,7 +454,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit") else len(BOUNTY_SLOTS)
+        capacity = MULTI_SLOTS if draft_entry in MULTI_DRAFT_ENTRIES else len(BOUNTY_SLOTS)
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

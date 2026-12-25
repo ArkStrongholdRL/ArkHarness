@@ -10,7 +10,7 @@
   },
   "Draft.MultiPhase": {
     "next": ["Scene.Preparation", "Scene.LeftPreparation",
-             "Scene.PendingMultiBounty", "Scene.PendingTactic", "Scene.PendingSupply",
+             "Scene.PendingMultiBounty", "Scene.PendingMultiTactic", "Scene.PendingMultiSupply",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
     "timeout": 60000, "rate_limit": 300, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   },
