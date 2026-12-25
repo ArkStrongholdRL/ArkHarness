@@ -123,11 +123,11 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
     dispatch(request, "Holdings.Start", request.facts)
     hand, field, temp = request.hand, request.field, request.temp
     shop_view, phases = request.view, request.phases
-    if len({(part["round"], part["funds"]) for part in phases}) != 1:
-        raise RuntimeError("Round or funds changed during the holdings scan")
+    if len({part["round"] for part in phases}) != 1:
+        raise RuntimeError("Round changed during the holdings scan")
     if hand and (hand["stageId"] != board["stageId"] or field and hand["remaining"] != field["remaining"]):
         raise RuntimeError("The hand and board were read from different preparation states")
-    return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[0]["funds"],
+    return {"stageId": board["stageId"], "round": phases[0]["round"], "funds": phases[-1]["funds"],  # the balance lags a purchase
             "remaining": field["remaining"] if field else None,
             "hand": hand["slots"] if hand else None, "temp": temp["slots"] if temp else None,
             "rackSlots": rack_slots, "handSlots": hand_slots,

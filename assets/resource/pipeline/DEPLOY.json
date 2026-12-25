@@ -14,6 +14,24 @@
     "next": ["Board.LiftHand"],
     "on_error": ["Board.CancelMove"]
   },
+  "Board.PickHandOpen": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "action": "TouchDown",
+    "pre_delay": 0,
+    "post_delay": 50,
+    "next": ["Board.LiftHandOpen"],
+    "on_error": ["Board.CancelMove"]
+  },
+  "Board.LiftHandOpen": {
+    "action": "TouchMove",
+    "pre_delay": 0,
+    "post_delay": 40,
+    "rate_limit": 100,
+    "next": ["Board.MoveToTile"],
+    "timeout": 3000,
+    "on_error": ["Board.CancelMove"]
+  },
   "Board.NudgeHand": {
     "action": "TouchMove",
     "target_offset": [-4, -5, 0, 0],

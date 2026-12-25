@@ -42,7 +42,7 @@
   "Shop.BuySlot": {
     "recognition": "And", "all_of": ["Shop.ExpectedOffer"],
     "action": "Click",
-    "pre_delay": 0, "post_delay": 400, "max_hit": 1,
+    "pre_delay": 0, "post_delay": 250, "max_hit": 1,
     "next": ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]Scene.ReopenPurchase"],
     "timeout": 2500, "rate_limit": 200, "on_error": ["Shop.PurchaseRefused", "Shop.ConfirmationUnavailable"]
   },
@@ -230,9 +230,9 @@
                         "template": "shop/shop-level-5-dim.png", "threshold": 0.94},
   "Shop.LevelBadge.6": {"recognition": "TemplateMatch", "roi": [29, 581, 68, 47],
                         "template": "shop/shop-level-6-active.png", "threshold": 0.94},
-  "Screen.ShopLevelStroke.Left": {"recognition": "ColorMatch", "roi": [203, 590, 16, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 105},
-  "Screen.ShopLevelStroke.Right": {"recognition": "ColorMatch", "roi": [231, 590, 16, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 105},
-  "Screen.ShopLevelStroke.Center": {"recognition": "ColorMatch", "roi": [223, 590, 5, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 85},
+  "Screen.ShopLevelStroke.Left": {"recognition": "ColorMatch", "roi": [203, 590, 16, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 105},
+  "Screen.ShopLevelStroke.Right": {"recognition": "ColorMatch", "roi": [231, 590, 16, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 105},
+  "Screen.ShopLevelStroke.Center": {"recognition": "ColorMatch", "roi": [223, 590, 5, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 85},
   "Screen.ShopLevelCollapsed": {
     "recognition": "OCR",
     "roi": [1104, 591, 25, 36],

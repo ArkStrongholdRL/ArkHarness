@@ -91,8 +91,9 @@ class Motion:
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 
-def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None):
-    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd)
+def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None, chained=False):
+    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd,
+                    chained=chained)
     motion.send(on_placement)
     return motion.receipt
 

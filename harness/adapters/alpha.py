@@ -7,7 +7,7 @@ from ..catalog import GAME_DATA
 from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
-from ..engine import SOURCE, check_weight, enemy_scale, layout, mode_of
+from ..engine import SOURCE, check_weight, enemy_scale, engine_view, layout, mode_of
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
 from .alpha_assets import RELEASE
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
@@ -60,7 +60,7 @@ class AlphaPolicy:
         return self.loaded[1]
 
     def predict(self, st, phase, **options):
-        return self.engine(st).decide(st, phase, enemyScale=enemy_scale(st), exclude=EXCLUDED, **options)
+        return self.engine(st).decide(engine_view(st), phase, enemyScale=enemy_scale(st), exclude=EXCLUDED, **options)
 
 
 def decode(choice, own):

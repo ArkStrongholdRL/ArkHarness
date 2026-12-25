@@ -56,13 +56,25 @@ def engine_for(mode):
     return LiveEngine(SOURCE, GAME_DATA, generator=placement(), mode=mode)
 
 
+def engine_view(state):
+    """A shop slot the core cannot take goes in as an empty one.
+
+    It rejects a slot without an id (sold, locked or unread), and a missing price turns the net's output non-finite.
+    """
+    shop = state["self"].get("shop") or {}
+    if not shop.get("slots"):
+        return state
+    slots = [slot if slot and slot.get("id") and slot.get("price") is not None else None for slot in shop["slots"]]
+    return {**state, "self": {**state["self"], "shop": {**shop, "slots": slots}}}
+
+
 def evaluate(state, actions=()):
-    return engine_for(mode_of(state)).evaluate(state, actions, enemyScale=enemy_scale(state))
+    return engine_for(mode_of(state)).evaluate(engine_view(state), actions, enemyScale=enemy_scale(state))
 
 
 def layout(state, *, fill=False):
     """The board to leave the prep with, as the end turn takes it: {board, ops, adapterLayout}."""
-    result = engine_for(mode_of(state)).layout(state, fill=fill)
+    result = engine_for(mode_of(state)).layout(engine_view(state), fill=fill)
     own = state["self"]
     pieces = {p["uid"]: p for p in (*own["board"], *own["hand"]) if p}
     board = []

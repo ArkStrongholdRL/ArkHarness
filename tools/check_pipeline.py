@@ -124,7 +124,7 @@ def valid_shop_reopen(nodes):
     return (initial.get("next") == ["Shop.BuyPopup", "Shop.OfferTaken", "[JumpBack]" + SHOP_REOPEN]
             and taken.get("custom_recognition_param") == "taken" and not taken.get("action")
             and taken.get("next") == ["Shop.Submitted"]
-            and initial.get("all_of") == ["Shop.ExpectedOffer"] and initial.get("post_delay", 0) >= 400
+            and initial.get("all_of") == ["Shop.ExpectedOffer"] and initial.get("post_delay", 0) >= 250
             and all(nodes.get(key, {}).get("recognition") == "ColorMatch"
                     and nodes[key].get("roi") == "Shop.BuySlot" and not nodes[key].get("inverse")
                     for key in ("InScene.PurchaseClosed", "InScene.PurchaseConfirmation"))

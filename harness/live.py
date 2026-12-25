@@ -733,6 +733,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_board_observation(self):
         # A move changes the ledger, not the shop. Keep the observed offers intact.
         self.facts["screen"] = "preparation"
+        self._bonds_stale = True  # the move may have been made with the shop open, so nothing reread the bond bar
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
 
     def preparation_view(self, *, holdings_changed=False):
@@ -839,10 +840,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def execute_move(self, command):
         from .screen.board.layout import execute_model_move
         board = self.board_calibration(self.observed["match"]["stageId"])
+        chained = getattr(self.state, "_board_open", False)  # the previous input was a move: skip navigation
         with device_action(self.state, self.save, "layout", ("hand", "board")):
             receipt = execute_model_move(self.tasker, self.reader, board, self.track, command, self.state.round,
-                                         on_placement=self.log_placement)
+                                         on_placement=self.log_placement, chained=chained)
             self._shop_open = False
+        self.state._board_open = True
         return receipt
 
     # ---------- deferred fielding ----------

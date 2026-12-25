@@ -1,10 +1,10 @@
 {
   "HandSale.Run": {
-    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "HandSale.Open"},
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "HandSale.Open"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "HandSale.Open": {
-    "recognition": "And", "box_index": 1, "all_of": ["Scene.BoardVisible",
+    "recognition": "And", "box_index": 1, "all_of": [{"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]},
       {"recognition": "Custom", "custom_recognition": "ArkHandSale", "custom_recognition_param": "open"}],
     "action": "Click",
     "pre_delay": 0,

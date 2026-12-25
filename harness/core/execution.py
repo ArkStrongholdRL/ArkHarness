@@ -161,6 +161,7 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     state.check_prep_time(action)
     intent: PendingAction = {"action": action, "round": state.round, "areas": list(areas)}
     state.pending_action = intent
+    state._board_open = False  # any input may leave a panel up; a finished drag sets it again
     save()
     try:
         yield intent

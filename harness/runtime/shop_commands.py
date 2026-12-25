@@ -56,6 +56,7 @@ class ShopCommands:
         self._shop_open = False
         r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd,
                               base_price=self.gd.sell_price(r.piece.id))
+        self._shop_open = r.receipt.get("expanded", False)
 
     def io_sell_board(self):
         from ..screen.sell import sell_board
@@ -103,7 +104,7 @@ class ShopCommands:
         self._receipt(receipt["receipt"])
 
     def _shop_survives_sale(self, piece, receipt):
-        """Whether the next decision can use the offers read before this sale, leaving the shop folded."""
+        """Whether the next decision can use the offers read before this sale."""
         if self._shop_read_blockers():
             return False
         garrisons = (self.gd.chess(piece.id) or {}).get("garrisonIds") or ()
@@ -112,9 +113,11 @@ class ShopCommands:
         funds = receipt["after"]["funds"]
         if funds is None:
             return False
-        # The sale folded the shop. The balance on screen lags the click, so keep the receipt's and do not reread it.
-        self._collapsed = {"round": self.state.round, "funds": funds, "expanded": False}
-        self._shop_open = self.facts["expanded"] = False
+        # The balance on screen lags the click, so keep the receipt's and do not reread it.
+        expanded = receipt.get("expanded", False)
+        self._collapsed = None if expanded else {"round": self.state.round, "funds": funds, "expanded": False}
+        self._shop_open = self.facts["expanded"] = expanded
+        self._bonds_stale = self._bonds_stale or expanded  # the bond bar was read before this sale
         self.observed["self"]["funds"] = funds
         return True
 

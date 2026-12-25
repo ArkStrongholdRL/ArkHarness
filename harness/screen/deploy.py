@@ -232,7 +232,8 @@ def drag_waypoints(source: tuple[int, int], target: tuple[int, int], *, from_boa
 
 def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int, int],
                    name: str, row: int, col: int, facing: str, *, from_board: bool = False,
-                   expected_round: int | None = None, summon: bool = False, chained: bool = False, swap: bool = False) -> dict:
+                   expected_round: int | None = None, summon: bool = False, chained: bool = False, swap: bool = False,
+                   open_source: tuple[int, int] | None = None) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
@@ -262,6 +263,14 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
         if not MACOS:
             # A full-width search costs about 250 ms per frame, including the frames before the picker is drawn.
             override["Board.FacingCancelIcon"] = {"roi": picker_icon_roi((x, y))}
+        if open_source:
+            # The bench can be picked up with the shop open, and the game restores that view after the drop.
+            override["Board.Deploy"] = {**override.get("Board.Deploy", {}), "anchor": {
+                "Scene.Access": "Scene.PrepAccess", "Scene.Command": "Board.Begin"}}
+            override["Board.Begin"] = {"all_of": [{"recognition": "Or", "any_of": [
+                "Scene.BoardVisible", "Scene.RackVisible"]}], "next": ["Board.PickHandOpen", "Board.PickHand"]}
+            override["Board.PickHandOpen"] = {"enabled": True, "target": list(open_source)}
+            override["Board.LiftHandOpen"] = {"target": [open_source[0], open_source[1] - 80]}
         if summon or swap:
             override["Board.ReleaseTarget"] = {
                 "post_delay": 350, "next": ["Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
@@ -283,7 +292,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
                 and not recognition.saw_picker and "Board.ChooseFacing" not in names):
             raise DirectionPickerMissing(recognition.facing_reason)
         raise RuntimeError(recognition.facing_reason)
-    if "Board.PickHand" in names:
+    if "Board.PickHand" in names or "Board.PickHandOpen" in names:
         raise RuntimeError("No tile release was sent; drag recovery requested")
     raise RuntimeError("No deployment gesture was sent: the preparation board was not recognized")
 
@@ -299,4 +308,7 @@ def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: in
         source = source[0], source[1] - 24
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
-        summon=summon, chained=chained)}
+        summon=summon, chained=chained,
+        # Verified on Android only.
+        open_source=None if PC or MACOS or summon else
+        slots["hand"]["centersByView"].get("shopExpanded", [None] * slots["hand"]["capacity"])[hand_slot])}

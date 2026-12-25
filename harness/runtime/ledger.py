@@ -403,8 +403,9 @@ class LiveLedgerMixin:
                 self.confirm_promotions(scan, doubted, board, shop_view)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
-            if (scan["round"], scan["funds"]) != (rnd, s["self"]["funds"]):
-                raise Retry("preparation round or funds changed during holdings refresh")
+            if scan["round"] != rnd:
+                raise Retry("preparation round changed during holdings refresh")
+            s["self"]["funds"] = scan["funds"]  # a read just after a purchase can still show the old balance
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
                                      lenient=self.a.lenient)
             self.facts["holdingsApplied"] = rec["applied"]
