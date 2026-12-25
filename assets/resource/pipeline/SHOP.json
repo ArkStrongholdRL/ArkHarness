@@ -57,6 +57,9 @@
   "Shop.FullToast": {
     "recognition": "OCR", "roi": [440, 475, 400, 60], "expected": "已满|无法继续(?:购买|调度)"
   },
+  "Shop.HandFull": {
+    "recognition": "OCR", "roi": [440, 475, 400, 60], "expected": "干员已满|无法继续调度干员"
+  },
   "Shop.PurchaseRefused": {
     "recognition": "And", "all_of": ["Shop.FullToast"], "pre_delay": 0, "post_delay": 0
   },

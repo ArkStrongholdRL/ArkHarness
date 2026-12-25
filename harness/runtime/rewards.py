@@ -210,6 +210,37 @@ class LiveRewardMixin:
         if self.observed is None:
             raise Stop(f"No {kind} reward entry")
 
+    def io_reward_capacity(self):
+        shop = self.observed["self"]["shop"]
+        self.facts.update(handBlocked=bool(shop.get("handFull")), deferredField=bool(self.deferred()),
+                          dirty=bool(self.state.dirty_areas))
+
+    def io_reward_flush(self):
+        self.flush_deferred()
+
+    def io_reward_space(self):
+        self.state.check_prep_time("reward space")
+        self.model_state = st = self.preparation_view()
+        own = st["self"]
+        own["shop"].update(slots=[], rewardOffer=None)
+        deploy = getattr(self.backend, "reward_deployment", None)
+        self.command = deploy(st) if deploy else None
+        if self.command:
+            self.row = dict(screen="prep", round=self.state.round, decision="reward deployment",
+                            command=self.command, state=st)
+        else:
+            self.action, self.row = self.decide(st, "prep")
+        target = self.command.get("to") or {}
+        self.facts.update(
+            command=self.command["name"],
+            handSource=any(p and p["uid"] == self.command.get("uid") for p in own["hand"]),
+            freeTile=target.get("area") == "board" and
+                     f"{target.get('row')},{target.get('col')}" not in self.track.board,
+        )
+
+    def io_reward_deploy(self):
+        self._receipt(self.execute_move(self.command))
+
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 

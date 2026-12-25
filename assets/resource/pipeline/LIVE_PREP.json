@@ -96,6 +96,52 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Reward.Encode"],"timeout":300
   },
   "Reward.Encode": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_capacity"],
+    "pre_delay":0,"post_delay":0,"next":["Reward.Full","Reward.Choose"],"timeout":300
+  },
+  "Reward.Full": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"handBlocked":true,"rewardKind":[null,"chess"]},
+    "pre_delay":0,"post_delay":0,"next":["Reward.Sync","Reward.Flush","Reward.Space"],"timeout":300
+  },
+  "Reward.Sync": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"dirty":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Reward.Flush","Reward.Space"],"timeout":300
+  },
+  "Reward.Flush": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"deferredField":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_flush"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+  },
+  "Reward.Space": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_space"],
+    "pre_delay":0,"post_delay":0,"next":["Reward.ConfirmSpace","Reward.Deploy","Reward.Sell","Reward.WaitSpace","Reward.NoSpace"],"timeout":300
+  },
+  "Reward.ConfirmSpace": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"confirm":true,"handSource":true,"command":["move","g.move","sell","g.sell"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["confirm"],
+    "pre_delay":0,"post_delay":0,"next":["Reward.Deploy","Reward.Sell","Reward.NoSpace"],"timeout":300
+  },
+  "Reward.Deploy": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["move","g.move"],"handSource":true,"freeTile":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_deploy"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+  },
+  "Reward.Sell": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["sell","g.sell"],"handSource":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["sell"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+  },
+  "Reward.WaitSpace": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["watch","Live.Wait","手牌已满，策略未给出可腾位操作，等待阶段切换"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
+  },
+  "Reward.NoSpace": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Hand full and no legal reward space action"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Reward.Choose": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_decide"],
     "pre_delay":0,"post_delay":0,"next":["Reward.Beacon","Reward.Pager","Reward.EquipmentSubmit","Reward.Submit"],"timeout":300
   },

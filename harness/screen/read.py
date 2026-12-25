@@ -708,6 +708,7 @@ class Reader:
         shop["rewardPhase"] = phase
         if phase is True:
             shop["rewardPending"] = True
+            shop["handFull"] = frame.hit("Shop.HandFull")
         positions = self.shop_positions(mode, shop["level"])
         if not positions:
             return True

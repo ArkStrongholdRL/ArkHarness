@@ -97,6 +97,28 @@ class AlphaBackend(DecisionBackend):
     def plan_end(self, st):
         return layout(st)  # The net fields, benches and equips by itself.
 
+    def reward_deployment(self, st):
+        """Use the placement model's extra operator, leaving existing units in place."""
+        from ..planning.layout import as_tile, permits, piece_features
+        own = st["self"]
+        if not own.get("deployCap") or own["deployCount"] >= own["deployCap"]:
+            return None
+        occupied = {(p["row"], p["col"]) for p in own["board"]}
+        tiles = own.get("deployTiles") or {}
+        hand = {p["uid"] for p in own["hand"] if p}
+        for p in layout(st, fill=True)["board"]:
+            if p.get("uid") not in hand:
+                continue
+            record = self.gd.chess(p["id"])
+            if not record or record.get("chessType") == "DIY" and not record.get("position"):
+                continue
+            profile = piece_features(record)
+            free = [t for t in map(as_tile, tiles) if t not in occupied and permits(tiles, profile, t)]
+            if free:
+                row, col = min(free, key=lambda t: abs(t[0] - p["row"]) + abs(t[1] - p["col"]))
+                return dict(name="move", uid=p["uid"], to=dict(area="board", row=row, col=col), dir=p["dir"])
+        return None
+
     def checkpoint_ref(self):
         return self.policy.checkpoint
 
