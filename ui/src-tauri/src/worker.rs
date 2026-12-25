@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::python;
+use crate::python::{self, DRAIN};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -96,22 +97,35 @@ impl Worker {
     }
 }
 
-fn follow(app: AppHandle, child: Arc<Mutex<Child>>, stdout: impl Read, mut stderr: impl Read + Send + 'static) {
+fn follow(
+    app: AppHandle,
+    child: Arc<Mutex<Child>>,
+    stdout: impl Read + Send + 'static,
+    mut stderr: impl Read + Send + 'static,
+) {
     // Only failures before the event stream is up reach stderr.
-    let early = thread::spawn(move || {
+    let (early_sender, early) = channel();
+    thread::spawn(move || {
         let mut text = Vec::new();
         let _ = stderr.read_to_end(&mut text);
-        String::from_utf8_lossy(&text).into_owned()
+        let _ = early_sender.send(String::from_utf8_lossy(&text).into_owned());
     });
-    let mut reason = None;
-    for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
-        let Ok(event) = serde_json::from_slice::<Value>(&line) else { continue };
-        if event["tag"] == "error" {
-            reason = event["text"].as_str().map(|t| {
-                t.trim_start_matches("STOP:").trim_start_matches("harness startup:").trim().to_owned()
-            });
-        }
-        let _ = app.emit("match", event);
+    let reason = Arc::new(Mutex::new(None));
+    let (finished, end) = channel::<()>();
+    {
+        let (app, reason) = (app.clone(), reason.clone());
+        thread::spawn(move || {
+            let _finished = finished; // Dropped at the end of the stream.
+            for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+                let Ok(event) = serde_json::from_slice::<Value>(&line) else { continue };
+                if event["tag"] == "error" {
+                    *reason.lock().unwrap() = event["text"].as_str().map(|t| {
+                        t.trim_start_matches("STOP:").trim_start_matches("harness startup:").trim().to_owned()
+                    });
+                }
+                let _ = app.emit("match", event);
+            }
+        });
     }
     // Poll: holding the lock for the whole wait would keep a forced stop from reaching the process.
     let code = loop {
@@ -122,7 +136,9 @@ fn follow(app: AppHandle, child: Arc<Mutex<Child>>, stdout: impl Read, mut stder
         }
         thread::sleep(Duration::from_millis(50));
     };
-    let early = early.join().unwrap_or_default();
+    let _ = end.recv_timeout(DRAIN);
+    let early = early.recv_timeout(DRAIN).unwrap_or_default();
+    let reason = reason.lock().unwrap().take();
     let Some(m) = app.state::<Worker>().0.lock().unwrap().take() else { return };
     if m.closing {
         return app.exit(0);

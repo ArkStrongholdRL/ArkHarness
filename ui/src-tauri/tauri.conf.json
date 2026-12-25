@@ -13,6 +13,7 @@
       {
         "label": "main",
         "title": "ArkHarness",
+        "windowClassname": "ArkHarnessWindow",
         "width": 1100,
         "height": 660,
         "minWidth": 960,

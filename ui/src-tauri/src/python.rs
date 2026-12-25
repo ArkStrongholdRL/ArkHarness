@@ -1,8 +1,11 @@
 //! Finds the program folder and runs tools/desktop.py in it.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -14,7 +17,8 @@ const RUNTIMES: &[&str] = if cfg!(windows) {
 
 /// The nearest folder above this program that holds harness/, or the app/ folder beside a macOS bundle.
 pub fn root() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| e.to_string())?;
+    // Not canonicalized: on Windows that yields a \\?\ path, which many programs cannot use as a working directory.
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     exe.ancestors()
         .flat_map(|dir| [dir.to_path_buf(), dir.join("app")])
         .find(|dir| dir.join("harness/live.py").is_file())
@@ -57,6 +61,28 @@ fn search_path(python: &Path) -> std::ffi::OsString {
     std::env::join_paths(folders).unwrap_or(inherited)
 }
 
+/// A process started by the child (adb leaves a server behind) can hold the pipe open after the child itself is gone.
+/// Readers therefore wait for the end of the stream only this long once the child has exited.
+pub const DRAIN: Duration = Duration::from_millis(500);
+
+/// Reads a pipe on its own thread, chunk by chunk.
+fn chunks(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (sender, receiver) = channel();
+    thread::spawn(move || {
+        let mut buffer = [0; 8192];
+        while let Ok(n @ 1..) = pipe.read(&mut buffer) {
+            if sender.send(buffer[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
+fn drain(chunks: Receiver<Vec<u8>>) -> Vec<u8> {
+    std::iter::from_fn(|| chunks.recv_timeout(DRAIN).ok()).flatten().collect()
+}
+
 /// Runs one short command and returns the JSON it prints.
 pub fn query(args: &[&str], input: Option<Value>) -> Result<Value, String> {
     let mut child = command(args)?.spawn().map_err(|e| format!("无法启动 Python：{e}"))?;
@@ -65,10 +91,12 @@ pub fn query(args: &[&str], input: Option<Value>) -> Result<Value, String> {
         writeln!(stdin, "{input}").map_err(|e| e.to_string())?;
     }
     drop(stdin);
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr);
+    let (stdout, stderr) = (chunks(child.stdout.take().unwrap()), chunks(child.stderr.take().unwrap()));
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        let error = drain(stderr);
+        let error = String::from_utf8_lossy(&error);
         return Err(error.trim().lines().last().unwrap_or("Python 异常退出").to_owned());
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+    serde_json::from_slice(&drain(stdout)).map_err(|e| e.to_string())
 }

@@ -3,7 +3,7 @@
 mod python;
 mod worker;
 
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::process::exit;
 use std::sync::Mutex;
 use std::thread;
@@ -21,24 +21,36 @@ struct Shell {
     release: Mutex<Option<String>>,
 }
 
+/// Keeps a folder to one running app. The older launcher takes the same lock.
 fn lock_folder() -> Result<File, String> {
-    let path = python::root()?.join("config/launcher.lock");
-    let file = File::options().append(true).create(true).open(path).map_err(|e| e.to_string())?;
-    file.try_lock().map_err(|_| "这个文件夹里的 ArkHarness 已经打开了。")?;
-    Ok(file)
+    let root = python::root()?;
+    for folder in ["config", "logs"] {
+        fs::create_dir_all(root.join(folder)).map_err(|e| format!("无法写入 {}：{e}", root.display()))?;
+    }
+    let path = root.join("config/launcher.lock");
+    // Windows refuses to lock a file opened only for appending.
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|e| format!("无法打开 {}：{e}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err("旧版启动器正在使用这个文件夹。请先关闭它，再重新打开。".into()),
+        Err(TryLockError::Error(e)) => Err(format!("无法锁定 {}：{e}", path.display())),
+    }
 }
 
 /// Everything the first screen needs. Also takes the lock that keeps a folder to one running app.
 #[tauri::command(async)]
 fn init(shell: State<Shell>) -> Result<Value, String> {
-    let root = python::root()?;
-    for folder in ["config", "logs"] {
-        fs::create_dir_all(root.join(folder)).map_err(|e| format!("无法写入 {}：{e}", root.display()))?;
-    }
     let mut lock = shell.lock.lock().unwrap();
     if lock.is_none() {
         *lock = Some(lock_folder()?);
     }
+    drop(lock);
     python::query(&["options"], None)
 }
 
@@ -113,10 +125,45 @@ fn ready(shell: State<Shell>, error: Option<String>) {
     }
 }
 
+/// Brings the window of the running copy to the front. False when there is none.
+#[cfg(windows)]
+fn focus_running() -> bool {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
+        fn ShowWindow(window: *mut c_void, command: i32) -> i32;
+        fn SetForegroundWindow(window: *mut c_void) -> i32;
+    }
+    const SW_RESTORE: i32 = 9;
+    // The class from tauri.conf.json. A folder window can carry the same title.
+    let class: Vec<u16> = "ArkHarnessWindow\0".encode_utf16().collect();
+    // Safety: the class is NUL-terminated, and the window handle is only used when it was found.
+    unsafe {
+        let window = FindWindowW(class.as_ptr(), std::ptr::null());
+        !window.is_null() && {
+            ShowWindow(window, SW_RESTORE);
+            SetForegroundWindow(window);
+            true
+        }
+    }
+}
+
+/// macOS itself brings a running app forward when it is opened again.
+#[cfg(not(windows))]
+fn focus_running() -> bool {
+    false
+}
+
 pub fn run() -> i32 {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    // Opening the app twice shows the window that is already there. Any other failure is reported by init.
+    let lock = lock_folder().ok();
+    if lock.is_none() && !smoke && focus_running() {
+        return 0;
+    }
     let result = tauri::Builder::default()
-        .manage(Shell { smoke, lock: Mutex::default(), release: Mutex::default() })
+        .manage(Shell { smoke, lock: Mutex::new(lock), release: Mutex::default() })
         .manage(Worker::default())
         .setup(move |app| {
             if smoke {
