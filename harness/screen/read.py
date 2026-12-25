@@ -307,6 +307,17 @@ def detail_name(text: str) -> str:
     return detail_aliases().get(name, name)
 
 
+def full_operator_name(frame: Frame) -> str:
+    node = "Board.CarriedName"
+    line = frame.text(node, only_rec=True, min_score=0.95)
+    if not line:
+        x, y, width, height = frame.roi(node)
+        inset, pad = round(height / 6), round(height / 12)
+        roi = [x + pad, y + inset, width - pad, height - 2 * inset]
+        line = frame.text(node, roi=roi, only_rec=True, min_score=0.95)
+    return detail_name(line)
+
+
 def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
     """Only accept an isolated glyph if two tighter crops agree on an uncertain line."""
     rows = frame.rows(node)
@@ -327,6 +338,31 @@ def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
     inset = max(1, round(height * .05))
     tight = read(.88, inset)
     return tight if len(tight) == 1 and tight == read(.75, inset) else None
+
+
+def single_operator_matches(frame: Frame, expected: str, names: list[str], reader=None) -> bool:
+    """Reject clipped longer names. Never override a different known name."""
+    if expected in names or short_operator(frame) == expected:
+        line = full_operator_name(frame)
+        return not (len(line) > 1 and line.startswith(expected))
+    if (reader is None or len(names) != 1 or len(names[0]) != 1
+            or names[0] in reader.chess_detail_names):
+        return False
+    # A translucent teammate badge can change one stroke. Filter it out,
+    # then corroborate the exact glyph with the operator's full bond set.
+    node = "Board.CarriedName"
+    x, y, w, h = frame.roi(node)
+    title = frame.text(node, roi=[x, y, min(w, 3 * h), h], only_rec=True,
+                       color_filter="OCR.BondLayerText", min_score=.85)
+    if clean(title) != expected:
+        return False
+    rows = frame.rows("Board.OperatorBonds")
+    labels = {clean(row.text) for row in rows if row.score >= .95}
+    if len(labels) < 2 or len(labels) != len(rows):
+        return False
+    matches = [key for key, card in reader.shop_catalog["chess"].items() if reader.card_bonds(card) == labels]
+    return (len(matches) == 1 and matches[0] not in reader.stand_ins
+            and clean(reader.shop_catalog["chess"][matches[0]]["name"]) == expected)
 
 
 def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> dict:

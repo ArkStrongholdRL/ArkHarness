@@ -56,7 +56,7 @@ class ShopCommands:
         from ..screen.hand_sale import sell_hand
         r = self._removal
         self._shop_open = False
-        r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd,
+        r.receipt = sell_hand(r.tasker, self.slots, r.loc["idx"], r.name, expected_round=r.rnd, reader=self.reader,
                               base_price=self.gd.sell_price(r.piece.id))
 
     def io_sell_board(self):
@@ -65,7 +65,7 @@ class ShopCommands:
         row, col = map(int, r.loc["key"].split(","))
         self._shop_open = False
         r.receipt = sell_board(r.tasker, self.slots, self.board_calibration(r.stage), r.name, row, col,
-                               expected_round=r.rnd, base_price=self.gd.sell_price(r.piece.id))
+                               reader=self.reader, expected_round=r.rnd, base_price=self.gd.sell_price(r.piece.id))
 
     def io_sold(self):
         r = self._removal

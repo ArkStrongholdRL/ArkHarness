@@ -9,13 +9,14 @@ from maa.tasker import Tasker
 from ..core.execution import SaleNotSent
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import clean, detail_name, integer, screen_integer, short_operator
+from .read import clean, detail_name, full_operator_name, integer, screen_integer, single_operator_matches
 
 
 class HandSaleRecognition(CustomRecognition):
     def __init__(self, source: tuple[int, int], name: str, base_price: int | None, *,
-                 expected_round: int | None = None, inspect: bool = False):
+                 expected_round: int | None = None, inspect: bool = False, reader=None):
         super().__init__()
+        self.reader = reader
         self.source = (*source, 1, 1)
         self.name = name
         self.base_price = base_price
@@ -76,6 +77,12 @@ class HandSaleRecognition(CustomRecognition):
                     roi = [x - 2, min(y, top) - 2, right + width - x + 4, max(y + h, top + height) - min(y, top) + 4]
                     buttons = [row for row in frame.rows("HandSale.Button", roi=roi, only_rec=True)
                                if row.score >= 0.95 and row.text == "出售"]
+        if not buttons:
+            # OCR can drop a glyph. The existing color-gated sale template
+            # also locates the label. Still require the operator name below.
+            visible = frame.node("HandSale.Visible")
+            if visible is not None and visible.hit and visible.box is not None:
+                buttons = [visible]
         if len(buttons) != 1:
             self.reason = f"Expected one hand sale button, found {len(buttons)}"
             return None
@@ -86,36 +93,20 @@ class HandSaleRecognition(CustomRecognition):
         if len(self.name) > 1 and len(names) == 1 and names[0] != self.name:
             detected = names[0]
             if (len(detected) == 1 and self.name.startswith(detected)) or detected.rstrip("。.,，") == self.name:
-                names = [self.full_name(frame)]
+                names = [full_operator_name(frame)]
             elif detected.startswith(self.name):
                 # A teammate's badge can show through the translucent nameplate.
                 # Require an exact full-width read after removing the dimmer text.
                 line = frame.text("Board.CarriedName", only_rec=True, min_score=0.95, color_filter="OCR.DimName")
                 if detail_name(line) == self.name:
                     names = [self.name]
-        if len(self.name) == 1:
-            if self.name not in names and short_operator(frame) == self.name:
-                names.append(self.name)
-            if self.name in names:
-                line = self.full_name(frame)
-                if len(line) > 1 and line.startswith(self.name):
-                    names = [line]
-        if self.name not in names:
+        matched = (single_operator_matches(frame, self.name, names, self.reader)
+                   if len(self.name) == 1 else self.name in names)
+        if not matched:
             self.identity_mismatch |= any(names)
             self.reason = f"Expected {self.name} in hand details, read {names}"
             return None
         return tuple(buttons[0].box)
-
-    @staticmethod
-    def full_name(frame: Frame) -> str:
-        node = "Board.CarriedName"
-        line = frame.text(node, only_rec=True, min_score=0.95)
-        if not line:
-            x, y, width, height = frame.roi(node)
-            inset, pad = round(height / 6), round(height / 12)
-            roi = [x + pad, y + inset, width - pad, height - 2 * inset]
-            line = frame.text(node, roi=roi, only_rec=True, min_score=0.95)
-        return detail_name(line)
 
     @staticmethod
     def quote(frame: Frame, button: tuple) -> int | None:
@@ -146,14 +137,14 @@ class HandSaleRecognition(CustomRecognition):
 
 def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
               inspect: bool = False, base_price: int | None = None,
-              expected_round: int | None = None) -> dict:
+              expected_round: int | None = None, reader=None) -> dict:
     """Sell a named operator and estimate proceeds from the catalog."""
     centers = slots["hand"]["centersByView"]["normal"]
     name = clean(name)
     if not name or type(hand_slot) is not int or not 0 <= hand_slot < len(centers):
         raise ValueError("An exact displayed name and valid zero-based hand slot are required")
     recognition = HandSaleRecognition(tuple(centers[hand_slot]), name, base_price,
-                                      expected_round=expected_round, inspect=inspect)
+                                      expected_round=expected_round, inspect=inspect, reader=reader)
     with task_recognition(tasker, "ArkHandSale", recognition):
         override = {"HandSale.Open": {"next": ["HandSale.Dismiss", "HandSale.CloseBond"]},
                     "HandSale.Reopen": {"next": ["HandSale.Dismiss"]}} if inspect else None
