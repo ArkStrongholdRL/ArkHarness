@@ -117,8 +117,16 @@ class LiveRewardMixin:
     _not_asked = frozenset()
 
     def io_replace_not_asked(self):
-        """The ledger was wrong about the carrier or the drop missed. Only a new read tells which."""
+        """The drop missed, or the ledger was wrong about the carrier. The rack slot tells which."""
+        from ..screen.equipment_read import read_equipment_slots
         e = self._equipment
+        self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
+        row = read_equipment_slots(e.tasker, self.reader, [e.slot], skip_bare=True,
+                                   expanded_hud=(e.rnd, e.receipt["before"]["funds"]))["slots"][0]
+        if row["id"] != self.track.temp[e.slot].id:
+            # Probably worn, so the ledger has the carrier wrong, and no read lists what an operator wears.
+            raise Stop(f"{e.name} 拖给 {e.carrier} 后没有出现替换弹窗，也不在原来的装备槽里，"
+                       f"无法确认 {e.carrier} 现在穿戴的装备，请在游戏内核对后再继续")
         attempt = (self.state.game, e.rnd, e.item)
         if attempt in self._not_asked:
             raise Stop(f"{e.name} 两次拖到装备栏已满的 {e.carrier} 上，都没有出现替换弹窗")
