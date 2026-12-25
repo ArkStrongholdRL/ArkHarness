@@ -74,7 +74,7 @@
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.ExitResult": {
-    "next": ["Scene.Home", "Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "next": ["Scene.Home", "Scene.MultiRestrictionNotice", "Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ReturnFromResult": {
@@ -82,8 +82,16 @@
     "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 400
   },
+  "InScene.MultiRestrictionNotice": {
+    "recognition": "OCR", "roi": [270, 277, 740, 88], "expected": "限制联合模拟"
+  },
+  "Scene.MultiRestrictionNotice": {
+    "recognition": "And", "all_of": ["InScene.MultiRestrictionNotice",
+      {"recognition": "OCR", "roi": [603, 447, 113, 71], "expected": "^确认$"}],
+    "action": "StopTask"
+  },
   "Scene.AwaitHome": {
-    "next": ["Scene.Home", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "next": ["Scene.Home", "Scene.MultiRestrictionNotice", "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
     "timeout": 30000, "rate_limit": 350, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.Preparation": {

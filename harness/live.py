@@ -951,6 +951,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_multi_launch(self, entry):
         from .screen.session import run
         job = run(self.tasker, entry)
+        if job.last == "Scene.MultiRestrictionNotice":
+            raise Stop("游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知")
         if not job.finished("Lifecycle.MultiEntrance"):
             raise Stop(f"Multiplayer entrance stopped at {job.last or entry}")
         self.facts["screen"] = "entrance"
@@ -969,6 +971,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             entry = "Multi.PrivateSearch"
         result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
+        if result.last == "Scene.MultiRestrictionNotice":
+            raise Stop("游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知")
         if not result.succeeded or result.last == "Observe.UnexpectedScreen":
             if (result.last == "Observe.UnexpectedScreen" and "Entry.OpenTerminal" in result.names
                     and "Entry.OpenRequestedEvent" not in result.names):
