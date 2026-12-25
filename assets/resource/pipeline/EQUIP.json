@@ -8,7 +8,9 @@
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickField": {
-    "next": ["Equip.SourceChanged", "Equip.PickRight", "Equip.PickLeft", "Equip.Pick"], "pre_delay": 0, "post_delay": 0
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "next": ["Equip.SourceChanged", "Equip.PickRight", "Equip.PickLeft", "Equip.Pick", "Scene.ActionBoundary"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Equip.SourceChanged": {
     "recognition": "And", "all_of": ["Scene.RackVisible",
