@@ -90,7 +90,7 @@
       {"recognition": "TemplateMatch", "template": "entry/calendar.png", "roi": [70, 70, 90, 75], "threshold": 0.84},
       "Entry.PopupClose"
     ], "box_index": 1,
-    "action": "Click", "post_delay": 400
+    "action": "Click", "post_delay": 1200
   },
   "Entry.Announcement": {
     "max_hit": 3,
@@ -101,7 +101,7 @@
       ]},
       "Entry.PopupClose"
     ], "box_index": 1,
-    "action": "Click", "post_delay": 400
+    "action": "Click", "post_delay": 1200
   },
   "Entry.OpenTerminal": {
     "max_hit": 3,

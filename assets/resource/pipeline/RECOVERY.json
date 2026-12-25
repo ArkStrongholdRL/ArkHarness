@@ -19,7 +19,7 @@
       {"recognition": "ColorMatch", "roi": [618, 470, 44, 42], "method": 40,
        "lower": [0, 0, 235], "upper": [179, 25, 255], "count": 400}
     ],
-    "action": "Click", "target": [640, 492]
+    "action": "Click", "target": [640, 492], "pre_delay": 0, "post_delay": 2000
   },
   "Recovery.Resume": {
     "recognition": "And", "all_of": ["Lifecycle.Entrance", "Recovery.ResumeButton"],
