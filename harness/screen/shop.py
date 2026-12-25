@@ -178,9 +178,11 @@ class BuyRecognition(CustomRecognition):
             roi = position.get("soldROI")
             taken = phase is False and roi and frame.hit("Screen.ShopSold", roi=roi)
         elif phase:
-            # The next reward group replaced this one. An unreadable card proves nothing.
+            # The next reward group replaced this one. An unreadable card proves nothing, nor does
+            # a portrait without a name: this same card can carry another operator's label.
             card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind, reward_phase=True)
-            taken = card and card["id"] and card["id"] != self.expected_id
+            taken = (card and card["id"] and card["id"] != self.expected_id
+                     and self.reader.printed_name(frame, position))
         else:
             taken = phase is False
         return self.AnalyzeResult((0, 0, 1, 1), {"slot": self.slot}) if taken else None
