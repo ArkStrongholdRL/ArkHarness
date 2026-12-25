@@ -6,7 +6,7 @@
         {"image": "battle-loading/first-round.png", "hits": ["InScene.RoundIncome"]},
         {"image": "preparation/interrupted-board-move.png", "hits": ["Scene.Preparation"]},
         {"image": "boss-right/ice-deploy.png", "hits": ["Scene.Preparation"]},
-        {"image": "preparation/equipment-hover.png", "hits": ["Scene.Preparation"]},
+        {"image": "preparation/equipment-hover.png", "hits": ["Scene.Preparation", "Equip.PickField"]},
         {"image": "drag/drag.png", "hits": ["Scene.Preparation"]},
         {"image": "direction-picker/direction-picker.png", "hits": [
             "Scene.Preparation", "Scene.DirectionPicker", {"node": "Board.FacingCancelIcon", "box": [694, 80, 80, 62]}
