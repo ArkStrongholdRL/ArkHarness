@@ -1,6 +1,6 @@
 # 决策模型
 
-`live.policy` 指定权重路径，相对路径从项目根目录解析。目前只支持 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
+`live.policy` 指定权重路径，相对路径从项目根目录解析。默认使用 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
 
 Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。
 
@@ -21,6 +21,14 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 `assets/alpha-ark` 只存两个网络的 ONNX 计算图，不含权重，运行时直接读取上游发布的权重文件。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。
 
 [上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及站位生成器，仅供非商业使用。
+
+## AlphaArk 多指挥官
+
+发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。
+
+权重保存在 [ModelScope 私有仓库](https://modelscope.cn/models/HarcoChen/arkharness-alpha-multi)。源码运行默认模型无需私有仓库权限。需要多指挥官时，可以从发行包复制该文件，也可以设置有读取权限的环境变量 `MODELSCOPE_TOKEN` 并运行 `python tools/install_alpha_ark.py --multi`。
+
+Release 工作流只在下载步骤注入同名 GitHub Actions Secret。更换版本时同步更新 `tools/install_alpha_ark.py` 里的 `MULTI_REVISION`、`harness/adapters/alpha_assets.py` 里的 `MULTI_SHA256` 和 `harness/adapters/profiles.py` 中各指挥官的校验值。只提交代码与校验值，压缩包留在 Git 忽略目录。
 
 ## 引擎负责什么
 

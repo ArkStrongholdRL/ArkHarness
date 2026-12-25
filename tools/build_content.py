@@ -44,7 +44,7 @@ def sha256(path):
 
 def bundle_alpha(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, REVISION, SOURCE_FILES
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, REVISION, SOURCE_FILES
 
     src = ROOT / ".local/alpha-ark"
     # Export only tracked upstream files from the pinned commit.
@@ -55,10 +55,11 @@ def bundle_alpha(out):
     for name in paths:
         if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
-    for name, digest in DIGESTS.items():
-        weight = Path("models/alpha-ark") / name
+    weights = {Path("models/alpha-ark") / name: digest for name, digest in DIGESTS.items()}
+    weights[Path(MULTI_PATH)] = MULTI_SHA256
+    for weight, digest in weights.items():
         if sha256(ROOT / weight) != digest:
-            raise ValueError(f"Invalid AlphaArk weight: {name}")
+            raise ValueError(f"Invalid AlphaArk weight: {weight}")
         copy(ROOT / weight, out / weight)
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 

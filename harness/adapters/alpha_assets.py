@@ -5,6 +5,9 @@ from ..core.errors import Stop
 
 RELEASE = "v0.3.2"
 ALPHA_WEIGHT = f"econ-{RELEASE}"
+ALPHA_MULTI = "alpha-multi.zip"
+MULTI_PATH = f"models/adapter/{ALPHA_MULTI}"
+MULTI_SHA256 = "42f7fae50f1253305689c295d2b2287660ab0b8c1e8bdeec5194dc8477cfa8f1"
 REVISION = "7fe74d65d6de1d714be5e34b2bdf54d84c04758b"
 PLACEMENT = "placement-v0.2.0.genrs"
 DIGESTS = {

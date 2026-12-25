@@ -6,10 +6,9 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
-from .alpha_assets import ALPHA_WEIGHT, PLACEMENT, alpha_source
+from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, MULTI_PATH, PLACEMENT, alpha_source
 
 BAND = "band_bonus"
-ALPHA_MULTI = "alpha-multi.zip"
 ALPHA_NAMES = (ALPHA_WEIGHT, ALPHA_MULTI)
 ALPHA_BANDS = {
     'band_bonus': ('复奏', 'ada427681431824c859ba67b968232b29745b1d8f49114aec7ba2be34098b131', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
@@ -46,7 +45,7 @@ class Profile:
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
-    ALPHA_MULTI: Profile("AlphaArk 多指挥官", f"models/adapter/{ALPHA_MULTI}", "alpha-ark",
+    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark",
                          {k: NATIONS for k in ALPHA_BANDS if k != "band_gain"}),
 }
 LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
