@@ -435,7 +435,7 @@ class LiveLedgerMixin:
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"],
                                      lenient=self.a.lenient, item_grants=rack_grants, recruit_grants=grants)
             self.facts["holdingsApplied"] = rec["applied"]
-            if self.may_have_merged(before, recruits or len(expected)):
+            if rec["applied"] and self.may_have_merged(before, recruits or len(expected)):
                 self.facts["merged"] = True  # A merge puts a free recruitment on offer: read the shop again.
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
             track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "kept", "droppedItems", "unresolved",
