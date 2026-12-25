@@ -202,6 +202,8 @@ class NavigationRecognition(CustomRecognition):
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
+            if frame.hit("Bounty.MultiTurn") and frame.hit(f"Bounty.MultiTaken{slot}"):
+                return None
             equipment = self.action == "select-equipment"
             if equipment:
                 offer = self.reader.equipment_offer(frame, slot)

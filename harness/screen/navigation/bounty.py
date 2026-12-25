@@ -34,11 +34,19 @@ def leader(scores: dict, lead: float):
 class BountyCatalog:
     def __init__(self, cards: list[dict]):
         self.cards = defaultdict(list)
+        self.by_title = defaultdict(set)
         for card in cards:
             self.cards[card["enemyKey"]].append(card)
+            self.by_title[text_key(card["name"])].add(card["enemyKey"])
 
-    def enemy(self, frame: Frame, node: str) -> str | None:
+    def enemy(self, frame: Frame, node: str, title: str = "") -> str | None:
         folder = frame.data(node)["recognition"]["param"]["template"][0]
+        # A unique title narrows the portrait lookup on timed joint turns.
+        matches = self.by_title.get(title)
+        if matches and len(matches) == 1:
+            key = next(iter(matches))
+            if frame.hit(node, template=f"{folder}/{key}.png"):
+                return key
         scores = {}
         for key in self.cards:
             result = frame.node(node, template=f"{folder}/{key}.png")
@@ -71,11 +79,11 @@ class BountyCatalog:
             return None
         title = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{SLOTS[slot]}"
         portrait = f"Bounty.MultiPortrait{slot}" if multi else f"Bounty.Portrait{SLOTS[slot]}"
-        enemy = self.enemy(frame, portrait)
-        if enemy is None:
-            return None
         # The click target stays on the title even when its text was not found.
         name, box = self.name(frame, title) or ("", tuple(frame.roi(title)))
+        enemy = self.enemy(frame, portrait, name if multi else "")
+        if enemy is None:
+            return None
         candidates = {card["effectId"]: card for card in self.cards[enemy]}
         best = leader({key: SequenceMatcher(None, name, text_key(card["name"])).ratio()
                        for key, card in candidates.items()}, MIN_NAME_LEAD)
