@@ -15,6 +15,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -34,8 +35,7 @@ def load_config():
         from tools.launcher import load_config as windows_config
 
         cfg = windows_config()
-        cfg["live"].update(mode="auto", backend="local", games=1, multi=False, room="manual", loop=False,
-                           mcp_command=None, mcp_url=None)
+        cfg["live"].update(mode="auto", games=1, mcp_command=None, mcp_url=None)
         return cfg
     source = ROOT / "config.yaml"
     cfg = yaml.safe_load((source if source.exists() else ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
@@ -77,6 +77,9 @@ def profiles():
     found = installed_profiles(ROOT)
     if not found:
         raise SystemExit("没有找到模型，请重新解压完整的安装包。")
+    if not MAC:
+        from harness.adapters.profiles import MCP_PROFILE
+        found["MCP"] = MCP_PROFILE
     return found
 
 
@@ -97,7 +100,9 @@ def options():
         ]))
     live = load_config()["live"]
     policy = Path(live["policy"] or "").name
-    chosen = next((p for p in rows if Path(installed[p["name"]].path).name == policy), rows[0])
+    chosen = next((p for p in rows if Path(installed[p["name"]].path or "").name == policy and policy), rows[0])
+    if not MAC and live.get("backend") == "mcp":
+        chosen = next(p for p in rows if p["name"] == "MCP")
     commander = next((c for c in chosen["commanders"] if live.get("commander") in (c["key"], c["name"])),
                      chosen["commanders"][0])
     bond = next((b["key"] for b in commander["bonds"] if live.get("bond") in (b["key"], b["name"])), "")
@@ -107,20 +112,27 @@ def options():
         return dict(version=local_version(), system="macos", token=token, profiles=rows, selected=selected)
     from tools.launcher import is_admin
 
-    selected.update(device="", input=load_config()["device"].get("win32_input") or "seize")
-    return dict(version=local_version(), system="windows", admin=is_admin(), token=token, profiles=rows,
+    from tools.agent_bridge import Bridge
+    selected.update(device="", input=load_config()["device"].get("win32_input") or "seize",
+                    multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
+                    search=live.get("search", False), loop=live.get("loop", False),
+                    overlay=live.get("recognition_overlay", False))
+    return dict(version=local_version(), system="windows", admin=is_admin(), token=token, profiles=rows, prompt=Bridge.connection_prompt(),
                 selected=selected)
 
 
 def update():
-    from tools.updater import latest
+    from tools.updater import check, latest
 
     token = json.load(sys.stdin)["token"]
     if token is not None:
         TOKEN_FILE.parent.mkdir(exist_ok=True)
         TOKEN_FILE.write_text(token.strip(), encoding="utf-8")
-    release = latest(local_version(), github_token())
-    return release and dict(latest=release["tag_name"], url=release["html_url"])
+    if not MAC and (ROOT / "version.json").is_file():
+        release, patch = check(local_version(), github_token())
+    else:
+        release, patch = latest(local_version(), github_token()), None
+    return release and dict(latest=release["tag_name"], url=release["html_url"], staged=bool(patch))
 
 
 class EventStream(io.TextIOBase):
@@ -254,15 +266,30 @@ def force_stop_key(stream):
 
 def run(flag):
     selection = json.loads(sys.stdin.readline())
+    # config.CONFIG binds at import time, before the worker parses --config.
+    os.environ["ARK_HARNESS_CONFIG"] = str(SETTINGS)
     cfg = load_config()
     if not MAC:
         chosen = selection.get("device")
         if not chosen:
             raise SystemExit("请先选择设备。没有找到时，打开游戏或模拟器后点「重新搜索」。")
         cfg["device"].update(chosen["settings"], win32_input=selection["input"])
-        cfg["live"].update(use_mumu=bool(chosen.get("mumu")), restart=flag == "--new")
+        from harness.config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN
+
+        multi = selection["multi"]
+        room = selection["room"] if multi and flag == "--new" else "manual"
+        os.environ.pop(ALLIANCE_KEY_ENV, None)
+        if room == "join":
+            key = selection["alliance"].strip().lower()
+            if not re.fullmatch(ALLIANCE_KEY_PATTERN, key):
+                raise SystemExit("请填写同盟密钥（小写字母和数字）。")
+            os.environ[ALLIANCE_KEY_ENV] = key
+        cfg["live"].update(use_mumu=bool(chosen.get("mumu")), restart=flag == "--new" and not multi,
+                           multi=multi, room=room, search=multi and room != "join" and selection["search"],
+                           backend="mcp" if selection["model"] == "MCP" else "local",
+                           loop=selection["loop"], recognition_overlay=selection["overlay"])
         os.environ["ARK_HARNESS_WINDOW"] = chosen.get("window") or ""
-    cfg["live"].update(policy=profiles()[selection["model"]].path, commander=selection["commander"] or None,
+    cfg["live"].update(policy=profiles()[selection["model"]].path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)
     tmp = SETTINGS.with_suffix(".tmp")
@@ -295,9 +322,17 @@ def run(flag):
         print("连接成功  ·  " + ("未识别当前界面" if name == "unknown" else f"当前界面 {name}"))
         return
 
+    agent = None
+    if cfg["live"]["backend"] == "mcp":
+        from tools.agent_bridge import Bridge, decision_client
+        agent = Bridge(SETTINGS.with_name("agent-session.json"))
+        launch.mcp_handler = decision_client(agent.start())
+
     def listen():
         sys.stdin.readline()  # A line from the app, or EOF when it is gone.
         stopped.set()
+        if agent:
+            agent.end()
 
     def session(settings):
         match = live.Live(settings)
@@ -305,7 +340,14 @@ def run(flag):
         return match
 
     threading.Thread(target=listen, daemon=True).start()
-    live.main(session, launch=launch, stop_event=stopped)
+    try:
+        if agent and not launch.mcp_handler({"waitForAgent": True}).get("started"):
+            return
+        if not stopped.is_set():
+            live.main(session, launch=launch, stop_event=stopped)
+    finally:
+        if agent:
+            agent.close()
 
 
 def main():

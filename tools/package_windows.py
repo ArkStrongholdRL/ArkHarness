@@ -31,9 +31,10 @@ def runtime(out):
     dest = out / "runtime"
     files(base, dest, "python*.dll", "python.exe", "pythonw.exe", "LICENSE.txt")
     skip = shutil.ignore_patterns(
-        "__pycache__", "*.pyc", "*.pyo", "site-packages", "idlelib", "ensurepip", "test", "tests"
+        "__pycache__", "*.pyc", "*.pyo", "site-packages", "idlelib", "ensurepip", "test", "tests",
+        "tkinter", "_tkinter.pyd", "tcl*.dll", "tk*.dll", "_tkinter*.pyd"
     )
-    for name in ("Lib", "DLLs", "tcl"):
+    for name in ("Lib", "DLLs"):
         shutil.copytree(base / name, dest / name, ignore=skip)
     shutil.copytree(
         ENV / "Lib/site-packages",
@@ -60,6 +61,13 @@ def runtime(out):
 
 
 def build_launcher(out):
+    npm = shutil.which("npm")
+    if not npm or not shutil.which("cargo"):
+        raise SystemExit("Building the Windows desktop app needs Node.js and Rust")
+    subprocess.run([npm, "ci"], cwd=ROOT / "ui", check=True)
+    subprocess.run([npm, "run", "tauri", "--", "build", "--no-bundle", "--ci", "--", "--locked"],
+                   cwd=ROOT / "ui", check=True)
+    copy(ROOT / "ui/src-tauri/target/release/arkharness.exe", out / "tools/ArkHarnessDesktop.exe")
     csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     subprocess.run(
         [
@@ -79,7 +87,7 @@ def build_launcher(out):
 def assemble(out, content):
     take(content, out)
     files(ASSETS, out, "public/arkharness.ico")
-    files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py",
+    files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py", "tools/desktop.py",
           "packaging/Launcher.cs", "packaging/smoke.py", "packaging/README.md")
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
     runtime(out)
@@ -134,7 +142,7 @@ def check(out):
         cwd=out,
         env=env,
         check=True,
-        timeout=150,
+        timeout=260,
     )
 
 

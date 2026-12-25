@@ -55,6 +55,7 @@
 
   {#if info.system === 'windows'}
     <section>
+      <label><input type="checkbox" bind:checked={pick.overlay} /> 显示识别叠层</label>
       <h3>PC 客户端</h3>
       <Select label="输入方式" choices={INPUTS} bind:value={pick.input} />
       <p class="result">{HINTS[pick.input]}</p>

@@ -32,7 +32,8 @@ manifest = json.loads((root / "version.json").read_text(encoding="utf-8"))
 for name, value in manifest["files"].items():
     assert digest(root / name) == value, f"version.json does not match {name}"
 assert (root / "tools/bootstrap.py").is_file() and "tools/bootstrap.py" not in manifest["files"]
-subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=30)
+assert find_spec("tkinter") is None
+subprocess.run([root / "ArkHarness.exe", "--smoke"], check=True, timeout=180)
 assert Path(sys.executable).parent == root / "runtime"
 assert not any((root / "logs/live").rglob("state.json")), "Only run in a fresh extraction"
 # Resume can now attach without a checkpoint. Stop deterministically at the

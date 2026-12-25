@@ -5,9 +5,21 @@
   let { info, pick = $bindable(), run, saved, refresh, devices, search, start, open } = $props()
   let confirming = $state(false)
   let checking = $state(false)
+  let copied = $state('')
+  const rooms = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
+
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(info.prompt)
+      copied = '已复制，开始对局后等待 Agent 接入'
+    } catch {
+      copied = '请手动复制'
+    }
+  }
 
   $effect(() => {
     pick.model
+    pick.multi
     confirming = false
   })
 
@@ -42,6 +54,33 @@
 </script>
 
 <section>
+  {#if windows}
+    <div class="modes">
+      <div class="toggle" role="group" aria-label="模拟模式">
+        <button class={{ chosen: !pick.multi }} aria-pressed={!pick.multi} onclick={() => (pick.multi = false)}>个人模拟</button>
+        <button class={{ chosen: pick.multi }} aria-pressed={pick.multi} onclick={() => (pick.multi = true)}>联合模拟</button>
+      </div>
+      {#if pick.multi}
+        <select aria-label="进入房间" bind:value={pick.room}>
+          {#each rooms as room}<option value={room.key}>{room.name}</option>{/each}
+        </select>
+        {#if pick.room === 'join'}
+          <input type="password" aria-label="同盟密钥" autocomplete="off" placeholder="同盟密钥" bind:value={pick.alliance} />
+        {:else}
+          <label><input type="checkbox" bind:checked={pick.search} />搜寻队友</label>
+        {/if}
+      {/if}
+      <label><input type="checkbox" bind:checked={pick.loop} />连续开局</label>
+      <button class="link attach" onclick={() => start('--attach')}>接管当前局</button>
+    </div>
+    {#if pick.model === 'MCP'}
+      <div class="agent">
+        <button class="link" onclick={copyPrompt}>复制 Agent 提示词</button>
+        <span role="status">{copied || '启动后等待 Agent 连接，接入前不会操作游戏。'}</span>
+        {#if copied === '请手动复制'}<textarea readonly value={info.prompt} aria-label="Agent 提示词"></textarea>{/if}
+      </div>
+    {/if}
+  {/if}
   {#if confirming}
     <div class="notice" role="alert">
       <p><b>{saved ? '还有一局没打完' : '没能确认有没有存档'}</b>开始新局后，就不能再继续{saved ? '它' : '之前的对局'}了。</p>
@@ -54,14 +93,18 @@
     </div>
   {:else}
     <p class="hint">
-      打开《明日方舟》，停在「卫戍协议 → 个人模拟」入口。
+      {#if pick.multi}
+        {pick.room === 'manual' ? '请先进入联合模拟房间。' : '请停在卫戍协议入口。'}
+      {:else}
+        打开《明日方舟》，停在「卫戍协议 → 个人模拟」入口。
+      {/if}
       {#if client && !info.admin}开始时会请求管理员权限，并重新打开本程序。{/if}
       {#if client && info.admin && pick.input === 'seize'}运行时会接管鼠标，按 F12 可强制停止。{/if}
       {#if windows && devices}<button class="link" onclick={search}>重新搜索设备</button>{/if}
     </p>
   {/if}
 
-  <div class="dock" class:windows>
+  <div class={["dock", { windows }]}>
     <Select label="决策" choices={info.profiles.map((p) => ({ key: p.name, name: p.name }))} bind:value={pick.model}
       onchange={() => (pick.commander = pick.bond = '')} />
     {#if windows}<Select label="设备" choices={places} bind:value={pick.device} />{/if}
@@ -86,7 +129,19 @@
   .notice p { min-width: 0; overflow-wrap: anywhere; user-select: text; }
   .notice button { flex: none; }
   .dock { display: grid; grid-template-columns: 130px 1fr 1fr auto; gap: 16px; align-items: end; }
-  .dock.windows { grid-template-columns: 90px 1.5fr 1fr 1fr auto; }
+  .dock.windows { grid-template-columns: 170px 1.3fr 1fr 1fr auto; gap: 10px; }
+  .modes, .agent { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
+  .toggle { display: flex; }
+  .toggle button, .modes select, .modes input[type=password] {
+    height: 36px; background: var(--field); color: var(--ink); padding: 0 12px; border: 1px solid var(--line);
+  }
+  .toggle .chosen { background: var(--jade); color: #06201b; font-weight: 600; }
+  .modes label { display: flex; align-items: center; gap: 6px; }
+  .modes input { accent-color: var(--jade); }
+  .modes input[type=password] { width: 140px; }
+  .attach { margin-left: auto; }
+  .agent span { color: var(--muted); }
+  .agent textarea { width: 100%; height: 74px; user-select: text; }
   .actions { display: flex; gap: 8px; margin-left: 16px; }
   .actions .primary { min-width: 160px; }
 </style>

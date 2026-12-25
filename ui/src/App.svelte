@@ -71,7 +71,9 @@
       return (run = { ...run, status: '无法启动', error: String(error) })
     }
     if (flag !== '--probe') [facts, decision, forecast, lines] = [{}, null, null, []]
-    return bridge.start(flag, { ...pick, device }).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
+    const selection = { ...pick, device }
+    if (flag !== '--probe') pick.alliance = ''
+    return bridge.start(flag, selection).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
   }
 
   onMount(async () => {
@@ -110,7 +112,7 @@
           <Icon name="signal" size={16} />{run.probing ? '取消检查' : '检查连接'}
         </button>
         {#if run.status !== '就绪' && !run.error}<span role="status">{run.status}</span>{/if}
-        {#if update}<button class="update" onclick={() => bridge.open('release')}>新版本 {update.latest}</button>{/if}
+        {#if update}<button class="update" onclick={() => bridge.open('release')}>{update.staged ? '重启后更新至' : '新版本'} {update.latest}</button>{/if}
         <button aria-label="设置" title="设置" onclick={() => (settings = true)}><Icon name="settings" /></button>
       </div>
     {/if}
