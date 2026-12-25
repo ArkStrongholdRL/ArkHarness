@@ -53,8 +53,10 @@ def item_grants(track: Track, effects: list, *, include_gains: bool = False) -> 
         if key == "SERVER_GAIN_EQUIP" and cond.get("chess"):
             ids.add(cond["chess"])
         elif key == "SERVER_POOL_EQUIP":
-            pool = (track.gd.raw.get("choices") or {}).get("pools", {}).get(cond.get("pool")) or {}
-            ids.update(row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2)
+            pool = track.gd.equipment_pool_ids(cond.get("pool"))
+            if not pool:
+                return None
+            ids.update(pool)
         elif key == "SERVER_GAIN_RANDOM_EQUIP":
             unknown = True
         else:

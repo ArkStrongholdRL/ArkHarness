@@ -428,8 +428,7 @@ class Track:
         if slot < 0 or self.unknown_rack or self.rack_overflow or any(self.temp[TEMP:]):
             return None
         pool_id = (garrison.get("bbStr") or {}).get("pool")
-        pool = (self.gd.raw.get("choices") or {}).get("pools", {}).get(pool_id) or {}
-        items = [row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2]
+        items = self.gd.equipment_pool_ids(pool_id)
         if not items or any(
             not (item := self.gd.item(item_id))
             or self.legacy_equip_snapshot and _consumed_on_gain(item)
