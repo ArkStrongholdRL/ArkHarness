@@ -940,9 +940,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def command_band(self):
         from .screen.command import identify_commander
-        band = identify_commander(self.tasker)
+        band = identify_commander(self.tasker, navigate=True)
         if not band:
-            raise Stop("No commander portrait matched on the preparation HUD")
+            raise Stop("备战界面未识别到指挥官头像。请关闭遮挡头像的界面后重试，部分指挥官暂不支持识别")
         return band
 
     def owned(self, i):

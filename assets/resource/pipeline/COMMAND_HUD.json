@@ -1,4 +1,8 @@
 {
+  "Command.ReadPortrait": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Command.Identify"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
   "Command.Identify": {
     "timeout": 100, "rate_limit": 100,
     "next": [

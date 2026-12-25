@@ -6,9 +6,15 @@ from .read import clean, read_json
 from .session import run as run_task
 
 
-def identify_commander(tasker):
-    """Read the matched portrait ID from the MaaFW task result."""
-    job = run_task(tasker, "Command.Identify")
+def identify_commander(tasker, *, navigate=False):
+    """Read the matched portrait ID from the MaaFW task result.
+
+    With navigate, first close a panel still covering the HUD and give the HUD time to return. Observers send no input.
+    """
+    if navigate:
+        job = run_task(tasker, "Command.ReadPortrait", {"Command.Identify": {"timeout": 2500}})
+    else:
+        job = run_task(tasker, "Command.Identify")
     return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
 
 
