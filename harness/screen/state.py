@@ -18,6 +18,7 @@ ENTRY_STATES = {
     "Lifecycle.MultiEntrance": "entrance",
     "Lifecycle.Difficulty": "difficultySelection",
     "Lifecycle.PrivateRoom": "privateRoom",
+    "InScene.AllianceChoice": "allianceChoice",
     "Lifecycle.Briefing": "briefing",
     "Lifecycle.Strategy": "strategySelection",
     "Lifecycle.Squad": "squadSelection",
@@ -34,11 +35,12 @@ LiveScreen = Literal[
     "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
     "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
     "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
-    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "transition", "decisionCollapsed", "unknown",
+    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "unknown",
 ]
 LIVE_SCREENS: dict[str, LiveScreen] = {
     "briefing": "briefing",
     "privateRoom": "privateRoom",
+    "allianceChoice": "allianceChoice",
     "decisionCollapsed": "decisionCollapsed",
     "strategySelection": "strategySelection",
     "squadSelection": "squadSelection",
