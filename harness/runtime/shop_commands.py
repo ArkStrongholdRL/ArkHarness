@@ -134,8 +134,8 @@ class ShopCommands:
     def io_level(self):
         self._submit_shop(self._level)
 
-    def io_refresh(self):
-        self._submit_shop(self._refresh)
+    def io_refresh(self, entry):
+        self._submit_shop(lambda action, st: self._refresh(action, st, entry))
 
     def io_freeze(self):
         self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
@@ -189,9 +189,9 @@ class ShopCommands:
         receipt["estimated"] = True
         return receipt
 
-    def _refresh(self, action, st):
+    def _refresh(self, action, st, entry):
         from ..screen.shop import submit_shop_control
-        receipt = submit_shop_control(self.tasker, "refresh", st)
+        receipt = submit_shop_control(self.tasker, "refresh", st, entry=entry)
         if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
         return receipt

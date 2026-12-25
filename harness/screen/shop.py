@@ -371,7 +371,7 @@ def _control_after(before: dict, action: str, price: int | None) -> dict:
     return after
 
 
-def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
+def submit_shop_control(tasker: Tasker, action: str, state: dict, *, entry: str = "Shop.RequestRefresh") -> dict:
     """Translate a decision from the expanded shop observation into a Pipeline task."""
     own = state["self"]
     shop = own["shop"]
@@ -383,7 +383,6 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict) -> dict:
         entry = f"Shop.RequestUpgrade.{upgrade_index(level)}"
         price = shop.get("upgradePrice")
     else:
-        entry = "Shop.RequestRefresh"
         price = shop.get("refreshPrice")
     if not run_task(tasker, entry).finished("Shop.Submitted"):
         raise RuntimeError(f"Shop {action} input did not complete")

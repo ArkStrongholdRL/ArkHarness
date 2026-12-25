@@ -123,10 +123,14 @@
     "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Shop.RefreshKnown"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
+  "Shop.ContinueRefresh": {
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Shop.RefreshKnown"},
+    "next": ["Shop.RefreshKnown", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
   "Shop.RefreshKnown": {
     "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
-    "action": "Click", "target": [1190, 458], "pre_delay": 0, "post_delay": 150,
-    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [150, 515, 930, 45]},
+    "action": "Click", "target": [1190, 458], "pre_delay": 0, "post_delay": 0,
+    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [190, 518, 844, 30]},
     "next": ["Shop.Submitted"]
   },
   "Shop.ResumeUpgrade": {
@@ -162,7 +166,7 @@
     "action": "Click",
     "pre_delay": 0,
     "post_delay": 0,
-    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [150, 515, 930, 45]},
+    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [190, 518, 844, 30]},
     "next": ["Shop.Submitted"]
   },
   "Shop.ClickControl": {
