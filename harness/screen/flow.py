@@ -78,6 +78,8 @@ def draft_binding(source, slot):
     override = {node: {"enabled": True}}
     if source in ("Bounty.MultiSelect", "Supply.Submit"):
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(slot)}
+    if source == "Supply.Submit":
+        override[node]["all_of"] = ["Supply.Screen", "Supply.MultiConfirmation"]
     return override
 
 
@@ -197,8 +199,9 @@ class NavigationRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
-            multi = self.action == "select-equipment" and frame.hit("Bounty.MultiTurn")
-            labels = frame.rows("Bounty.MultiConfirm" if multi else f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            if not 0 <= slot < len(BOUNTY_SLOTS):
+                return None
+            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
@@ -270,6 +273,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
     if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit"):
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
+    if entry == "Supply.Submit":
+        override["Supply.ConfirmSlot"] = {"all_of": ["Supply.Screen", "Supply.MultiConfirmation"]}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
         override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}

@@ -124,6 +124,9 @@
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.ExpectedConfirmation"], "box_index": 1,
     "pre_delay": 0, "post_delay": 0, "next": ["Supply.SendConfirm"], "timeout": 300
   },
+  "Supply.MultiConfirmation": {
+    "recognition": "And", "all_of": ["Bounty.MultiTurn", "Bounty.MultiConfirm"], "box_index": 1
+  },
   "Supply.SendConfirm": {
     "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 250,
     "next": ["Draft.Submitted"]
