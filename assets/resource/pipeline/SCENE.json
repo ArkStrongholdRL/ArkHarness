@@ -309,10 +309,20 @@
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.MultiConfirm"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
   },
+  "Scene.PendingMultiTactic": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Tactic.MultiResumeConfirm"],
+    "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
   "Scene.PendingTactic": {
     "enabled": false,
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.ExpectedConfirmation"],
     "box_index": 1, "action": "Click", "pre_delay": 0, "post_delay": 350
+  },
+  "Scene.PendingMultiSupply": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Supply.Screen", "Supply.MultiConfirmation"],
+    "box_index": 1, "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingSupply": {
     "enabled": false,

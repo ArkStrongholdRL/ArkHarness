@@ -56,7 +56,7 @@ def main():
     live.save = lambda: None
     live.log = lambda row: None
     for slot, card in [(1, "enemyeffect_19_3"), (2, "wrong"), (2, "enemyeffect_19_3")]:
-        live._draft_binding = ("Bounty.Select", "select-bounty", slot, card, 3)
+        live._draft_binding = ("Scene.PendingBounty", "select-bounty", slot, card, 3)
         if slot != 2 or card == "wrong":
             try:
                 live.io_draft_phase("Draft.Phase")
