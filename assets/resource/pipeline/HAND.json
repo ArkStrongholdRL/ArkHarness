@@ -29,11 +29,7 @@
     "pre_delay": 0,
     "post_delay": 600,
     "next": ["Hand.ReadDetails", "Scene.ActionBoundary"],
-    "timeout": 2500, "on_error": ["Hand.Vacant", "Observe.UnexpectedScreen"]
-  },
-  "Hand.Vacant": {
-    "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "vacant",
-    "pre_delay": 0, "post_delay": 0
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.ReadDetails": {
     "recognition": "Custom",
