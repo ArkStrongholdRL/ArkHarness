@@ -1,0 +1,24 @@
+{
+    "configs": {
+        "name": "房主搜寻队友",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "private-room"
+    },
+    "cases": [
+        {
+            "image": "host-search.png",
+            "hits": [
+                {
+                    "node": "Multi.HostRoom"
+                },
+                {
+                    "node": "Multi.SearchStart"
+                }
+            ]
+        }
+    ],
+    "misses": [
+        "Multi.PrivateButton"
+    ]
+}

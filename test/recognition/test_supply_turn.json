@@ -1,0 +1,22 @@
+{
+    "configs": {
+        "name": "联合补给自己与队友的回合",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "equipment-selection"
+    },
+    "cases": [
+        {
+            "image": "multi-supply-turn.png",
+            "hits": [
+                {
+                    "node": "Supply.Screen"
+                },
+                {
+                    "node": "Bounty.MultiTurn"
+                }
+            ]
+        },
+        {"image": "teammate-turn.png", "hits": ["Supply.Screen"]}
+    ]
+}

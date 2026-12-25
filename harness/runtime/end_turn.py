@@ -66,7 +66,7 @@ class LiveEndTurnMixin:
                               tier=item.get("tier"), isGolden=item.get("isGolden")))
         return slots
 
-    def log_placement(self, receipt):
+    def log_placement(self, receipt, *, screen_tasks=None):
         """Snapshot the ledger at the same step as the training frame, without device reads for labels."""
         if not self.a.save_battle_layout:
             return
@@ -87,9 +87,11 @@ class LiveEndTurnMixin:
 
         from PIL import Image
         from ..screen.capture import capture
+        from ..screen.board.field import field_view
 
         try:
             image = capture(self.controller)
+            view = field_view(screen_tasks if screen_tasks is not None else self.tasker, image)
             name = f"battle-layout-g{self.state.game:02d}-r{rnd:02d}-{time.time_ns()}.png"
             path = self.game_dir() / name
             Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
@@ -98,7 +100,7 @@ class LiveEndTurnMixin:
         else:
             row["screenshot"] = layout["screenshot"] = name
             sample = {**layout, "game": self.state.game, "round": rnd, "placement": receipt,
-                      "view": "normal", "imageSize": [image.shape[1], image.shape[0]]}
+                      "view": view, "imageSize": [image.shape[1], image.shape[0]]}
             try:
                 path.with_suffix(".json").write_text(json.dumps(sample, ensure_ascii=False), encoding="utf8")
             except (OSError, TypeError, ValueError) as error:
@@ -109,15 +111,13 @@ class LiveEndTurnMixin:
         """Keep one diagnostic frame for disagreements or uncertain field predictions."""
         from PIL import Image
         from ..screen.capture import capture
-        from ..screen.board.field import field_differences, recognizer
+        from ..screen.board.field import field_differences, field_view, recognizer
 
         stage = self.state.stage_id
         if not stage:
             return {"skipped": "unknown stage"}
         if rnd in (self.gd.boss_round, self.gd.hidden_round):
             return {"skipped": "boss round"}
-        if self._shop_open:
-            return {"skipped": "shop open"}
         model = recognizer()
         if model is None:
             return {"skipped": "field model unavailable"}
@@ -126,10 +126,11 @@ class LiveEndTurnMixin:
         board = self.track.to_screen()["self"]["board"]
         try:
             image = capture(self.controller)
+            view = field_view(self.tasker, image)
         except (OSError, RuntimeError, ValueError) as error:
-            return {"skipped": f"capture failed: {error}"}
+            return {"skipped": f"field frame unavailable: {error}"}
         started = time.perf_counter()
-        rows = model.recognize(image[:, :, ::-1], stage, include_empty=True)
+        rows = model.recognize(image[:, :, ::-1], stage, view=view, include_empty=True)
         elapsed = round((time.perf_counter() - started) * 1000, 1)
         tiles, unsure, diffs = field_differences(board, rows, self.name)
         result = {"tiles": tiles, "unsure": len(unsure), "unsureTiles": unsure, "diffs": len(diffs), "ms": elapsed}
@@ -140,7 +141,7 @@ class LiveEndTurnMixin:
             try:
                 Image.fromarray(image[:, :, ::-1]).save(path, compress_level=1)
                 path.with_suffix(".json").write_text(json.dumps(
-                    {"game": self.state.game, "round": rnd, "stageId": stage, "view": "normal", "board": board,
+                    {"game": self.state.game, "round": rnd, "stageId": stage, "view": view, "board": board,
                      "recognition": [r for r in rows if r.get("occupied", True)],
                      "unsureEmpty": [r for r in rows if not r.get("occupied", True)
                                      and (r["row"], r["col"]) in unsure],

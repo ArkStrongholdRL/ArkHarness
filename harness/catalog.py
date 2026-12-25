@@ -168,6 +168,13 @@ class GameData:
     def band_ids(self):
         return list(self.derived["bandIds"])
 
+    def equipment_pool_ids(self, pool_id) -> set[str]:
+        """Explicit possible rewards. Rule-based pools have no fixed list."""
+        pool = (self.raw.get("choices") or {}).get("pools", {}).get(pool_id) or {}
+        ids = set(pool.get("items") or ())
+        ids.update(row[0] for row in pool.get("weighted") or () if isinstance(row, list) and len(row) >= 2)
+        return ids
+
     def pool_copies(self, base_id):
         """SharedPool copies of a base chess (gamedata.js poolCopies, solo: multiplier 1)."""
         econ = (self.raw.get("config") or {}).get("economy") or {}

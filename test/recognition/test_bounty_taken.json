@@ -1,0 +1,31 @@
+{
+    "configs": {
+        "name": "联合悬赏被队友选走",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "bounty-selection"
+    },
+    "cases": [
+        {
+            "image": "multi-taken.png",
+            "hits": [
+                {
+                    "node": "Bounty.Screen"
+                },
+                {
+                    "node": "Bounty.MultiTurn"
+                },
+                {
+                    "node": "Bounty.MultiTaken1"
+                }
+            ]
+        }
+    ],
+    "misses": [
+        "Bounty.MultiTaken0",
+        "Bounty.MultiTaken2",
+        "Bounty.MultiTaken3",
+        "Bounty.MultiTaken4",
+        "Bounty.MultiTaken5"
+    ]
+}

@@ -14,6 +14,21 @@ FIELD_CONFIDENCE = 0.8
 CAMERA_VIEWS = ("normal", "shopExpanded")
 
 
+def field_view(tasker, image):
+    """Use the camera in the saved frame, independent of the last shop command."""
+    from maa.pipeline import JOr
+    from ..session import _NestedTasks
+
+    # A sequence callback already owns the device tasker. Queuing work on it would deadlock.
+    if isinstance(tasker, _NestedTasks):
+        from ..native import Frame
+        return "shopExpanded" if Frame(tasker.context, image).hit("Shop.Expanded") else "normal"
+    detail = tasker.post_recognition("Or", JOr(any_of=["Shop.Expanded"]), image).wait().get()
+    if not detail or not detail.nodes or detail.nodes[0].recognition is None:
+        raise RuntimeError("Could not resolve the field camera")
+    return "shopExpanded" if detail.nodes[0].recognition.hit else "normal"
+
+
 def camera_points(board, tile):
     """The tile's foot in every calibrated camera view, for displays that outlive the frame."""
     from ..deploy import tile_point

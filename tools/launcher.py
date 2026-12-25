@@ -269,7 +269,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "commander", "bond", "multi", "room", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
+                ("policy", "commander", "bond", "multi", "room", "search", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
             ),
         ):
             for key in keys:
@@ -898,6 +898,8 @@ def run_gui(*, prewarm=True):
     room = options(room_box, "进入房间", next(k for k, v in rooms.items() if v == live.get("room", "manual")), tuple(rooms))
     key_row = tk.Frame(room_box, bg=CARD)
     alliance_key = field(key_row, "同盟密钥（每次启动输入，不会保存）", "", secret=True)
+    search_row = tk.Frame(room_box, bg=CARD)
+    search = options(search_row, "搜寻队友", "开启" if live.get("search", False) else "关闭", ("关闭", "开启"))
     opening_row = tk.Frame(game, bg=CARD)
     opening_row.pack(fill="x")
     opening = tk.Frame(opening_row, bg=CARD)
@@ -1017,10 +1019,11 @@ def run_gui(*, prewarm=True):
     transport = options(devices, "连接方式", selected, ("MuMu", "ADB", mod, desktop), rows=2)
 
     def update_room(*_):
-        # Room navigation is Win32-only for now; other transports keep the manual flow.
-        if mode.get() == "联合模拟" and transport.get() == desktop:
+        if mode.get() == "联合模拟":
             room_box.pack(fill="x")
-            key_row.pack(fill="x") if room.get() == "加入同盟" else key_row.pack_forget()
+            joining = room.get() == "加入同盟"
+            key_row.pack(fill="x") if joining else key_row.pack_forget()
+            search_row.pack_forget() if joining else search_row.pack(fill="x")
         else:
             room_box.pack_forget()
 
@@ -1303,7 +1306,8 @@ def run_gui(*, prewarm=True):
             commander=commanders.get(commander.get()),
             bond=bonds.get(bond.get()),
             multi=mode.get() == "联合模拟",
-            room=rooms[room.get()] if mode.get() == "联合模拟" and transport.get() == desktop else "manual",
+            room=rooms[room.get()] if mode.get() == "联合模拟" else "manual",
+            search=mode.get() == "联合模拟" and room.get() != "加入同盟" and search.get() == "开启",
             loop=loop.get() == "连续开局",
             recognition_overlay=overlay.get() == "开启",
             observe_record=record.get() == "开启",

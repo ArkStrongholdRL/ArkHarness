@@ -42,7 +42,7 @@ class Motion:
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
         if self.placed and on_placement is not None:
-            on_placement({**self.receipt, "op": self.op})
+            on_placement({**self.receipt, "op": self.op}, screen_tasks=self.tasker)
 
     def display_name(self, piece):
         return (self.track.gd.chess(piece.id) or self.track.gd.token(piece.id) or {}).get("name")
@@ -91,8 +91,9 @@ class Motion:
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 
-def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None):
-    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd)
+def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None, chained=False):
+    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd,
+                    chained=chained)
     motion.send(on_placement)
     return motion.receipt
 
@@ -109,7 +110,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
                    on_step: Callable[[], None] | None = None,
-                   on_placement: Callable[[dict], None] | None = None) -> dict:
+                   on_placement: Callable[..., None] | None = None) -> dict:
     """Dispatch the planned moves and update the tracker from the input receipts."""
     start = perf_counter()
     match = screen["match"]

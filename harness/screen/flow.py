@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.errors import CardNotConfirmed, Stop
 from ..core.wave import match_preview
 from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
 from .navigation.boss_timing import BossTiming
@@ -43,15 +44,20 @@ ENTRIES = {
     "recover-match": "Recovery.Route",
 }
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
+MULTI_DRAFT_ENTRIES = ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit")
 
 
-def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool, launch: bool = False) -> None:
-    mode = "Multi" if multiplayer else "Solo"
-    entry = f"Entry.{'Launch' if launch else 'Navigate'}{mode}Entrance"
+ENTRANCE_ERRORS = {
+    "Entry.SavedMatch": "个人模拟尚未结束，联合模拟入口已锁定。请先重连继续或手动结束个人模拟。",
+    "Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知",
+}
+
+
+def navigate_event_entrance(tasker: Tasker, entry: str, *, multiplayer: bool) -> None:
     terminal = "Lifecycle.MultiEntrance" if multiplayer else "Lifecycle.Entrance"
     job = run_task(tasker, entry)
     if not job.finished(terminal):
-        raise RuntimeError(f"Event entrance navigation stopped at {job.last or entry}")
+        raise Stop(ENTRANCE_ERRORS.get(job.last, f"Event entrance navigation stopped at {job.last or entry}"))
 
 
 ERRORS = {
@@ -65,19 +71,6 @@ ERRORS = {
     "Bounty.ConfirmationUnavailable": "Bounty selection interrupted before confirmation: no confirmation button recognized for the chosen card",
 }
 ENTRY_CHECKPOINTS = ("briefing", "squadSelection")
-
-
-def draft_binding(source, slot):
-    """Encode the selected card layout for the device task. No default confirmation."""
-    node = {
-        "Bounty.Select": "Scene.PendingBounty", "Bounty.MultiSelect": "Scene.PendingMultiBounty",
-        "Tactic.Select": "Scene.PendingTactic", "Supply.Select": "Scene.PendingSupply",
-        "Supply.Submit": "Scene.PendingSupply",
-    }[source]
-    override = {node: {"enabled": True}}
-    if source in ("Bounty.MultiSelect", "Supply.Submit"):
-        override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(slot)}
-    return override
 
 
 def multi_confirm_roi(slot):
@@ -196,11 +189,14 @@ class NavigationRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
-            multi = self.action == "select-equipment" and frame.hit("Bounty.MultiTurn")
-            labels = frame.rows("Bounty.MultiConfirm" if multi else f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            if not 0 <= slot < len(BOUNTY_SLOTS):
+                return None
+            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
+            if frame.hit("Bounty.MultiTurn") and frame.hit(f"Bounty.MultiTaken{slot}"):
+                return None
             equipment = self.action == "select-equipment"
             if equipment:
                 offer = self.reader.equipment_offer(frame, slot)
@@ -265,8 +261,10 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     override = {}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-    if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit"):
+    if entry in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
+    if entry == "Supply.Submit":
+        override["Supply.ConfirmSlot"] = {"all_of": ["Supply.Screen", "Supply.MultiConfirmation"]}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
         override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
@@ -291,6 +289,9 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action in DRAFT_ACTIONS:
         if job.finished("Draft.Submitted"):
             return
+        # A teammate can take the card between the read and the click; its confirm button then never appears.
+        if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") and not any(n.endswith("Confirm") for n in job.names):
+            raise CardNotConfirmed(f"The clicked card was not confirmed after {last or entry}")
         if any(node.action is not None and node.action.action != "DoNothing" for node in steps):
             raise RuntimeError(f"Card selection interrupted after {last or entry}")
         raise RuntimeError("The card slot and ID did not match again; no input was sent")
@@ -453,7 +454,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry in ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit") else len(BOUNTY_SLOTS)
+        capacity = MULTI_SLOTS if draft_entry in MULTI_DRAFT_ENTRIES else len(BOUNTY_SLOTS)
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

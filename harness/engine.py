@@ -45,6 +45,18 @@ def engine_for(mode):
     return LiveEngine(SOURCE, GAME_DATA, mode)
 
 
+def engine_view(state):
+    """A shop slot the core cannot take goes in as an empty one.
+
+    It rejects a slot without an id (sold, locked or unread), and a missing price turns the net's output non-finite.
+    """
+    shop = state["self"].get("shop") or {}
+    if not shop.get("slots"):
+        return state
+    slots = [slot if slot and slot.get("id") and slot.get("price") is not None else None for slot in shop["slots"]]
+    return {**state, "self": {**state["self"], "shop": {**shop, "slots": slots}}}
+
+
 def squad(names, mode):
     """The self-picked operators in their policy slots, as AlphaArk trained them: (records, picks)."""
     if not names:

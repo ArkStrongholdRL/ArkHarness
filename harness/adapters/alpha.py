@@ -7,7 +7,7 @@ from pathlib import Path
 from ..core.actions import ACT, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
-from ..engine import enemy_scale, engine_for, mode_of
+from ..engine import enemy_scale, engine_for, engine_view, mode_of
 from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
 from .alpha_assets import RELEASE, read_weight
 from .alpha_layout import layout
@@ -48,7 +48,8 @@ class AlphaPolicy:
         return self.loaded[1]
 
     def predict(self, st, phase, **options):
-        inputs, actions = engine_for(mode_of(st)).inputs(st, phase, enemyScale=enemy_scale(st), exclude=EXCLUDED, **options)
+        inputs, actions = engine_for(mode_of(st)).inputs(
+            engine_view(st), phase, enemyScale=enemy_scale(st), exclude=EXCLUDED, **options)
         best, probability, value = self.net(st).choose(inputs)
         return dict(value=value, probability=probability, count=len(actions), action=actions[best])
 
@@ -87,6 +88,28 @@ class AlphaBackend(DecisionBackend):
     def plan_end(self, st):
         return layout(st)  # The net fields, benches and equips by itself.
 
+    def reward_deployment(self, st):
+        """Use the placement model's extra operator, leaving existing units in place."""
+        from ..planning.layout import as_tile, permits, piece_features
+        own = st["self"]
+        if not own.get("deployCap") or own["deployCount"] >= own["deployCap"]:
+            return None
+        occupied = {(p["row"], p["col"]) for p in own["board"]}
+        tiles = own.get("deployTiles") or {}
+        hand = {p["uid"] for p in own["hand"] if p}
+        for p in layout(st, fill=True)["board"]:
+            if p.get("uid") not in hand:
+                continue
+            record = self.gd.chess(p["id"])
+            if not record or record.get("chessType") == "DIY" and not record.get("position"):
+                continue
+            profile = piece_features(record)
+            free = [t for t in map(as_tile, tiles) if t not in occupied and permits(tiles, profile, t)]
+            if free:
+                row, col = min(free, key=lambda t: abs(t[0] - p["row"]) + abs(t[1] - p["col"]))
+                return dict(name="move", uid=p["uid"], to=dict(area="board", row=row, col=col), dir=p["dir"])
+        return None
+
     def checkpoint_ref(self):
         return self.policy.checkpoint
 
@@ -108,8 +131,12 @@ class AlphaBackend(DecisionBackend):
         return {**max(options, key=value), "bond": None}
 
     def commander_options(self, state, game, rules, seed):
-        band = (state["self"].get("bandId") or BAND) if self.policy.alpha_multi else BAND
-        return band, {self.gd.band(band)["name"]: band}, {"source": "alpha-ark"}
+        chosen = state["self"].get("bandId")
+        band = (chosen or BAND) if self.policy.alpha_multi else BAND
+        # A teammate can hold the default first, so every other supported commander backs it up.
+        others = ([key for key in ALPHA_BANDS if key not in (band, "band_gain") and self.gd.band_allowed(key)]
+                  if self.policy.alpha_multi and not chosen else [])
+        return band, {self.gd.band(key)["name"]: key for key in (band, *others)}, {"source": "alpha-ark"}
 
     def purchase_failed(self, game, rnd):
         if self.turn == (game, rnd) and self.counts["buys"]:

@@ -18,6 +18,7 @@ ENTRY_STATES = {
     "Lifecycle.MultiEntrance": "entrance",
     "Lifecycle.Difficulty": "difficultySelection",
     "Lifecycle.PrivateRoom": "privateRoom",
+    "InScene.AllianceChoice": "allianceChoice",
     "Lifecycle.Briefing": "briefing",
     "Lifecycle.Strategy": "strategySelection",
     "Lifecycle.Squad": "squadSelection",
@@ -34,11 +35,12 @@ LiveScreen = Literal[
     "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
     "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
     "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
-    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "transition", "decisionCollapsed", "unknown",
+    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "unknown",
 ]
 LIVE_SCREENS: dict[str, LiveScreen] = {
     "briefing": "briefing",
     "privateRoom": "privateRoom",
+    "allianceChoice": "allianceChoice",
     "decisionCollapsed": "decisionCollapsed",
     "strategySelection": "strategySelection",
     "squadSelection": "squadSelection",
@@ -93,12 +95,14 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen is None and current_round is not None and frame.hit("Screen.ReturnToDecision"):
         screen = "decisionCollapsed"  # The decision panel was folded away; its button returns to it.
     if screen is None and current_round is not None and frame.hit("Rest.Text"):
-        screen = "readyWaiting"  # Ready was sent: the timer and button are gone while the battle starts.
+        screen = "transition"  # Rest is also visible before the ready button appears after a draft.
     snapshot = {
         "screen": screen or ("roundHud" if current_round is not None else "unknown"),
         "round": current_round,
         "canReady": anchored,
     }
+    if screen == "equipmentSelection":
+        snapshot["ownTurn"] = frame.hit("Bounty.MultiTurn")  # Joint supply picks are taken in order.
     if anchored and current_round in (14, 15):
         snapshot["bossRight"] = frame.hit("Screen.BossRight")
     if screen in {"battle", "settlement"} and current_round is None and frame.hit("Battle.LeaderActive"):

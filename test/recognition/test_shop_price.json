@@ -1,0 +1,40 @@
+{
+    "configs": {
+        "name": "商店价格角标",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "preparation"
+    },
+    "cases": [
+        {
+            "image": "shop-price-grey.png",
+            "hits": [],
+            "prices": {
+                "layout": "4",
+                "values": [
+                    1,
+                    null,
+                    3,
+                    2,
+                    2,
+                    3
+                ]
+            }
+        },
+        {
+            "image": "shop-price-gold.png",
+            "hits": [],
+            "prices": {
+                "layout": "4",
+                "values": [
+                    null,
+                    2,
+                    3,
+                    3,
+                    3,
+                    1
+                ]
+            }
+        }
+    ]
+}
