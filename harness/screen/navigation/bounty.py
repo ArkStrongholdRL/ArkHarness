@@ -10,7 +10,7 @@ import numpy as np
 from maa.define import TemplateMatchResult
 from PIL import Image
 
-from ..capture import OCR_RESOURCE, PC_RESOURCE
+from ...paths import STATIC
 from ..native import Frame
 
 
@@ -44,7 +44,7 @@ def normalized_samples(images):
 
 @lru_cache(maxsize=2)
 def portrait_bank(folder):
-    root = PC_RESOURCE if folder.startswith("pc/") else OCR_RESOURCE
+    root = STATIC / ("resource_pc" if folder.startswith("pc/") else "resource")
     images = {}
     for path in sorted((root / "image" / folder).glob("*.png")):
         with Image.open(path) as image:

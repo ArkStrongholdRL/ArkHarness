@@ -15,7 +15,7 @@ from maa.resource import Resource
 from maa.tasker import Tasker
 from PIL import Image
 
-from harness.paths import ASSETS
+from harness.paths import ASSETS, STATIC
 from harness.screen.native import OfflineController
 
 TEST = Path(__file__).resolve().parent
@@ -48,7 +48,7 @@ def load(controller_name):
     resource, probe = Resource(), Probe()
     assert resource.post_ocr_model(OCR).wait().succeeded, OCR
     for name in ("resource", *OVERLAYS[controller_name]):
-        if (images := ASSETS / name / "image").is_dir():
+        if (images := STATIC / name / "image").is_dir():
             assert resource.post_image(images).wait().succeeded, images
         assert resource.post_pipeline(ASSETS / name / "pipeline").wait().succeeded, name
     resource.register_custom_recognition("Probe", probe)
