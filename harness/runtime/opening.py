@@ -1,7 +1,6 @@
 """Match opening, multiplayer briefing/attach, and combat draft flows for Live."""
 
 import re
-import time
 from functools import lru_cache
 
 from ..core.bond_derive import disabled_bonds_from_choice
@@ -341,12 +340,10 @@ class LiveOpeningMixin:
         return saved + 1
 
     def io_draft_encode(self, kind):
-        entered_at = time.perf_counter()
         s = self.read()
         if self.state.mode_id is None and s["config"].get("modeId") is not None:
             self.use_mode(s["config"]["modeId"])
         s["match"]["round"] = self.draft_round(s["match"], kind)
-        self.start_prep_timer(s["match"]["round"], entered_at)
         self.apply_round_promotions(s["match"]["round"])
         s["match"]["stageId"] = self.state.stage_id
         st = self.screen_state(s)
@@ -417,13 +414,11 @@ class LiveOpeningMixin:
             self.io_phase_entry(entry, draft_binding(source, slot))
 
     def io_supply_encode(self):
-        entered_at = time.perf_counter()
         s = self.read()
         offers = s.get("equipmentOffers") or []
         if not offers:
             raise Retry("No equipment offer could be identified")
         rnd = self.draft_round(s["match"], "supply")
-        self.start_prep_timer(rnd, entered_at)
         self.apply_round_promotions(rnd)
         decision = {"screen": "equipmentSelection", "round": rnd, "decision": "supply draft"}
         if self.backend.capabilities.supply == "model":
