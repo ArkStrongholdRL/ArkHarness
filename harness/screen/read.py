@@ -283,11 +283,17 @@ def item_description(rows) -> str:
 @lru_cache(maxsize=1)
 def detail_aliases() -> dict[str, str]:
     """Only map unique catalogue appellations on the operator detail panel."""
-    from ..catalog import NEWSIM_CATALOG, load
+    from ..catalog import NEWSIM_CATALOG, NEWSIM_DATA_DIR, load
 
     raw = load(NEWSIM_CATALOG).raw
     names = {clean(row["name"]) for row in raw["chess"].values() if row.get("name")}
     names.update(clean(row["name"]) for row in raw.get("tokens", {}).values() if row.get("name"))
+    # A replacement's displayed name can also be a regular operator's
+    # English appellation. Keep the literal name for the match's slot index.
+    backups = settings("paths").newsim_engine / NEWSIM_DATA_DIR / "backups.json"
+    if backups.is_file():
+        names.update(clean(row["name"]) for row in read_json(backups).get("units", {}).values()
+                     if row.get("name") and row.get("standsIn"))
     aliases = defaultdict(set)
     for row in raw["chess"].values():
         alias = clean(row.get("appellation") or "")
