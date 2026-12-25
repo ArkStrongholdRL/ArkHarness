@@ -943,6 +943,12 @@ class Reader:
         # Only shortcut a clear offer to freeze. The action still reads the
         # actual button, including both variants of the unfreeze label.
         shop["frozen"] = False if frame.hit("Shop.FreezeLabel") else shop_frozen(frame)
+        if shop["frozen"] is None and frame.hit("Shop.FreezeEnabledColor"):
+            # Detection can join the snowflake icon to the text. Read the
+            # complete label without detection, only for this observation.
+            label = frame.text("Shop.FreezeText", only_rec=True, min_score=.93)
+            if clean(label) == "冻结":
+                shop["frozen"] = False
         phase = shop_reward_phase(frame)
         shop["rewardPhase"] = phase
         if phase is True:
