@@ -93,7 +93,7 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen is None and current_round is not None and frame.hit("Screen.ReturnToDecision"):
         screen = "decisionCollapsed"  # The decision panel was folded away; its button returns to it.
     if screen is None and current_round is not None and frame.hit("Rest.Text"):
-        screen = "readyWaiting"  # Ready was sent: the timer and button are gone while the battle starts.
+        screen = "transition"  # Rest is also visible before the ready button appears after a draft.
     snapshot = {
         "screen": screen or ("roundHud" if current_round is not None else "unknown"),
         "round": current_round,
