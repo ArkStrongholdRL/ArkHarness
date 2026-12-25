@@ -3,7 +3,7 @@
     "recognition": "Or", "any_of": ["Multi.HostRoom", "Multi.GuestRoom"]
   },
   "Multi.HostRoom": {
-    "recognition": "OCR", "roi": [826, 20, 112, 46], "expected": "^同盟密钥$"
+    "recognition": "OCR", "roi": [786, 20, 168, 46], "expected": "^同盟密钥$"
   },
   "Multi.GuestRoom": {
     "recognition": "OCR", "roi": [87, 14, 230, 40], "expected": "同盟将自动销毁"
