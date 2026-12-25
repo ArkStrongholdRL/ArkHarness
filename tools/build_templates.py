@@ -6,6 +6,7 @@ from shutil import copyfile
 
 from PIL import Image
 
+from harness.paths import STATIC
 from harness.screen.capture import OCR_RESOURCE, SAMPLES
 
 
@@ -27,7 +28,8 @@ def install_assets(resource: Path, ocr_source: Path, rebuild_images: bool = Fals
     model = resource / "model" / "ocr"
     names = ("det.onnx", "rec.onnx", "keys.txt")
     sources = [ocr_source / name for name in names]
-    missing_images = [name for name in CROPS if not (resource / "image" / f"{name}.png").is_file()]
+    images = (STATIC / "resource" if resource == OCR_RESOURCE else resource) / "image"
+    missing_images = [name for name in CROPS if not (images / f"{name}.png").is_file()]
     if rebuild_images:
         sources.extend(SAMPLES / sample for sample, _ in CROPS.values())
     else:
@@ -39,7 +41,6 @@ def install_assets(resource: Path, ocr_source: Path, rebuild_images: bool = Fals
     model.mkdir(parents=True, exist_ok=True)
     for name in names:
         copyfile(ocr_source / name, model / name)
-    images = resource / "image"
     images.mkdir(parents=True, exist_ok=True)
     for name, (sample, (x, y, width, height)) in CROPS.items():
         output = images / f"{name}.png"

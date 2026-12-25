@@ -125,7 +125,9 @@ screen = session(
     controller=controller, catalog=GAME_DATA, log_dir=root / "logs/verify"
 )
 assert screen.reader.face_keys
-assert not (root / "resource/image/portrait").exists()
+for bundle in ("resource", "resource_pc"):
+    assert (root / "static" / bundle / "image/shop/sold.png").is_file(), bundle
+assert not (root / "static/resource/image/portrait").exists()
 for bundle in ("resource", "resource_pc"):
     assert any((root / bundle / "image/commander-card").glob("*.png"))
 assert (root / "resource_macos/pipeline/DEPLOY.json").is_file()

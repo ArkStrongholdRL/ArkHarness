@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "售罄与满手牌拒购", "controller": "ADB", "resource": "Official_CN", "imageRoot": "shop-full"},
+    "cases": [
+        {"image": "sold-after-reopen.png", "hits": [{"node": "Screen.ShopSold", "box": [644, 596, 92, 38]}]},
+        {"image": "full-after-grant.png", "hits": ["Shop.HandFull", "Shop.PurchaseRefused"]}
+    ]
+}

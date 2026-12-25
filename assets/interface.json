@@ -25,6 +25,7 @@
       },
       "attach_resource_path": [
         "./resource_pc",
+        "./static/resource_pc",
         "./resource_pc_keys"
       ]
     }
@@ -34,7 +35,8 @@
       "name": "ArkHarness",
       "label": "ArkHarness",
       "path": [
-        "./resource"
+        "./resource",
+        "./static/resource"
       ]
     }
   ],
