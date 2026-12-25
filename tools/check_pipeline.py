@@ -113,6 +113,30 @@ BOUNTY_ENTRY = "Scene.EnterBountyConfirmation"
 BOUNTY_PICK = "__ScenePrivate.Bounty.SelectSlot"
 SHOP_REOPEN = "Scene.ReopenPurchase"
 SHOP_OPEN_SLOT = "__ScenePrivate.Shop.OpenSlot"
+BOARD_REOPEN = "Scene.ReopenBoardDetails"
+BOARD_OPEN_DETAILS = "__ScenePrivate.Board.OpenDetails"
+
+
+def valid_board_reopen(nodes):
+    initial = nodes.get("BoardRead.Pick", {})
+    gate = nodes.get(BOARD_REOPEN, {})
+    target = nodes.get("BoardRead.OccupiedTarget", {})
+    params = target.get("custom_recognition_param")
+    tap = nodes.get(BOARD_OPEN_DETAILS, {})
+    return (initial.get("next") == ["BoardRead.ReadDetails", "BoardRead.Empty", "Scene.ActionBoundary",
+                                    "[JumpBack]" + BOARD_REOPEN]
+            and initial.get("post_delay", 0) >= 350 and initial.get("action") == "Click"
+            and initial.get("custom_recognition") == "ArkBoardRead" and initial.get("custom_recognition_param") == "pick"
+            and "target" not in initial
+            and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
+            and gate.get("all_of") == ["Scene.BoardVisible", "BoardRead.OccupiedTarget"]
+            and gate.get("box_index") == 1 and gate.get("max_hit") == 1
+            and gate.get("next") == [BOARD_OPEN_DETAILS] and not gate.get("on_error")
+            and target.get("recognition") == "Custom" and target.get("custom_recognition") == "ArkBoardRead"
+            and not target.get("inverse") and isinstance(params, dict) and params.get("kind") == "occupiedTarget"
+            and type(params.get("occupancy")) in (float, int) and 0.95 <= params["occupancy"] <= 1
+            and tap.get("action") == "Click" and tap.get("target") == BOARD_REOPEN
+            and tap.get("post_delay", 0) >= 400 and not tap.get("next") and not tap.get("on_error"))
 
 
 def valid_shop_reopen(nodes):
@@ -192,6 +216,10 @@ def check_structure(nodes):
                 errors.append(f"{name}: opening a shop slot again requires {SHOP_REOPEN}")
             if target == SHOP_REOPEN and (name != "Shop.BuySlot" or ref != "[JumpBack]" + target):
                 errors.append(f"{name}: shop reopening requires JumpBack from Shop.BuySlot")
+            if target == BOARD_OPEN_DETAILS and name != BOARD_REOPEN:
+                errors.append(f"{name}: board input requires {BOARD_REOPEN}")
+            if target == BOARD_REOPEN and (name != "BoardRead.Pick" or ref != "[JumpBack]" + target):
+                errors.append(f"{name}: reopening board details requires JumpBack from BoardRead.Pick")
             if target in retry_owners and name != retry_owners[target]:
                 errors.append(f"{name}: {target} may only be reached through {retry_owners[target]}")
             if target in RETRY_GUARDS and ref != "[JumpBack]" + target:
@@ -228,6 +256,9 @@ def check_structure(nodes):
                     if target == SHOP_REOPEN:
                         if not valid_shop_reopen(nodes):
                             errors.append(f"{name}: unsafe shop reopening")
+                    elif target == BOARD_REOPEN:
+                        if not valid_board_reopen(nodes):
+                            errors.append(f"{name}: unsafe board detail reopening")
                     elif target == BOUNTY_ENTRY:
                         if name != "Bounty.Select" or not valid_bounty_navigation(nodes):
                             errors.append(f"{name}: unsafe bounty selection")
