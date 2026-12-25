@@ -18,7 +18,7 @@ DIGESTS = {
 }
 
 # The generated and upstream files read at run time, by Core except for the squad's skills and modules in diy_pool.json.
-SOURCE_FILES = ("LICENSE", "NOTICE.md", "README.md", "training/econ/versions/v3_1_2", "data/pool/diy_pool.json",
+SOURCE_FILES = ("LICENSE", "NOTICE.md", "training/econ/versions/v3_1_2", "data/pool/diy_pool.json",
                 "engine/tables_v3_1_2.json", "engine/diy_v3_1_2_all.json",
                 "data/simdata_v3_1_2_diy_p1.json")
 
