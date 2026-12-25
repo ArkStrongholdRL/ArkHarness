@@ -9,7 +9,7 @@ from ..core.errors import Stop, Unsupported
 
 class ShopCommands:
     _full_rows = {}  # row -> (game, round, pieces tracked when the game refused a purchase)
-    _upgrade_sent = None  # (game, round, level, funds) of the last upgrade click
+    _upgrade_sent = None  # (game, round, level, funds, quoted price) of the last upgrade click
     _upgrade_refused = None, 0  # the same key, and how often in a row the click changed nothing
 
     def io_shop(self, expanded):
@@ -187,34 +187,37 @@ class ShopCommands:
 
     def _level(self, action, st):
         from ..screen.shop import submit_shop_control
-        return self._record_level(submit_shop_control(self.tasker, "level", st))
+        return self._record_level(submit_shop_control(self.tasker, "level", st), st["self"]["shop"].get("upgradePrice"))
 
-    def _record_level(self, receipt):
+    def _record_level(self, receipt, price=None):
         # Keep the last observed tier until the next ordinary shop observation.
         self.state.shop_level = receipt["before"]["level"]
         self.state.pending_upgrade_round = receipt["before"]["round"]
         self.state.shop_level_uncertain = True
         self.reader.shop_level_hint = None
-        self._upgrade_sent = (self.state.game, *(receipt["before"].get(key) for key in ("round", "level", "funds")))
+        before = receipt["before"]
+        self._upgrade_sent = self.state.game, before.get("round"), before.get("level"), before.get("funds"), price
         receipt["estimated"] = True
         return receipt
 
     def note_upgrade_result(self, rnd, level, funds):
         """Count upgrade clicks that left both the level and the balance alone."""
         sent, self._upgrade_sent = self._upgrade_sent, None
-        if sent is None or funds is None or sent != (self.state.game, rnd, level, funds):
+        if sent is None or funds is None or sent[:4] != (self.state.game, rnd, level, funds):
             self._upgrade_refused = None, 0
             return
         key, times = self._upgrade_refused
         self._upgrade_refused = sent, times + 1 if key == sent else 1
 
-    def refused_upgrade_price(self, rnd, level, funds):
-        """The least the upgrade can cost after the game refused it twice, whatever price was read.
+    def refused_upgrade_price(self, rnd, level, funds, price):
+        """The least the upgrade can cost while the shop still quotes the price the game refused twice.
 
-        One unchanged frame can still be the shop catching up with the click.
+        One unchanged frame can still be the shop catching up with the click. Any other quote is a new offer:
+        a commander passive can lower the price in the middle of a round.
         """
         key, times = self._upgrade_refused
-        if times < 2 or funds is None or key[:3] != (self.state.game, rnd, level) or funds > key[3]:
+        if (times < 2 or funds is None or key[:3] != (self.state.game, rnd, level) or price != key[4]
+                or funds > key[3]):
             return None
         return key[3] + 1
 

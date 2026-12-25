@@ -523,7 +523,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             S["diy"] = {key: pick for key, pick in loadouts.items() if key in seen}
         if shop.get("upgradePrice") is None:
             shop["upgradePrice"] = known_upgrade_price(self.gd.mode, self.state, shop.get("level"), M.get("round"))
-        if refused := self.refused_upgrade_price(M.get("round"), shop.get("level"), S.get("funds")):
+        if refused := self.refused_upgrade_price(M.get("round"), shop.get("level"), S.get("funds"), shop["upgradePrice"]):
             shop["upgradePrice"] = max(shop["upgradePrice"] or 0, refused)
         if shop.get("refreshPrice") is None:
             shop["refreshPrice"] = refresh_price(self.gd, self.state.tactic_free_refreshes)
