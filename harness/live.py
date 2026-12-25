@@ -1103,6 +1103,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     if not (self.a.lenient or missing_picker):
                         raise
                     layout_recoveries[key] = attempts + 1
+                    # A placement can exchange operators, but cannot change the equipment rack.
+                    self.mark_holdings_dirty("board", "hand")
+                    self.track.reviews.clear()
                     self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
                               "error": str(error), "result": {"attempt": attempts + 1, "uid": step["uid"]}})
                     self.facts.update(previous=None, collected=False, layoutInterrupted=True)
