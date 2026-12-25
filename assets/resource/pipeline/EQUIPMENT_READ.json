@@ -7,6 +7,15 @@
     "next": ["EquipChoice.Pick"],
     "timeout": 4500, "on_error": ["EquipChoice.NotOpened", "Observe.UnexpectedScreen"]
   },
+  "EquipChoice.StartConsumable": {
+    "next": ["EquipChoice.Pick"],
+    "timeout": 2000,
+    "on_error": ["EquipChoice.NotOpened", "EquipChoice.CommandOpened", "Scene.LeftPreparation", "Observe.UnexpectedScreen"]
+  },
+  "EquipChoice.CommandOpened": {
+    "recognition": "OCR", "roi": [100, 18, 1080, 220], "expected": "^(?:更换指令|选择指令|指令选择)$",
+    "pre_delay": 0, "post_delay": 0
+  },
   "EquipChoice.NotOpened": {
     "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "notOpened",
     "pre_delay": 0, "post_delay": 0
@@ -24,7 +33,10 @@
     "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "confirm",
     "action": "Click", "post_delay": 250, "max_hit": 1, "timeout": 1800
   },
-  "EquipChoice.Submitted": {"pre_delay": 0, "post_delay": 0},
+  "EquipChoice.Submitted": {
+    "recognition": "Custom", "custom_recognition": "ArkEquipChoice", "custom_recognition_param": "submitted",
+    "pre_delay": 0, "post_delay": 0
+  },
   "EquipChoice.ReplaceTitle": {
     "recognition": "OCR", "roi": [821, 196, 309, 61], "expected": "装备已满"
   },

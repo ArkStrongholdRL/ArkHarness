@@ -33,6 +33,8 @@ class EquipmentChoice(CustomRecognition):
         rnd = integer(frame.text("Round.Number"), r"回合([0-9]+)")
         if self.replace_on is not None:
             return self.replacement(frame, kind, rnd, argv)
+        if kind == "submitted":
+            return (0, 0, 1, 1)
         heading = frame.rows("Bounty.NameLeft", roi=[100, 18, 1080, 220], expected=self.heading_pattern)
         selection = completed_data(argv.task_detail.nodes, "EquipChoice.Pick") if kind != "pick" else None
         if len(heading) != 1 or rnd not in (None, self.round):
@@ -70,6 +72,9 @@ class EquipmentChoice(CustomRecognition):
         if kind == "notOpened":
             # Asked only after the wait expired. A dialog that is open but could not be answered still stops.
             return (0, 0, 1, 1) if not opened and frame.hit("Scene.RackVisible") else None
+        if kind == "submitted":
+            # A dialog still open after the first click waits for the second button. Nothing was replaced yet.
+            return None if opened else (0, 0, 1, 1)
         if not opened or rnd != self.round:
             return None
         if kind == "confirm":
@@ -109,12 +114,13 @@ def command_options(tasker, catalog, rnd):
 
 
 def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: dict[str, str],
-                            expected_round: int, *, replace_on: str | None = None) -> dict | None:
-    """The submitted choice. None when no replacement dialog opened and the preparation screen is back."""
+                            expected_round: int, *, replace_on: str | None = None,
+                            entry: str = "EquipChoice.Start") -> dict | None:
+    """The submitted choice. None when no replacement dialog opened and the match went on."""
     recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on)
     with task_recognition(tasker, "ArkEquipChoice", recognition):
-        job = run_task(tasker, "EquipChoice.Start")
-    if job.finished("EquipChoice.NotOpened"):
+        job = run_task(tasker, entry)
+    if job.finished("EquipChoice.NotOpened", "EquipChoice.CommandOpened", "Scene.LeftPreparation"):
         return None
     selection = completed_data(job.nodes, "EquipChoice.Pick")
     if not job.finished("EquipChoice.Confirm", "EquipChoice.Submitted") or selection is None:

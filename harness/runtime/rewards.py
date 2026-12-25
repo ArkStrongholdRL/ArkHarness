@@ -31,14 +31,13 @@ class LiveRewardMixin:
         if kind.startswith("consume_on_equip") and not execution.supported:
             raise Unsupported(f"equipment effect for {name}")
         replace = None
-        if not consumes and operation.get("replace") is not None:
-            requested = operation.get("replace")
-            replace = next((it for it in carrier.items if it.uid == requested), None)
-            if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
-                raise Unsupported("The equipment to replace is not uniquely identified")
-        elif not consumes and len(carrier.items) >= self.gd.equip_slots(carrier.id):
-            # A consumable leaves no attachment. Only a persistent item needs a free slot.
-            replace = carrier.items[0]
+        if len(carrier.items) >= self.gd.equip_slots(carrier.id):
+            # The game asks on a full carrier only. Policies that do not pick get the rules' default: the oldest.
+            replace, requested = carrier.items[0], operation.get("replace")
+            if requested is not None:
+                replace = next((it for it in carrier.items if it.uid == requested), None)
+                if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
+                    raise Unsupported("The equipment to replace is not uniquely identified")
         mimic = None
         if effect == MIMIC_RECRUIT:
             mimic = mimic_recruitment(self.gd, (loc["piece"].id for loc in self.track._chess_locs()),
@@ -55,7 +54,8 @@ class LiveRewardMixin:
             if "id" in mimic:
                 affected.update(loc["area"] for loc in self.track.merge_chess_sources(mimic["id"]))
         areas = tuple(sorted(affected))
-        opens_dialog = bool(reward_kind or replace)
+        # A consumable needs no slot and normally opens no dialog. LiveEquip.Replace still looks for one.
+        opens_dialog = bool(reward_kind or replace and not consumes)
         with device_action(self.state, self.save, "equip", areas):
             self._equipment = SimpleNamespace(
                 tasker=self.tasker if screen_tasks is None else screen_tasks,
@@ -146,11 +146,15 @@ class LiveRewardMixin:
         e = self._equipment
         choice = choose_equipment_dialog(e.tasker, ("替换装备", "装备替换", "请选择要替换的装备"),
                                          {self.name(e.replace.id): e.replace.id}, e.options["expected_round"],
-                                         replace_on=e.carrier)
+                                         replace_on=e.carrier,
+                                         entry="EquipChoice.StartConsumable" if e.execution.consumes
+                                         else "EquipChoice.Start")
         e.facts["asked"] = choice is not None
         if choice is None:
             return
         e.receipt["replaced"] = e.replace.id
+        if e.execution.consumes:
+            e.piece.items.remove(e.replace)
         if not e.execution.reward:
             known = e.options["gain_range"] is None and not e.options["expected_gain"]
             e.receipt["after"] = e.receipt["before"] if known else None
