@@ -64,7 +64,7 @@
   "Battle.ReadyOnce": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText", "Battle.RememberRound"],
     "box_index": 1, "pre_delay": 0, "post_delay": 0,
-    "next": ["Battle.ClickReady"]
+    "next": ["Battle.ClickReady", "Scene.ActionBoundary"], "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Battle.ClickReady": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"], "max_hit": 1,
