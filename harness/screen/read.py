@@ -819,6 +819,15 @@ class Reader:
             # Some reward portraits share the ordinary shop's vertical alignment.
             key, score = portrait_identity(frame, self.shop_face_roi(position), self.face_keys)
         if key:
+            # The portrait model can give another operator's label with a high score. The title decides.
+            title = frame.text("Screen.ShopCardName", roi=position["nameROI"], min_score=MIN_NAME_SCORE)
+            named = self.offer_names.get(clean(title), ())
+            if named and all(other != key for other, _ in named):
+                # Drop the label for this session: the buy button covers the title that corrects it.
+                row = self.shop_catalog[self.offer_kinds[key]][key]
+                self.face_keys.pop(row.get("charId") or key, None)
+                key, raw_name = None, title
+        if key:
             kind = self.offer_kinds[key]
             evidence.update(source="model", confidence=score, price=price)
             if paid_mode and price != 0:
