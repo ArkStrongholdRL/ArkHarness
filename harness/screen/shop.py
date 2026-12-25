@@ -3,6 +3,7 @@
 import json
 import logging
 
+import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
@@ -133,12 +134,18 @@ class BuyRecognition(CustomRecognition):
         self.expected_price = expected_price
         self.expected_round = expected_round
         self.reward_kind = reward_kind
+        self._offer_probe = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
+        # OfferTaken and ReopenPurchase can inspect the same pixels in one next list.
+        # Reuse only per-node observations, never a click decision or a MaaFW context.
+        probe, self._offer_probe = self._offer_probe, None
+        if kind == "target" and probe is not None and np.array_equal(probe[0], argv.image):
+            frame.results.update(probe[1])
         status = shop_status(frame, self.reader.shop_level_hint)
         if status is None:
             return None
@@ -153,7 +160,10 @@ class BuyRecognition(CustomRecognition):
         if kind == "confirm":
             return self.confirm(frame, *status)
         if kind == "taken":
-            return self.taken(frame, status[1])
+            result = self.taken(frame, status[1])
+            if result is None:
+                self._offer_probe = argv.image.copy(), frame.results
+            return result
         return None
 
     def taken(self, frame: Frame, level: int) -> CustomRecognition.AnalyzeResult | None:
