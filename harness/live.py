@@ -702,7 +702,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts.update(ending=self.state.end_round == rnd, started=self.state.prep_round == rnd,
                           previewed=self.state.preview_round == rnd, noBand=not self.state.band_id,
                           noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
-                          dirty=bool(self.state.dirty_areas), rackRefill=self.track.rack_needs_refill())
+                          dirty=bool(self.state.dirty_areas or self.track.hand_refill_slots()),
+                          rackRefill=self.track.rack_needs_refill())
 
     def io_commander(self):
         self.state.band_id = self.command_band()
@@ -746,7 +747,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_board_observation(self):
         # Reuse offers and the receipt's balance, never the image from before the move or sale.
         self.reader.preparation_frame = (None, None)
-        self.facts.update(screen="preparation", dirty=bool(self.state.dirty_areas),
+        self.facts.update(screen="preparation", dirty=bool(self.state.dirty_areas or self.track.hand_refill_slots()),
                           rackRefill=self.track.rack_needs_refill())
         self._bonds_stale = True  # the move may have been made with the shop open, so nothing reread the bond bar
         self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
@@ -773,7 +774,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                   "reason": reason, "deferred": sorted(self.deferred()),
                   "estimatedSecondsLeft": self.state.prep_seconds_left()})
         self.flush_deferred()
-        self.facts["expanded"] = self._shop_open
+        self.facts.update(expanded=self._shop_open, handRefill=bool(self.track.hand_refill_slots()))
 
     def io_decide(self):
         self.state.check_prep_time("decide")

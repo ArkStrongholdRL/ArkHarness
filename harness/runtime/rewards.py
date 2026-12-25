@@ -86,7 +86,9 @@ class LiveRewardMixin:
         if not e.facts["consumed"]:
             self.mark_holdings_dirty(*(e.areas if effect in PROJECTIONS else ("temp",)))
         if effect == "equip_destory_first_bond_char":
-            self.mark_random_operators(e.params.get("count") or 1)
+            count = e.params.get("count") or 1
+            self.track.record_recruits(count)
+            self.mark_random_operators(count)
         else:
             self.mark_holdings_dirty(*e.execution.dirty)
         e.receipt.update(consumed=True, replan=effect in EQUIPMENT_MUTATIONS or effect == PROJECTION_IMMEDIATE)
