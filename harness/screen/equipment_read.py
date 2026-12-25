@@ -63,24 +63,6 @@ def ledger_items(expected: list, icons: dict[int, set[str]], selected: list[int]
     return found
 
 
-def new_item(ids: set[str], normal: dict, completes_merge, gold: bool | None = None) -> str | None:
-    """The item an icon shows when the ledger did not expect it: a random gift or a return it missed.
-
-    Normal and golden copies share the icon; ``gold`` is the second model's answer, None when unsure. Without one,
-    the copy is normal unless a merge could have made it golden. A golden answer the ledger's copies cannot
-    explain, or an icon that fits several items, is left to the detail panel.
-    """
-    found = [item for item in ids if item in normal]
-    if len(found) != 1:
-        return None
-    if gold is False:
-        return found[0]
-    if gold is None:
-        return None if completes_merge(found[0]) else found[0]
-    golden = [item for item in ids if item not in normal]
-    return golden[0] if len(golden) == 1 and completes_merge(found[0]) else None
-
-
 def hud_status(frame: Frame) -> tuple[int, int] | None:
     """Round and funds on the expanded preparation HUD. The rack does not depend on the shop level (whose heading OCR is unstable)."""
     if not frame.hit("Rest.Text"):
@@ -182,13 +164,12 @@ class RackRead:
         self.selected = [slot for slot in self.selected if slot not in bare]
         icons = {int(slot): set(ids) for slot, ids in scan.get("icons", {}).items()}
         known = ledger_items(getattr(self.reader, "ledger_rack", None) or [], icons, self.selected)
-        if completes_merge := getattr(self.reader, "ledger_completes_merge", None):
-            gold = {int(slot): value for slot, value in scan.get("gold", {}).items()}
-            for slot in self.selected:
-                if slot not in known and (item := new_item(icons.get(slot, set()), self.reader.shop_catalog["item"],
-                                                           completes_merge, gold.get(slot))):
-                    known[slot] = item
+        # A transient icon can appear over an empty slot. Only reuse equipment
+        # already in the ledger. Leave new or contradictory slots for io_slots.
+        gold = {int(slot): value for slot, value in scan.get("gold", {}).items()}
         for slot, item in known.items():
+            if slot in gold and gold[slot] != (item not in self.reader.shop_catalog["item"]):
+                continue
             if row := self.item_row(slot, item):
                 self.observations.append(row)
                 self.selected.remove(slot)
