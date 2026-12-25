@@ -1129,6 +1129,15 @@ class Reader:
             value = tier(frame.text("Screen.ShopCardTier", roi=first, min_score=.95))
             if value and value == tier(frame.text("Screen.ShopCardTier", roi=second, min_score=.90)):
                 level = value
+            elif value is None:
+                # Trim the price strip and keep the full width of the Roman
+                # numeral. Both crops must agree for a known substitute.
+                top += round(h * .2)
+                narrow = [x + 1, top, w + 2, h // 2]
+                wide = [x - 1, top, w + 6, h // 2]
+                value = tier(frame.text("Screen.ShopCardTier", roi=narrow, min_score=.93))
+                if value and value == tier(frame.text("Screen.ShopCardTier", roi=wide, min_score=.80)):
+                    level = value
         _, y, _, height = position["nameROI"]
         roi = self.shop_bond_roi(position)
         rows = frame.rows("Screen.ShopCardTier", roi=roi, only_rec=False)
