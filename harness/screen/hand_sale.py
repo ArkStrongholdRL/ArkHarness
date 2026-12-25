@@ -137,5 +137,8 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if any(node.name == "HandSale.Click" and node.action is not None
            and (node.action.success or any(node.action.box)) for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
-    raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",
-                      stale_area="hand" if recognition.identity_mismatch else None)
+    # As on the board, an empty slot opens no panel at all. Read the hand again before another decision.
+    unopened = "HandSale.Open" in job.names and not {"HandSale.Click", "HandSale.Dismiss"} & set(job.names)
+    reason = "The slot opened no operator details" if unopened else recognition.reason
+    raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {reason}",
+                      stale_area="hand" if unopened or recognition.identity_mismatch else None)

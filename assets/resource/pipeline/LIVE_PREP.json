@@ -71,7 +71,7 @@
   },
   "Reward.Visible": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardVisible":true},
-    "pre_delay":0,"post_delay":0,"next":["Reward.InitialHoldings","Reward.Encode"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Reward.InitialHoldings","Reward.ChangedHoldings","Reward.Encode"],"timeout":300
   },
   "Reward.Closed": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"equipmentReward":true,"paidShop":true,"rewardPending":false},
@@ -88,11 +88,16 @@
   },
   "Reward.Enter": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_entry"],
-    "pre_delay":0,"post_delay":0,"next":["Reward.InitialHoldings","Reward.Encode"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Reward.InitialHoldings","Reward.ChangedHoldings","Reward.Encode"],"timeout":300
   },
   "Reward.InitialHoldings": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"untracked":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",true],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Reward.Encode"],"timeout":300
+  },
+  "Reward.ChangedHoldings": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardDirty":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Reward.Encode"],"timeout":300
   },
   "Reward.Encode": {

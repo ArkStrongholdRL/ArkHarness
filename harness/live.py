@@ -681,6 +681,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if entry in ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop"):
             self._shop_open = True  # both of its observations require the open rack
         self.settle_purchase(s)  # this read shows a click made before the cutoff, so record it first
+        missed_merge = self.note_missed_merge(s)
         self.state.check_prep_time("read")
         shop = s["self"]["shop"]
         pending = self.state.pending_mimic_recruit or {}
@@ -690,7 +691,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
-            untracked=self.state.holdings_round is None and not self._fresh_opening,
+            untracked=self.state.holdings_round is None and not self._fresh_opening, rewardDirty=missed_merge,
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
         )

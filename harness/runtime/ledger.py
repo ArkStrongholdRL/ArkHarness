@@ -12,6 +12,7 @@ class LiveLedgerMixin:
     """Prepare inventory inputs and consume the observations selected by Pipeline."""
 
     _probe_slots = frozenset()
+    _plain_gain = None  # (game, round) of an operator gained since the last shop read without a merge in the ledger
 
     @staticmethod
     def single_tactic_grant_bond(buffs):
@@ -167,6 +168,8 @@ class LiveLedgerMixin:
             self.state.tactic_upgrades["chess"] -= 1
         cid = upgraded or chess_id
         sources = self.track.merge_chess_sources(cid)
+        if not buying and not sources and not self.promotion_offers_twice():
+            self._plain_gain = self.state.game, self.state.round
         if sum(loc["area"] == "board" for loc in sources) > 1:
             self.mark_holdings_dirty("board")
         return self.track._acquire_chess(cid, "buy" if buying else "reward", st) is not None
@@ -221,11 +224,33 @@ class LiveLedgerMixin:
             self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
         else:
             self.backend.purchase_failed(self.state.game, purchase["round"])
+        offer = purchase["state"]["self"]["shop"]["slots"][purchase["slot"]]
+        if offer["kind"] == "chess" and not purchase["merge"]:
+            self._plain_gain = self.state.game, purchase["round"]
         self.state.pending_purchase = None
         self.save()
         if not landed:
             self.log({"screen": "preparation", "round": s["match"]["round"], "decision": "purchase not recorded",
                       "result": {"slot": purchase["slot"], "landed": landed}})
+
+    def promotion_offers_twice(self):
+        """Whether one merge can open two free recruitments, so that the second one says nothing about the first pick."""
+        buffs = (self.gd.band(self.state.band_id) or {}).get("buffs") or ()
+        return any(buff.get("key") == "promote_char_extra_award" for buff in buffs)
+
+    def note_missed_merge(self, s):
+        """A free recruitment right after an operator was gained means that three copies merged. If the ledger saw no
+        merge coming, one of its copies is missing or misnamed. It cannot tell which, so everything is read again."""
+        gain, self._plain_gain = self._plain_gain, None
+        shop = s["self"]["shop"]
+        if gain != (self.state.game, s["match"]["round"]) or not (shop.get("rewardPending") or shop.get("rewardOffer")):
+            return False
+        self.mark_holdings_dirty("hand", "board", "temp")
+        self.reader.preparation_frame = (None, None)  # the merge can still be playing on this frame
+        self.save()
+        self.log({"screen": "preparation", "round": s["match"]["round"], "decision": "merge missing from ledger",
+                  "result": {"reads": list(self.state.dirty_areas)}})
+        return True
 
     def apply_tactic_purchase(self, piece):
         remaining = self.state.tactic_upgrades.get(piece.kind, 0)
