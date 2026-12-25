@@ -41,9 +41,10 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | --- | --- |
 | MuMu | 安装目录、ADB 程序和实例地址。使用 MuMu 增强截图 |
 | ADB | 自动搜索本机设备。可在下拉框中选择，也可手动填写 adb.exe 和实例地址或序列号 |
-| AVD Extras | 本机 Google Android Emulator，选择 `emulator-5554` 等序列号。AVDExtras 共享内存截图，MaaTouch 触控。详见 [AVD 配置](macos/README.md#android-emulator) |
 | ModAVD Extras | 自动搜索并填入 ModAVD 安装目录、adb.exe 和设备地址。手动选择安装目录时应包含 `extras/modavd_extras.dll`。截图和输入都使用 Extras，需要 MaaFramework 6.0 |
 | Win32（实验） | 选择正在运行的游戏窗口 |
+
+**Google Android Emulator** 在启动器中使用普通 ADB。要使用 AVD Extras 共享内存截图和 MaaTouch 触控，请在 `config.yaml` 中设置 `device.controller: avd`，然后从命令行启动。详见 [AVD 配置](macos/README.md#android-emulator)。
 
 开发时可用 **Win32 IPC** 让普通权限的启动器和调试脚本复用管理员端。只打开一个游戏窗口，在项目根目录的管理员 PowerShell 运行 `.\.venv\Scripts\python.exe -m tools.win32_provider`，按下表追加参数。启动器选择 Win32 并勾选「IPC（开发）」。脚本设置 `device.controller: win32` 和 `device.win32_ipc: true`。每次只连接一个客户端，调试结束用 Ctrl+C 关闭管理员端。
 
