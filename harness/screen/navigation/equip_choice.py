@@ -116,15 +116,17 @@ def command_options(tasker, catalog, rnd):
 def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: dict[str, str],
                             expected_round: int, *, replace_on: str | None = None,
                             entry: str = "EquipChoice.Start") -> dict | None:
-    """The submitted choice. None when no replacement dialog opened and the match went on."""
+    """The submitted choice. None when no dialog opened, which alone does not say what the drop did."""
     recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on)
     with task_recognition(tasker, "ArkEquipChoice", recognition):
         job = run_task(tasker, entry)
     selection = completed_data(job.nodes, "EquipChoice.Pick")
-    if job.finished("Scene.LeftPreparation") and selection is not None:
-        # The round ended right after the first click, so nothing shows whether the choice went through.
-        return {"id": selection["id"], "round": expected_round, "confirmed": False}
-    if job.finished("EquipChoice.NotOpened", "EquipChoice.CommandOpened", "Scene.LeftPreparation"):
+    if job.finished("Scene.LeftPreparation"):
+        # The round ended first, so nothing shows whether the drop or the first click went through.
+        return {"id": selection and selection["id"], "round": expected_round, "confirmed": False}
+    if job.finished("EquipChoice.CommandOpened"):
+        return {"id": None, "round": expected_round}
+    if job.finished("EquipChoice.NotOpened"):
         return None
     if not job.finished("EquipChoice.Confirm", "EquipChoice.Submitted") or selection is None:
         raise RuntimeError(f"Equipment choice input did not complete for {' / '.join(headings)}")

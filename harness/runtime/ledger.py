@@ -415,6 +415,8 @@ class LiveLedgerMixin:
                 self.confirm_promotions(scan, doubted, board, shop_view)
             if view := scan.get("shopView"):
                 self._shop_open = view["expanded"]
+            if self.state.unconfirmed_equip and scan["temp"] is not None:
+                self.settle_equip(scan["temp"])
             if scan["round"] != rnd:
                 raise Retry("preparation round changed during holdings refresh")
             s["self"]["funds"] = scan["funds"]  # a read just after a purchase can still show the old balance

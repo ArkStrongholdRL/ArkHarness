@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 from ..core.actions import TEMP
 from ..core.execution import (EQUIPMENT_MUTATIONS, MIMIC_RECRUIT, PROJECTION_IMMEDIATE,
-                        PROJECTIONS, device_action, equipment_execution, mimic_recruitment)
+                        PROJECTIONS, SceneBoundary, device_action, equipment_execution, mimic_recruitment)
 from ..core.errors import Stop, Unsupported
+from ..core.track import AREAS
 
 
 class LiveRewardMixin:
@@ -68,7 +69,7 @@ class LiveRewardMixin:
                 options=dict(expected_round=rnd, expected_item=record, opens_choice=opens_dialog,
                              expected_gain=expected_gain, gain_range=gain_range))
             self._equipment.facts = dict(area=target["area"], replace=replace is not None,
-                                         reward=reward_kind, consumes=consumes, effect=effect)
+                                         reward=reward_kind, consumes=consumes, effect=effect, unsettled=False)
             dispatch(self, "LiveEquip.Send", self._equipment.facts)
         return {"item": item_uid, "target": target_uid, **self._equipment.receipt}
 
@@ -120,22 +121,75 @@ class LiveRewardMixin:
     _not_asked = frozenset()
 
     def io_replace_not_asked(self):
-        """The drop missed, or the ledger was wrong about the carrier. The rack slot tells which."""
+        """The item was used, the drop missed, or the ledger was wrong about the carrier. The rack slot tells which."""
         from ..screen.equipment_read import read_equipment_slots
         e = self._equipment
         self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
-        row = read_equipment_slots(e.tasker, self.reader, [e.slot], skip_bare=True,
-                                   expanded_hud=(e.rnd, e.receipt["before"]["funds"]))["slots"][0]
+        try:
+            row = read_equipment_slots(e.tasker, self.reader, [e.slot], skip_bare=True,
+                                       expanded_hud=(e.rnd, e.receipt["before"]["funds"]))["slots"][0]
+        except SceneBoundary:
+            self.leave_unsettled(None, AREAS)
+            return
         if row["id"] != self.track.temp[e.slot].id:
-            # Probably worn, so the ledger has the carrier wrong, and no read lists what an operator wears.
-            raise Stop(f"{e.name} 拖给 {e.carrier} 后没有出现替换弹窗，也不在原来的装备槽里，"
-                       f"无法确认 {e.carrier} 现在穿戴的装备，请在游戏内核对后再继续")
+            if e.execution.consumes and (row["id"] or row["status"] == "empty"):
+                return  # It left its slot, so it was used. LiveEquip.Record books it.
+            # Worn or unreadable. The ledger may have the carrier wrong, and no read lists what an operator wears.
+            raise Stop(f"{e.name} 拖给 {e.carrier} 后没有出现替换弹窗，原来的装备槽里也没有认出它，"
+                       f"无法确认结果，请在游戏内核对 {e.carrier} 的装备后再继续")
         attempt = (self.state.game, e.rnd, e.item)
         if attempt in self._not_asked:
-            raise Stop(f"{e.name} 两次拖到装备栏已满的 {e.carrier} 上，都没有出现替换弹窗")
+            raise Stop(f"{e.name} 两次拖到装备栏已满的 {e.carrier} 上，都没有出现替换弹窗，也没有离开原来的装备槽")
         self._not_asked = self._not_asked | {attempt}
-        self.mark_holdings_dirty(*e.areas)
-        e.receipt["reason"] = "no replacement dialog"
+        self.leave_unsettled(None, e.areas)
+        e.receipt["reason"] = "no replacement dialog, still in its slot"
+
+    def leave_unsettled(self, replaced, areas):
+        """Nothing showed what the drop did. The ledger stays as it is until settle_equip sees the rack."""
+        e = self._equipment
+        self.state.unconfirmed_equip = {"item": e.item, "target": e.piece.uid, "slot": e.slot, "round": e.rnd,
+                                        "replace": replaced and replaced.uid, "name": e.name, "carrier": e.carrier}
+        self.mark_holdings_dirty(*areas)
+        e.facts["unsettled"] = True
+        e.receipt.update(after=None, unsettled=True)
+
+    def settle_equip(self, rack):
+        """Book an unsettled equip once the rack shows that its item left the slot."""
+        from ..screen.live_bridge import dispatch
+        sent = self.state.unconfirmed_equip
+        row = next((row for row in rack if row["screenSlot"] == sent["slot"]), None)
+        if row is None:
+            return
+        self.state.unconfirmed_equip = None
+        item, carrier = ((self.track._loc_by_uid(sent[key]) or {}).get("piece") for key in ("item", "target"))
+        still = item is not None and row["id"] == item.id
+        self.log({"screen": "preparation", "round": self.state.round, "decision": "unsettled equip",
+                  "result": {**sent, "stillInSlot": still, "read": row}})
+        if still:
+            return
+        record = item and self.gd.item(item.id) or {}
+        execution = equipment_execution(record)
+        replace = carrier and next((it for it in carrier.items if it.uid == sent["replace"]), None)
+        # A granted copy can also take the item off the rack, by a merge or a fusion.
+        combined = {row["id"] for row in rack} - {piece.id for piece in self.track.temp if piece}
+        combined &= {record.get(key) for key in ("upgradeChessId", "goldenId", "fuseResult")} - {None}
+        # Without the first click of a replacement, a persistent item has no known place on a full carrier.
+        placed = replace if sent["replace"] else execution.consumes
+        if not (item and carrier and placed) or combined or not row["id"] and row["status"] != "empty":
+            raise Stop(f"{sent['name']} 拖给 {sent['carrier']} 后没有看到结果，原来的装备槽里也没有认出它，"
+                       f"无法确认是否生效，请在游戏内核对 {sent['carrier']} 的装备后再继续")
+        self._equipment = SimpleNamespace(
+            item=item.uid, piece=carrier, slot=sent["slot"], rnd=sent["round"], replace=replace, execution=execution,
+            areas=AREAS, params=record.get("params") or {}, mimic={}, receipt={},
+            # The rack is read only when no reward or command choice is open.
+            facts=dict(reward=None, consumes=execution.consumes, effect=execution.effect))
+        if execution.reward == "command":
+            self.state.command_price_unknown = True
+        if replace and execution.consumes:
+            carrier.items.remove(replace)
+        dispatch(self, "LiveEquip.Record", self._equipment.facts)
+        self.state.pending_mimic_recruit = None  # this scan has read the hand
+        self.apply_round_promotions(self.state.round)
 
     def io_equip_board(self):
         from ..screen.equip import equip_to_board
@@ -164,7 +218,10 @@ class LiveRewardMixin:
         if choice is None:
             return
         if choice.get("confirmed") is False:
-            self.mark_holdings_dirty(*e.areas)
+            self.leave_unsettled(choice["id"] and e.replace, AREAS)
+            return
+        if choice["id"] is None:
+            return  # The command choice opened, so the item was used without a question.
         e.receipt["replaced"] = e.replace.id
         if e.execution.consumes:
             e.piece.items.remove(e.replace)
