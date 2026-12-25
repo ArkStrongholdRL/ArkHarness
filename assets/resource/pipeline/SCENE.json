@@ -186,7 +186,7 @@
   "Scene.ConfirmPurchase": {
     "max_hit": 1,
     "recognition": "Custom", "custom_recognition": "ArkShopBuy", "custom_recognition_param": "confirm",
-    "action": "Click", "pre_delay": 0, "post_delay": 420, "next": ["Shop.Submitted"]
+    "action": "Click", "pre_delay": 0, "post_delay": 550, "next": ["Shop.Submitted"]
   },
   "Scene.ConfirmUpgrade": {
     "recognition": "Custom", "custom_recognition": "ArkShopControl", "custom_recognition_param": "confirm_level",
