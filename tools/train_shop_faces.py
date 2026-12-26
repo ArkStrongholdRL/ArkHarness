@@ -1,7 +1,6 @@
 """Train the shop portrait classifier from local labeled crops. Run with python -m tools.train_shop_faces."""
 
 import json
-from pathlib import Path
 
 import numpy as np
 import onnx
@@ -10,9 +9,8 @@ from PIL import Image
 from torch import nn
 from torch.nn import functional as F
 
+from harness.paths import ASSETS, STATIC
 from tools.shop_samples import labeled_faces
-
-RESOURCE = Path(__file__).resolve().parents[1] / "assets/resource"
 
 
 def training_data():
@@ -107,7 +105,7 @@ class CardClassifier(nn.Module):
 
 
 def export_classifier(model, classes):
-    output = RESOURCE / "model/classify"
+    output = STATIC / "resource/model/classify"
     output.mkdir(parents=True, exist_ok=True)
     wrapper = CardClassifier(model, classes).eval()
     path = output / "shop_faces.onnx"
@@ -116,7 +114,7 @@ def export_classifier(model, classes):
     onnx.checker.check_model(str(path))
     nodes = {"Shop.Face": dict(enabled=False, recognition="NeuralNetworkClassify", model=path.name,
                                labels=["background", *classes[1:]], expected=list(range(1, len(classes))))}
-    (RESOURCE / "pipeline/SHOP_FACES.json").write_text(
+    (ASSETS / "resource/pipeline/SHOP_FACES.json").write_text(
         json.dumps(nodes, indent=2) + "\n", encoding="utf-8")
 
 

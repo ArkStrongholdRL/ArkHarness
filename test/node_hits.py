@@ -49,8 +49,8 @@ def load(controller_name):
     resource, probe = Resource(), Probe()
     assert resource.post_ocr_model(OCR).wait().succeeded, OCR
     for name in ("resource", *OVERLAYS[controller_name]):
-        if (images := STATIC / name / "image").is_dir():
-            assert resource.post_image(images).wait().succeeded, images
+        if (bundle := STATIC / name).is_dir():
+            assert resource.post_bundle(bundle).wait().succeeded, bundle
         assert resource.post_pipeline(ASSETS / name / "pipeline").wait().succeeded, name
     probe.recognizers = SessionRecognizers(resource)
     resource.register_custom_recognition("Probe", probe)

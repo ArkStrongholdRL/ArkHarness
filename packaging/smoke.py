@@ -125,6 +125,7 @@ screen = session(
     controller=controller, catalog=GAME_DATA, log_dir=root / "logs/verify"
 )
 assert screen.reader.face_keys
+assert (root / "static/resource/model/classify/shop_faces.onnx").is_file()
 for bundle in ("resource", "resource_pc"):
     assert (root / "static" / bundle / "image/shop/sold.png").is_file(), bundle
 assert (root / "static/resource/image/shop/sold-label.png").is_file()

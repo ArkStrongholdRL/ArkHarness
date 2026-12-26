@@ -74,7 +74,7 @@ def assemble(out):
         "calib/*.json",
         "calib/pc/*.json",
         "resource/default_pipeline.json",
-        "resource/model/classify/shop_faces.onnx",
+        "static/resource/model/classify/shop_faces.onnx",
         "resource/pipeline/*.json",
         "static/resource/image/**/*.png",
         "resource_pc/pipeline/*.json",

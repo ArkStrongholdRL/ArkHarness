@@ -156,10 +156,12 @@ def capture(controller: Controller) -> ndarray:
     return image
 
 
-def load_templates(resource: Resource, bundle: Path) -> None:
-    images = STATIC / bundle.name / "image"
-    if not images.is_dir() or not resource.post_image(images).wait().succeeded:
-        raise RuntimeError(f"无法加载识别模板 {images}，请检查 assets/static 子模块或重新解压发行包。")
+def load_static_bundle(resource: Resource, bundle: Path) -> None:
+    path = STATIC / bundle.name
+    if bundle == OCR_RESOURCE and not (path / "model/classify/shop_faces.onnx").is_file():
+        raise RuntimeError(f"缺少商店头像模型，请更新 assets/static 子模块或重新解压发行包（{path}）。")
+    if not (path / "image").is_dir() or not resource.post_bundle(path).wait().succeeded:
+        raise RuntimeError(f"无法加载识别资源 {path}，请检查 assets/static 子模块或重新解压发行包。")
 
 
 def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
@@ -183,7 +185,7 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
         raise RuntimeError(f"MaaFramework 资源包加载失败（{resource_path}），请查看 maafw.log 中的首条 ERR，"
                            "或运行 python tools/check_pipeline.py 检查节点引用")
     if resource_path.resolve() == OCR_RESOURCE.resolve():
-        load_templates(resource, OCR_RESOURCE)
+        load_static_bundle(resource, OCR_RESOURCE)
         overlays = ()
         if _device.controller == "win32":
             overlays = (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,)
@@ -193,7 +195,7 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
             if not resource.post_bundle(overlay).wait().succeeded:
                 raise RuntimeError(f"Could not load {_device.controller} overrides from {overlay}")
             if overlay == PC_RESOURCE:
-                load_templates(resource, overlay)
+                load_static_bundle(resource, overlay)
     tasker = Tasker()
     if not tasker.bind(resource, controller):
         raise RuntimeError("Could not bind MaaFramework resources and controller")
