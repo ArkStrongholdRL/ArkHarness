@@ -1,7 +1,10 @@
 {
   "Commander.ThumbPlain": {"roi": [1225, 96, 3, 605]},
-  "Commander.EndPlain": {"roi": [1225, 652, 3, 49]},
+  "Commander.EndPlain": {"roi": [1225, 638, 3, 49]},
   "Commander.TopPlain": {"end": [1226, 100, 1, 1]},
+  "Commander.DetailBar": {"roi": [987, 96, 3, 605]},
+  "Commander.EndDetail": {"roi": [987, 638, 3, 49]},
+  "Commander.TopDetail": {"end": [988, 100, 1, 1]},
   "Commander.TakenLabel.0": {"roi_offset": [-23, 62, 46, -25]},
   "Commander.TakenLabel.1": {"roi_offset": [-23, 62, 46, -25]},
   "Commander.TakenLabel.2": {"roi_offset": [-23, 62, 46, -25]},
