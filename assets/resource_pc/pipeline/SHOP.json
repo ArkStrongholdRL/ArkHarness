@@ -46,7 +46,13 @@
   "Shop.RefreshKnown": {"target": [1200, 484]},
   "Shop.FreezeText": {"roi": [1003, 463, 128, 44]},
   "Shop.LevelHeading": {"roi": [120, 644, 410, 46], "expected": "^(确认)?升级$"},
-  "Shop.ConfirmLevelText": {"roi": [120, 644, 410, 46]},
+  "Shop.ConfirmLevelText": {
+    "recognition": "Or", "any_of": [
+      {"recognition": "TemplateMatch", "template": "pc/shop/confirm-upgrade-label.png",
+       "roi": [136, 656, 388, 42], "threshold": 0.92},
+      {"recognition": "OCR", "roi": [120, 644, 410, 46], "expected": "^确认升级$"}
+    ]
+  },
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},
   "Screen.ShopCardName": {"color_filter": ""},
   "Screen.ShopSoldLabel": {"template": "pc/shop/sold-label.png", "threshold": 0.55},
