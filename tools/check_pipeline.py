@@ -338,6 +338,11 @@ def check_structure(nodes):
         visit(name)
     # A popup that can be dismissed mid-route must also be recognized on the first frame.
     if "Entry.HomeRoute" in nodes:
+        # The home button overlaps task cards during the terminal transition.
+        terminal = nodes.get("Entry.OpenTerminal", {})
+        if (terminal.get("max_hit") != 1 or terminal.get("next") != ["Entry.ProtocolCard"]
+                or terminal.get("on_error") != ["Observe.UnexpectedScreen"]):
+            errors.append("Entry.OpenTerminal: click once and wait for the terminal card before returning")
         home = nodes["Entry.HomeRoute"]
         routes = [f"[JumpBack]{name}" for name in home.get("any_of", [])]
         if not routes or home.get("next") != ["[Anchor]Entry.Access", "Entry.AnnouncementLoading", *routes]:

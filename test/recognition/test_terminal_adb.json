@@ -1,0 +1,10 @@
+{
+    "configs": {"name": "首页终端和卫戍协议入口", "controller": "ADB", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "game-home/terminal-button.png", "hits": ["Scene.GameHome", "Entry.HomeRoute", {"node": "Entry.OpenTerminal", "box": [870, 86, 190, 145]}]},
+        {"image": "terminal/protocol-card.png", "hits": ["Entry.HomeRoute", "Entry.ProtocolCard", {"node": "Entry.OpenRequestedEvent", "box": [940, 300, 105, 100]}]},
+        {"image": "annihilation/terminal-double-click.png", "hits": []},
+        {"image": "login-loading/network-config-failed.png", "hits": []},
+        {"image": "login-loading/resource-load-1103.png", "hits": []}
+    ]
+}
