@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..core.errors import Stop
 from ..core.opening import group_options
+from ..planning.commands import CLICK_BANDS
 from ..planning.rules import chess_command_target
 from .alpha_assets import DIGESTS, RELEASE
 from .contract import INPUTS, SHOP_COMMANDS, Capabilities
@@ -25,6 +26,8 @@ class AlphaPolicy:
 
     def unpack(self, band):
         """A commander's weights: the base's bytes XOR its own difference."""
+        if band in CLICK_BANDS:
+            band = BAND  # Share only the network. Core needs the actual commander.
         if band not in ALPHA_BANDS:
             raise Stop(f"Unsupported AlphaArk commander: {band}")
         with zipfile.ZipFile(self.checkpoint) as archive:
@@ -48,22 +51,48 @@ class AlphaPolicy:
         return predict(self.net(st), st, phase, **options)
 
 
+def should_click(own, offer, choice):
+    """Choose whether to spend an available command before the network's action."""
+    band, cost, shop = offer["bandId"], offer["currentCost"], own["shop"]
+    slots = [s for s in shop.get("slots") or () if s and not s.get("sold") and s.get("id")]
+    refresh = choice["kind"] == "refresh" and shop.get("refreshPrice") == 1
+    if band == "band_price":
+        return any(s["kind"] == "item" and (s.get("price") or 0) > 0 for s in slots)
+    if band == "band_fund":
+        return True
+    if band == "band_support":
+        return refresh
+    if band == "band_high":
+        return refresh and bool(own["board"]) and own["funds"] > cost
+    if band == "band_equipment":
+        return refresh and any(s["kind"] == "item" for s in slots)
+    if band in ("band_rich", "band_closeout"):
+        cards = [s for s in slots if s["kind"] == "chess"]
+        return bool(cards) and cost <= sum(s.get("price") or 0 for s in cards)
+    return band in ("band_kazimier", "band_ursus") and cost <= 2
+
+
 class AlphaBackend(EconomyBackend):
     result_key = "alphaArk"
     log_subdir = "alpha-ark"
     capabilities = Capabilities(
         "alpha-ark", INPUTS + ("deployTiles", "bondChoice", "activeCommand"), ("selectedProbability",),
-        SHOP_COMMANDS + ("move", "equip", "command", "end"), commander="fixed", bond_group="model",
+        SHOP_COMMANDS + ("move", "equip", "command", "clickCommand", "end"), commander="fixed", bond_group="model",
         reward_slots=6, supply="model", regulation=(20, 20),
         squad_picks=("赤刃明霄陈", "莫菲丝"))
 
     def choose(self, st, phase, **options):
         own = st["self"]
         offer = own.get("activeCommand") if phase == "econ" else None
-        if offer and own.get("bandId") in (self.capabilities.targets or {}):
+        if offer and "targets" in offer and own.get("bandId") in (self.capabilities.targets or {}):
             target = chess_command_target(self.gd, own, offer["targets"])
             return command_choice(offer, target, "command_start")
-        return self.policy.predict(st, phase, **options)
+        result = self.policy.predict(st, phase, **options)
+        if (offer and self.policy.alpha_multi and own.get("bandId") in CLICK_BANDS
+                and should_click(own, offer, result["action"])):
+            return {"action": {"kind": "clickCommand", "bandId": offer["bandId"], "cost": offer["currentCost"]},
+                    "probability": None, "decisionSource": "click_command"}
+        return result
 
     def probe_info(self):
         return {"backend": f"Archettto/alpha-ark-{RELEASE}", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}

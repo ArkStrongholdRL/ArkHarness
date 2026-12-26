@@ -2,7 +2,8 @@
 
 from ..core.actions import HAND
 
-CLICK_BANDS = ("band_support", "band_closeout", "band_ursus")
+GRANT_BANDS = ("band_rich", "band_closeout", "band_kazimier", "band_ursus")
+CLICK_BANDS = ("band_price", "band_fund", "band_support", "band_high", "band_equipment", *GRANT_BANDS)
 DRAG_BANDS = ("band_gain", "band_mess", "band_yan2")
 
 
@@ -22,13 +23,17 @@ def click_offer(gd, own, state):
     if skill["availType"] == "ROUND_RESET":
         if state.click_round == rnd and state.click_uses >= limit:
             return None
+    elif skill["availType"] == "COOLDOWN":
+        # At least one round. The HUD determines when the random cooldown ends.
+        if state.click_round == rnd:
+            return None
     elif skill["availType"] == "ALL_LIMIT":
         if state.click_total >= limit:
             return None
     elif skill["availType"] != "DEFAULT" or limit != 0:
         return None
     free = own["hand"][:HAND].count(None)
-    if band == "band_closeout":
+    if band in ("band_closeout", "band_rich"):
         # Unread slots can still grant operators. A partial row cannot
         # establish capacity unless all physical slots are represented.
         slots = shop.get("slots") or ()
@@ -36,9 +41,14 @@ def click_offer(gd, own, state):
         if not layout or len(slots) != sum(layout.values()):
             return None
         cards = sum(1 for s in slots if not s or (not s.get("sold") and s.get("kind") != "item"))
+        if band == "band_rich":
+            # The HUD doesn't distinguish tiers. Reserve the largest possible grant.
+            maximum = max(buff["bb"]["count"] for tier in gd.band(band)["skills"]
+                          for buff in tier["buffs"] if buff["key"] == "skill_take_shop_char")
+            cards = min(cards, maximum)
         if not cards or free < cards:
             return None
-    if band == "band_ursus" and not free:
+    if band in ("band_kazimier", "band_ursus") and not free:
         return None
     cost = skill["cost"]
     for buff in skill["buffs"]:

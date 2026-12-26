@@ -985,7 +985,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                                            self.model_state["match"]["stageId"])])
 
     def io_click_command(self):
-        from .planning.commands import CLICK_BANDS
+        from .planning.commands import CLICK_BANDS, GRANT_BANDS
         from .screen.command import click_command
         state, band = self.state, self.command["bandId"]
         offer = self.model_state["self"].get("activeCommand") or {}
@@ -993,7 +993,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 or offer.get("currentCost") != self.command["cost"] or state.round != self.model_state["match"]["round"]
                 or state.active_command_round == state.round):
             raise Stop("点击指令已失效")
-        areas = ("hand", "board", "temp") if band in ("band_closeout", "band_ursus") else ()
+        areas = ("hand", "board", "temp") if band in GRANT_BANDS else ()
         if areas:
             self.flush_deferred()
         # Keep the reservation on interruption. Only a definite skip can be
