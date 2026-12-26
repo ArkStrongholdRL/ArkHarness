@@ -10,24 +10,26 @@
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
   const HINTS = {
-    '自动路由': '叙拉古可用时选 Siracusa V23 和铃兰。被禁时改用 AlphaArk 多指挥官，默认优先复奏。请先清空游戏内自选编队。',
-    'AlphaArk 多指挥官': '可以选择不同的指挥官',
-    'Siracusa V23': '铃兰 · 叙拉古。请清空自选编队。自动施放「御守之力」，沿用 AlphaArk 站位。',
+    '自动路由': '优先 V23 和铃兰。叙拉古被禁时切换至 AlphaArk。请先清空自选编队。',
+    'AlphaArk 多指挥官': '自动选择时优先复奏，不可选时尝试其他指挥官。',
+    'Siracusa V23': '铃兰 · 叙拉古。自动施放「御守之力」。请先清空自选编队。',
     MCP: '由外部 Agent 决策，接入前不会操作游戏'
   }
 
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const bonds = $derived(profile.commanders.find((c) => c.key === pick.commander)?.bonds ?? [])
-  const models = $derived(info.profiles.map((p) => ({ key: p.name, name: p.name, icon: p.name === 'MCP' ? 'MCP' : 'model' })))
+  const models = $derived(info.profiles.map(({ name }) => ({ key: name, name })))
 
   async function copyPrompt() {
     copied = await navigator.clipboard.writeText(info.prompt).then(() => '已复制，发给 Agent 后开始对局', () => '请手动复制')
   }
 </script>
 
-<Choice label="决策方式" tiles choices={models} bind:value={pick.model} onchange={() => (pick.commander = pick.bond = '')} />
-{#if HINTS[pick.model]}<p class="note">{HINTS[pick.model]}</p>{/if}
+<div class="model">
+  <Select label="决策模型" choices={models} bind:value={pick.model} onchange={() => (pick.commander = pick.bond = '')} />
+  {#if HINTS[pick.model]}<p class="note">{HINTS[pick.model]}</p>{/if}
+</div>
 {#if pick.model === 'MCP'}
   <button class="solid wide" onclick={copyPrompt}><Icon name="MCP" size={16} />复制 Agent 提示词</button>
   {#if copied}<p class="note" role="status">{copied}</p>{/if}
@@ -65,6 +67,7 @@
 {/if}
 
 <style>
+  .model { display: grid; gap: 6px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .attach { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
   .attach .solid { height: 40px; }

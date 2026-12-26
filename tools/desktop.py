@@ -111,14 +111,18 @@ def use_connection(cfg, selection):
 
 
 def profiles():
-    from harness.adapters.profiles import installed_profiles
+    from harness.adapters.profiles import ALPHA_WEIGHT, PROFILES, installed_profiles
 
     found = installed_profiles(ROOT)
     if not found:
         raise SystemExit("没有找到模型，请重新解压完整的安装包。")
+    # Keep the single-commander checkpoint available to CLI and saved matches only.
+    found.pop(PROFILES[ALPHA_WEIGHT].label, None)
     if not MAC:
         from harness.adapters.profiles import MCP_PROFILE
         found["MCP"] = MCP_PROFILE
+    if not found:
+        raise SystemExit("请安装 AlphaArk 多指挥官或 Siracusa V23 后再打开启动器。")
     return found
 
 

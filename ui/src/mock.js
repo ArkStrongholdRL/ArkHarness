@@ -37,11 +37,11 @@ function play() {
 }
 
 const profile = {
-  name: 'AlphaArk',
+  name: 'AlphaArk 多指挥官',
   commanders: [
     { key: '', name: '自动', bonds: [] },
     { key: 'band_bonus', name: '复奏', bonds: [{ key: 'ursusShip', name: '乌萨斯' }, { key: 'yanShip', name: '炎' }] },
-    { key: 'band_b', name: '先攻', bonds: [{ key: 'kjeragShip', name: '谢拉格' }] },
+    { key: 'band_gain', name: '铃兰', bonds: [{ key: 'siracusaShip', name: '叙拉古' }] },
   ],
 }
 
@@ -49,15 +49,18 @@ export default {
   async init() {
     if (view === 'opening') await new Promise(() => {})
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
-    return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: query.get('system') === 'windows' ? [profile, { ...profile, name: 'AlphaArk 多指挥官' }, { ...profile, name: 'MCP' }] : [profile], maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
-             selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
+    const profiles = [profile, { name: 'Siracusa V23', commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
+                      { ...profile, name: '自动路由' }]
+    if (windows) profiles.push({ ...profile, name: 'MCP' })
+    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
+             selected: { model: profile.name, commander: 'band_bonus', bond: 'ursusShip', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
   listen(f) {
     listeners.add(f)
     if (view === 'match') play()
     if (view === 'error') {
-      line('正在继续对局  ·  AlphaArk', 'accent')
+      line('正在继续对局  ·  ' + profile.name, 'accent')
       line('STOP: 商店读数与账本不一致：第 3 格', 'error')
       state({ status: '对局停下了', error: '商店读数与账本不一致：第 3 格' })
     }
