@@ -10,6 +10,12 @@ from pathlib import Path
 PIPELINE = Path(__file__).resolve().parents[1] / "assets/resource/pipeline"
 # Each overlay inherits the base pipeline or an earlier device profile.
 OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
+PC_CALIBRATION = {
+    "roi", "roi_offset", "template", "threshold", "count", "color_filter", "expected", "replace",
+    "only_rec", "recognition", "all_of", "any_of", "box_index", "attach",
+    "action", "key", "target", "target_offset", "begin", "end", "duration", "end_hold",
+    "pre_delay", "post_delay", "post_wait_freezes",
+}
 ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
 
 # Only these lifecycle inputs may repeat. A guarded retry shares the
@@ -411,6 +417,15 @@ def main() -> int:
                 continue
             for name, node in data.items():
                 overrides += 1
+                if profile in ("resource_pc", "resource_pc_keys"):
+                    extra = node.keys() - PC_CALIBRATION
+                    if extra:
+                        errors.append(f"{profile}: {name} cannot override {sorted(extra)}")
+                    if "action" in node:
+                        # A PC window already exists when the controller connects.
+                        allowed = {"DoNothing"} if name == "Entry.StartGame" else {"Click", "LongPress", "LongPressKey"}
+                        if node["action"] not in allowed:
+                            errors.append(f"{profile}: {name} must keep the shared action")
                 effective[name] = {**effective.get(name, {}), **node}
                 if name not in nodes:
                     errors.append(f"{path.parents[1].name}/{path.name}: {name} overrides no base node")

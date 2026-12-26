@@ -6,7 +6,8 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..core.execution import SaleNotSent
+from ..core.execution import SaleNotSent, SaleOpenFailed
+from .hand import EXPANDED_BENCH_LEFT_DX
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import clean, detail_name, full_operator_name, integer, screen_integer, single_operator_matches
@@ -40,7 +41,10 @@ class HandSaleRecognition(CustomRecognition):
             if state["round"] is None:
                 state["round"] = self.expected_round
             state["expanded"] = frame.hit("Shop.Expanded")
-            return self.AnalyzeResult(self.expanded_source if state["expanded"] else self.source, state)
+            target = self.expanded_source if state["expanded"] else self.source
+            if state["expanded"] and frame.hit("Screen.BossLeft"):
+                target = (target[0] + EXPANDED_BENCH_LEFT_DX, *target[1:])
+            return self.AnalyzeResult(target, state)
         if not frame.hit("Rest.Text"):
             return None
         if not frame.in_preparation() or frame.hit("Shop.Expanded"):
@@ -177,9 +181,11 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if any(node.name == "HandSale.Click" and node.action is not None
            and (node.action.success or any(node.action.box)) for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
-    if any(node.name == "HandSale.Open" and node.action is not None and not node.action.success
-           for node in nodes):
-        recognition.reason = "Controller failed to click the hand slot"
+    if ("HandSale.Click" not in job.names and not inspect and any(
+            node.name == "HandSale.Open" and node.action is not None and not node.action.success
+            for node in nodes)):
+        raise SaleOpenFailed(f"Controller failed to open hand slot {hand_slot} ({name}) before sale",
+                             stale_area="hand")
     # An empty slot opens no details. Do not plan another sale against the same hand.
     unopened = before is not None and not {"HandSale.Click", "HandSale.Dismiss"}.intersection(job.names)
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",

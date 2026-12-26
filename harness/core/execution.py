@@ -106,6 +106,10 @@ class SaleNotSent(RuntimeError):
         self.stale_area = stale_area
 
 
+class SaleOpenFailed(SaleNotSent):
+    """Controller failed to open details before reaching the sale button."""
+
+
 class ShopLevelNotSent(RuntimeError):
     """Upgrade verification failed before either upgrade click was sent."""
 

@@ -319,6 +319,5 @@ def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: in
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
         summon=summon, chained=chained,
-        # Verified on Android only.
-        open_source=None if PC or MACOS or summon else
+        open_source=None if MACOS or summon else
         slots["hand"]["centersByView"].get("shopExpanded", [None] * slots["hand"]["capacity"])[hand_slot])}

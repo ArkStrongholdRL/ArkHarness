@@ -31,7 +31,7 @@ from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
-from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent
+from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
@@ -1314,7 +1314,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     # Nothing was sold: reread what the ledger got wrong and decide again.
                     key = (self.state.game, self.state.round)
                     attempts = sale_recoveries.get(key, 0)
-                    if (not self.a.lenient or attempts >= 2
+                    # A failed details click never reached the sale button. Let
+                    # the next decision consume a fresh hand, never replay the sale.
+                    if ((not self.a.lenient and not isinstance(error, SaleOpenFailed)) or attempts >= 2
                             or (stop_event is not None and stop_event.is_set())):
                         raise
                     sale_recoveries[key] = attempts + 1
