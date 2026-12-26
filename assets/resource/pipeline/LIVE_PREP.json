@@ -227,7 +227,12 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.OpenForCommand","Prep.OpenCollapsed","Prep.Dispatch"],"timeout":300
   },
   "Prep.Dispatch": {
-    "pre_delay":0,"post_delay":0,"next":["Prep.Equip","Prep.Move","Prep.Ready","Prep.Destroy","Prep.End","Prep.Buy","Prep.Level","Prep.Refresh","Prep.Sell","Prep.Freeze","Live.Unhandled"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.UseCommand","Prep.Equip","Prep.Move","Prep.Ready","Prep.Destroy","Prep.End","Prep.Buy","Prep.Level","Prep.Refresh","Prep.Sell","Prep.Freeze","Live.Unhandled"],"timeout":300
+  },
+  "Prep.UseCommand": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":"command"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["use_command"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
   },
   "Prep.Equip": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["equip","g.equip"]},

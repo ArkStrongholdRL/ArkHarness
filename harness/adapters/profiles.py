@@ -46,7 +46,7 @@ MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
     ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark",
-                         {k: NATIONS for k in ALPHA_BANDS if k != "band_gain"}),
+                         {k: NATIONS for k in ALPHA_BANDS}),
 }
 LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
 
