@@ -17,6 +17,7 @@ _TRADE_SAFE_EFFECTS = {
     "skill_gain_gold_cd_by_gold", "skill_mark_char_inst_tag",
     "skill_mark_pos_grow_use_cnt", "skill_refresh_shop_high_tier",
     "skill_refresh_shop_board_char", "skill_upgrade_char",
+    "skill_trigger_garr_event",  # Only a cast triggers the selected operator's trait.
 }
 
 
@@ -128,8 +129,8 @@ class TradeLedger:
                 return False
             # A deck bond may change the economy (read on the next normal
             # observation). Never narrow a gift that could alter other pieces.
-            for bid in chess.get("bonds") or ():
-                bond = self.gd.bond(bid) or {}
+            bonds = [self.gd.bond(bid) or {} for bid in chess.get("bonds") or ()]
+            for bond in bonds:
                 if bond.get("countMode") == "BOARD":
                     continue
                 if bond.get("countMode") != "BOARD_AND_DECK" or any(
@@ -142,11 +143,19 @@ class TradeLedger:
                 trait = self.gd.garrison(gid)
                 if not trait or not trait.get("eventType"):
                     return False
-                if trait["eventType"] == "SERVER_GAIN" and trait.get("effectKey") != "SERVER_ADD_BOND":
-                    if (not single_draw or trait.get("effectKey") != "SERVER_POOL_EQUIP"
-                            or (trait.get("bb") or {}).get("count", 1) != 1):
-                        return False
-                    draws.append(gid)
+                if trait["eventType"] != "SERVER_GAIN":
+                    continue
+                key = trait.get("effectKey")
+                if key in {"SERVER_ADD_BOND", "SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT"}:
+                    continue
+                # A layer grant can cross an equipment milestone even for a board-only bond.
+                if key == "SERVER_ADD_BOND_CHESS_ALL" and bonds and all(
+                        m.get("effect") == "env_gbuff_new"
+                        for bond in bonds for m in bond.get("layerMilestones") or ()):
+                    continue
+                if not single_draw or key != "SERVER_POOL_EQUIP" or (trait.get("bb") or {}).get("count", 1) != 1:
+                    return False
+                draws.append(gid)
             if len(draws) == 1:
                 pool_gifts.append((cid, draws[0]))
             return len(draws) <= 1
