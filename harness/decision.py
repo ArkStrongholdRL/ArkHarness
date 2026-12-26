@@ -3,6 +3,7 @@ from .adapters.alpha_assets import ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
 from .adapters.profiles import ALPHA_NAMES, checkpoint_name
+from .adapters.siracusa_assets import WEIGHT as SIRACUSA_WEIGHT
 from .core.errors import Stop
 
 
@@ -24,6 +25,9 @@ def checkpoint_backend(path):
     if path is None:
         from .config import settings
         path = default_policy(settings("paths"))
+    if checkpoint_name(path) == SIRACUSA_WEIGHT:
+        from .adapters.siracusa import SiracusaBackend, SiracusaPolicy
+        return SiracusaBackend(SiracusaPolicy(path))
     if checkpoint_name(path) not in ALPHA_NAMES:
         raise Stop(f"不支持的模型 {path}。旧模型（Lifted、复奏、R4、Strong）已移除，请在 live.policy 中改用 AlphaArk。")
     from .adapters.alpha import AlphaBackend, AlphaPolicy

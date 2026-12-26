@@ -9,7 +9,11 @@
 
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
-  const HINTS = { 'AlphaArk 多指挥官': '可以选择不同的指挥官', MCP: '由外部 Agent 决策，接入前不会操作游戏' }
+  const HINTS = {
+    'AlphaArk 多指挥官': '可以选择不同的指挥官',
+    'Siracusa V23': '铃兰 · 叙拉古。请清空自选编队。使用 AlphaArk 站位，暂不施放铃兰主动技能。',
+    MCP: '由外部 Agent 决策，接入前不会操作游戏'
+  }
 
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))

@@ -35,7 +35,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 2. 配置设备和模型
 
-「对局」页可选择 AlphaArk 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页可选择 AlphaArk、[单独安装的 Siracusa V23](../models/README.md#siracusa-v23) 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
