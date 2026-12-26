@@ -46,6 +46,7 @@ class GameState:
     active_command_round: int | None = None  # Reserve before sending a once-per-round command.
     click_round: int | None = None
     click_uses: int = 0
+    click_skipped_round: int | None = None  # A confirmed grey portrait may unlock after a purchase.
     command_discount: int = 0
     pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
     tactic_free_refreshes: int = 0

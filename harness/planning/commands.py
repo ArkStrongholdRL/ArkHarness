@@ -9,7 +9,8 @@ DRAG_BANDS = ("band_gain", "band_mess", "band_yan2")
 def click_offer(gd, own, state):
     """Reserve enough hand space and compute the cost. The HUD supplies actual readiness."""
     band, shop, rnd = state.band_id, own["shop"], state.round
-    if (state.shop_level_uncertain or shop.get("rewardOffer") or shop.get("rewardPending")
+    if (state.click_skipped_round == rnd or state.shop_level_uncertain
+            or shop.get("rewardOffer") or shop.get("rewardPending")
             or shop.get("rewardPhase") is not False or shop.get("levelPreview")
             or (own.get("command") or {}).get("swapped")):
         return None
@@ -17,9 +18,18 @@ def click_offer(gd, own, state):
                   if s["type"] == "ACTIVE" and s.get("targetType") == "NO_TARGET"), None)
     if not skill or (state.click_round == rnd and state.click_uses >= (skill["availCount"] or 1)):
         return None
-    free = HAND - sum(map(bool, own["hand"][:HAND]))
-    cards = sum(1 for s in shop.get("slots") or () if s and not s.get("sold") and s.get("kind") == "chess")
-    if free < {"band_closeout": max(cards, 1), "band_ursus": 1}.get(band, 0):
+    free = own["hand"][:HAND].count(None)
+    if band == "band_closeout":
+        # Unread slots can still grant operators. A partial row cannot
+        # establish capacity unless all physical slots are represented.
+        slots = shop.get("slots") or ()
+        layout = gd.mode.get("shopSlots", {}).get(str(shop.get("level")))
+        if not layout or len(slots) != sum(layout.values()):
+            return None
+        cards = sum(1 for s in slots if not s or (not s.get("sold") and s.get("kind") != "item"))
+        if not cards or free < cards:
+            return None
+    if band == "band_ursus" and not free:
         return None
     cost = skill["cost"]
     for buff in skill["buffs"]:

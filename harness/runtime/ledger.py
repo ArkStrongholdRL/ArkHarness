@@ -148,6 +148,7 @@ class LiveLedgerMixin(TradeLedger):
         """Enter a purchase into the ledger, merges included."""
         st, i = purchase["state"], purchase["slot"]
         offer = st["self"]["shop"]["slots"][i]
+        self.state.click_skipped_round = None
         if (self.state.band_id == "band_ursus" and offer["kind"] == "chess"
                 and "ursusShip" in ((self.gd.chess(offer["id"]) or {}).get("bonds") or [])):
             self.state.command_discount += 1

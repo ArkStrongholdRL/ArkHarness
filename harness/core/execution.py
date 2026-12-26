@@ -146,6 +146,11 @@ def recover_action(state: "GameState") -> PendingAction | None:
         if action["action"] == "level":
             state.shop_level_uncertain = True
             state.pending_upgrade_round = action["round"]
+        elif action["action"] == "clickCommand":
+            # The input may have landed before the receipt was saved. Keep
+            # the same-round lock and restart pricing from the possible use.
+            state.active_command_round = state.click_round = action["round"]
+            state.command_discount = 0
         state.pending_action = None
     return action
 

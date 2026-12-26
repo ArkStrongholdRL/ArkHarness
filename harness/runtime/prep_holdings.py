@@ -3,6 +3,7 @@
 from collections import Counter
 from copy import deepcopy
 
+from ..core.bond_derive import can_derive_bonds, piece_bonds
 from ..core.track import AREAS, TEMP, Track
 
 
@@ -17,8 +18,22 @@ FIXED_GRANT = "preparation_start_gain_chess_from_round"
 PERIODIC_GRANT = "preparation_start_gain_chess_every_n_round"
 
 
-def command_grants_equipment(gd, chess, gains, layers):
+def command_grants_equipment(track, piece, gains, observation):
     """Include possible milestone equipment when replaying on-gain traits."""
+    gd = track.gd
+    own = observation["self"]
+    bonds = {b["bondId"]: b for b in own.get("bonds") or ()}
+    investor = bonds.get("investShip")
+    if investor is None:
+        # A partial bond HUD can omit an active investor when the roster
+        # includes a DIY operator with unknown bonds.
+        repeat = 1 if can_derive_bonds(own["board"], own["hand"], gd) else None
+    elif investor.get("active") is False:
+        repeat = 1
+    elif investor.get("active") and type(investor.get("layers")) is int and not investor.get("layerReadFailed"):
+        repeat = track._invest_repeat(observation)
+    else:
+        repeat = None
     added = Counter()
     for gain in gains:
         key = gain.get("effectKey") or gain.get("effectType")
@@ -27,25 +42,30 @@ def command_grants_equipment(gd, chess, gains, layers):
         if not key or not key.startswith("SERVER_ADD_BOND"):
             continue
         if key == "SERVER_ADD_BOND_CHESS_ALL":
-            targets = chess.get("bonds")
+            items = [item.id for item in piece.items]
+            if any(not gd.item(item) for item in items):
+                return True
+            targets = piece_bonds(gd, piece.id, items)
         else:
             targets = ((gain.get("bbStr") or {}).get("bond") or "").split(",")
         if not targets or not all(targets):
             return True
         count = (gain.get("bb") or {}).get("count")
         # Dynamic grants depend on prior triggers outside this observation.
-        fixed = key in {"SERVER_ADD_BOND", "SERVER_ADD_BOND_CHESS_ALL"} and type(count) is int
+        fixed = (key in {"SERVER_ADD_BOND", "SERVER_ADD_BOND_CHESS_ALL"}
+                 and type(count) is int and repeat is not None)
         for target in targets:
             bond = gd.bond(target)
             if not bond:
                 return True
             if fixed:
-                added[target] += count
+                added[target] += count * repeat
             for milestone in bond.get("layerMilestones") or ():
                 if milestone.get("effect") != "bond_layer_added_reward_equip":
                     continue
-                before, step = layers.get(target), milestone.get("layer")
-                if (not fixed or type(before) is not int or before < 0
+                record = bonds.get(target, {})
+                before, step = record.get("layers"), milestone.get("layer")
+                if (not fixed or record.get("layerReadFailed") or type(before) is not int or before < 0
                         or type(step) is not int or step <= 0 or milestone.get("mode") != "every"):
                     return True
                 if before // step != (before + added[target]) // step:

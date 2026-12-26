@@ -996,18 +996,21 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         areas = ("hand", "board", "temp") if band in ("band_closeout", "band_ursus") else ()
         if areas:
             self.flush_deferred()
-        # Reserve before input. A skipped or interrupted cast must not loop on this round.
+        # Keep the reservation on interruption. Only a definite skip can be
+        # reconsidered after another purchase in this round.
         state.active_command_round = state.round
         with device_action(state, self.save, "clickCommand", areas):
             receipt = click_command(self.tasker, band)
+            state.active_command_round = None
             if receipt["submitted"]:
                 state.click_uses = (state.click_uses if state.click_round == state.round else 0) + 1
                 state.click_round = state.round
-                state.active_command_round = None
                 state.command_discount = 0
                 self._paid_shop = None
                 if areas:
                     self.mark_holdings_dirty(*areas)
+            else:
+                state.click_skipped_round = state.round
         self._receipt(receipt)
 
     def io_use_command(self):
@@ -1036,8 +1039,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
             if not gains:
                 raise Stop("指令目标没有获得时特质")
-            layers = {b["bondId"]: b.get("layers") for b in own.get("bonds") or ()}
-            areas = ("temp",) if command_grants_equipment(self.gd, chess, gains, layers) else ()
+            areas = ("temp",) if command_grants_equipment(self.track, piece, gains, self.model_state) else ()
         else:
             areas = ("hand", "board", "temp")
         board = self.board_calibration(self.model_state["match"]["stageId"])
