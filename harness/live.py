@@ -239,6 +239,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
 
     def log(self, row: dict):
         row = {"t": time.time(), "mode": self.mode, **row}
+        if row.get("state") and row.get("action"):
+            row["gameData"] = self.gd.raw["config"]["version"]["id"]
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
         if "commandId" in row and "result" in row:
