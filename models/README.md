@@ -12,7 +12,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
 
-推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型和站位生成器由 [`harness/adapters`](../harness/adapters/alpha_nets.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型和站位生成器由 [`harness/adapters`](../harness/adapters/networks.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
 
 普通和首领回合均使用上游网页评估的贪心站位模式。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
 
@@ -36,7 +36,7 @@ MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本
 
 ## Siracusa V23
 
-先完成[源码环境准备](../docs/README.md)，保留 AlphaArk 的引擎数据和站位权重。在仓库根目录运行以下命令。
+先完成[源码环境准备](../docs/README.md)，保留公共引擎数据和站位权重 `placement-v0.2.0.genrs`。V23 独立加载经济和指令权重，无需安装 AlphaArk 的经济权重或多指挥官包。在仓库根目录运行以下命令。
 
 ```sh
 uv run tools/install_siracusa.py
@@ -54,4 +54,4 @@ live:
   bond: null
 ```
 
-V23 负责经济决策、选卡与奖励选择。铃兰「御守之力」与 AlphaArk 多指挥官共用同一条拖动流程。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 AlphaArk 站位。上游使用专用站位模型，实战表现可能不同。
+V23 负责经济决策、选卡与奖励选择。首次出现可选目标时，权重中的[铃兰指令网络](https://github.com/JayziLi/siracusa-ai/blob/6986f281a7aa353094e86222c20dd75c385112a0/live/scripts/ops15/live/net.py)为每名干员和「暂缓」评分。若选择暂缓，结束购物前会根据最新阵容再决定一次。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 AlphaArk 站位。上游使用专用站位模型，实战表现可能不同。

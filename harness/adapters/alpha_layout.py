@@ -4,14 +4,14 @@ from functools import lru_cache
 
 from ..config import settings
 from ..engine import SOURCE, check_files, enemy_scale, engine_for, engine_view, mode_of
-from .alpha_assets import PLACEMENT, read_weight
-from .alpha_nets import PlacementNet
+from .alpha_assets import DIGESTS, PLACEMENT
+from .networks import PlacementNet, read_weight
 
 
 @lru_cache(maxsize=1)
 def placement():
     from arkguardrl_core.live import Placement
-    net = PlacementNet(read_weight(settings("paths").models / "alpha-ark" / PLACEMENT))
+    net = PlacementNet(read_weight(settings("paths").models / "alpha-ark" / PLACEMENT, DIGESTS[PLACEMENT]))
     # The pinned v0.2.0 export predates V3_1_2. Its placement tables are identical
     # across these two releases. Keep the learned index order and reject any other table.
     tab = net.vocabulary

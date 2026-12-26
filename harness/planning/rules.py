@@ -79,6 +79,14 @@ def _params(b: dict) -> dict:
     return {**(b.get("bb") or {}), **(b.get("bbStr") or {})}
 
 
+def chess_command_target(gd, own, targets, *, transform=False):
+    """Rank the offered UIDs, preserving the original board/hand order on ties."""
+    field = {p["uid"] for p in own.get("board") or () if p}
+    scores = {p["uid"]: gd.tier_of(p["id"]) * 10 + len(p.get("items") or []) + (100 if p["uid"] in field else 0)
+              for row in ("board", "hand") for p in own.get(row) or () if p and p.get("kind") == "chess"}
+    return (min if transform else max)(targets, key=lambda t: scores.get(t["uid"], 0))
+
+
 class Rules:
     """All rules for one catalogue (solo, mode_single_20, natPlan 'order' advisor)."""
 
@@ -364,7 +372,7 @@ class Rules:
             reason = "exhausted"
         elif special:
             reason = "specialRecruit"
-        elif s["self"]["funds"] < st["currentCost"]:
+        elif st["currentCost"] and (s["self"].get("funds") is None or s["self"]["funds"] < st["currentCost"]):
             reason = "funds"
         else:
             reason = None
@@ -454,18 +462,7 @@ class Rules:
         target = targets[0]
         if skill["targetType"] == "COMMON_CHESS":
             transform = "skill_transform_char_up_tier" in keys or "skill_remove_gain_bond_char" in keys
-            on_board = {p["uid"] for p in self.board_pieces(s)}
-            pieces = {p["uid"]: p for p in self.board_pieces(s) + [q for q in s["self"].get("hand") or [] if q]}
-
-            def score(t):
-                p = pieces.get(t["uid"])
-                if not p:
-                    return 0
-                return self.gd.tier_of(p["id"]) * 10 + len(p.get("items") or []) + (100 if t["uid"] in on_board else 0)
-
-            # JS sort is stable: ties keep the target order (board, then hand)
-            ordered = sorted(targets, key=score if transform else (lambda t: -score(t)))
-            target = ordered[0]
+            target = chess_command_target(self.gd, s["self"], targets, transform=transform)
         if "skill_add_pos_effect_enemy" in keys:
             return {"unsupported": "route tile (skill_add_pos_effect_enemy)"}
         return {"effectId": skill["effectId"], "target": target}

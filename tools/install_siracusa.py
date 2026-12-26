@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
+
 from harness.adapters.siracusa_assets import DIGESTS, DIRECTORY, REVISION
 
 

@@ -38,10 +38,11 @@ class LiveOpeningMixin:
         b = self._briefing
         if b.get("modeId"):
             self.use_mode(b["modeId"])
-        self.backend.capabilities.validate_opening(self.target_id("band"), self.target_id("bond"))
+        band = self.target_id("band")
+        self.backend.capabilities.validate_opening(band, self.target_id("bond"))
         s = solo_view(self.gd, b)
-        if getattr(getattr(self.backend, "policy", None), "alpha_multi", False):
-            s["self"]["bandId"] = self.target_id("band") or "band_bonus"
+        if band:
+            s["self"]["bandId"] = band
         groups = s["match"]["bondChoice"]["groups"]
         vote = self.take_primary_vote()
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
@@ -76,11 +77,9 @@ class LiveOpeningMixin:
 
         match = state["match"]
         target = self.target_id("bond")
-        band = self.target_id("band")
+        band = state["self"].get("bandId")
         if target:
             match["priorityBond"] = target
-        if band:
-            state["self"]["bandId"] = band
         match["disabledBonds"], options = group_options(match, target)
         group = select_option(self.backend, "bondGroup", state, options)
         state = {**state, "match": {**match, "disabledBonds": group["disabledBonds"],

@@ -1,7 +1,4 @@
 """Pinned upstream inference inputs shared by setup, packaging and runtime."""
-import hashlib
-
-from ..core.errors import Stop
 from ..paths import assets
 
 RELEASE = "v0.3.2"
@@ -26,10 +23,3 @@ SOURCE_FILES = ("LICENSE", "NOTICE.md", "training/econ/versions/v3_1_2", "data/p
 def alpha_source(root):
     bundled = root / "engines/alpha-ark"
     return bundled if bundled.is_dir() else assets(root) / "static/alpha-ark"
-
-
-def read_weight(path, digest=None):
-    data = path.read_bytes() if path.is_file() else b""
-    if hashlib.sha256(data).hexdigest() != (digest or DIGESTS[path.name]):
-        raise Stop(f"Missing or invalid model file: {path}")
-    return data

@@ -866,6 +866,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def preparation_view(self, *, holdings_changed=False):
         st = self.screen_state(self.observed, preparation=True, holdings_changed=holdings_changed)
+        if "activeCommand" in self.backend.capabilities.inputs and (offer := self.active_command(st)):
+            st["self"]["activeCommand"] = offer
         if "deployTiles" in self.backend.capabilities.inputs:
             from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
             stage = st["match"]["stageId"]
@@ -875,6 +877,20 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
             st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
         return st
+
+    def active_command(self, st):
+        """Offer legal targets by UID. The pipeline resolves the physical source when submitting."""
+        state, own, rnd = self.state, st["self"], st["match"]["round"]
+        if (state.band_id != "band_gain" or own.get("bandId") != state.band_id or rnd != state.round
+                or state.active_command_round == rnd or state.dirty_areas or state.pending_action
+                or state.pending_purchase or state.pending_equipment_reward or state.pending_mimic_recruit
+                or state.reconnecting):
+            return None
+        command = self.rules.sync_command(st, None)
+        view = self.rules.command_view({**st, "self": dict(own, command=command)})
+        if view and view["usable"] and view["targets"]:
+            return {"effectId": view["effectId"], "targets": view["targets"]}
+        return None
 
     def io_field_window(self):
         pending = self.deferred()
@@ -951,10 +967,12 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .runtime.prep_holdings import ITEM_GRANTS
         from .screen.command import drag_command
         rnd, uid = self.state.round, self.command["targetUid"]
+        offer = self.model_state["self"].get("activeCommand")
         target = self.track._loc_by_uid(uid)
-        if (not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess"
-                or self.state.active_command_round == rnd or self.state.band_id != "band_gain"
-                or self.command["effectId"] != self.gd.band(self.state.band_id)["effectId"]):
+        if (not offer or offer["effectId"] != self.command["effectId"]
+                or not any(t["uid"] == uid for t in offer["targets"])
+                or self.model_state["match"]["round"] != rnd or self.state.active_command_round == rnd
+                or not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess"):
             raise Stop("主动指令或目标已失效")
         piece = target["piece"]
         chess = self.gd.chess(piece.id) or {}
