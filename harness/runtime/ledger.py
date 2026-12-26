@@ -137,8 +137,11 @@ class LiveLedgerMixin(TradeLedger):
         tile = max(tiles, key=lambda key: tuple(map(int, key.split(","))), default=None)
         return self.track._acquire_chess(gained, "buy" if buying else "reward", st, merge_tile=tile) is not None
 
-    def record_purchase(self, purchase):
+    def record_purchase(self, purchase, observed=None):
         """Enter a purchase into the ledger, merges included."""
+        if result := purchase.get("transaction"):
+            self.apply_transaction(result, observed=observed)
+            return
         st, i = purchase["state"], purchase["slot"]
         offer = st["self"]["shop"]["slots"][i]
         item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
@@ -183,7 +186,7 @@ class LiveLedgerMixin(TradeLedger):
             return
         landed = self.purchase_landed(purchase, s)
         if landed:
-            self.record_purchase(purchase)
+            self.record_purchase(purchase, observed=s)
             self.note_track_gifts()
         elif landed is None:
             self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])

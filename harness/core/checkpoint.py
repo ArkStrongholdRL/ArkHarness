@@ -52,6 +52,8 @@ class GameState:
     pending_action: PendingAction | None = None
     # A local purchase can precede the next observed balance.
     projected_trade: dict | None = None
+    trade_sequence: int = 0
+    trade_counters: dict | None = None  # Core's round and persistent counters, saved with the holdings
     end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None

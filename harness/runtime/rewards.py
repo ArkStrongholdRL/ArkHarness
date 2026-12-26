@@ -269,7 +269,17 @@ class LiveRewardMixin:
                     self.mark_holdings_dirty("temp")
                 known_rack = (not consume_target and reward_kind == "item"
                               and self._plain_equipment_reward(pending, offer, receipt))
-                if consume_target:
+                result = None
+                if (not consume_target and receipt.get("submitted") and not receipt.get("pendingConfirmation")
+                        and receipt.get("id") == offer["id"] and receipt.get("price") == 0
+                        and receipt.get("slot") == slot and receipt.get("round") == rnd):
+                    from .transaction import project
+                    self.observe_balance(receipt.get("fundsBefore"))
+                    result = project(self.state, self.track, st,
+                                     dict(op="reward", slot=self.command["slot"], id=offer["id"], price=0))
+                if result:
+                    self.apply_transaction(result)
+                elif consume_target:
                     self.track.destroy_chess(pending["target"])
                     self.mark_holdings_dirty(*areas)
                 elif (receipt.get("submitted") is not True or receipt.get("id") != offer["id"]
@@ -277,7 +287,7 @@ class LiveRewardMixin:
                                                 offer["id"] if reward_kind == "chess" else None)):
                     self.invalidate_trade()
                     self.mark_holdings_dirty(*gain_areas)
-                if reward_kind == "item" and not known_rack:
+                if not result and reward_kind == "item" and not known_rack:
                     self.mark_holdings_dirty("temp")
                 self.state.pending_equipment_reward = None
                 self.reader.reward_kind_hint = None
