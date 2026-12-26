@@ -41,7 +41,6 @@ jobs:
           name: notes
           path: notes.md
 
-  # Everything that does not depend on the platform, once for every platform.
   content:
     needs: notes
     runs-on: windows-2022
@@ -121,44 +120,16 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  macos:
-    needs: content
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.11.33"
-          enable-cache: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24.12.0"
-      - uses: actions/download-artifact@v4
-        with:
-          name: content
-          path: build/content
-      - name: Package and start the extracted app
-        run: uv run --no-project --managed-python --python 3.12 --with PyYAML==6.0.4 python tools/package_macos.py --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ArkHarness-macos
-          path: dist/*-macos-arm64.zip
-          compression-level: 0
-          if-no-files-found: error
-
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [windows, macos]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{notes,ArkHarness-*}"
+          pattern: "{notes,ArkHarness-portable}"
           merge-multiple: true
           path: dist
       - name: Create draft release
@@ -169,5 +140,5 @@ jobs:
           stem="ArkHarness-$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "ArkHarness $GITHUB_REF_NAME" --notes-file notes.md \
-            "$stem-windows-x64-portable.zip" "$stem-macos-arm64.zip" \
+            "$stem-windows-x64-portable.zip" \
             "$stem-update.zip" "$stem-update.json"
