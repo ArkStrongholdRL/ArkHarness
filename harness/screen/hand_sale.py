@@ -24,7 +24,7 @@ class HandSaleRecognition(CustomRecognition):
         self.base_price = base_price
         self.inspect = inspect
         self.expected_round = expected_round
-        self.reason = "The collapsed preparation screen was not verified"
+        self.reason = "No eligible preparation view was recognized"
         self.identity_mismatch = False
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
@@ -33,6 +33,7 @@ class HandSaleRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         if kind == "open":
+            self.reason = "Hand details did not open"
             # The node anchors the view; round and balance only fill the receipt. With the shop open the bench
             # sits higher, and tapping an operator there folds the shop by itself.
             state = self.balance(frame)
@@ -176,6 +177,9 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if any(node.name == "HandSale.Click" and node.action is not None
            and (node.action.success or any(node.action.box)) for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
+    if any(node.name == "HandSale.Open" and node.action is not None and not node.action.success
+           for node in nodes):
+        recognition.reason = "Controller failed to click the hand slot"
     # An empty slot opens no details. Do not plan another sale against the same hand.
     unopened = before is not None and not {"HandSale.Click", "HandSale.Dismiss"}.intersection(job.names)
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",
