@@ -2,8 +2,6 @@
 
 [识别入口](../../harness/screen/vision.py) 接收 Reader 和一张 1280×720 BGR 的 Frame。返回值包含识别路径、ScreenState、商店证据和可选的棋盘、手牌、装备预测。准备阶段、刷新和奖励共用这个入口。需要等待时只返回原因，是否继续由 MaaFramework 的原任务决定。刷新条件失效时在同一张图上完整读取。
 
-[有头 AVD 单人实测与逐回合性能数据](avd-solo/README.md)
-
 ## 快速运行
 
 从仓库根目录使用项目 Python 环境。回放使用当前配置的布局、目录和模型，通过 OfflineController 运行本地 Maa 资源，不连接设备。先用仓库已有的截图生成报告。
