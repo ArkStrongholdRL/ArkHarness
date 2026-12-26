@@ -15,7 +15,7 @@ from .alpha_layout import layout
 from .alpha_nets import DecisionNet
 from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
 
-MOVE, EQUIP = 200, 201
+MOVE, EQUIP, COMMAND = 200, 201, 202
 # Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
 EXCLUDED = ("chess_item_5_06",)
 
@@ -69,7 +69,7 @@ class AlphaPolicy:
 
     def unpack(self, band):
         """A commander's weights: the base's bytes XOR its own difference."""
-        if band not in ALPHA_BANDS or band == "band_gain":
+        if band not in ALPHA_BANDS:
             raise Stop(f"Unsupported AlphaArk commander: {band}")
         with zipfile.ZipFile(self.checkpoint) as archive:
             raw = archive.read("base.bin")
@@ -152,13 +152,33 @@ class AlphaBackend(DecisionBackend):
     log_subdir = "alpha-ark"
     capabilities = Capabilities(
         "alpha-ark", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
-        SHOP_COMMANDS + ("move", "equip", "end"), commander="fixed", bond_group="model",
+        SHOP_COMMANDS + ("move", "equip", "command", "end"), commander="fixed", bond_group="model",
         reward_slots=6, supply="model", regulation=(20, 20),
         squad_picks=("赤刃明霄陈", "莫菲丝"))
 
     def __init__(self, policy):
         self.policy = policy
         self.turn = None
+
+    def configure(self, gd):
+        super().configure(gd)
+        from ..planning.rules import Rules
+        self.rules = Rules(gd)
+
+    def gain_command(self, st, state):
+        # Core's live candidates exclude active commands. The multi-weight
+        # profile has one active commander, with one free drag each round.
+        own, rnd = st["self"], st["match"]["round"]
+        if (not self.policy.alpha_multi or own.get("bandId") != "band_gain"
+                or state.active_command_round == rnd or state.dirty_areas or state.pending_purchase
+                or state.pending_equipment_reward or state.pending_mimic_recruit or state.reconnecting):
+            return None
+        command = self.rules.sync_command(st, None)
+        view = {**st, "self": dict(own, command=command)}
+        use = self.rules.command_start(view)
+        if use and "effectId" in use:
+            return dict(name="command", effectId=use["effectId"], targetUid=use["target"]["uid"])
+        return None
 
     def plan_end(self, st):
         return layout(engine_state(st))  # The net fields, benches and equips by itself.
@@ -192,7 +212,7 @@ class AlphaBackend(DecisionBackend):
         return {"backend": f"Archettto/alpha-ark-{RELEASE}", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}
 
     def action_name(self, action):
-        return {MOVE: "move", EQUIP: "equip"}.get(action) or action_name(action)
+        return {MOVE: "move", EQUIP: "equip", COMMAND: "command"}.get(action) or action_name(action)
 
     def opening_bond_choice(self, state, highlighted, rules):
         _, options = group_options(state["match"])
@@ -210,7 +230,7 @@ class AlphaBackend(DecisionBackend):
         band = (chosen or BAND) if self.policy.alpha_multi else BAND
         # The default can be locked, or a teammate can hold it first, so every other supported commander backs it up.
         # A configured commander drops them in apply_target_commander.
-        others = ([key for key in ALPHA_BANDS if key not in (band, "band_gain") and self.gd.band_allowed(key)]
+        others = ([key for key in ALPHA_BANDS if key != band and self.gd.band_allowed(key)]
                   if self.policy.alpha_multi else [])
         return band, {self.gd.band(key)["name"]: key for key in (band, *others)}, {"source": "alpha-ark"}
 
@@ -225,6 +245,10 @@ class AlphaBackend(DecisionBackend):
             self.turn = state.game, rnd
             self.counts = dict(buys=0, sells=0, refreshes=0)
             self.fielded, self.benched = set(), set()
+        if kind == "prep" and (command := self.gain_command(st, state)):
+            row = dict(screen=kind, round=rnd, decision=kind, actionId=COMMAND, action="command",
+                       decisionSource="command_start", state=st)
+            return Prediction(COMMAND, row, command)
         phase = {"prep": "econ", "card": "card", "reward": "offer"}[kind]
         result = self.policy.predict(st, phase, stats=dict(self.counts, steps=ctx.actions),
                                      frozen=bool(ctx.freezes), fielded=sorted(self.fielded), benched=sorted(self.benched))

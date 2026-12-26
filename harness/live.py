@@ -909,6 +909,32 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._receipt([self.remove_visible("destroy", self.command["uid"], self.state.round,
                                            self.model_state["match"]["stageId"])])
 
+    def io_use_command(self):
+        from .runtime.prep_holdings import ITEM_GRANTS
+        from .screen.command import drag_command
+        rnd, uid = self.state.round, self.command["targetUid"]
+        target = self.track._loc_by_uid(uid)
+        if (not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess"
+                or self.state.active_command_round == rnd or self.state.band_id != "band_gain"
+                or self.command["effectId"] != self.gd.band(self.state.band_id)["effectId"]):
+            raise Stop("主动指令或目标已失效")
+        piece = target["piece"]
+        chess = self.gd.chess(piece.id) or {}
+        effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
+        gains = {e.get("effectKey") or e.get("effectType") for e in effects if e.get("eventType") == "SERVER_GAIN"}
+        if not gains:
+            raise Stop("指令目标没有获得时特质")
+        areas = ("temp",) if gains & ITEM_GRANTS else ()
+        board = self.board_calibration(self.model_state["match"]["stageId"])
+        self.state.active_command_round = rnd
+        with device_action(self.state, self.save, "command", areas):
+            receipt = drag_command(self.tasker, self.slots, board, target)
+            self._shop_open = False
+            self._paid_shop = None
+            if receipt["submitted"] and areas:
+                self.mark_holdings_dirty(*areas)
+        self._receipt(dict(receipt, targetUid=uid, operatorName=self.name(piece.id)))
+
     def io_equip(self):
         operation = {"item": self.command["itemUid"], "target": self.command["targetUid"]}
         if "replaceSlot" in self.command:

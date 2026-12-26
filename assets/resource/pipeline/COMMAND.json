@@ -1,4 +1,26 @@
 {
+  "Command.Use": {
+    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Command.SelectOperator"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Command.SelectOperator": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible"],
+    "next": ["Command.DragOperator", "Command.OperatorSource", "Scene.ActionBoundary"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 300, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Command.ReadyRing": {
+    "recognition": "ColorMatch", "method": 40, "roi": [1186, 190, 89, 88],
+    "lower": [78, 145, 185], "upper": [92, 255, 255], "count": 200
+  },
+  "Command.OperatorSource": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible", "Command.Hud.band_gain"], "box_index": 1,
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Command.DragOperator": {
+    "recognition": "And", "all_of": ["Command.OperatorSource", "Command.ReadyRing"], "box_index": 0,
+    "action": "Swipe", "begin": true, "duration": 500, "end_hold": [150],
+    "pre_delay": 0, "post_delay": 400
+  },
   "Command.ClosePanel": {
     "recognition": "And", "all_of": ["Command.Panel", "Rest.Text"],
     "box_index": 0, "action": "Click", "pre_delay": 200, "post_delay": 250

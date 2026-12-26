@@ -1,0 +1,34 @@
+{
+    "configs": {
+        "name": "铃兰主动指令与未使用提示",
+        "controller": "ADB",
+        "resource": "Official_CN",
+        "imageRoot": "preparation"
+    },
+    "cases": [
+        {
+            "image": "command-gain-board.png",
+            "hits": ["Command.Hud.band_gain", {"node": "Command.DragOperator", "box": [1190, 194, 80, 80]}]
+        },
+        {
+            "image": "command-gain-hand.png",
+            "hits": ["Command.Hud.band_gain", {"node": "Command.DragOperator", "box": [1190, 194, 80, 80]}]
+        },
+        {
+            "image": "command-gain-inactive.png",
+            "hits": ["Command.Hud.band_gain"]
+        },
+        {
+            "image": "command-gain-prepare.png",
+            "hits": ["Command.Hud.band_gain"]
+        },
+        {
+            "image": "command-gain-unused.png",
+            "hits": ["Battle.ConfirmReady"]
+        },
+        {
+            "image": "commander-hud-sarkazb.png",
+            "hits": []
+        }
+    ]
+}
