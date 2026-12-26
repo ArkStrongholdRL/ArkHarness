@@ -17,10 +17,10 @@
     "recognition": "Or", "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Shop.UpgradePreview"]
   },
   "Shop.UpgradePreview": {
-    "recognition": "And", "box_index": 1, "all_of": [
-      {"recognition": "Custom", "custom_recognition": "ArkShopTextCandidate", "custom_recognition_param": "preview"},
-      "Shop.ConfirmLevelText"
-    ]
+    "recognition": "And", "box_index": 1, "all_of": ["Shop.Expanded", "Shop.ConfirmLevelText"]
+  },
+  "Shop.LevelState": {
+    "recognition": "Or", "any_of": ["Shop.UpgradeLabel", "Shop.UpgradePreview"]
   },
   "Shop.SwitchView": {
     "recognition": "Custom", "custom_recognition": "ArkShopView", "custom_recognition_param": "switch",
@@ -133,16 +133,24 @@
     "next": ["Shop.Submitted"]
   },
   "Shop.RequestRefresh": {
-    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Shop.RefreshKnown"},
-    "next": ["Shop.RewardInstead", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+    "next": ["Shop.RewardInstead", "Shop.RefreshBlocked", "Shop.RefreshUnclear", "Shop.RefreshKnown", "Shop.NavigateRefresh"],
+    "pre_delay": 0, "post_delay": 0
+  },
+  "Shop.RefreshBlocked": {
+    "recognition": "And", "all_of": ["InScene.PrepPanel"],
+    "next": ["Shop.NavigateRefresh"], "pre_delay": 0, "post_delay": 0
+  },
+  "Shop.RefreshUnclear": {
+    "recognition": "And", "all_of": ["Shop.CollapseLabel", "Shop.UpgradeLabel"], "inverse": true,
+    "next": ["Shop.NavigateRefresh"], "pre_delay": 0, "post_delay": 0
   },
   "Shop.RewardInstead": {
     "recognition": "And", "all_of": ["Shop.FreezeDisabledColor", "Scene.RackVisible"],
     "pre_delay": 0, "post_delay": 0
   },
-  "Shop.ContinueRefresh": {
+  "Shop.NavigateRefresh": {
     "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Shop.RefreshKnown"},
-    "next": ["Shop.RefreshKnown", "Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "Shop.RefreshKnown": {
     "recognition": "And", "all_of": ["Shop.FreezeEnabledColor", "Scene.RackVisible"],
@@ -258,21 +266,11 @@
     ]
   },
   "Shop.Folded": {
-    "recognition": "Or", "any_of": ["Shop.ExpandLabel", {
-      "recognition": "And", "box_index": 1, "all_of": [
-        {"recognition": "Custom", "custom_recognition": "ArkShopTextCandidate", "custom_recognition_param": "folded"},
-        "Shop.ExpandText"
-      ]
-    }]
+    "recognition": "Or", "any_of": ["Shop.ExpandLabel", "Shop.ExpandText"]
   },
   "Shop.Expanded": {
     "recognition": "Or",
-    "any_of": ["Shop.RefreshLabel", "Shop.CollapseLabel", {
-      "recognition": "And", "box_index": 1, "all_of": [
-        {"recognition": "Custom", "custom_recognition": "ArkShopTextCandidate", "custom_recognition_param": "expanded"},
-        {"recognition": "Or", "any_of": ["Shop.RefreshText", "Shop.CollapseText"]}
-      ]
-    }]
+    "any_of": ["Shop.RefreshLabel", "Shop.CollapseLabel", "Shop.RefreshText", "Shop.CollapseText"]
   },
   "Screen.ShopButtons": {
     "recognition": "OCR",

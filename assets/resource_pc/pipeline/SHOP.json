@@ -49,6 +49,7 @@
   "Shop.ConfirmLevelText": {"roi": [120, 644, 410, 46]},
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},
   "Screen.ShopCardName": {"color_filter": ""},
+  "Screen.ShopSoldLabel": {"template": "pc/shop/sold-label.png", "threshold": 0.55},
   "Shop.FreezeDisabledColor": {"roi": [1052, 468, 11, 19], "count": 170},
   "Shop.FreezeEnabledDefault": {"roi": [1052, 468, 11, 19], "count": 170},
   "Shop.FreezeEnabledThemeAlt": {"roi": [1052, 468, 11, 19], "count": 170},

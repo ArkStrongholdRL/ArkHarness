@@ -3,6 +3,7 @@
   "Board.PickHandOpen": {"post_delay": 120},
   "Board.LiftHand": {"post_delay": 80},
   "Board.LiftHandOpen": {"post_delay": 80},
+  "Board.SellTextColor": {"roi": [1144, 649, 105, 25]},
   "Board.CarriedName": {"roi": [8, 194, 222, 31]},
   "Board.OperatorLevel": {"roi": [100, 229, 46, 30], "color_filter": "OCR.LightText"}
 }
