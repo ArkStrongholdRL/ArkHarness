@@ -690,7 +690,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.command = prediction.command
         if (kind == "prep" and only is None and self.mode == "auto"
                 and self.state.mode_id in MULTI_MODES and "end" in self.backend.capabilities.commands
-                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze"}):
+                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze", "clickCommand"}):
             remaining = self.state.prep_seconds_left()
             shop = st["self"]["shop"]
             if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS
@@ -908,6 +908,31 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_destroy(self):
         self._receipt([self.remove_visible("destroy", self.command["uid"], self.state.round,
                                            self.model_state["match"]["stageId"])])
+
+    def io_click_command(self):
+        from .adapters.profiles import CLICK_BANDS
+        from .screen.command import click_command
+        state, band = self.state, self.command["bandId"]
+        if (band not in CLICK_BANDS or band != state.band_id or state.round != self.model_state["match"]["round"]
+                or state.click_blocked_round == state.round):
+            raise Stop("点击指令已失效")
+        grant = band in ("band_rich", "band_closeout", "band_kazimier", "band_ursus")
+        areas = ("hand", "board", "temp") if grant else ()
+        # Persist a reservation before input. An interrupted action cannot
+        # be replayed when resuming from the same preparation.
+        state.click_blocked_round = state.round
+        with device_action(state, self.save, "clickCommand", areas):
+            receipt = click_command(self.tasker, band)
+            if receipt["submitted"]:
+                state.click_uses = (state.click_uses if state.click_round == state.round else 0) + 1
+                state.click_round = state.round
+                state.click_blocked_round = None
+                state.command_discount = 0
+                self._paid_shop = None
+                if grant:
+                    self.mark_holdings_dirty(*areas)
+                    state.forget_trade_counters()
+        self._receipt(receipt)
 
     def io_use_command(self):
         from .runtime.prep_holdings import ITEM_GRANTS

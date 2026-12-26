@@ -147,6 +147,10 @@ class LiveLedgerMixin(TradeLedger):
 
     def record_purchase(self, purchase, observed=None):
         """Enter a purchase into the ledger, merges included."""
+        if self.state.band_id == "band_ursus":
+            slot = purchase["state"]["self"]["shop"]["slots"][purchase["slot"]]
+            if slot["kind"] == "chess" and "ursusShip" in (self.gd.chess(slot["id"]).get("bonds") or []):
+                self.state.command_discount += 1
         if result := purchase.get("transaction"):
             self.apply_transaction(result, observed=observed)
             return

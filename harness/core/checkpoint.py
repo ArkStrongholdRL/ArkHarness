@@ -43,6 +43,10 @@ class GameState:
     pending_equipment_reward: dict | None = None
     pending_mimic_recruit: dict | None = None
     active_command_round: int | None = None  # Reserve before sending a once-per-round command.
+    click_round: int | None = None
+    click_uses: int = 0
+    click_blocked_round: int | None = None
+    command_discount: int = 0
     pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
     tactic_free_refreshes: int = 0
     tactic_upgrades: dict[str, int] = field(default_factory=dict)

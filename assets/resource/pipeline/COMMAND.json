@@ -1,4 +1,25 @@
 {
+  "Command.UseClick": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Command.SelectClick"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Command.SelectClick": {
+    "recognition": "And", "all_of": ["Screen.PrepHud"],
+    "next": ["Command.Click", "Command.SkipClick", "Scene.ActionBoundary"],
+    "timeout": 300, "on_error": ["Observe.UnexpectedScreen"], "pre_delay": 0, "post_delay": 0
+  },
+  "Command.Click": {
+    "enabled": false,
+    "recognition": "And", "all_of": ["Command.ClickReady"], "box_index": 0,
+    "action": "Click", "pre_delay": 0, "post_delay": 400
+  },
+  "Command.ClickReady": {
+    "recognition": "And", "all_of": ["Command.ReadyRing", "Screen.PrepHud"]
+  },
+  "Command.SkipClick": {
+    "recognition": "And", "all_of": ["Screen.PrepHud"],
+    "pre_delay": 0, "post_delay": 0
+  },
   "Command.Use": {
     "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Command.SelectOperator"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0

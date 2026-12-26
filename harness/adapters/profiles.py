@@ -9,6 +9,9 @@ from pathlib import Path
 from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, MULTI_PATH, PLACEMENT, alpha_source
 
 BAND = "band_bonus"
+# Manual selections with grid and HUD portraits but no dedicated network.
+CLICK_BANDS = ("band_price", "band_fund", "band_rich", "band_support", "band_high",
+               "band_equipment", "band_closeout", "band_kazimier", "band_ursus")
 ALPHA_NAMES = (ALPHA_WEIGHT, ALPHA_MULTI)
 ALPHA_BANDS = {
     'band_bonus': ('复奏', 'ada427681431824c859ba67b968232b29745b1d8f49114aec7ba2be34098b131', 'b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6'),
@@ -46,7 +49,7 @@ MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
     ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark",
-                         {k: NATIONS for k in ALPHA_BANDS}),
+                         {k: NATIONS for k in (*ALPHA_BANDS, *CLICK_BANDS)}),
 }
 LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
 

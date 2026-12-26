@@ -13,7 +13,7 @@ from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_CO
 from .alpha_assets import RELEASE, read_weight
 from .alpha_layout import layout
 from .alpha_nets import DecisionNet
-from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
+from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS, CLICK_BANDS
 
 MOVE, EQUIP, COMMAND = 200, 201, 202
 # Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
@@ -69,6 +69,8 @@ class AlphaPolicy:
 
     def unpack(self, band):
         """A commander's weights: the base's bytes XOR its own difference."""
+        if band in CLICK_BANDS:
+            band = BAND  # Only the network is shared. Core still gets the actual commander.
         if band not in ALPHA_BANDS:
             raise Stop(f"Unsupported AlphaArk commander: {band}")
         with zipfile.ZipFile(self.checkpoint) as archive:
@@ -152,7 +154,7 @@ class AlphaBackend(DecisionBackend):
     log_subdir = "alpha-ark"
     capabilities = Capabilities(
         "alpha-ark", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
-        SHOP_COMMANDS + ("move", "equip", "command", "end"), commander="fixed", bond_group="model",
+        SHOP_COMMANDS + ("move", "equip", "command", "clickCommand", "end"), commander="fixed", bond_group="model",
         reward_slots=6, supply="model", regulation=(20, 20),
         squad_picks=("赤刃明霄陈", "莫菲丝"))
 
@@ -166,8 +168,7 @@ class AlphaBackend(DecisionBackend):
         self.rules = Rules(gd)
 
     def gain_command(self, st, state):
-        # Core's live candidates exclude active commands. The multi-weight
-        # profile has one active commander, with one free drag each round.
+        # Core's live candidates exclude active commands.
         own, rnd = st["self"], st["match"]["round"]
         if (not self.policy.alpha_multi or own.get("bandId") != "band_gain"
                 or state.active_command_round == rnd or state.dirty_areas or state.pending_purchase
@@ -253,6 +254,12 @@ class AlphaBackend(DecisionBackend):
         result = self.policy.predict(st, phase, stats=dict(self.counts, steps=ctx.actions),
                                      frozen=bool(ctx.freezes), fielded=sorted(self.fielded), benched=sorted(self.benched))
         choice = result["action"]
+        if kind == "prep" and self.policy.alpha_multi and own.get("bandId") in CLICK_BANDS:
+            from ..planning.commands import click_choice
+            if command := click_choice(self.gd, st, state, choice):
+                row = dict(screen=kind, round=rnd, decision=kind, actionId=COMMAND, action="command",
+                           decisionSource="click_command", state=st, alphaArk=result)
+                return Prediction(COMMAND, row, command)
         action, command = decode(choice, own)
         op = choice["kind"]
         if op in ("field", "bench"):

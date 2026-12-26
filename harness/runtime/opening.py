@@ -272,6 +272,9 @@ class LiveOpeningMixin:
 
     def io_attach_finish(self):
         rnd = self.state.round
+        # Do not assume a cost reduction for rounds before takeover.
+        if self.state.band_id in ("band_closeout", "band_kazimier"):
+            self.state.click_round = rnd
         if self.facts["screen"] == "preparation":
             self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
         self._fresh_opening = self._match_start_owed = False
