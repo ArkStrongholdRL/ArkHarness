@@ -35,7 +35,7 @@ source .venv/bin/activate
 
 ## Android Emulator
 
-在运行 ArkHarness 的同一台电脑上启动 Google Android Emulator，设为横屏 1280 × 720。用 Android SDK 的 `adb devices` 确认序列号和在线状态。将上面的原生客户端配置替换为以下内容，按实际情况修改 SDK 路径和序列号。
+在运行 ArkHarness 的同一台电脑上启动 Google Android Emulator，设为横屏 1280 × 720。桌面程序：在「设备」页选「安卓官方模拟器（AVD）」，再选搜到的设备。也可以用命令行：用 Android SDK 的 `adb devices` 确认序列号和在线状态。将上面的原生客户端配置替换为以下内容，按实际情况修改 SDK 路径和序列号。
 
 ```yaml
 device:

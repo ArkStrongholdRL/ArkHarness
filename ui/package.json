@@ -8,8 +8,10 @@
     "tauri": "tauri"
   },
   "devDependencies": {
+    "@internationalized/date": "^3.12.4",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tauri-apps/cli": "^2.13.1",
+    "bits-ui": "^2.24.3",
     "svelte": "^5.63.0",
     "vite": "^8.4.5"
   },

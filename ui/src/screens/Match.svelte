@@ -91,5 +91,14 @@
   ul .active { color: var(--ink); }
   .outlook dd { font-size: 18px; font-weight: 600; }
   .outlook .wide { grid-column: 1 / -1; }
+  @media (max-height: 640px) {
+    img { max-height: 76px; }
+    .bar { padding-block: 10px; }
+    section { padding-block: 14px; }
+    ol { margin-top: 10px; }
+    ol li { padding-block: 7px; margin-bottom: 4px; }
+    .outlook { gap: 10px 16px; margin: 14px 0 16px; }
+    ul li { padding-block: 5px; }
+  }
   .outlook .wide dd { font-size: 14px; font-weight: 400; }
 </style>

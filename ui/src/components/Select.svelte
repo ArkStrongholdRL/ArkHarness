@@ -1,27 +1,49 @@
 <script>
-  // A single choice is shown as plain text: there is nothing to pick.
-  let { label, choices, value = $bindable(), onchange = () => {} } = $props()
+  import { Select } from 'bits-ui'
+  import Icon from './Icon.svelte'
+
+  let { label, choices, value = $bindable(), onchange = () => {}, placeholder = '请选择' } = $props()
+  // Bits UI reads an empty value as "nothing chosen", while the page uses '' for the automatic choice.
+  const wrap = (key) => `:${key}`
+  const name = $derived(choices.find((c) => c.key === value)?.name)
 </script>
 
-<label>
-  <span>{label}</span>
-  {#if choices.length > 1}
-    <select bind:value {onchange}>
-      {#each choices as c}<option value={c.key}>{c.name}</option>{/each}
-    </select>
-  {:else}
-    <b>{choices[0]?.name ?? '—'}</b>
-  {/if}
-</label>
+<div class="field">
+  <span class="caption">{label}</span>
+  <Select.Root type="single" disabled={!choices.length}
+    bind:value={() => wrap(value), (next) => { value = next.slice(1); onchange(value) }}>
+    <Select.Trigger class="select" aria-label={label} title={name}>
+      <span class={{ empty: !name }}>{name ?? placeholder}</span><Icon name="chevron" size={14} />
+    </Select.Trigger>
+    <Select.Portal>
+      <Select.Content class="select-menu" sideOffset={4}>
+        <Select.Viewport>
+          {#each choices as c (c.key)}
+            <Select.Item class="select-item" value={wrap(c.key)} label={c.name}>
+              {#snippet children({ selected })}<span>{c.name}</span>{#if selected}<Icon name="check" size={14} />{/if}{/snippet}
+            </Select.Item>
+          {/each}
+        </Select.Viewport>
+      </Select.Content>
+    </Select.Portal>
+  </Select.Root>
+</div>
 
 <style>
-  label { display: block; min-width: 0; }
-  span { display: block; margin-bottom: 5px; color: var(--muted); }
-  select, b { display: block; width: 100%; height: 42px; font-size: 15px; font-weight: 600; }
-  b { line-height: 42px; }
-  select {
-    padding: 0 34px 0 12px; appearance: none; border: 1px solid var(--line);
-    background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23a3b2bf' stroke-width='1.8'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  .field { min-width: 0; }
+  .empty { color: var(--faint); font-weight: 400; }
+  .field :global(.select) {
+    display: flex; justify-content: space-between; width: 100%; height: 40px; padding: 0 12px;
+    font-size: 14px; font-weight: 600; background: var(--field); border: 1px solid var(--line);
   }
-  select:hover { border-color: var(--faint); }
+  .field :global(.select:hover:enabled), .field :global(.select[data-state='open']) { border-color: var(--jade); }
+  .field :global(.select > span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.select-menu) {
+    z-index: 10; min-width: var(--bits-select-anchor-width); max-width: 340px;
+    max-height: min(280px, var(--bits-select-content-available-height)); overflow-y: auto;
+    padding: 4px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 12px 32px #0009;
+  }
+  :global(.select-item) { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 8px 10px; cursor: pointer; outline: none; }
+  :global(.select-item[data-highlighted]) { background: var(--jade-dim); }
+  :global(.select-item[data-selected]) { color: var(--jade); font-weight: 600; }
 </style>
