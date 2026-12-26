@@ -105,11 +105,11 @@
     ]
   },
   "Equip.DimSlot": {
-    "recognition": "TemplateMatch", "template": "preparation/equip-slot-label.png", "threshold": 0.90
+    "recognition": "TemplateMatch", "template": "preparation/equip-slot-label.png", "threshold": 0.65
   },
   "Equip.DimHighlight": {
     "recognition": "ColorMatch", "method": 40,
-    "lower": [75, 65, 40], "upper": [99, 255, 104], "count": 500
+    "lower": [75, 65, 40], "upper": [99, 255, 104], "count": 350
   },
   "Equip.TargetHighlight": {
     "recognition": "ColorMatch",
