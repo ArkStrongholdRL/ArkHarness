@@ -1,0 +1,9 @@
+{
+    "configs": {"name": "PC 换位放手后分流", "controller": "Win32", "resource": "Official_CN", "imageRoot": ""},
+    "cases": [
+        {"image": "drag/drag.png", "hits": []},
+        {"image": "direction-picker/direction-picker.png", "hits": ["Scene.DirectionPicker"]},
+        {"image": "preparation/r4-board-count-stop.png", "hits": ["Scene.BoardVisible", "Board.PlacementWithoutSwipe"]},
+        {"image": "shop-view/r11-hand-sale-occluded.png", "hits": ["Scene.RackVisible", "Board.PlacementWithoutSwipe"]}
+    ]
+}

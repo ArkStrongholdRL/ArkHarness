@@ -147,18 +147,16 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
         if withdrawable is not None:
             simulate(shadow, steps, withdrawable, None, None)
             continue
-        # Two board operators that exchange tiles need one drag: the game swaps them and keeps both facings.
-        # A facing-only change turns the operator in place, with no withdrawal.
+        # Only the dragged operator gets a direction picker. If just one partner
+        # needs to turn, drag that one so the swap completes both placements.
         local = next(((uid, partner) for uid in pending for partner in [swap_partner(shadow, targets, uid)]
                       if partner is not None or in_place(shadow, targets, uid)), None)
         if local is not None:
             uid, partner = local
-            loc = shadow._loc_by_uid(uid)
-            if partner is None:
-                simulate(shadow, steps, uid, targets[uid][0], targets[uid][1])
-            else:
-                simulate(shadow, steps, uid, targets[uid][0],
-                         loc["piece"].dir if loc["piece"].dir in DIRECTIONS else "RIGHT", swap=True)
+            if (partner is not None and shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
+                    and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
+                uid = partner
+            simulate(shadow, steps, uid, *targets[uid], swap=partner is not None)
             continue
         for uid in pending:
             target, direction = targets[uid]
