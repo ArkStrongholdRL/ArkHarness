@@ -286,6 +286,7 @@ class LiveRewardMixin:
                         or not self.record_gain(ACT["REWARD"] + self.command["slot"], st,
                                                 offer["id"] if reward_kind == "chess" else None)):
                     self.invalidate_trade()
+                    self.state.forget_trade_counters()
                     self.mark_holdings_dirty(*gain_areas)
                 if not result and reward_kind == "item" and not known_rack:
                     self.mark_holdings_dirty("temp")

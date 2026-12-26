@@ -326,9 +326,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         elif self.track.discard_stand_in_summons():
             self.mark_holdings_dirty("hand", "board", "temp")
         if action := recover_action(self.state):
-            # Input may have landed before its receipt was saved. An empty stats
-            # snapshot keeps both counter groups unknown even on the first action.
-            self.state.trade_counters = {"round": self.state.round, "stats": {}}
             self.save()
             self.log({"screen": "resume", "round": self.state.round, "decision": "interrupted action", "result": action})
         print(f"resumed game {self.state.game} round {self.state.round}", flush=True)

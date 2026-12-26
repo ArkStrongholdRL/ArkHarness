@@ -90,6 +90,7 @@ class LiveLedgerMixin(TradeLedger):
         return tuple(sorted(areas))
 
     def note_uncertain_action(self, action, st):
+        self.state.forget_trade_counters()
         self.mark_holdings_dirty(*self.action_areas(action, st))
 
     def action_areas(self, action, st):

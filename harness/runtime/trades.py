@@ -188,9 +188,15 @@ class TradeLedger:
                  or state.reconnecting or state.dirty_areas)
         if stale or "uidBase" not in patch:
             self.invalidate_trade()
-            affected = set(result["observe"]).intersection(ROWS)
-            self.mark_holdings_dirty(*(ROWS if stale or not affected else affected))
-            state.trade_counters = None
+            # Without a final UID we cannot install even the deterministic rows.
+            affected = set(result["observe"]).union(patch).intersection(ROWS)
+            if stale or not affected:
+                self.mark_holdings_dirty(*ROWS)
+            else:
+                self.mark_holdings_dirty(*(affected - {"temp"}))
+                if "temp" in affected:
+                    self.mark_rack_slots(result.get("rackSlots"))
+            state.forget_trade_counters()
             self.log({"decision": "unresolved transaction", "action": result["action"],
                       "reason": result.get("reason", "stale ledger")})
             return
@@ -199,7 +205,7 @@ class TradeLedger:
                 and observed["self"]["funds"] != patch["funds"]):
             self.trade_difference(result, "funds", patch["funds"], observed["self"].get("funds"))
             self.mark_holdings_dirty(*set(areas).union(set(result["observe"]).intersection(ROWS)))
-            state.trade_counters = None
+            state.forget_trade_counters()
             return
         apply_rows(self.track, patch, result.get("boardSlots", ()))
         state.trade_counters = {"round": state.round, "stats": patch["stats"]}
@@ -236,7 +242,7 @@ class TradeLedger:
             if not pending.get("unknownFunds") and funds != pending["funds"]:
                 self.trade_difference(pending, "funds", pending["funds"], funds)
                 self.invalidate_trade()
-            elif not pending.get("covered"):
+            elif not pending.get("covered") and ("action" not in pending or not pending.get("areas")):
                 self.state.projected_trade = None
 
     def carry_balance(self, receipt):
@@ -253,7 +259,7 @@ class TradeLedger:
             self.mark_holdings_dirty(*pending["areas"])
             if "refreshBefore" in pending:
                 self.state.tactic_free_refreshes = pending["refreshBefore"]
-                self.state.trade_counters = None
+                self.state.forget_trade_counters()
             self.state.projected_trade = None
 
     def observe_trade(self, observation):
@@ -290,11 +296,14 @@ class TradeLedger:
             return
         from ..screen.vision import roster_conflicts
 
-        conflicts = roster_conflicts(self.reader, observation, self.track, pending["areas"])
+        unchecked = set()
+        conflicts = roster_conflicts(self.reader, observation, self.track, pending["areas"], unchecked=unchecked)
         state.projected_trade = None
+        if unchecked:
+            self.mark_holdings_dirty(*unchecked)
         if conflicts:
             self.trade_difference(pending, sorted(conflicts)[0], "projected", "roster conflict")
-            state.trade_counters = None
+            state.forget_trade_counters()
             self.mark_holdings_dirty(*conflicts)
 
     def _generic_trade_supported(self, own):
