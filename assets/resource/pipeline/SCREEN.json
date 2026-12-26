@@ -25,11 +25,14 @@
     "timeout": 3000, "on_error": ["Screen.ReadShopUpdate"]
   },
   "Screen.ShopObservation": {
-    "recognition": "Custom", "custom_recognition": "ArkReadScreen", "custom_recognition_param": "shop",
+    "recognition": "And", "all_of": ["Screen.ShopLevelReady", "Screen.ReadShop"],
     "pre_delay": 0, "post_delay": 0
   },
+  "Screen.ReadShop": {
+    "recognition": "Custom", "custom_recognition": "ArkReadScreen", "custom_recognition_param": "shop"
+  },
   "Screen.PrepObservation": {
-    "recognition": "And", "all_of": ["Scene.RackVisible", "Screen.Read"],
+    "recognition": "And", "all_of": ["Scene.RackVisible", "Screen.ShopLevelReady", "Screen.Read"],
     "pre_delay": 0, "post_delay": 0
   },
   "Screen.ReadRoster": {

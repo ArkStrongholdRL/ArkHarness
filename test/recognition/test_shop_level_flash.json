@@ -1,0 +1,12 @@
+{
+    "configs": {"name": "商店升级闪光与正常布局", "controller": "ADB", "resource": "Official_CN", "imageRoot": ""},
+    "cases": [
+        {"image": "preparation/shop-level-flash.png", "hits": ["Scene.RackVisible", "Shop.UpgradeHeading.1"]},
+        {"image": "preparation/shop-level-flash-fading.png", "hits": ["Scene.RackVisible", "Shop.UpgradeHeading.1"]},
+        {"image": "preparation/shop-level-settled.png", "hits": ["Scene.RackVisible", "Shop.UpgradeHeading.1", "Screen.ShopLevelReady", "Shop.LevelBadge.2"]},
+        {"image": "preparation/shop-level-iii.png", "hits": ["Scene.RackVisible", "Shop.UpgradeHeading.1", "Screen.ShopLevelReady", "Shop.LevelBadge.3"]},
+        {"image": "preparation/shop-freeze.png", "hits": ["Scene.RackVisible", "Screen.ShopLevelReady"]},
+        {"image": "shop-full/full-after-grant.png", "hits": ["Scene.RackVisible", "Screen.ShopLevelReady"]},
+        {"image": "preparation/recruitment-after-purchase.png", "hits": ["Scene.RackVisible", "Screen.ShopLevelReady"]}
+    ]
+}
