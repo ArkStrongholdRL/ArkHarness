@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "PC 接管时的棋盘和敌情预览", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "preparation/r4-board-count-stop.png", "hits": ["Scene.Preparation"]},
+        {"image": "enemy-preview/r4-suzuran-attach-stop.png", "hits": ["Screen.EnemyPanel", "Scene.CloseEnemyPreview"]}
+    ]
+}
