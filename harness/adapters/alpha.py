@@ -208,9 +208,10 @@ class AlphaBackend(DecisionBackend):
     def commander_options(self, state, game, rules, seed):
         chosen = state["self"].get("bandId")
         band = (chosen or BAND) if self.policy.alpha_multi else BAND
-        # A teammate can hold the default first, so every other supported commander backs it up.
+        # The default can be locked, or a teammate can hold it first, so every other supported commander backs it up.
+        # A configured commander drops them in apply_target_commander.
         others = ([key for key in ALPHA_BANDS if key not in (band, "band_gain") and self.gd.band_allowed(key)]
-                  if self.policy.alpha_multi and not chosen else [])
+                  if self.policy.alpha_multi else [])
         return band, {self.gd.band(key)["name"]: key for key in (band, *others)}, {"source": "alpha-ark"}
 
     def purchase_failed(self, game, rnd):

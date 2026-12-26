@@ -1,0 +1,15 @@
+{
+    "configs": {"name": "接管、选人和备战故障现场分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": ""},
+    "misses": ["EquipChoice.ReplaceTitle", "Screen.StageM03Expanded"],
+    "cases": [
+        {"image": "preparation/m03-covered-pr61.png", "hits": ["Scene.RackVisible", "Screen.StageM03Crates", "Screen.StageM03"]},
+        {"image": "preparation/equip-consumable-pr62.png", "hits": ["Scene.RackVisible"]},
+        {"image": "match-info/commander-obscured-pr63.png", "hits": ["Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Scene.CloseMatchInfo"]},
+        {"image": "strategy-selection/last-page-masked-pr64.png", "hits": ["Lifecycle.Strategy", "Commander.ListEnd"]},
+        {"image": "preparation/vacant-summon-pr65.png", "hits": ["Scene.BoardVisible"]},
+        {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetailsVisible"]},
+        {"image": "preparation/recruitment-after-merge-pr67.png", "hits": ["Scene.RackVisible", "InScene.RecruitmentReward"]},
+        {"image": "preparation/shop-card-misread-pr68.png", "hits": ["Scene.RackVisible"]},
+        {"image": "preparation/hand-sale-empty-pr69.png", "hits": ["Scene.RackVisible"]}
+    ]
+}

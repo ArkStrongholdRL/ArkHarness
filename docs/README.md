@@ -159,6 +159,8 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 「保留盟约」只影响简报分组。
 
+指定的指挥官不会被替换。账号没有解锁时脚本停止，提示解锁条件和可改选的指挥官，已开始的对局需手动处理。选择「自动」时，AlphaArk 多指挥官模型先找复奏，找不到再改用其他支持的指挥官。`live.mode: confirm` 只找复奏，开启 `live.overrides` 时除外。
+
 适配器在 `harness/adapters/profiles.py` 声明指挥官 ID 到有序盟约 ID 的映射。启动器据此生成选项，运行时在 `Capabilities.describe()` 的 `opening.commanders` 中公布映射，并在单人开局校验指定组合。
 
 ### 自选编队

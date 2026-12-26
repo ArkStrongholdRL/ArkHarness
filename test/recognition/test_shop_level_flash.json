@@ -1,0 +1,9 @@
+{
+    "configs": {"name": "商店升级闪光与正常等级徽章", "controller": "ADB", "resource": "Official_CN", "imageRoot": "preparation"},
+    "cases": [
+        {"image": "shop-level-flash.png", "hits": ["Shop.UpgradeHeading.1", "Screen.ShopLevelFlash", "Screen.ShopLevelStroke.Center"]},
+        {"image": "shop-level-flash-fading.png", "hits": ["Shop.UpgradeHeading.1", "Screen.ShopLevelFlash", "Screen.ShopLevelStroke.Center"]},
+        {"image": "shop-level-settled.png", "hits": ["Shop.UpgradeHeading.1", "Shop.LevelBadge.2"]},
+        {"image": "shop-level-iii.png", "hits": ["Shop.UpgradeHeading.1", "Shop.LevelBadge.3", "Screen.ShopLevelStroke.Center"]}
+    ]
+}

@@ -308,14 +308,15 @@
   "Screen.ShopLevelStroke.Left": {"recognition": "ColorMatch", "roi": [203, 590, 16, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 105},
   "Screen.ShopLevelStroke.Right": {"recognition": "ColorMatch", "roi": [231, 590, 16, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 105},
   "Screen.ShopLevelStroke.Center": {"recognition": "ColorMatch", "roi": [223, 590, 5, 29], "method": 40, "lower": [0, 0, 128], "upper": [179, 255, 255], "count": 85},
+  "Screen.ShopLevelFlash": {"recognition": "ColorMatch", "roi": [187, 590, 10, 29], "method": 4, "lower": [128, 128, 128], "upper": [255, 255, 255], "count": 58},
   "Screen.ShopLevelCollapsed": {
     "recognition": "OCR",
     "roi": [1104, 591, 25, 36],
     "only_rec": true
   },
-  "Screen.UpgradePrice.0": {"recognition": "OCR", "roi": [50, 522, 26, 26], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
-  "Screen.UpgradePrice.1": {"recognition": "OCR", "roi": [212, 522, 26, 26], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
-  "Screen.UpgradePrice.2": {"recognition": "OCR", "roi": [374, 522, 26, 26], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePrice.0": {"recognition": "OCR", "roi": [51, 525, 24, 18], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePrice.1": {"recognition": "OCR", "roi": [213, 525, 24, 18], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
+  "Screen.UpgradePrice.2": {"recognition": "OCR", "roi": [375, 525, 24, 18], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
   "Screen.UpgradePriceTight.0": {"recognition": "OCR", "roi": [52, 523, 22, 22], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
   "Screen.UpgradePriceTight.1": {"recognition": "OCR", "roi": [214, 523, 22, 22], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
   "Screen.UpgradePriceTight.2": {"recognition": "OCR", "roi": [376, 523, 22, 22], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},
