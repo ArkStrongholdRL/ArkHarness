@@ -23,7 +23,7 @@ except ModuleNotFoundError as error:
     ) from error
 
 SCHEMA = {
-    "paths": dict(fallback_policy=Path, models=Path, newsim_engine=Path | None),
+    "paths": dict(fallback_policy=Path, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
                    controller=("adb", "avd", "modavd", "win32", "macos"), modavd=Path | None,
                    win32_input=("seize", "window_pos", "anchored_touch"), win32_ipc=bool),
@@ -48,7 +48,7 @@ SCHEMA = {
     ),
 }
 
-RETIRED_PATHS = ("engine", "catalog")
+RETIRED_PATHS = ("engine", "newsim_engine", "catalog")
 ALLIANCE_KEY_ENV = "ARK_ALLIANCE_KEY"  # the launcher passes a joint-room key here, never through config or argv
 ALLIANCE_KEY_PATTERN = r"[0-9a-z]{6,32}"
 
@@ -110,7 +110,7 @@ def settings(section):
         values = {"controller": "adb", "modavd": None, "win32_input": "seize", "win32_ipc": False, **values}
     if section == "paths" and isinstance(values, dict):
         # Settings from older releases still name the Node engine and its data.
-        values = {"models": "models", "newsim_engine": None, **{k: v for k, v in values.items() if k not in RETIRED_PATHS}}
+        values = {"models": "models", **{k: v for k, v in values.items() if k not in RETIRED_PATHS}}
     if section == "live" and isinstance(values, dict):
         values = {"backend": "local", "mcp_command": None, "mcp_url": None, "mcp_tool": "decide_action",
                   "endpoint_format": "openai", "endpoint_url": None, "endpoint_model": None,

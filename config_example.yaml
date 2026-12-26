@@ -1,8 +1,6 @@
 # 发布包示例。相对路径以解压后的项目目录为基准。
 paths:
   models: models
-  # 可选。已有 Node.js 和 V3_1_2 模拟器时用于核对单人交易，未配置时走画面校准。
-  # newsim_engine: engines/newsim-lifted
   fallback_policy: models/alpha-ark/econ-v0.3.2
 
 device:

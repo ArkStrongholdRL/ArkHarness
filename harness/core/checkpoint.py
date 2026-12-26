@@ -44,14 +44,13 @@ class GameState:
     pending_mimic_recruit: dict | None = None
     pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
     tactic_free_refreshes: int = 0
-    refresh_counters: dict[str, int] = field(default_factory=dict)
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
     shop_level: int | None = None
     shop_level_uncertain: bool = False
     pending_upgrade_round: int | None = None
     shop_level_round: int | None = None  # the round the current shop level was reached (shop_derive.upgrade_price)
     pending_action: PendingAction | None = None
-    # A receipt can precede both the new balance and a sequence of free picks.
+    # A local purchase can precede the next observed balance.
     projected_trade: dict | None = None
     end_round: int | None = None
     layout_step: dict | None = None

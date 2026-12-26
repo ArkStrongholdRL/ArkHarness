@@ -274,8 +274,7 @@ class LiveRewardMixin:
                     self.mark_holdings_dirty(*areas)
                 elif (receipt.get("submitted") is not True or receipt.get("id") != offer["id"]
                         or not self.record_gain(ACT["REWARD"] + self.command["slot"], st,
-                                                offer["id"] if reward_kind == "chess" else None,
-                                                receipt=None if pending else receipt)):
+                                                offer["id"] if reward_kind == "chess" else None)):
                     self.invalidate_trade()
                     self.mark_holdings_dirty(*gain_areas)
                 if reward_kind == "item" and not known_rack:

@@ -99,8 +99,6 @@ class ShopCommands:
                 self.mark_rack_slots(slots)
             else:
                 self.mark_holdings_dirty("temp")
-        if r.project:
-            self.facts["saleLocal"] = not r.equipped and self.project_sale(r.piece, r.loc["area"], r.receipt)
 
     def _submit_shop(self, send):
         action, state = self.action, self.model_state
@@ -192,7 +190,6 @@ class ShopCommands:
         if not loc:
             raise Stop("Empty sale source")
         piece = loc["piece"]
-        self.facts["saleLocal"] = False
         receipt = self.remove_visible("sell", piece.uid, self.state.round, self.model_state["match"]["stageId"],
                                       project=True)
         self.state.sold_bases.append(self.gd.base_id_of(piece.id))
@@ -245,14 +242,6 @@ class ShopCommands:
         purchase = {"round": rnd, "slot": i, "price": sl["price"], "funds": r["fundsBefore"], "merge": merge,
                     "state": {"self": {"shop": {"slots": offers}, "bonds": st["self"].get("bonds")}}}
         if needs_observation:
-            # Keep the input for engine projection only when the chosen
-            # operator can merge or trigger a free refresh on acquisition.
-            if sl["kind"] == "chess" and r.get("submitted") and (merge or any(
-                    (self.gd.garrison(gid) or {}).get("effectKey") == "SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT"
-                    for gid in (self.gd.chess(sl["id"]) or {}).get("garrisonIds") or ())):
-                purchase["state"] = st
-                purchase["receipt"] = {k: r.get(k) for k in (
-                    "slot", "round", "submitted", "pendingConfirmation", "id", "kind", "price", "fundsBefore")}
             if r.get("shopChanged"):
                 purchase["shopChanged"] = True
             self.state.pending_purchase = purchase
@@ -269,7 +258,7 @@ class ShopCommands:
             # balance on the next real input/observation, never the projected row.
             self.state.projected_trade = dict(
                 round=rnd, stage=st["match"].get("stageId"), funds=r["fundsBefore"] - sl["price"],
-                offers=0, areas=["temp" if sl["kind"] == "item" else "hand"])
+                areas=["temp" if sl["kind"] == "item" else "hand"])
         return r
 
     def _level(self, action, st):

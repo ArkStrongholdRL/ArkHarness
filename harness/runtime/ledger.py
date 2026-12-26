@@ -115,7 +115,7 @@ class LiveLedgerMixin(TradeLedger):
             return self.gd.golden_id_of(chess_id)
         return None
 
-    def record_gain(self, action, st, chess_id, *, receipt=None):
+    def record_gain(self, action, st, chess_id):
         """The ledger applies every known gain, merges included. Screen reads resolve only random rolls."""
         if not chess_id:
             return self.track.apply(action, st, after_buy=self.apply_tactic_purchase)
@@ -129,8 +129,6 @@ class LiveLedgerMixin(TradeLedger):
             self.state.tactic_upgrades["chess"] -= 1
         gained = upgraded or chess_id
         sources = self.track.merge_chess_sources(gained)
-        if receipt and not upgraded and self.project_gain(action, st, gained, receipt, sources):
-            return True
         if not buying:
             self.invalidate_trade()
         # Live games keep the highest row then column. Offline simulation
@@ -151,8 +149,7 @@ class LiveLedgerMixin(TradeLedger):
                                  and not any(self.track.temp[TEMP:])
                                  and not self.track._completes_item_merge(offer["id"])
                                  and self.track._item_fusion_partner(offer["id"]) is None)
-        if not self.record_gain(ACT["BUY"] + i, st, offer["id"] if offer["kind"] == "chess" else None,
-                                receipt=purchase.get("receipt")):
+        if not self.record_gain(ACT["BUY"] + i, st, offer["id"] if offer["kind"] == "chess" else None):
             self.note_uncertain_action(ACT["BUY"] + i, st)
         if consume_equip and not predictable_rack_slot:
             self.mark_holdings_dirty("temp")
@@ -188,9 +185,6 @@ class LiveLedgerMixin(TradeLedger):
         if landed:
             self.record_purchase(purchase)
             self.note_track_gifts()
-            # A confirmed merge may start a projected chain of free choices.
-            if purchase.get("receipt") and self.state.projected_trade:
-                self.observe_trade(s)
         elif landed is None:
             self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
         else:

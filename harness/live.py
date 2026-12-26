@@ -44,7 +44,6 @@ from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .core.track import Track
 from .core.wave import resolve_leader_names
-from .sidecar import TradeSimulator
 from .engine import SOLO, engine_for, squad
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -124,7 +123,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         prepare()
-        self.trade_simulator = TradeSimulator(paths.newsim_engine) if paths.newsim_engine else None
         names = self.backend.capabilities.squad_picks
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
@@ -273,7 +271,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         # Preserve the interrupted layout for reconciliation before the next decision.
         if isinstance(getattr(self, "backend", None), McpDecisionBackend):
             saved.pop("end_round", None)
-        for key in ("blocked_level_offer", "blocked_board_sales", "blocked_hand_sales", "bot_self", "layout_rng"):
+        for key in ("blocked_level_offer", "blocked_board_sales", "blocked_hand_sales", "bot_self", "layout_rng", "refresh_counters"):
             saved.pop(key, None)
         if pager := saved.pop("pending_pager", None):
             saved.setdefault("pending_equipment_reward", {**pager, "kind": "chess", "effect": "use_equip_spe_goods_first_bond"})
@@ -1393,8 +1391,6 @@ def _run_session(device, a, live_type, launch, stop_event):
             print(f"STOP: {error}", file=sys.stderr)
             raise SystemExit(2) from error
     finally:
-        if live.trade_simulator is not None:
-            live.trade_simulator.close()
         live.events.close()
         live.backend.close()
         from maa.tasker import Tasker
