@@ -31,6 +31,10 @@
             "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
             "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshBlocked", "Shop.RefreshKnown"
         ]},
+        {"image": "preparation/r09-holdings-count-stop.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshKnown"
+        ]},
         {"image": "preparation/r4-board-count-stop.png", "hits": ["Rest.Label", "Prep.ReadyLabel", "Shop.ExpandLabel"]},
         {"image": "shop-view/expand-under-pointer.png", "hits": ["Rest.Label", "Prep.ReadyLabel"]},
         {"image": "enemy-preview/r4-suzuran-attach-stop.png", "hits": ["Rest.Label"]},
