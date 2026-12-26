@@ -10,6 +10,12 @@ from pathlib import Path
 PIPELINE = Path(__file__).resolve().parents[1] / "assets/resource/pipeline"
 # Each overlay inherits the base pipeline or an earlier device profile.
 OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
+PC_CALIBRATION = {
+    "roi", "roi_offset", "template", "threshold", "count", "color_filter", "expected", "replace",
+    "only_rec", "recognition", "all_of", "any_of", "box_index", "attach",
+    "action", "key", "target", "target_offset", "begin", "end", "duration", "end_hold",
+    "pre_delay", "post_delay", "post_wait_freezes",
+}
 ATTRIBUTES = re.compile(r"^(\[[A-Za-z]+\])+")
 
 # Only these lifecycle inputs may repeat. A guarded retry shares the
@@ -91,6 +97,16 @@ def valid_freeze(name, wait):
     return 0 <= x < x + w <= 1280 and 0 <= y < y + h <= 720 and w * h < 1280 * 720
 
 
+def same_input(initial, repeat):
+    """A retry must send the exact original input in every controller profile."""
+    action = initial.get("action")
+    aim = "key" if action == "LongPressKey" else "target"
+    return (action in ("Click", "LongPress", "LongPressKey") and repeat.get("action") == action
+            and repeat.get("duration") == initial.get("duration")
+            and initial.get(aim) is not None and repeat.get(aim) == initial[aim]
+            and repeat.get("target_offset") == initial.get("target_offset"))
+
+
 def valid_retry(nodes, parent, guard):
     first, again, left, anchors, parents = RETRY_GUARDS[guard]
     initial, gate, click, cancel = (nodes.get(key, {}) for key in (first, guard, again, left))
@@ -101,11 +117,7 @@ def valid_retry(nodes, parent, guard):
                     for n in (initial, gate, click, cancel))
             and not any(n.get("inverse") for n in (initial, gate, click)) and cancel.get("inverse") is True
             and not gate.get("action") and not cancel.get("action")
-            and click.get("action") in ("Click", "LongPress", "LongPressKey") and click["action"] == initial.get("action")
-            and click.get("duration") == initial.get("duration")
-            # A retry repeats exactly the first input: the same key, or the same target.
-            and (aim := "key" if click["action"] == "LongPressKey" else "target")
-            and click.get(aim) is not None and click[aim] == initial.get(aim)
+            and same_input(initial, click)
             and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
 
 
@@ -279,7 +291,8 @@ def check_structure(nodes):
                                 or nav.get("enabled") is not False or nav.get("max_hit") != 1
                                 or nav.get("recognition") != "And" or nav.get("inverse")
                                 or nav.get("all_of") != ["InScene.ReadyEnabled", "Prep.ReadyText", "Battle.SameReadyRound"]
-                                or nav.get("action") != "Click" or nav.get("target") != [1185, 114]
+                                or nav.get("pre_delay") or not same_input(node, nav)
+                                or (nav.get("action") == "Click" and nav.get("target") != [1185, 114])
                                 or nav.get("next") or nav.get("on_error")):
                             errors.append(f"{name}: unsafe ready retry")
                     elif target == SHOP_REOPEN:
@@ -411,6 +424,15 @@ def main() -> int:
                 continue
             for name, node in data.items():
                 overrides += 1
+                if profile in ("resource_pc", "resource_pc_keys"):
+                    extra = node.keys() - PC_CALIBRATION
+                    if extra:
+                        errors.append(f"{profile}: {name} cannot override {sorted(extra)}")
+                    if "action" in node:
+                        # A PC window already exists when the controller connects.
+                        allowed = {"DoNothing"} if name == "Entry.StartGame" else {"Click", "LongPress", "LongPressKey"}
+                        if node["action"] not in allowed:
+                            errors.append(f"{profile}: {name} must keep the shared action")
                 effective[name] = {**effective.get(name, {}), **node}
                 if name not in nodes:
                     errors.append(f"{path.parents[1].name}/{path.name}: {name} overrides no base node")

@@ -155,8 +155,8 @@ class Frame:
 
     def shop_sold(self, roi: list[int]) -> bool:
         """Read the striped NO INFO card. Ambiguous matches still use OCR."""
-        from .device.hud import AVD
-        if AVD:
+        from .device.hud import MACOS
+        if not MACOS:
             label = self.node("Screen.ShopSoldLabel", roi=roi)
             if label is not None:
                 if not label.hit:

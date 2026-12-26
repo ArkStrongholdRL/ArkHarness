@@ -26,12 +26,15 @@ def report_bench(reader, rows, view="normal"):
                       for row in rows if row["occupied"]])
 
 
+EXPANDED_BENCH_LEFT_DX = 41
+
+
 def bench_rows(reader, image, view, *, field="normal"):
     """Share the immutable shop frame between roster checks and slot reads."""
     cached = getattr(reader, "bench_frame", None)
     # The expanded left-boss bench moves right by the same half tile as
-    # the equipment rack. Normalise the model input only, not the HUD or taps.
-    dx = 41 if view == "shopExpanded" and field == "bossLeft" else 0
+    # the equipment rack. Align the model input without changing the HUD.
+    dx = EXPANDED_BENCH_LEFT_DX if view == "shopExpanded" and field == "bossLeft" else 0
     if view == "shopExpanded" and cached is not None and cached[0] is image and cached[2] == dx:
         return cached[1]
     model = recognizer()

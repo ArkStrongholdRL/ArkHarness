@@ -150,13 +150,21 @@
   "__ScenePrivate.ReleaseInterruptedDrag": {
     "action": "TouchUp", "pre_delay": 0, "post_delay": 200
   },
+  "InScene.PrepPanel": {
+    "recognition": "Or",
+    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross",
+               "Screen.EnemyPanelIcon", "Screen.BondPanel"]
+  },
   "Scene.Obstruction": {
     "recognition": "Or",
-    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
-               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.UpgradePreview"]}]
+    "any_of": ["InScene.PrepPanel", "Board.SellText", "Scene.DirectionPicker", "Shop.UpgradePreview"]
+  },
+  "InScene.FacingCancelRed": {
+    "recognition": "ColorMatch", "method": 4, "roi": [0, 40, 1080, 500],
+    "lower": [105, 0, 0], "upper": [255, 50, 50], "count": 350, "connected": true
   },
   "Scene.DirectionPicker": {
-    "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]
+    "recognition": "And", "all_of": ["Rest.Text", "InScene.FacingCancelRed", "Board.FacingCancelIcon"]
   },
   "Scene.ResumeFacing": {
     "enabled": false,

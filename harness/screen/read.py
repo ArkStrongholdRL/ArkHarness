@@ -137,7 +137,7 @@ def upgrade_index(level: int) -> int:
 def shop_upgrade_pending(frame: Frame) -> bool:
     # The plain two-character label is centred at one of three fixed
     # positions. A preview has a longer title, with the suffix shifted.
-    return frame.hit("Shop.UpgradePreview")
+    return frame.first_hit("Shop.LevelState") == "Shop.UpgradePreview"
 
 
 def shop_upgrade_index(frame: Frame) -> int | None:

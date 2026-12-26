@@ -31,7 +31,7 @@ from .adapters.profiles import LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
 from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
-from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent
+from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
@@ -267,6 +267,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def resume(self, doc):
         self._hand_grant = self._supply_hint = None
         saved = dict(doc["state"])
+        saved.pop("trade_sequence", None)
+        saved.pop("trade_counters", None)
+        if ("sequence" in (saved.get("projected_trade") or {})
+                or "transaction" in (saved.get("pending_purchase") or {})):
+            saved.pop("projected_trade", None)
+            saved.pop("pending_purchase", None)
+            saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
         # A previous agent's end command is not authorization for a new MCP session.
         # Preserve the interrupted layout for reconciliation before the next decision.
         if isinstance(getattr(self, "backend", None), McpDecisionBackend):
@@ -406,12 +413,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.recognition.shop_memory import PaidShop
         previous = self.facts.get("previous")
         row, self._paid_shop = self._paid_shop, None
-        if (previous != "Prep.ShopNext" or self.state.pending_action or self.state.pending_equipment_reward
-                or self.state.reconnecting or self.state.prep_round != self.state.round
-                or row and (row.game != self.state.game or row.mode != self.state.mode_id)):
+        # Equipment and reward panels can interrupt a frozen row. PaidShop
+        # still matches each surviving portrait before using its identity.
+        if row and (self.state.pending_action or self.state.reconnecting
+                    or self.state.prep_round != self.state.round or row.round != self.state.round
+                    or row.game != self.state.game or row.mode != self.state.mode_id
+                    or not row.frozen and (previous != "Prep.ShopNext" or self.state.pending_equipment_reward)):
             row = None
         update = None
-        if previous == "Prep.RefreshNext":
+        # A refresh actually sent to the client has already cleared the row.
+        # If a reward intercepted the request, keep the frozen offers separate.
+        if previous == "Prep.RefreshNext" and row is None:
             # Only the shop changes on a reroll. Moves can leave stale bonds
             # even when the number of deployed units hasn't changed.
             own = self.observed["self"]
@@ -462,7 +474,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.flow import execute
         tasker = self.tasker if screen_tasks is None else screen_tasks
         if action == "ready-battle":
-            kw["retry_ready"] = settings("device").controller == "avd" and not self.a.multi
+            kw["retry_ready"] = bool(kw.get("expected_round"))
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
 
     def configure_encoder(self):
@@ -746,6 +758,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read(entry=entry)
+        self.observe_trade(s)
         # Screen.PrepObservation also opens a collapsed shop after a sale.
         if entry == "Screen.ReadPreparation":
             self._shop_open = True
@@ -759,7 +772,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
-        self.reconcile_trades(s)
+        self.settle_purchase(s)
         self.reconcile_reward_entry(s)
         # A multiplayer timer can advance while a layout gesture is unresolved.
         # Never apply an old gesture to the next round. Rebuild the roster first.
@@ -783,9 +796,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
             untracked=self.state.holdings_round is None and not self._fresh_opening,
-            rewardDirty=(self.state.holdings_round == rnd
-                         and not self.state.pending_equipment_reward
-                         and bool({"hand", "board"}.intersection(self.state.dirty_areas))),
+            rewardDirty=self.reward_holdings_dirty(),
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
         )
@@ -942,7 +953,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             carrier = self.track._loc_by_uid(operation["target"])["piece"]
             operation["replace"] = carrier.items[self.command["replaceSlot"]].uid
         board = self.board_calibration(self.model_state["match"]["stageId"])
-        self._receipt(self.apply_equipment(operation, board, self.state.round))
+        self._receipt(self.apply_equipment(operation, board, self.state.round,
+                                           funds=self.model_state["self"].get("funds")))
 
     def io_move(self):
         if self.defer_move():
@@ -1198,7 +1210,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
         from .screen.withdraw import WithdrawMismatch
-        from .screen.device.hud import AVD, MACOS
+        from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
         layout_recoveries, sale_recoveries, card_recoveries = {}, {}, {}
         last_funds_change = None
@@ -1283,15 +1295,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
                     turn = step and step["source"] == step["target"]
-                    # A released AVD board move without a picker can be reconciled
+                    # A released board move without a picker can be reconciled
                     # against the saved source and target before replanning.
                     released = (step and step["target"] is not None and self.state.end_round == self.state.round
                                 and isinstance(error.__cause__, DirectionPickerMissing))
                     if self.a.multi:
-                        recoverable = (AVD and released and step["source"] is not None
+                        recoverable = (released and step["source"] is not None
                                        and self.state.layout_before and self.state.pending_equipment_reward is None)
                     else:
-                        recoverable = self.a.lenient or (released and (AVD if turn else MACOS))
+                        recoverable = self.a.lenient or (released and (not MACOS if turn else MACOS))
                     if (not recoverable or not step
                             or step["round"] != self.state.round or self.state.pending_action
                             or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
@@ -1314,7 +1326,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     # Nothing was sold: reread what the ledger got wrong and decide again.
                     key = (self.state.game, self.state.round)
                     attempts = sale_recoveries.get(key, 0)
-                    if (not self.a.lenient or attempts >= 2
+                    # A failed details click never reached the sale button. Let
+                    # the next decision consume a fresh hand, never replay the sale.
+                    if ((not self.a.lenient and not isinstance(error, SaleOpenFailed)) or attempts >= 2
                             or (stop_event is not None and stop_event.is_set())):
                         raise
                     sale_recoveries[key] = attempts + 1

@@ -323,6 +323,9 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
         return {"slot": slot, "submitted": False, "reason": "mismatch"}
     if job.finished("Shop.PurchaseRefused"):
         return {"slot": slot, "submitted": False, "reason": "full"}
+    if any(node.name == "Shop.BuySlot" and node.action is not None and not node.action.success
+           for node in job.nodes):
+        raise RuntimeError(f"Controller failed to open purchase preview for engine slot {slot}; no confirmation sent")
     if "Shop.ConfirmationUnavailable" in job.names:
         raise RuntimeError(f"Purchase confirmation did not open for engine slot {slot}; no confirmation sent")
     raise RuntimeError(f"Shop purchase did not complete for engine slot {slot} (last node: {job.last})")

@@ -54,23 +54,6 @@ class _TaskRecognizer(CustomRecognition):
         return recognition.analyze(context, argv) if recognition is not None else None
 
 
-class _ShopTextCandidate(CustomRecognition):
-    """Skip fallback OCR when a mutually exclusive shop label is clear."""
-
-    excludes = {
-        "preview": ("Shop.ExpandLabel", "Shop.UpgradeLabel"),
-        "expanded": ("Shop.ExpandLabel",),
-        "folded": ("Shop.CollapseLabel",),
-    }
-
-    def analyze(self, context, argv):
-        from .native import Frame
-        frame = Frame(context, argv.image)
-        if any(frame.hit(node) for node in self.excludes[json.loads(argv.custom_recognition_param)]):
-            return None
-        return self.AnalyzeResult((0, 0, 1, 1), {})
-
-
 class _TaskAction(CustomAction):
     def __init__(self):
         super().__init__()
@@ -107,9 +90,6 @@ class SessionRecognizers:
         for name, recognizer in self._recognizers.items():
             if not resource.register_custom_recognition(name, recognizer):
                 raise RuntimeError(f"Could not register {name}")
-        self.shop_text_candidate = _ShopTextCandidate()
-        if not resource.register_custom_recognition("ArkShopTextCandidate", self.shop_text_candidate):
-            raise RuntimeError("Could not register ArkShopTextCandidate")
         self.sequence = _TaskAction()
         if not resource.register_custom_action(SEQUENCE_ACTION, self.sequence):
             raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")

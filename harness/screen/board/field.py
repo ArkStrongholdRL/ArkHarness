@@ -191,7 +191,7 @@ class ReviewHints:
     current: dict[str, str]
     previous: dict[str, DetailReview]
     samples: dict[str, bytes] = field(default_factory=dict)
-    # A predicted downgrade needs a detail read. This never supplies an identity.
+    # Match a predicted downgrade to its base. Only saved_ids can establish continuity.
     golden_bases: dict[tuple[int, int], str] = field(default_factory=dict)
 
 
@@ -414,11 +414,19 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
                 continue
         if not confident_identity(row, params.get("corroboratedIdentity", params["identity"])):
             continue
-        identity = field_identity(reader, row, f"board:{tile[0]},{tile[1]}")
-        if (not identity or assist and saved_ids.get(tile) != identity["id"]
-                or other_operator(identity, carriers.get(tile))):
+        key = f"board:{tile[0]},{tile[1]}"
+        identity = field_identity(reader, row, key)
+        if not identity or other_operator(identity, carriers.get(tile)):
             continue
         if isinstance(reviewed, ReviewHints) and reviewed.golden_bases.get(tile) == identity["id"]:
+            # A golden operator cannot downgrade in place. Require the same
+            # visible operator and a trusted tile, never a resume-scan hint.
+            saved = saved_ids.get(tile)
+            if (not saved or reader.ledger_ids.get(key) != saved or not confident_operator(row, params["identity"])
+                    or not facing or (saved_facings or {}).get(tile) != facing):
+                continue
+            identity = dict(identity, id=saved, candidateIds=[saved], source="ledger")
+        if assist and saved_ids.get(tile) != identity["id"]:
             continue
         if row["confidence"] < params["identity"] and (
                 assist or saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing

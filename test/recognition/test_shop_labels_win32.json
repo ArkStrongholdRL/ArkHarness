@@ -1,0 +1,29 @@
+{
+    "configs": {"name": "PC 整备与商店文字模板", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "shop-view/r06-purchase-not-opened.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Scene.RackVisible", "Shop.RefreshKnown"
+        ]},
+        {"image": "shop-view/r11-hand-sale-occluded.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshKnown"
+        ]},
+        {"image": "shop-view/r13-consumable-reward.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.UpgradeLabel",
+            "Scene.RackVisible", "Shop.RewardInstead"
+        ]},
+        {"image": "shop-view/r14-rack-grade-conflict.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshKnown"
+        ]},
+        {"image": "shop-full/unavailable-operator.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshBlocked", "Shop.RefreshKnown"
+        ]},
+        {"image": "preparation/r4-board-count-stop.png", "hits": ["Rest.Label", "Prep.ReadyLabel", "Shop.ExpandLabel"]},
+        {"image": "shop-view/expand-under-pointer.png", "hits": ["Rest.Label", "Prep.ReadyLabel"]},
+        {"image": "enemy-preview/r4-suzuran-attach-stop.png", "hits": ["Rest.Label"]},
+        {"image": "multi-result/interrupted.png", "hits": []}
+    ]
+}

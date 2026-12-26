@@ -9,13 +9,8 @@
   },
   "Equip.PickField": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
-    "next": ["Equip.SourceChanged", "Equip.PickRight", "Equip.PickLeft", "Equip.Pick", "Scene.ActionBoundary"],
+    "next": ["Equip.PickRight", "Equip.PickLeft", "Equip.Pick", "Scene.ActionBoundary"],
     "pre_delay": 0, "post_delay": 0, "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
-  },
-  "Equip.SourceChanged": {
-    "recognition": "And", "all_of": ["Scene.RackVisible",
-      {"recognition": "Custom", "custom_recognition": "ArkEquip", "custom_recognition_param": "sourceChanged"}],
-    "pre_delay": 0, "post_delay": 0
   },
   "Equip.PickRight": {
     "recognition": "And", "all_of": ["Screen.BossRight", "Scene.RackVisible", "Equip.Before"],

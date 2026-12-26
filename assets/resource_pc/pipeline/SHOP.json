@@ -2,22 +2,54 @@
   "InScene.PurchaseConfirmation": {"roi_offset": [-50, 87, 99, 3]},
   "InScene.PurchaseClosed": {"roi_offset": [-50, 87, 99, 3]},
   "__ScenePrivate.Shop.OpenSlot": {"action": "LongPress", "duration": 100, "target": "Scene.ReopenPurchase"},
-  "Shop.BuySlot": {"action": "LongPress", "duration": 100, "post_delay": 500},
-  "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0], "post_delay": 600},
-  "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100, "post_delay": 600},
+  "Shop.BuySlot": {"action": "LongPress", "duration": 100},
+  "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0], "post_delay": 400},
+  "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100, "post_delay": 400},
   "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^(展.|.开)$"},
+  "Shop.ExpandLabel": {
+    "all_of": ["Shop.ToggleColor",
+      {"recognition": "TemplateMatch", "template": "pc/shop/expand-label.png", "roi": [1176, 661, 51, 31], "threshold": 0.94}]
+  },
+  "Shop.CollapseLabel": {
+    "all_of": ["Shop.ToggleColor",
+      {"recognition": "TemplateMatch", "template": "pc/shop/collapse-label.png", "roi": [1165, 661, 51, 31], "threshold": 0.94}]
+  },
+  "Shop.RefreshLabel": {
+    "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [1198, 468, 52, 36],
+       "lower": [0, 0, 124], "upper": [179, 255, 255], "count": 600},
+      {"recognition": "TemplateMatch", "template": ["pc/shop/refresh-label.png", "pc/shop/refresh-dim-label.png"],
+       "roi": [1198, 468, 52, 36], "threshold": 0.93}
+    ]
+  },
+  "Shop.FreezeLabel": {
+    "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [1066, 468, 50, 36],
+       "lower": [90, 60, 140], "upper": [110, 255, 255], "count": 800},
+      {"recognition": "TemplateMatch", "template": "pc/shop/freeze-label.png",
+       "roi": [1066, 468, 50, 36], "threshold": 0.94}
+    ]
+  },
+  "Shop.UpgradeLabel": {
+    "any_of": [
+      {"recognition": "TemplateMatch", "template": ["pc/shop/upgrade-label.png", "pc/shop/upgrade-active-label.png"],
+       "roi": [158, 651, 52, 32], "threshold": 0.94},
+      {"recognition": "TemplateMatch", "template": ["pc/shop/upgrade-label.png", "pc/shop/upgrade-active-label.png"],
+       "roi": [304, 651, 52, 32], "threshold": 0.94},
+      {"recognition": "TemplateMatch", "template": ["pc/shop/upgrade-label.png", "pc/shop/upgrade-active-label.png"],
+       "roi": [450, 651, 52, 32], "threshold": 0.94}
+    ]
+  },
   "Scene.OpenRack": {"target": [1200, 675]},
   "Scene.FoldShop": {"target": [1200, 675]},
   "Shop.RefreshText": {"roi": [1135, 463, 130, 44]},
-  "Shop.ClickRefresh": {"post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [290, 525, 770, 45]}},
-  "Shop.RefreshKnown": {
-    "target": [1200, 484], "post_delay": 150,
-    "post_wait_freezes": {"time": 300, "threshold": 0.99, "rate_limit": 50, "timeout": 3000, "target": [290, 525, 770, 45]}
-  },
+  "Shop.RefreshKnown": {"target": [1200, 484]},
   "Shop.FreezeText": {"roi": [1003, 463, 128, 44]},
   "Shop.LevelHeading": {"roi": [120, 644, 410, 46], "expected": "^(确认)?升级$"},
+  "Shop.ConfirmLevelText": {"roi": [120, 644, 410, 46]},
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},
   "Screen.ShopCardName": {"color_filter": ""},
+  "Screen.ShopSoldLabel": {"template": "pc/shop/sold-label.png", "threshold": 0.55},
   "Shop.FreezeDisabledColor": {"roi": [1052, 468, 11, 19], "count": 170},
   "Shop.FreezeEnabledDefault": {"roi": [1052, 468, 11, 19], "count": 170},
   "Shop.FreezeEnabledThemeAlt": {"roi": [1052, 468, 11, 19], "count": 170},

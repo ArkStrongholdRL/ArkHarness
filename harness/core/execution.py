@@ -106,6 +106,10 @@ class SaleNotSent(RuntimeError):
         self.stale_area = stale_area
 
 
+class SaleOpenFailed(SaleNotSent):
+    """Controller failed to open details before reaching the sale button."""
+
+
 class ShopLevelNotSent(RuntimeError):
     """Upgrade verification failed before either upgrade click was sent."""
 
@@ -136,7 +140,6 @@ def recover_action(state: "GameState") -> PendingAction | None:
     """Transfer an unfinished receipt to the normal holdings recovery path."""
     action = state.pending_action
     if action is not None:
-        state.forget_trade_counters()
         state.dirty_areas = sorted(set(state.dirty_areas).union(action["areas"]))
         if "temp" in action["areas"]:
             state.dirty_rack_slots = None

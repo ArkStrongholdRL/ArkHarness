@@ -1,6 +1,9 @@
 {
+  "InScene.OperatorStats": {"roi": [0, 325, 300, 18]},
   "Screen.OperatorDetails": {
+    "box_index": 1,
     "all_of": [
+      "InScene.OperatorStats",
       {"recognition": "OCR", "roi": [106, 295, 76, 35], "expected": "^攻击范围$"},
       {"recognition": "OCR", "roi": [299, 332, 130, 31], "expected": "^生命(?:\\s*[0-9]+\\s*/\\s*[0-9]+)?$|^[0-9]+\\s*/\\s*[0-9]+$"}
     ]

@@ -92,7 +92,6 @@ class LiveLedgerMixin(TradeLedger):
         return tuple(sorted(areas))
 
     def note_uncertain_action(self, action, st):
-        self.state.forget_trade_counters()
         self.mark_holdings_dirty(*self.action_areas(action, st))
 
     def action_areas(self, action, st):
@@ -145,15 +144,8 @@ class LiveLedgerMixin(TradeLedger):
         tile = max(tiles, key=lambda key: tuple(map(int, key.split(","))), default=None)
         return self.track._acquire_chess(gained, "buy" if buying else "reward", st, merge_tile=tile) is not None
 
-    def record_purchase(self, purchase, observed=None):
+    def record_purchase(self, purchase):
         """Enter a purchase into the ledger, merges included."""
-        if result := purchase.get("transaction"):
-            self.apply_transaction(result, observed=observed)
-            return
-        # Legacy gains update pieces but cannot advance Core's purchase gift counters.
-        self.state.forget_trade_counters()
-        if self.state.projected_trade:
-            self.state.projected_trade["unknownFunds"] = True
         st, i = purchase["state"], purchase["slot"]
         offer = st["self"]["shop"]["slots"][i]
         item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
@@ -191,23 +183,19 @@ class LiveLedgerMixin(TradeLedger):
             return True
         return None
 
-    def reconcile_trades(self, s):
-        """Settle the last click before comparing the combined roster with this frame."""
+    def settle_purchase(self, s):
+        """Resolve the clicked purchase from the observation the next decision reads anyway."""
         purchase = self.state.pending_purchase
         if not purchase:
-            self.observe_trade(s)
             return
         landed = self.purchase_landed(purchase, s)
         if landed:
-            self.record_purchase(purchase, observed=s)
+            self.record_purchase(purchase)
             self.note_track_gifts()
         elif landed is None:
-            if self.state.projected_trade:
-                self.state.projected_trade["unknownFunds"] = True
             self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
         else:
             self.backend.purchase_failed(self.state.game, purchase["round"])
-        self.observe_trade(s)
         self.state.pending_purchase = None
         self.save()
         if not landed:
@@ -591,7 +579,8 @@ class LiveLedgerMixin(TradeLedger):
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
             if before is not None and self.shop_may_have_changed(before):
                 self.facts["shopStale"] = True
-                self._paid_shop = None
+                if self._paid_shop is not None and not self._paid_shop.frozen:
+                    self._paid_shop = None
             if hand_slots and draws:
                 for draw in draws:
                     self.track._acquire_item(draw["id"])

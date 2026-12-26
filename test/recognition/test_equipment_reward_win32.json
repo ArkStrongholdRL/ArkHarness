@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "PC 消耗品装备奖励", "controller": "Win32", "resource": "Official_CN", "imageRoot": "shop-view"},
+    "misses": ["Shop.FreezeEnabledColor", "Shop.PurchaseRefused"],
+    "cases": [
+        {"image": "r13-consumable-reward.png", "hits": ["Scene.RackVisible", "Shop.FreezeDisabledColor"]}
+    ]
+}

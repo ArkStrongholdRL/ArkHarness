@@ -1,7 +1,17 @@
 {
   "Equip.Destroy": {
-    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Equip.PickField"},
+    "anchor": {"Scene.Access": "Scene.RackAccess", "Scene.Command": "Equip.DestroyField"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Equip.DestroyField": {
+    "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "next": ["Equip.DestroySourceChanged", "Equip.PickRight", "Equip.PickLeft", "Equip.Pick", "Scene.ActionBoundary"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Equip.DestroySourceChanged": {
+    "recognition": "And", "all_of": ["Scene.RackVisible",
+      {"recognition": "Custom", "custom_recognition": "ArkEquip", "custom_recognition_param": "sourceChanged"}],
+    "pre_delay": 0, "post_delay": 0
   },
   "Equip.DestroyHover": {
     "action": "TouchMove", "pre_delay": 0, "post_delay": 450, "max_hit": 1,

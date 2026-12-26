@@ -1,5 +1,20 @@
 {
+  "Rest.Label": {
+    "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [619, 14, 81, 27],
+       "lower": [70, 95, 108], "upper": [102, 255, 255], "count": 90},
+      {"recognition": "TemplateMatch", "template": "pc/preparation/rest-label.png",
+       "roi": [619, 14, 81, 27], "threshold": 0.92}
+    ]
+  },
+  "Prep.ReadyLabel": {
+    "all_of": [
+      "InScene.ReadyEnabled",
+      {"recognition": "TemplateMatch", "template": "pc/preparation/ready-label.png",
+       "roi": [1169, 87, 82, 32], "threshold": 0.93}
+    ]
+  },
   "Rest.TextOCR": {"roi": [620, 15, 78, 25]},
   "Screen.Life": {"roi": [782, 17, 27, 26]},
-  "Screen.Funds": {"roi": [1192, 534, 30, 26]}
+  "Screen.Funds": {"roi": [1192, 537, 30, 21], "color_filter": "OCR.IlluminatedGoldText"}
 }
