@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "PC 独立模拟入口", "controller": "Win32", "resource": "Official_CN", "imageRoot": "entrance"},
+    "misses": ["Entry.SavedMatch", "Entry.BriefingCheckpoint"],
+    "cases": [
+        {"image": "solo-briefing-timeout.png", "hits": ["Lifecycle.Entrance", "Entry.ClickNewSolo"]}
+    ]
+}
