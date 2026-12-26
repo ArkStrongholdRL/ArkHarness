@@ -26,6 +26,12 @@ Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更�
 {%- else %} {{ commit.author.name }}{% endif %}
 {% endfor -%}
 {% endfor -%}
+{% if github.contributors %}
+## 贡献者
+
+感谢{% for contributor in github.contributors %} @{{ contributor.username }}{% endfor %} 的贡献。
+
+{% endif -%}
 {%- if previous.version and version %}
 [完整改动]({{ repo }}/compare/{{ previous.version }}...{{ version }})
 {% endif %}
