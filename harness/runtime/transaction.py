@@ -1,14 +1,16 @@
 """Bridge ScreenState and Core's single-seat transaction API. No device access."""
 
 from ..core.track import Piece
-from ..engine import SOLO, engine_for, engine_view
+from ..engine import engine_for, engine_view
 
 ROWS = ("hand", "temp", "board")
 
 
 def project(state, track, model, action):
     """None selects the legacy path before any rule has run. Never simulate a Core result twice."""
-    if (state.mode_id != SOLO or state.reconnecting or state.dirty_areas
+    if (not state.mode_id or state.mode_id != track.gd.mode_id
+            or (model.get("config") or {}).get("modeId") not in (None, state.mode_id)
+            or state.reconnecting or state.dirty_areas
             or state.holdings_round != state.round or model["match"]["round"] != state.round
             or state.pending_mimic_recruit or any(state.tactic_upgrades.values())):
         return None
@@ -42,7 +44,10 @@ def project(state, track, model, action):
             stats["counters"] = previous["stats"]["counters"]
         elif state.round == 1 and not state.actions and not state.trade_sequence:
             stats["counters"] = {}
-    result = engine_for(SOLO).transaction(engine_view(snapshot), action, version=version, stats=stats)
+    result = engine_for(state.mode_id).transaction(engine_view(snapshot), action, version=version, stats=stats)
+    # Core 0.4.3 rejects some modes before applying any rules.
+    if result["status"] == "rejected" and result.get("reason") == "unsupported mode or data version":
+        return None
     return dict(result, action=action, round=state.round, stage=model["match"].get("stageId"),
                 uidBase=track._uid, sequence=state.trade_sequence + 1)
 
