@@ -252,8 +252,9 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
 
 
 def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
-    """Golden is ledger state. It never reverts; only the detail panel can report a promotion the ledger missed."""
+    """A rack slot can be refilled by a normal copy. Require both icon grade and details."""
     if (prior is None or read == prior.id or not track.same_but_golden(prior.id, read)
+            or prior.kind == "item" and row.get("source") == "details+icon"
             or not track.gd.is_golden(prior.id) and row.get("source", "").startswith("details")):
         return read
     return prior.id

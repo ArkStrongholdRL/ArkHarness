@@ -88,6 +88,7 @@ class EquipmentReadRecognition(CustomRecognition):
         self.reader = reader
         self.expected_hud = expected_hud
         self.bare_slot = None
+        self.confirmed = {}
         self.sample = None
         self.centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
 
@@ -118,7 +119,12 @@ class EquipmentReadRecognition(CustomRecognition):
             if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
                 return None
             centers = [[x + dx, y] for x, y in self.centers]
-            empty, icons, gold = scan_rack(argv.image, centers) if occupancy else ([], {}, {})
+            empty, icons, gold = scan_rack(argv.image, centers)
+            if not occupancy:
+                empty = []
+            catalog = self.reader.shop_catalog["item"]
+            for slot, golden in gold.items():
+                self.confirmed[slot] = {item for item in icons[slot] if (item not in catalog) == golden}
             if kind == "bare":
                 if samples := getattr(self.reader, "rack_samples", None):
                     self.sample = samples.capture(frame, *self.expected_hud, "scan")
@@ -144,6 +150,7 @@ class RackRead:
     def __init__(self, tasker, reader, selected, skip_bare, hud):
         self.tasker, self.reader, self.selected, self.hud = tasker, reader, selected, hud
         self.observations = []
+        self.confirmed = {}
         self.sample = None
         self.facts = dict(expanded=hud is not None, restore=False, skipBare=skip_bare,
                           multiple=len(selected) > 1, slots=True)
@@ -167,6 +174,7 @@ class RackRead:
         if not job.succeeded or scan is None:
             raise RuntimeError("Equipment rack entry unavailable")
         bare = set(self.selected).intersection(scan["empty"])
+        self.confirmed = recognition.confirmed
         self.sample = recognition.sample
         self.observations.extend(dict(empty_slot_row(slot), source="rack_occupancy") for slot in bare)
         self.selected = [slot for slot in self.selected if slot not in bare]
@@ -215,6 +223,9 @@ class RackRead:
             if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight",
                                                  "EquipmentRead.BareSlotLeft", "EquipmentRead.Release") or result is None:
                 raise RuntimeError(f"Equipment slot {slot} could not be read")
+            confirmed = recognition.confirmed if check_slot else self.confirmed
+            if result.get("id") in confirmed.get(slot, ()):
+                result = {**result, "source": "details+icon"}
             self.observations.append({"screenSlot": slot, **result})
 
         with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
