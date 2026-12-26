@@ -144,7 +144,7 @@ def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = Non
     session = getattr(tasker, "screen_recognizers", None)
     if session and session.pending_facing and entry in {
         "Board.Deploy", "Withdraw.Board",
-        "Equip.Hand", "Equip.Board", "Equip.Destroy", "Battle.ReadyBattle", "Battle.StartBattle",
+        "Command.Use", "Command.UseClick", "Equip.Hand", "Equip.Board", "Equip.Destroy", "Battle.ReadyBattle", "Battle.StartBattle",
     }:
         # Nested tasks share the resource. Keep the previous gesture separate from
         # the next deployment's ArkDeploy binding, and expire it at this entry.

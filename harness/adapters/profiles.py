@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
+from . import siracusa_assets as siracusa
+from .solo20_assets import SOLO20
 from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, MULTI_PATH, PLACEMENT, alpha_source
 
 BAND = "band_bonus"
@@ -45,10 +47,15 @@ class Profile:
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
-    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark",
-                         {k: NATIONS for k in ALPHA_BANDS if k != "band_gain"}),
+    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in ALPHA_BANDS}),
+    siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",
+                             {siracusa.BAND: (siracusa.BOND,)}),
+    **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
+       for name, (label, bond, bands, _) in SOLO20.items()},
 }
-LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
+# A launcher choice, never a checkpoint. Its commander setting applies to the fallback.
+AUTO_PROFILE = Profile("自动路由", "auto", "auto", {key: () for key in ALPHA_BANDS})
+LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 
 def checkpoint_name(path):
@@ -56,16 +63,21 @@ def checkpoint_name(path):
 
 
 def installed_profiles(root):
+    # All local policies share the engine and placement generator.
+    if not (find_spec("arkguardrl_core") and (alpha_source(root) / "engine/diy_v3_1_2_all.json").is_file()
+            and (root / "models/alpha-ark" / PLACEMENT).is_file()):
+        return {}
     installed = {}
     for name, profile in PROFILES.items():
         path = Path(profile.path)
         if name == ALPHA_WEIGHT and not (root / path.with_name(name + ".json")).is_file():
             continue
-        if name in ALPHA_NAMES and not (find_spec("arkguardrl_core") and all((root / file).is_file() for file in (
-            alpha_source(root) / "engine/diy_v3_1_2_all.json", Path("models/alpha-ark") / PLACEMENT))):
+        if name == siracusa.WEIGHT and not (root / path.with_name(siracusa.SPEC)).is_file():
             continue
         if (root / path).is_file():
             installed[profile.label] = profile
+    if all(PROFILES[key].label in installed for key in (siracusa.WEIGHT, ALPHA_MULTI)):
+        installed[AUTO_PROFILE.label] = AUTO_PROFILE
     return installed
 
 

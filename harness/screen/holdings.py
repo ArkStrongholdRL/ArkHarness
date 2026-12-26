@@ -66,6 +66,10 @@ class HoldingsRead:
         if self.facts["board"] and self.normal_field:
             self.field = self._shop_board(model, stage, view, params, hud)
             self.facts["board"] = self.field is None
+        if self.facts["board"] and self.board_patch is None:
+            # A full board scan can correct the expanded view's deployment
+            # count. Decode the bench on that same frame with its own HUD.
+            return
         if self.facts["hand"]:
             slots = bench_matches(self.reader, self.shop_frame, view=view, reviewed=self.reviewed,
                                   field=self.board.get("deployField", "normal"))

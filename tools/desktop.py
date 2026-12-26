@@ -111,11 +111,14 @@ def use_connection(cfg, selection):
 
 
 def profiles():
-    from harness.adapters.profiles import installed_profiles
+    from harness.adapters.profiles import ALPHA_WEIGHT, PROFILES, installed_profiles
 
     found = installed_profiles(ROOT)
     if not found:
         raise SystemExit("没有找到模型，请重新解压完整的安装包。")
+    # A fresh source install may only have the original AlphaArk checkpoint.
+    if len(found) > 1:
+        found.pop(PROFILES[ALPHA_WEIGHT].label, None)
     if not MAC:
         from harness.adapters.profiles import MCP_PROFILE
         found["MCP"] = MCP_PROFILE
@@ -126,6 +129,24 @@ def attach_maps(gd):
     return sorted(key.split("_")[-1].upper() for key in gd.raw["stages"] if key.startswith("act3autochess_m"))
 
 
+def solo_weights(installed):
+    from harness.adapters.solo20_assets import SOLO20
+
+    return {SOLO20[key][1]: p for p in installed.values() if (key := Path(p.path or "").name) in SOLO20}
+
+
+def selected_profile(selection):
+    installed = profiles()
+    if selection["model"] != "Solo20":
+        return installed[selection["model"]]
+    weights = solo_weights(installed)
+    band, bond = selection["commander"], selection["bond"]
+    for key, profile in weights.items():
+        if (not bond or key == bond) and (not band or band in profile.choices):
+            return profile
+    raise SystemExit("没有安装匹配此盟约和指挥官的 Solo20 权重。")
+
+
 def options():
     from harness.adapters.profiles import routes_for
     from harness.catalog import load
@@ -133,23 +154,44 @@ def options():
 
     gd, installed = load(), profiles()
     portraits = available_portraits(gd.band(key)["name"] for key in gd.band_ids())
+    weights = solo_weights(installed)
     rows = []
     for name, profile in installed.items():
+        if profile in weights.values():
+            continue
         targets = {key: routes for key, routes in profile.openings(gd).items() if gd.band(key)["name"] in portraits}
         rows.append(dict(name=name, commanders=[
             dict(key=key or "", name=gd.band(key)["name"] if key else "自动",
                  bonds=[dict(key=b, name=gd.bond(b)["name"]) for b in routes_for(targets, key)])
             for key in (None, *targets)
         ]))
+    if weights:
+        # A single option also works with launchers that only know commander → bond.
+        commanders = {"": dict(key="", name="自动", bonds=[])}
+        for bond, profile in weights.items():
+            route = dict(key=bond, name=gd.bond(bond)["name"], model=profile.label)
+            commanders[""]["bonds"].append(route)
+            for key in profile.openings(gd):
+                name = gd.band(key)["name"]
+                if name in portraits:
+                    commanders.setdefault(key, dict(key=key, name=name, bonds=[]))["bonds"].append(route)
+        rows.insert(next((i for i, row in enumerate(rows) if row["name"] == "MCP"), len(rows)),
+                    dict(name="Solo20", commanders=list(commanders.values()), routes=commanders[""]["bonds"]))
     cfg = load_config()
     live = cfg["live"]
     policy = Path(live["policy"] or "").name
-    chosen = next((p for p in rows if Path(installed[p["name"]].path or "").name == policy and policy), rows[0])
+    route = next((key for key, p in weights.items() if Path(p.path).name == policy), None)
+    label = "Solo20" if route else next((p.label for p in installed.values() if p.path and Path(p.path).name == policy), None)
+    chosen = next((p for p in rows if p["name"] == label), rows[0])
     if not MAC and live.get("backend") == "mcp":
         chosen = next(p for p in rows if p["name"] == "MCP")
     commander = next((c for c in chosen["commanders"] if live.get("commander") in (c["key"], c["name"])),
                      chosen["commanders"][0])
     bond = next((b["key"] for b in commander["bonds"] if live.get("bond") in (b["key"], b["name"])), "")
+    if chosen["name"] == "Solo20":
+        bond = route or chosen["routes"][0]["key"]
+        if not any(b["key"] == bond for b in commander["bonds"]):
+            commander = chosen["commanders"][0]
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
     selected = dict(model=chosen["name"], commander=commander["key"], bond=bond, **connection(cfg),
                     input=cfg["device"].get("win32_input") or "seize")
@@ -166,7 +208,11 @@ def options():
     return dict(system="windows", admin=is_admin(), prompt=Bridge.connection_prompt(), maps=attach_maps(gd), **shared)
 
 
-def saved(model, mode):
+def saved(model, mode="solo"):
+    if model == "Solo20":
+        policy = Path(load_config()["live"]["policy"] or "").name
+        return any(Path(p.path).name == policy and saved_match(p, mode == "multi")
+                   for p in solo_weights(profiles()).values())
     # An Agent takes over whichever match is unfinished, as Live does without a named model.
     return saved_match(None if model == "MCP" else profiles()[model], mode == "multi")
 
@@ -337,7 +383,7 @@ def remember(flag):
                            backend="mcp" if selection["model"] == "MCP" else "local",
                            loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
         os.environ["ARK_HARNESS_WINDOW"] = selection["window"] if selection["via"] == "win32" else ""
-    cfg["live"].update(policy=profiles()[selection["model"]].path or cfg["live"]["policy"], commander=selection["commander"] or None,
+    cfg["live"].update(policy=selected_profile(selection).path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)
     tmp = SETTINGS.with_suffix(".tmp")

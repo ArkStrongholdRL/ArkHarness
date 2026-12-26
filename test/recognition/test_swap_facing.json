@@ -1,0 +1,9 @@
+{
+    "configs": {"name": "换位放手后分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": ""},
+    "cases": [
+        {"image": "drag/drag.png", "hits": []},
+        {"image": "direction-picker/direction-picker.png", "hits": ["Scene.DirectionPicker"]},
+        {"image": "preparation/vacant-summon-pr65.png", "hits": ["Scene.BoardVisible", "Board.PlacementWithoutSwipe"]},
+        {"image": "preparation/equip-consumable-pr62.png", "hits": ["Scene.RackVisible", "Board.PlacementWithoutSwipe"]}
+    ]
+}

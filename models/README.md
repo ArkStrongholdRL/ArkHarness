@@ -4,15 +4,42 @@
 
 Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。
 
+## 自动路由
+
+安装 [Siracusa V23](#siracusa-v23) 和 [AlphaArk 多指挥官](#alphaark-多指挥官) 后，先清空游戏内自选编队，再在启动器的「决策模型」中选「自动路由」，或设置 `live.policy: auto`。
+
+- 叙拉古可用时，使用 Siracusa V23 和铃兰。个人模拟中，只要能选到包含叙拉古的那组盟约，就会选它。
+- 叙拉古被禁时，使用 AlphaArk 多指挥官。备选指挥官设为「自动」时优先复奏，复奏不可选再尝试其他支持的指挥官。也可以在启动器或 `live.commander` 指定备选指挥官。自动路由下主盟约由模型选择。
+
+连续开局会逐局读取简报。跳过简报直接进入选人时，使用 AlphaArk 多指挥官。日志和存档放在 `logs/live/auto/`，续局沿用该局已选定的权重。
+
+## Solo20
+
+将单独取得的 ONNX 文件放到 `models/solo20/`，重启启动器。选择「Solo20」后，主盟约决定使用哪份权重。只需安装要用的盟约，指挥官列表会按训练组合和已有头像筛选。请先清空自选编队，开局会带赤刃明霄陈和莫菲丝。
+
+| 主盟约 | 权重文件 |
+| --- | --- |
+| 叙拉古 | `solo20-siracusa.onnx` |
+| 炎 | `solo20-yan.onnx` |
+| 乌萨斯 | `solo20-ursus.onnx` |
+| 谢拉格 | `solo20-kjerag.onnx` |
+| 维多利亚 | `solo20-victoria.onnx` |
+| 萨尔贡 | `solo20-sargon.onnx` |
+| 莱塔尼亚 | `solo20-lethania.onnx` |
+
+例如，可设置 `live.policy: models/solo20/solo20-siracusa.onnx` 和 `live.commander: band_gain` 使用叙拉古和铃兰。日志与存档按权重保存在 `logs/live/solo20-*/`。如果简报中两组都禁用了所选主盟约，开局会停止。
+
+权重使用 V3_1_1 数据训练，训练场景为单人规程 20。其他规程和联合模拟使用相同的推理流程，实战表现有待验证。权重仅供非商业使用，叙拉古权重蒸馏自 JayziLi/siracusa-ai V23（CC BY-NC 4.0）。
+
 ## AlphaArk
 
 发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。
 
 安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和站位生成器 `placement-v0.2.0.genrs` 并校验 SHA-256。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
 
-重启启动器，选择「AlphaArk」。命令行运行时设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。
+仅安装固定复奏的原版 AlphaArk 时，启动器会保留该选项。安装其他本地模型后，仍可通过命令行使用原版，设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。安装「AlphaArk 多指挥官」后也可在启动器中指定复奏。
 
-推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型和站位生成器由 [`harness/adapters`](../harness/adapters/alpha_nets.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型和站位生成器由 [`harness/adapters`](../harness/adapters/networks.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
 
 普通和首领回合均使用上游网页评估的贪心站位模式。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
 
@@ -24,7 +51,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## AlphaArk 多指挥官
 
-发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。
+发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
 
 权重保存在 [ModelScope 私有仓库](https://modelscope.cn/models/HarcoChen/arkharness-alpha-multi)。源码运行默认模型无需私有仓库权限。需要多指挥官时，可以从发行包复制该文件，也可以设置有读取权限的环境变量 `MODELSCOPE_TOKEN` 并运行 `python tools/install_alpha_ark.py --multi`。
 
@@ -33,3 +60,25 @@ Release 工作流只在下载步骤注入同名 GitHub Actions Secret。更换�
 ## 引擎负责什么
 
 MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态，引擎据此计算特征和候选动作，模型从中选出要执行的动作。实机战斗仍由游戏完成。
+
+## Siracusa V23
+
+先完成[源码环境准备](../docs/README.md)，保留公共引擎数据和站位权重 `placement-v0.2.0.genrs`。V23 独立加载经济和指令权重，无需安装 AlphaArk 的经济权重或多指挥官包。在仓库根目录运行以下命令。
+
+```sh
+uv run tools/install_siracusa.py
+```
+
+脚本从 [JayziLi/siracusa-ai 的固定版本](https://github.com/JayziLi/siracusa-ai/tree/6986f281a7aa353094e86222c20dd75c385112a0/model) 下载原始 `siracusa-v23.bin` 和 `siracusa-v23.json`，校验 SHA-256 后放入 Git 忽略的 `models/siracusa-ai/`。权重遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，仅供非商业使用，发行包不内置。
+
+清空游戏内自选编队，重启启动器，选择「Siracusa V23」。推荐个人模拟规程 20。指挥官和盟约留在「自动」即可，个人模拟开局固定选铃兰并保留叙拉古。命令行使用以下配置，日志在 `logs/live/siracusa-ai/`。
+
+```yaml
+live:
+  backend: local
+  policy: models/siracusa-ai/siracusa-v23.bin
+  commander: null
+  bond: null
+```
+
+V23 负责经济决策、选卡与奖励选择。首次出现可选目标时，权重中的[铃兰指令网络](https://github.com/JayziLi/siracusa-ai/blob/6986f281a7aa353094e86222c20dd75c385112a0/live/scripts/ops15/live/net.py)为每名干员和「暂缓」评分。若选择暂缓，结束购物前会根据最新阵容再决定一次。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 AlphaArk 站位。上游使用专用站位模型，实战表现可能不同。

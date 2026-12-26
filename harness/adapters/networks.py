@@ -1,7 +1,5 @@
-"""AlphaArk's networks on onnxruntime.
-
-assets/alpha-ark holds their graphs without weights (tools/export_alpha_ark.py). The weights are upstream's files as published.
-"""
+"""Run weightless ONNX graphs with a policy's own verified tensors."""
+import hashlib
 import json
 import math
 
@@ -10,6 +8,13 @@ import onnxruntime as ort
 
 from ..core.errors import Stop
 from ..paths import ASSETS
+
+
+def read_weight(path, digest):
+    data = path.read_bytes() if path.is_file() else b""
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise Stop(f"Missing or invalid model file: {path}")
+    return data
 
 
 class Net:
@@ -32,14 +37,19 @@ class Net:
         return self.session.run(None, inputs)
 
 
+def tensor_offsets(shapes):
+    """Float offsets in the packed economic and optional command networks."""
+    start = 0
+    for name, shape in shapes:
+        yield name, shape, start
+        start += math.prod(shape)
+
+
 class DecisionNet(Net):
     def __init__(self, data, spec):
         """`data` and `spec`: an econ-* file and its .json."""
         config = json.loads(spec)
-        tensors, start = [], 0
-        for name, shape in config.pop("tensors"):
-            tensors.append((name, shape, start))
-            start += math.prod(shape)
+        tensors = tensor_offsets(config.pop("tensors"))
         super().__init__("decision.onnx", config, tensors, data)
         self.columns = len(config["off"][0])
 

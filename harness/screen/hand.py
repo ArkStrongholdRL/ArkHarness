@@ -29,12 +29,25 @@ def report_bench(reader, rows, view="normal"):
 EXPANDED_BENCH_LEFT_DX = 41
 
 
+def expanded_bench_dx(field):
+    """The left boss camera shifts the expanded bench right by half a tile."""
+    return EXPANDED_BENCH_LEFT_DX if field == "bossLeft" else 0
+
+
+def expanded_hand_center(slots, index, field):
+    centers = slots["hand"]["centersByView"].get("shopExpanded")
+    if not centers or centers[index] is None:
+        return None
+    x, y = centers[index]
+    return x + expanded_bench_dx(field), y
+
+
 def bench_rows(reader, image, view, *, field="normal"):
     """Share the immutable shop frame between roster checks and slot reads."""
     cached = getattr(reader, "bench_frame", None)
     # The expanded left-boss bench moves right by the same half tile as
     # the equipment rack. Align the model input without changing the HUD.
-    dx = EXPANDED_BENCH_LEFT_DX if view == "shopExpanded" and field == "bossLeft" else 0
+    dx = expanded_bench_dx(field) if view == "shopExpanded" else 0
     if view == "shopExpanded" and cached is not None and cached[0] is image and cached[2] == dx:
         return cached[1]
     model = recognizer()

@@ -27,9 +27,9 @@ from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_track, save_checkpoint
 from .adapters.alpha_layout import prepare
-from .adapters.profiles import LOG_DIRS
+from .adapters.profiles import AUTO_PROFILE, LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
-from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
+from .decision import OpeningRouter, checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
@@ -74,8 +74,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             requested = default_policy(paths)
         if requested:
             print(f"正在加载模型 {requested.name}…", file=sys.stderr, flush=True)
-        explicit = checkpoint_backend(requested) if requested else None
+        automatic = requested is not None and requested.name == AUTO_PROFILE.path
+        explicit = checkpoint_backend(requested) if requested and not automatic else None
         self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
+        if automatic:
+            self.log_dir = LOGS / AUTO_PROFILE.log_dir
         self.resume_doc = None
         if backend_name in ("mcp", "endpoint"):
             self.log_dir = LOGS / McpDecisionBackend.log_subdir
@@ -86,13 +89,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     state = self.resume_doc["state"]
                     state["game"] = max(state["game"], max((i for i, _ in self.game_checkpoints()), default=-1) + 1)
                     print(f"MCP 接管 {source.parent.parent.name}/{source.parent.name}，原存档保留。", flush=True)
-        elif backend_name == "local" and requested is None and a.start == "resume":
-            latest, self.resume_doc = latest_session((LOGS / name for name in LOG_DIRS), multi=a.multi)
+        elif backend_name == "local" and (requested is None or automatic) and a.start == "resume":
+            sources = [self.log_dir] if automatic else [LOGS / name for name in LOG_DIRS]
+            latest, self.resume_doc = latest_session(sources, multi=a.multi)
             if latest:
                 self.log_dir = latest.parent.parent
+                automatic = self.log_dir == LOGS / AUTO_PROFILE.log_dir
         elif a.start == "resume":
             self.resume_doc = self.read_checkpoint()
-        if backend_name == "local" and explicit is None and self.resume_doc is None:
+        if backend_name == "local" and not automatic and explicit is None and self.resume_doc is None:
             explicit = checkpoint_backend(default_policy(paths))
             self.log_dir = LOGS / explicit.log_subdir
         if a.start == "resume":
@@ -100,10 +105,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         saved_policy = None
         if self.resume_doc and backend_name == "local":
             saved_policy = resolve_policy(Path(self.resume_doc.get("policy", paths.fallback_policy)), paths.models)
-        if backend_name == "local" and requested is not None and saved_policy is not None and requested != saved_policy:
+        if explicit and saved_policy is not None and requested != saved_policy:
             raise Stop(f"Saved match uses {saved_policy}. Select the saved weight to resume.")
         self.models_dir = paths.models
-        if backend_name == "local":
+        self.router = OpeningRouter(paths.models) if automatic else None
+        if self.router:
+            self.backend = self.router.initial(saved_policy)
+        elif backend_name == "local":
             self.backend = explicit or checkpoint_backend(saved_policy)
         else:
             self.backend = create_decision_backend(
@@ -117,20 +125,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 endpoint_key_env=getattr(a, "endpoint_key_env", None),
                 endpoint_format=getattr(a, "endpoint_format", "openai"),
             )
-        self.gd = load()
         self.state = GameState()
         if a.start == "attach":
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         prepare()
-        names = self.backend.capabilities.squad_picks
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
-        self.squad_records, self.squad_loadouts = squad(names, saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
-        self.gd = self.gd.with_squad(self.squad_records)
-        self.configure_encoder()
-        self.check_policy_width()
-        self.rules = Rules(self.gd)
+        self.configure_squad(load(), saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
         self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         if hasattr(self.backend, "on_transcript"):
             self.backend.on_transcript = self.write_transcript
@@ -302,6 +304,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         deferred = saved.pop("deferred_field", None)
         hand_slots = saved.pop("dirty_hand_slots", None)
         self.state = GameState(**saved)
+        self.invalidate_shop_level()
         holdings = doc.get("track", {})
         if deferred and deferred.get("units"):
             self.mark_holdings_dirty("hand", "board")
@@ -477,11 +480,27 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             kw["retry_ready"] = bool(kw.get("expected_round"))
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
 
-    def configure_encoder(self):
-        self.backend.configure(self.gd)
+    def configure_squad(self, catalog, mode_hint=None):
+        self.squad_records, self.squad_loadouts = squad(self.backend.capabilities.squad_picks, mode_hint or catalog.mode_id)
+        self.configure_catalog(catalog.with_squad(self.squad_records))
 
-    def check_policy_width(self):
+    def configure_catalog(self, gd):
+        self.gd = gd
+        self.backend.configure(self.gd)
         self.backend.check_width()
+        self.rules = Rules(self.gd)
+
+    def route_opening(self, disabled, band=None):
+        if not self.router:
+            return
+        backend = self.router.choose(self.gd, disabled, band)
+        if backend is not self.backend:
+            self.backend = backend
+            self.configure_squad(load().for_mode(self.gd.mode_id))
+            self.reader.bind_squad(self.catalog_dir, self.squad_records)
+            self.track.gd = self.gd
+            self.publish("capabilities", manifest=backend.capabilities.describe())
+        print(f"自动路由选用 {backend.checkpoint_ref().name}", flush=True)
 
     def supports_mode(self, mode_id):
         low, high = self.backend.capabilities.regulation
@@ -498,11 +517,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             low, high = self.backend.capabilities.regulation
             raise Stop(f"Adapter supports regulation {low}–{high}; screen reports {mode_id}")
         if mode_id != self.gd.mode_id:
-            self.gd = self.gd.for_mode(mode_id)
-            self.configure_encoder()
-            self.rules = Rules(self.gd)
+            self.configure_catalog(self.gd.for_mode(mode_id))
             self.track.gd = self.gd
-            self.check_policy_width()
         self.state.mode_id = mode_id
         self.reader.mode_id_hint = mode_id
         stages = self.gd.mode.get("stages") or ()
@@ -708,8 +724,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         action, row = prediction
         self.command = prediction.command
         if (kind == "prep" and only is None and self.mode == "auto"
-                and self.state.mode_id in MULTI_MODES and "end" in self.backend.capabilities.commands
-                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze"}):
+                and "end" in self.backend.capabilities.commands
+                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze", "clickCommand"}):
             remaining = self.state.prep_seconds_left()
             shop = st["self"]["shop"]
             if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS
@@ -866,6 +882,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def preparation_view(self, *, holdings_changed=False):
         st = self.screen_state(self.observed, preparation=True, holdings_changed=holdings_changed)
+        if "activeCommand" in self.backend.capabilities.inputs and (offer := self.active_command(st)):
+            st["self"]["activeCommand"] = offer
         if "deployTiles" in self.backend.capabilities.inputs:
             from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
             stage = st["match"]["stageId"]
@@ -875,6 +893,25 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
             st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
         return st
+
+    def active_command(self, st):
+        """Offer a tap or legal target UIDs. The pipeline binds the portrait when submitting."""
+        from .planning.commands import CLICK_BANDS, DRAG_BANDS, click_offer
+        state, own, rnd = self.state, st["self"], st["match"]["round"]
+        if (own.get("bandId") != state.band_id or rnd != state.round
+                or state.active_command_round == rnd or state.dirty_areas or state.pending_action
+                or state.pending_purchase or state.pending_equipment_reward or state.pending_mimic_recruit
+                or state.reconnecting):
+            return None
+        if state.band_id in CLICK_BANDS and "clickCommand" in self.backend.capabilities.commands:
+            return None if state.projected_trade else click_offer(self.gd, own, state)
+        if state.band_id not in DRAG_BANDS:
+            return None
+        command = self.rules.sync_command(st, None)
+        view = self.rules.command_view({**st, "self": dict(own, command=command)})
+        if view and view["usable"] and view["targets"]:
+            return {"effectId": view["effectId"], "targets": view["targets"], "currentCost": view["currentCost"]}
+        return None
 
     def io_field_window(self):
         pending = self.deferred()
@@ -946,6 +983,76 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_destroy(self):
         self._receipt([self.remove_visible("destroy", self.command["uid"], self.state.round,
                                            self.model_state["match"]["stageId"])])
+
+    def io_click_command(self):
+        from .planning.commands import CLICK_BANDS
+        from .screen.command import click_command
+        state, band = self.state, self.command["bandId"]
+        offer = self.model_state["self"].get("activeCommand") or {}
+        if (band not in CLICK_BANDS or band != state.band_id or offer.get("bandId") != band
+                or offer.get("currentCost") != self.command["cost"] or state.round != self.model_state["match"]["round"]
+                or state.active_command_round == state.round):
+            raise Stop("点击指令已失效")
+        areas = ("hand", "board", "temp") if band in ("band_closeout", "band_ursus") else ()
+        if areas:
+            self.flush_deferred()
+        # Keep the reservation on interruption. Only a definite skip can be
+        # reconsidered after another purchase in this round.
+        state.active_command_round = state.round
+        with device_action(state, self.save, "clickCommand", areas):
+            receipt = click_command(self.tasker, band)
+            state.active_command_round = None
+            if receipt["submitted"]:
+                state.record_click(state.round)
+                self._paid_shop = None
+                if areas:
+                    self.mark_holdings_dirty(*areas)
+            else:
+                state.click_skipped_round = state.round
+        self._receipt(receipt)
+
+    def io_use_command(self):
+        from .planning.commands import DRAG_BANDS
+        from .runtime.prep_holdings import command_grants_equipment, command_merge_candidate
+        from .screen.command import drag_command
+        rnd, uid = self.state.round, self.command["targetUid"]
+        band = self.state.band_id
+        own = self.model_state["self"]
+        offer = own.get("activeCommand")
+        if (band not in DRAG_BANDS or own.get("bandId") != band or not offer
+                or offer.get("effectId") != self.command["effectId"]
+                or not any(t["uid"] == uid for t in offer["targets"])
+                or self.model_state["match"]["round"] != rnd or self.state.active_command_round == rnd):
+            raise Stop("主动指令或目标已失效")
+        if band != "band_gain":
+            # The target may be replaced. Its planned placement cannot outlive it.
+            self.flush_deferred()
+        target = self.track._loc_by_uid(uid)
+        if not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess":
+            raise Stop("主动指令或目标已失效")
+        piece = target["piece"]
+        merge = None
+        if band == "band_gain":
+            chess = self.gd.chess(piece.id) or {}
+            effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
+            gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
+            if not gains:
+                raise Stop("指令目标没有获得时特质")
+            areas = ("temp",) if command_grants_equipment(self.track, piece, gains, self.model_state) else ()
+            merge = command_merge_candidate(self.track, gains)
+        else:
+            areas = ("hand", "board", "temp")
+        board = self.board_calibration(self.model_state["match"]["stageId"])
+        self.state.active_command_round = rnd
+        with device_action(self.state, self.save, "command", areas, command_merge=merge):
+            receipt = drag_command(self.tasker, self.slots, board, target, band)
+            self._shop_open = False
+            self._paid_shop = None
+            if receipt["submitted"] and areas:
+                self.mark_holdings_dirty(*areas)
+            else:
+                self.state.pending_command_merge = None
+        self._receipt(dict(receipt, targetUid=uid, operatorName=self.name(piece.id)))
 
     def io_equip(self):
         operation = {"item": self.command["itemUid"], "target": self.command["targetUid"]}
@@ -1139,9 +1246,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_flow(self, command):
         self.flow(command)
 
+    def invalidate_shop_level(self):
+        # The shop may have changed while disconnected. Keep pending upgrade
+        # routing, but let the next ordinary expanded shop establish the tier.
+        self.state.shop_level = self.reader.shop_level_hint = None
+        self.state.shop_level_round = None
+        self._paid_shop = None
+
     def io_recover(self):
         self.invalidate_trade()
-        self._paid_shop = None
+        self.invalidate_shop_level()
         self.mark_holdings_dirty("board", "hand", "temp")
         self.state.reconnecting = True
         self.save()
@@ -1515,7 +1629,7 @@ def _run_session(device, a, live_type, launch, stop_event):
             raise SystemExit(2) from error
     finally:
         live.events.close()
-        live.backend.close()
+        (live.router or live.backend).close()
         from maa.tasker import Tasker
         Tasker.flush_plugins()  # A recorder plugin buffers events; the stop it should explain is in that tail.
     if pending:

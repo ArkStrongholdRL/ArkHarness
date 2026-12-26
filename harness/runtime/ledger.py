@@ -6,8 +6,8 @@ from time import perf_counter
 
 from ..core.actions import ACT, TEMP
 from ..core.errors import HoldingsFundsChanged, Retry, Stop
-from .prep_holdings import (ITEM_GRANTS, can_carry_roster, pool_draws, prep_read_details, scheduled_gain,
-                            scheduled_pool_slots, supply_gain)
+from .prep_holdings import (ITEM_GRANTS, can_carry_roster, pool_draws, prep_read_details, resolve_command_merge,
+                            scheduled_gain, scheduled_pool_slots, supply_gain)
 from .trades import TradeLedger
 
 
@@ -148,6 +148,10 @@ class LiveLedgerMixin(TradeLedger):
         """Enter a purchase into the ledger, merges included."""
         st, i = purchase["state"], purchase["slot"]
         offer = st["self"]["shop"]["slots"][i]
+        self.state.click_skipped_round = None
+        if (self.state.band_id == "band_ursus" and offer["kind"] == "chess"
+                and "ursusShip" in ((self.gd.chess(offer["id"]) or {}).get("bonds") or [])):
+            self.state.command_discount += 1
         item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
         consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
         # These items take effect when equipped. A plain purchase just fills a known rack slot.
@@ -577,6 +581,10 @@ class LiveLedgerMixin(TradeLedger):
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
+            if scan["temp"] is not None:
+                self.state.resolve_doll(self.track)
+                resolve_command_merge(self.track, self.state.pending_command_merge)
+                self.state.pending_command_merge = None
             if before is not None and self.shop_may_have_changed(before):
                 self.facts["shopStale"] = True
                 if self._paid_shop is not None and not self._paid_shop.frozen:

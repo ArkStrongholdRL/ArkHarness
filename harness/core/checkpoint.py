@@ -42,7 +42,18 @@ class GameState:
     leader_template: str | None = None
     boss_timing: dict | None = None
     pending_equipment_reward: dict | None = None
+    pending_doll: dict | None = None
+    doll_income: int = 0
+    doll_due: int = 0
+    doll_due_round: int | None = None  # Round in which the next-round payment is still pending.
     pending_mimic_recruit: dict | None = None
+    pending_command_merge: dict | None = None
+    active_command_round: int | None = None  # Reserve before sending a once-per-round command.
+    click_round: int | None = None
+    click_uses: int = 0
+    click_total: int = 0
+    click_skipped_round: int | None = None  # A confirmed grey portrait may unlock after a purchase.
+    command_discount: int = 0
     pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
     tactic_free_refreshes: int = 0
     tactic_upgrades: dict[str, int] = field(default_factory=dict)
@@ -65,6 +76,28 @@ class GameState:
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
+
+    def record_click(self, rnd):
+        self.click_uses = (self.click_uses if self.click_round == rnd else 0) + 1
+        self.click_total += 1
+        self.click_round = rnd
+        self.command_discount = 0
+
+    def resolve_doll(self, track):
+        """Consume one receipt, or reconcile it against a recovered rack after interruption."""
+        doll = self.pending_doll
+        if not doll:
+            return
+        self.pending_doll = None
+        if len(track._item_locs(doll["id"])) >= doll["copies"]:
+            return
+        if doll["recurring"]:
+            self.doll_income += doll["amount"]
+        else:
+            if self.doll_due_round != doll["round"]:
+                self.doll_due = 0
+            self.doll_due_round = doll["round"]
+            self.doll_due += doll["amount"]
 
     def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
         if not seconds or seconds <= 0:

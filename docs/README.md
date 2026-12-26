@@ -35,7 +35,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 2. 配置设备和模型
 
-「对局」页可选择 AlphaArk 或 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页的「决策模型」下拉框按安装情况提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23) 和[自动路由](../models/README.md#自动路由)。Windows 还支持 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -155,7 +155,9 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
-| AlphaArk | 复奏 | 简报时保留指定盟约 |
+| AlphaArk 多指挥官 | 自动优先复奏，也可指定其他支持的指挥官 | 简报时保留指定盟约 |
+| Siracusa V23 | 铃兰 | 叙拉古 |
+| 自动路由 | 铃兰，可指定 AlphaArk 的备选指挥官 | 优先叙拉古，被禁时切换到 AlphaArk 多指挥官 |
 | MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
 「保留盟约」只影响简报分组。

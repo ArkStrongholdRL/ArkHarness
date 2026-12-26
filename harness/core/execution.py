@@ -50,6 +50,12 @@ class EquipmentExecution:
         # Random recruitment invalidates all holdings, but still uses the normal consume route.
         return self.consumes or self.effect in PROJECTIONS or self.attaches
 
+    def income_doll(self, track, item_id, rnd):
+        if self.effect in INCOME_DOLL_EFFECTS:
+            return dict(id=item_id, copies=len(track._item_locs(item_id)), round=rnd,
+                        recurring=self.effect == "gain_coin_when_round_start",
+                        amount=track.gd.item(item_id)["params"]["count"])
+
 
 def equipment_execution(item: dict) -> EquipmentExecution:
     effect = next((buff.get("key") for buff in item.get("buffs") or []), None)
@@ -146,6 +152,11 @@ def recover_action(state: "GameState") -> PendingAction | None:
         if action["action"] == "level":
             state.shop_level_uncertain = True
             state.pending_upgrade_round = action["round"]
+        elif action["action"] == "clickCommand":
+            # The input may have landed before the receipt was saved. Keep
+            # the same-round lock and restart pricing from the possible use.
+            state.active_command_round = action["round"]
+            state.record_click(action["round"])
         state.pending_action = None
     return action
 
@@ -160,17 +171,28 @@ class SceneBoundary(PrepCutoff):
 
 @contextmanager
 def device_action(state: "GameState", save: Callable[[], None], action: str,
-                  areas: tuple[str, ...] = ()) -> Iterator[PendingAction]:
+                  areas: tuple[str, ...] = (), *, doll: dict | None = None,
+                  command_merge: dict | None = None) -> Iterator[PendingAction]:
     """Save before input and after the receipt and its bookkeeping are applied."""
     if state.pending_action is not None:
         raise RuntimeError("An earlier device action still needs recovery")
     state.check_prep_time(action)
+    if command_merge:
+        state.pending_command_merge = command_merge
+    if doll:
+        if state.pending_doll:
+            raise RuntimeError("An earlier doll still needs recovery")
+        state.pending_doll = doll
     intent: PendingAction = {"action": action, "round": state.round, "areas": list(areas)}
     state.pending_action = intent
     save()
     try:
         yield intent
     except PrepCutoff:
+        if command_merge:
+            state.pending_command_merge = None
+        if doll:
+            state.pending_doll = None
         # A layout batch can reach the deadline between committed steps.
         state.layout_before = None
         state.layout_step = None
@@ -187,7 +209,9 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
             state.dirty_areas = sorted(set(state.dirty_areas) | {error.stale_area})
         save()
         raise
-    except Exception:
+    except Exception as error:
+        if doll and isinstance(error, EquipmentDragCancelled):
+            state.pending_doll = None
         recover_action(state)
         save()
         raise

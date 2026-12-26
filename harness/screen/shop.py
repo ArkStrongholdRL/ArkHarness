@@ -380,8 +380,8 @@ class ShopControlRecognition(CustomRecognition):
         return self.AnalyzeResult(tuple(labels[0].box), {"before": state, "price": price})
 
     def confirm_level(self, frame: Frame, state: dict) -> CustomRecognition.AnalyzeResult | None:
-        labels = frame.rows("Shop.ConfirmLevelText")
-        if len(labels) != 1:
+        label = frame.node("Shop.ConfirmLevelText")
+        if not label or not label.hit or len(label.filtered_results) != 1:
             return None
         previous = self.reader.shop_level_hint
         if previous is None:
@@ -395,7 +395,7 @@ class ShopControlRecognition(CustomRecognition):
         if price is None:
             return reject("The upgrade preview price was unreadable")
         prior = {"before": {**state, "level": previous}, "price": price}
-        return self.AnalyzeResult(tuple(labels[0].box), prior)
+        return self.AnalyzeResult(tuple(label.box), prior)
 
 def _control_after(before: dict, action: str, price: int | None) -> dict:
     funds = before["funds"]

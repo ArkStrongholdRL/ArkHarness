@@ -24,12 +24,13 @@ TOKEN_FILE = ROOT / "config/github_token"
 
 def saved_match(profile, multi):
     """Whether --resume would find an unfinished match, mirroring Live's checkpoint lookup."""
-    from harness.adapters.profiles import LOG_DIRS
+    from harness.adapters.profiles import AUTO_PROFILE, LOG_DIRS
     from harness.core.checkpoint import latest_session, match_ended
 
     logs = ROOT / "logs/live"
-    if profile is None:
-        path, _ = latest_session([logs / "mcp", *(logs / name for name in LOG_DIRS)], multi=multi)
+    if profile is None or profile == AUTO_PROFILE:
+        sources = [logs / profile.log_dir] if profile else [logs / "mcp", *(logs / name for name in LOG_DIRS)]
+        path, _ = latest_session(sources, multi=multi)
     else:
         # A launcher model is an explicit policy: Live reads the newest game in its own folder.
         folder = logs / profile.log_dir
