@@ -9,6 +9,7 @@
   "Shop.UpgradeKnownConfirm.1": {"action": "LongPressKey", "key": 71, "duration": 100},
   "Shop.UpgradeKnownConfirm.2": {"action": "LongPressKey", "key": 71, "duration": 100},
   "Battle.ClickReady": {"action": "LongPressKey", "key": 67, "duration": 100},
+  "Scene.RetryReady": {"action": "LongPressKey", "key": 67, "duration": 100},
   "Battle.ReadyAgain": {"action": "LongPressKey", "key": 67, "duration": 100},
   "Panel.OpenEnemyPreview": {"action": "LongPressKey", "key": 87, "duration": 100},
   "Panel.OpenEnemyPreviewFirst": {"action": "LongPressKey", "key": 87, "duration": 100},

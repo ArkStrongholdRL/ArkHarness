@@ -474,7 +474,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.flow import execute
         tasker = self.tasker if screen_tasks is None else screen_tasks
         if action == "ready-battle":
-            kw["retry_ready"] = settings("device").controller == "avd" and not self.a.multi
+            kw["retry_ready"] = bool(kw.get("expected_round"))
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
 
     def configure_encoder(self):
@@ -1210,7 +1210,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
         from .screen.withdraw import WithdrawMismatch
-        from .screen.device.hud import AVD, MACOS
+        from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
         layout_recoveries, sale_recoveries, card_recoveries = {}, {}, {}
         last_funds_change = None
@@ -1295,15 +1295,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     key = (self.state.game, self.state.round)
                     attempts = layout_recoveries.get(key, 0)
                     turn = step and step["source"] == step["target"]
-                    # A released AVD board move without a picker can be reconciled
+                    # A released board move without a picker can be reconciled
                     # against the saved source and target before replanning.
                     released = (step and step["target"] is not None and self.state.end_round == self.state.round
                                 and isinstance(error.__cause__, DirectionPickerMissing))
                     if self.a.multi:
-                        recoverable = (AVD and released and step["source"] is not None
+                        recoverable = (released and step["source"] is not None
                                        and self.state.layout_before and self.state.pending_equipment_reward is None)
                     else:
-                        recoverable = self.a.lenient or (released and (AVD if turn else MACOS))
+                        recoverable = self.a.lenient or (released and (not MACOS if turn else MACOS))
                     if (not recoverable or not step
                             or step["round"] != self.state.round or self.state.pending_action
                             or attempts >= 2 or (stop_event is not None and stop_event.is_set())):

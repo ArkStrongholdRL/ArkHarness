@@ -97,6 +97,16 @@ def valid_freeze(name, wait):
     return 0 <= x < x + w <= 1280 and 0 <= y < y + h <= 720 and w * h < 1280 * 720
 
 
+def same_input(initial, repeat):
+    """A retry must send the exact original input in every controller profile."""
+    action = initial.get("action")
+    aim = "key" if action == "LongPressKey" else "target"
+    return (action in ("Click", "LongPress", "LongPressKey") and repeat.get("action") == action
+            and repeat.get("duration") == initial.get("duration")
+            and initial.get(aim) is not None and repeat.get(aim) == initial[aim]
+            and repeat.get("target_offset") == initial.get("target_offset"))
+
+
 def valid_retry(nodes, parent, guard):
     first, again, left, anchors, parents = RETRY_GUARDS[guard]
     initial, gate, click, cancel = (nodes.get(key, {}) for key in (first, guard, again, left))
@@ -107,11 +117,7 @@ def valid_retry(nodes, parent, guard):
                     for n in (initial, gate, click, cancel))
             and not any(n.get("inverse") for n in (initial, gate, click)) and cancel.get("inverse") is True
             and not gate.get("action") and not cancel.get("action")
-            and click.get("action") in ("Click", "LongPress", "LongPressKey") and click["action"] == initial.get("action")
-            and click.get("duration") == initial.get("duration")
-            # A retry repeats exactly the first input: the same key, or the same target.
-            and (aim := "key" if click["action"] == "LongPressKey" else "target")
-            and click.get(aim) is not None and click[aim] == initial.get(aim)
+            and same_input(initial, click)
             and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
 
 
@@ -285,7 +291,8 @@ def check_structure(nodes):
                                 or nav.get("enabled") is not False or nav.get("max_hit") != 1
                                 or nav.get("recognition") != "And" or nav.get("inverse")
                                 or nav.get("all_of") != ["InScene.ReadyEnabled", "Prep.ReadyText", "Battle.SameReadyRound"]
-                                or nav.get("action") != "Click" or nav.get("target") != [1185, 114]
+                                or nav.get("pre_delay") or not same_input(node, nav)
+                                or (nav.get("action") == "Click" and nav.get("target") != [1185, 114])
                                 or nav.get("next") or nav.get("on_error")):
                             errors.append(f"{name}: unsafe ready retry")
                     elif target == SHOP_REOPEN:

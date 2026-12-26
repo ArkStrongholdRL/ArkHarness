@@ -273,13 +273,14 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     override = {}
     if recognition.action == "ready-battle" and retry_ready:
         override["Battle.ClickReady"] = {"post_delay": 900}
-        # On solo AVD use only the same-round retry, never both retry budgets.
+        # A known round allows only the guarded same-round retry.
         override["Scene.RetryReady"] = {"enabled": True}
         override["Battle.ReadyStalled"] = {"enabled": False}
-        # On the solo AVD, a short tap at the edge of the OCR box can
-        # leave the funds warning open. Submit the matched prompt once.
-        for node in ("Battle.ConfirmReady", "Battle.ResumeReady"):
-            override[node] = {"action": "LongPress", "target": [960, 485], "duration": 150}
+        from .device.hud import AVD
+        if AVD:
+            # A short tap at the edge of the OCR box can miss the prompt.
+            for node in ("Battle.ConfirmReady", "Battle.ResumeReady"):
+                override[node] = {"action": "LongPress", "target": [960, 485], "duration": 150}
     if recognition.action == "wait-battle":
         if timeout_ms is not None:
             override["Battle.WaitBattle"] = {"timeout": timeout_ms}
