@@ -53,6 +53,8 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
 
+手动指定天空盒、小贾斯汀、琳琅诗怀雅、雅拉、渡桥、Mechanist、拜松、焰尾或怒潮凛冬时，经济决策沿用复奏权重，指令时机由规则决定。这九位指挥官不参与自动路由和自动候补。
+
 权重保存在 [ModelScope 私有仓库](https://modelscope.cn/models/HarcoChen/arkharness-alpha-multi)。源码运行默认模型无需私有仓库权限。需要多指挥官时，可以从发行包复制该文件，也可以设置有读取权限的环境变量 `MODELSCOPE_TOKEN` 并运行 `python tools/install_alpha_ark.py --multi`。
 
 Release 工作流只在下载步骤注入同名 GitHub Actions Secret。更换版本时同步更新 `tools/install_alpha_ark.py` 里的 `MULTI_REVISION`、`harness/adapters/alpha_assets.py` 里的 `MULTI_SHA256` 和 `harness/adapters/profiles.py` 中各指挥官的校验值。只提交代码与校验值，压缩包留在 Git 忽略目录。

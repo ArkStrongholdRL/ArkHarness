@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
+from ..planning.commands import CLICK_BANDS
 from . import siracusa_assets as siracusa
 from .solo20_assets import SOLO20
 from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, MULTI_PATH, PLACEMENT, alpha_source
@@ -47,7 +48,7 @@ class Profile:
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
-    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in ALPHA_BANDS}),
+    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in (*ALPHA_BANDS, *CLICK_BANDS)}),
     siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",
                              {siracusa.BAND: (siracusa.BOND,)}),
     **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
