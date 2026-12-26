@@ -1109,7 +1109,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._games, self._completed = games, 0
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
                           loop=self.a.loop, multi=self.a.multi,
-                          confirm=self.mode == "confirm",
+                          confirm=self.mode == "confirm", auto=self.mode == "auto",
                           limit=False, previous=None, collected=False, fullScan=False,
                           afterBattle=False, blind=False, ownTurn=False)
         try:
