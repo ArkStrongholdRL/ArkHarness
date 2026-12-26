@@ -4,12 +4,23 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Open PR number targeting main"
+        required: true
+        type: string
+      sha:
+        description: "Reviewed 40-character head SHA. Only run code trusted to read private screenshots."
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   pipeline:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,31 +33,63 @@ jobs:
         run: python tools/check_pipeline.py
       - name: Debugger interface is up to date
         run: python tools/gen_interface.py --check
+      - name: Explain private replay for fork PRs
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        env:
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          {
+            echo "### Private screenshot regression was not run"
+            echo "After reviewing this exact revision for access to private screenshots, a maintainer can run:"
+            echo "\`gh workflow run check.yml -R $GITHUB_REPOSITORY --ref main -f pr=$PR -f sha=$HEAD_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Only a maintainer can dispatch this. Never resolve a moving PR ref in the job with private data.
+  review:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Verify the approved revision and mark it pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$PR" =~ ^[1-9][0-9]*$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and .base.ref == "main") | .head.sha')
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "::error::Expected an open PR against main with the exact reviewed SHA. Recheck the PR."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context=private-screenshots \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   nodes:
+    needs: review
+    if: >-
+      !cancelled() && (needs.review.result == 'success' || github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: windows-latest
     timeout-minutes: 10
     env:
       ARK_HARNESS_CONFIG: config_example.yaml
-      TESTSET_SSH_KEY: ${{ secrets.TESTSET_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: git submodule update --init assets/static
-      - name: Install offline replay dependencies
-        run: python -m pip install maafw==6.1.0rc1 numpy==2.5.5 pillow==13.0.0 PyYAML==6.0.4
-      # The test set is private. Fork pull requests get no secret and skip it.
       - name: Resolve test set revision
         id: testset
-        if: env.TESTSET_SSH_KEY != ''
         shell: bash
-        run: echo "sha=$(git rev-parse HEAD:test/ArkHarnessTestset)" >> "$GITHUB_OUTPUT"
+        run: |
+          sha=$(git rev-parse --verify HEAD:test/ArkHarnessTestset)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Check out test set
-        if: env.TESTSET_SSH_KEY != ''
         uses: actions/checkout@v4
         with:
           repository: ArkStrongholdRL/ArkHarnessTestset
@@ -54,9 +97,15 @@ jobs:
           ssh-key: ${{ secrets.TESTSET_SSH_KEY }}
           path: test/ArkHarnessTestset
           persist-credentials: false
-      - name: Cache OCR model
-        if: env.TESTSET_SSH_KEY != ''
-        uses: actions/cache@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: git submodule update --init assets/static
+      - name: Install offline replay dependencies
+        run: python -m pip install maafw==6.1.0rc1 numpy==2.5.5 pillow==13.0.0 PyYAML==6.0.4
+      - name: Restore OCR model
+        id: ocr
+        uses: actions/cache/restore@v4
         with:
           path: |
             assets/resource/model/ocr/det.onnx
@@ -64,10 +113,34 @@ jobs:
             assets/resource/model/ocr/keys.txt
           key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
       - name: Fetch and verify OCR model
-        if: env.TESTSET_SSH_KEY != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python tools/fetch_ocr.py
+      - name: Save verified OCR model from main
+        if: github.event_name == 'push' && steps.ocr.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            assets/resource/model/ocr/det.onnx
+            assets/resource/model/ocr/rec.onnx
+            assets/resource/model/ocr/keys.txt
+          key: ${{ steps.ocr.outputs.cache-primary-key }}
       - name: Node hits on test set screenshots
         shell: bash
-        run: python -m test.node_hits ${TESTSET_SSH_KEY:+--require}
+        run: python -m test.node_hits --require
+
+  report:
+    needs: [review, nodes]
+    if: always() && needs.review.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Report the private replay result on the reviewed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ inputs.sha }}
+          STATE: ${{ needs.nodes.result == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$STATE" -f context=private-screenshots \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
