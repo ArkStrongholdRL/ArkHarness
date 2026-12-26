@@ -7,13 +7,16 @@ from .read import clean, read_json
 from .session import run as run_task
 
 
-def identify_commander(tasker):
-    """Read the matched portrait ID from the MaaFW task result."""
+def identify_commander(tasker, *, navigate=False):
+    """Read the HUD without input unless live play requests match info recovery."""
     override = {}
+    if navigate:
+        override["Command.Identify"] = {"timeout": 2500}
+        override["Scene.RetryCloseMatchInfo"] = {"enabled": True}
     if settings("device").controller == "avd":
         # The locked HUD overlays a padlock and desaturates the portrait.
-        override = {node: {"threshold": 0.80} for node in tasker.resource.node_list
-                    if node.startswith("Command.Hud.")}
+        override.update({node: {"threshold": 0.80} for node in tasker.resource.node_list
+                         if node.startswith("Command.Hud.")})
     job = run_task(tasker, "Command.Identify", override)
     return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
 

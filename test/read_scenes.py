@@ -6,6 +6,7 @@ from harness.catalog import GAME_DATA
 from harness.core.execution import SceneBoundary
 from harness.screen.board_read import inspect_board_positions
 from harness.screen.capture import session
+from harness.screen.command import identify_commander
 from harness.screen.deploy import deployment_tiles, read_board
 from harness.screen.hand import read_hand
 from harness.screen.holdings import scan_holdings
@@ -33,6 +34,10 @@ def main():
         result = read_screen(tasker, stub, entry=entry)
         if result != {"sample": True} or len(pad.clicks) != len(images) - 1:
             raise ValueError((entry, result, pad.clicks))
+    # The panel never closes: the portrait read must end by itself after two taps, not use up every frame.
+    pad.load(*[info] * 9)
+    if identify_commander(tasker, navigate=True) or len(pad.clicks) != 2:
+        raise ValueError(("Command.Identify", pad.clicks))
 
     geometry = read_board(Path("assets/calib/board.m02.bossRight.json"))
     reader.stage_hint = geometry["stageId"]

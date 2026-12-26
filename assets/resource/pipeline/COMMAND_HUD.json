@@ -55,8 +55,10 @@
       "Command.Hud.band_ursus",
       "Command.Hud.band_victoria",
       "Command.Hud.band_weakness",
-      "Command.Hud.band_yan2"
-    ]
+      "Command.Hud.band_yan2",
+      "[JumpBack]Scene.RetryCloseMatchInfo"
+    ],
+    "on_error": ["Observe.UnexpectedScreen"]
   },
   "Command.Hud.band_amedic": {"recognition": "TemplateMatch", "template": "commander-hud/band_amedic.png", "roi": [1190, 194, 80, 80], "threshold": 0.8},
   "Command.Hud.band_amiya": {"recognition": "TemplateMatch", "template": "commander-hud/band_amiya.png", "roi": [1190, 194, 80, 80], "threshold": 0.8},
