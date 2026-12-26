@@ -135,7 +135,8 @@
   .notice p { min-width: 0; overflow-wrap: anywhere; user-select: text; }
   .notice button { flex: none; }
   .dock { display: grid; grid-template-columns: 130px 1fr 1fr auto; gap: 16px; align-items: end; }
-  .dock.windows { grid-template-columns: 170px 1.3fr 1fr 1fr auto; gap: 10px; }
+  .dock.windows { grid-template-columns: 160px minmax(0, 1fr) 104px 104px auto; gap: 10px; }
+  @media (min-width: 1000px) { .dock.windows { grid-template-columns: 180px 1.3fr 1fr 1fr auto; } }
   .modes, .agent { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; }
   .toggle { display: flex; }
   .toggle button, .modes select, .modes input[type=password] {
@@ -148,6 +149,6 @@
   .attach { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .agent span { color: var(--muted); }
   .agent textarea { width: 100%; height: 74px; user-select: text; }
-  .actions { display: flex; gap: 8px; margin-left: 16px; }
-  .actions .primary { min-width: 160px; }
+  .actions { display: flex; gap: 8px; margin-left: 6px; }
+  .actions .primary { min-width: 124px; }
 </style>
