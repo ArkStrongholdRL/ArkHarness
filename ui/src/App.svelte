@@ -36,10 +36,15 @@
   }
 
   // Only the answer to the latest question counts: the model may change while one is on its way.
+  function savedModel(data) {
+    const routes = data.profiles.find((p) => p.name === pick.model)?.routes
+    return routes?.find((r) => r.key === pick.bond)?.model ?? pick.model
+  }
+
   let asked = 0
   async function refresh() {
     const id = ++asked
-    const answer = await bridge.saved(pick.model, !!pick.multi)
+    const answer = await bridge.saved(savedModel(info), !!pick.multi)
     if (id === asked) saved = answer
     return answer
   }
@@ -47,6 +52,7 @@
   $effect(() => {
     if (!info || !pick.model) return
     pick.multi
+    pick.bond
     untrack(() => {
       saved = false
       refresh().catch(() => {})
@@ -98,7 +104,7 @@
       await bridge.listen((event) => on[event.kind]?.(event))
       const loaded = await bridge.init()
       pick = loaded.selected
-      saved = await bridge.saved(pick.model, !!pick.multi)
+      saved = await bridge.saved(savedModel(loaded), !!pick.multi)
       info = loaded
       bridge.ready()
       search().then(() => {

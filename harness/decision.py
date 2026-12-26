@@ -1,8 +1,10 @@
 """Adapter factory and public compatibility imports."""
-from .adapters.alpha_assets import ALPHA_WEIGHT
+from .adapters import siracusa_assets as siracusa
+from .adapters.alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
-from .adapters.profiles import ALPHA_NAMES, checkpoint_name
+from .adapters.profiles import ALPHA_NAMES, PROFILES, checkpoint_name
+from .adapters.solo20_assets import SOLO20
 from .core.errors import Stop
 
 
@@ -24,10 +26,50 @@ def checkpoint_backend(path):
     if path is None:
         from .config import settings
         path = default_policy(settings("paths"))
+    if checkpoint_name(path) in SOLO20:
+        from .adapters.solo20 import Solo20Backend, Solo20Policy
+        return Solo20Backend(Solo20Policy(path))
+    if checkpoint_name(path) == siracusa.WEIGHT:
+        from .adapters.siracusa import SiracusaBackend, SiracusaPolicy
+        return SiracusaBackend(SiracusaPolicy(path))
     if checkpoint_name(path) not in ALPHA_NAMES:
         raise Stop(f"不支持的模型 {path}。旧模型（Lifted、复奏、R4、Strong）已移除，请在 live.policy 中改用 AlphaArk。")
     from .adapters.alpha import AlphaBackend, AlphaPolicy
     return AlphaBackend(AlphaPolicy(path))
+
+
+class OpeningRouter:
+    """Load both policies before matchmaking. A checkpoint always names the chosen weight."""
+
+    def __init__(self, models):
+        def load(key):
+            path = models / PROFILES[key].path.removeprefix("models/")
+            if not path.is_file():
+                raise Stop(f"自动路由需要安装 {PROFILES[key].label}，未找到 {path}")
+            return checkpoint_backend(path)
+
+        self.primary = load(siracusa.WEIGHT)
+        self.fallback = load(ALPHA_MULTI)
+
+    def initial(self, saved_policy):
+        if saved_policy is None:
+            return self.fallback
+        for backend in (self.primary, self.fallback):
+            if backend.checkpoint_ref() == saved_policy:
+                return backend
+        raise Stop(f"自动路由无法恢复存档中的模型 {saved_policy}")
+
+    def choose(self, gd, disabled, band=None):
+        # Without a briefing (e.g. joining at commander selection), use the generalist.
+        if (disabled is not None and siracusa.BOND not in disabled
+                and siracusa.BOND not in gd.mode_inactive_bonds and gd.band_allowed(siracusa.BAND)
+                and band in (None, siracusa.BAND)):
+            return self.primary
+        return self.fallback
+
+    def close(self):
+        self.primary.close()
+        self.fallback.close()
 
 
 def create_decision_backend(*, backend: str, mcp_handler=None, mcp_command: str | None = None,

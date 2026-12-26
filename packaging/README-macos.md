@@ -20,4 +20,4 @@
 
 设置在 `app/config/launcher.yaml`，对局日志及存档在 `app/logs/live`。分享日志前请清除个人信息。
 
-AlphaArk 权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。项目许可见 LICENSE。Python 许可见 `app/runtime`。
+发行包内含 AlphaArk、Siracusa V23 和 Solo20，决策模型仅供非商业使用，详见 NOTICE。项目许可见 LICENSE。Python 许可见 `app/runtime`。

@@ -10,6 +10,7 @@ from maa.tasker import Tasker
 import numpy as np
 
 from .native import Frame
+from .hand import expanded_hand_center
 from .read import clean, read_json
 from .device.hud import MACOS, PC
 from .session import run as run_task, task_recognition
@@ -281,9 +282,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             override["Board.PickHandOpen"] = {"enabled": True, "target": list(open_source)}
             override["Board.LiftHandOpen"] = {"target": [open_source[0], open_source[1] - 80]}
         if summon or swap:
-            override["Board.ReleaseTarget"] = {
-                "post_delay": 350, "next": ["Scene.PreparationClosing", "Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
-            }
+            override["Board.ReleaseTarget"] = {"post_delay": 350}
         job = run_task(tasker, "Board.Deploy", override)
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
@@ -319,5 +318,4 @@ def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: in
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
         summon=summon, chained=chained,
-        open_source=None if MACOS or summon else
-        slots["hand"]["centersByView"].get("shopExpanded", [None] * slots["hand"]["capacity"])[hand_slot])}
+        open_source=None if MACOS or summon else expanded_hand_center(slots, hand_slot, board.get("deployField")))}

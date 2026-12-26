@@ -92,15 +92,15 @@ def _tier(bond: dict, count: int) -> int:
     return sum(1 for n in th if count >= n)
 
 
-def _granted_by_morph(gd: GameData, items: list) -> list[str]:
-    """bondsMeta.js pieceBonds with the official 变形同构体 pairing (fewer than two items grants nothing)."""
+def piece_bonds(gd: GameData, cid: str, items: list) -> list[str]:
+    """Intrinsic bonds plus those granted by a 变形同构体 equipment pair."""
+    out = list((gd.chess(cid) or {}).get("bonds") or [])
     if len(items) < 2:
-        return []
+        return out
     recs = [gd.item(i) for i in items]
     recs = [r for r in recs if isinstance(r, dict)]
     if not any(r.get("canGiveBond") for r in recs):
-        return []
-    out: list[str] = []
+        return out
     for r in recs:
         if r.get("canGiveBond"):
             continue
@@ -126,14 +126,14 @@ def derive_bonds(board, gd: GameData, hand=()) -> list[dict]:
             continue
         base, golden = gd.base_id_of(p["id"]), bool(gd.is_golden(p["id"]))
         golden_on_board += golden
-        for bond in list((gd.chess(p["id"]) or {}).get("bonds") or []) + _granted_by_morph(gd, p.get("items") or []):
+        for bond in piece_bonds(gd, p["id"], p.get("items") or []):
             on_board.setdefault(bond, set()).add(base)
             on_variant.setdefault(bond, set()).add(f"{base}|{int(golden)}")
     for p in hand:
         if not p or p.get("kind") != "chess":
             continue
         base = gd.base_id_of(p["id"])
-        for bond in list((gd.chess(p["id"]) or {}).get("bonds") or []) + _granted_by_morph(gd, p.get("items") or []):
+        for bond in piece_bonds(gd, p["id"], p.get("items") or []):
             in_hand.setdefault(bond, set()).add(base)
 
     raw: dict[str, int] = {}

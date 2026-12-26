@@ -61,7 +61,7 @@
   "Board.ReleaseTarget": {
     "action": "TouchUp", "pre_delay": 0, "post_delay": 50,
     "rate_limit": 60,
-    "next": ["Scene.PreparationClosing", "Board.PlacementWithoutSwipe", "Board.ChooseFacing"],
+    "next": ["Scene.PreparationClosing", "Board.ChooseFacing", "Board.PlacementWithoutSwipe"],
     "timeout": 1000, "on_error": ["Scene.ActionBoundary", "Observe.UnexpectedScreen"]
   },
   "Board.ChooseFacing": {
@@ -86,11 +86,8 @@
   },
   "Board.PlacementWithoutSwipe": {
     "enabled": false,
-    "recognition": "And",
-    "all_of": ["Rest.Text", "Board.FacingClosed"]
-  },
-  "Board.FacingClosed": {
-    "recognition": "And", "all_of": ["Board.FacingCancelIcon"], "inverse": true
+    "recognition": "Or",
+    "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]
   },
   "Board.CancelMove": {
     "action": "TouchMove", "pre_delay": 200, "post_delay": 200,

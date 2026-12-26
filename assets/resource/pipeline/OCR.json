@@ -28,6 +28,10 @@
     "lower": [[165, 90, 0], [233, 198, 85]],
     "upper": [[255, 205, 29], [255, 255, 255]]
   },
+  "OCR.UpgradePrice": {
+    "recognition": "ColorMatch", "method": 40,
+    "lower": [0, 0, 160], "upper": [179, 255, 255]
+  },
   "OCR.RefreshPrice": {
     "recognition": "ColorMatch",
     "method": 40,

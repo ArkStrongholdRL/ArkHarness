@@ -21,6 +21,35 @@ def identify_commander(tasker, *, navigate=False):
     return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
 
 
+def click_command(tasker, band):
+    """Bind the current portrait, keeping the bare click node disabled."""
+    job = run_task(tasker, "Command.UseClick", {"Command.Click": {
+        "enabled": True, "all_of": [f"Command.Hud.{band}", "Command.ClickReady"]}})
+    if job.finished("Command.SkipClick"):
+        return {"submitted": False, "reason": "command unavailable"}
+    if not job.finished("Command.Click"):
+        raise RuntimeError(f"指令点击未完成，末节点 {job.last}")
+    return {"submitted": True}
+
+
+def drag_command(tasker, slots, board, target, band):
+    """BoardAccess folds the shop before binding the commander portrait."""
+    if target["area"] == "hand":
+        point = slots["hand"]["centersByView"]["drag"][target["idx"]]
+    else:
+        from .deploy import tile_point
+        row, col = map(int, target["key"].split(","))
+        point = tile_point(board, row, col)
+    job = run_task(tasker, "Command.Use", {
+        "Command.DragOperator": {"end": list(point)},
+        "Command.OperatorSource": {"all_of": ["Scene.BoardVisible", f"Command.Hud.{band}"]}})
+    if job.finished("Command.OperatorSource"):
+        return {"submitted": False, "reason": "command unavailable"}
+    if not job.finished("Command.DragOperator"):
+        raise RuntimeError(f"指令拖动未完成，末节点 {job.last}")
+    return {"submitted": True, "area": target["area"], "point": point}
+
+
 def command_choice_names(catalog: Path) -> dict[str, str]:
     effects = read_json(catalog / "effects.json")
     bands = read_json(catalog / "bands.json")

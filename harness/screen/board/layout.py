@@ -78,13 +78,15 @@ class Motion:
         tile = self.to["row"], self.to["col"]
         row, col = as_tile(self.loc["key"])
         source = tile_point(self.board, row, col, view_name="normal")
-        # The pipeline routes a drop on another operator here: both swap and keep their facings.
         swap = release == "swap"
-        if swap:
-            self.direction = self.loc["piece"].dir if self.loc["piece"].dir in FACING_OFFSETS else self.direction
+        previous = self.loc["piece"].dir
+        if swap and self.direction not in FACING_OFFSETS:
+            self.direction = previous
         self.receipt = place_operator(self.tasker, self.board, self.reader.stages, source, self.name,
                                       *tile, self.direction, from_board=True, swap=swap, **self.options)
         self.receipt.update(fromRow=row, fromCol=col)
+        if swap and self.receipt["facing"] is None:
+            self.direction = previous
         self.placed = self.track.move(self.uid, tile, self.direction)
         self.op = "move"
 
@@ -142,7 +144,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
     receipts = []
     current_step = None
 
-    def execute_step(screen_tasks, step):
+    def execute_motion(screen_tasks, step):
         nonlocal current_step
         current_step = step
         loc = track._loc_by_uid(step.uid)
@@ -171,6 +173,14 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                          "receipt": motion.receipt})
         if on_step:
             on_step()
+        return motion.direction
+
+    def execute_step(screen_tasks, step):
+        direction = execute_motion(screen_tasks, step)
+        # PlacementWithoutSwipe leaves the dragged operator facing its old way.
+        if step.swap and direction != step.direction:
+            execute_motion(screen_tasks, LayoutStep(step.uid, step.target, step.target, None, step.direction))
+
     try:
         run_sequence(tasker, [partial(execute_step, step=step) for step in steps], name="Layout.DeploySequence")
     except RuntimeError as error:

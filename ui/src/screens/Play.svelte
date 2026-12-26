@@ -9,20 +9,34 @@
 
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
-  const HINTS = { 'AlphaArk 多指挥官': '可以选择不同的指挥官', MCP: '由外部 Agent 决策，接入前不会操作游戏' }
+  const HINTS = {
+    '自动路由': '优先 V23 和铃兰。叙拉古被禁时切换至 AlphaArk。请先清空自选编队。',
+    'AlphaArk 多指挥官': '自动选择时优先复奏，不可选时尝试其他指挥官。',
+    'Siracusa V23': '铃兰 · 叙拉古。自动施放「御守之力」。请先清空自选编队。',
+    Solo20: '按主盟约切换权重。自选编队会带赤刃明霄陈和莫菲丝，请先清空。',
+    MCP: '由外部 Agent 决策，接入前不会操作游戏'
+  }
 
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const bonds = $derived(profile.commanders.find((c) => c.key === pick.commander)?.bonds ?? [])
-  const models = $derived(info.profiles.map((p) => ({ key: p.name, name: p.name, icon: p.name === 'MCP' ? 'MCP' : 'model' })))
+  const models = $derived(info.profiles.map(({ name }) => ({ key: name, name })))
+  const commanders = $derived(profile.commanders.filter((c) => c.bonds.some((b) => b.key === pick.bond)))
+
+  function selectModel(name) {
+    pick.commander = ''
+    pick.bond = info.profiles.find((p) => p.name === name)?.routes?.[0]?.key ?? ''
+  }
 
   async function copyPrompt() {
     copied = await navigator.clipboard.writeText(info.prompt).then(() => '已复制，发给 Agent 后开始对局', () => '请手动复制')
   }
 </script>
 
-<Choice label="决策方式" tiles choices={models} bind:value={pick.model} onchange={() => (pick.commander = pick.bond = '')} />
-{#if HINTS[pick.model]}<p class="note">{HINTS[pick.model]}</p>{/if}
+<div class="model">
+  <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
+  {#if HINTS[pick.model]}<p class="note">{HINTS[pick.model]}</p>{/if}
+</div>
 {#if pick.model === 'MCP'}
   <button class="solid wide" onclick={copyPrompt}><Icon name="MCP" size={16} />复制 Agent 提示词</button>
   {#if copied}<p class="note" role="status">{copied}</p>{/if}
@@ -42,10 +56,19 @@
   {/if}
 {/if}
 
-<div class="pair">
-  <Select label="指挥官" choices={profile.commanders} bind:value={pick.commander} onchange={() => (pick.bond = '')} />
-  <Select label="主盟约" choices={[{ key: '', name: '自动' }, ...bonds.filter((b) => b.key)]} bind:value={pick.bond} />
-</div>
+{#if profile.routes}
+  <div class="pair">
+    <Select label="主盟约" choices={profile.routes} bind:value={pick.bond} onchange={() => (pick.commander = '')} />
+    <Select label="指挥官" choices={commanders} bind:value={pick.commander} />
+  </div>
+{:else if pick.model === '自动路由'}
+  <Select label="AlphaArk 备选指挥官" choices={profile.commanders} bind:value={pick.commander} />
+{:else}
+  <div class="pair">
+    <Select label="指挥官" choices={profile.commanders} bind:value={pick.commander} onchange={() => (pick.bond = '')} />
+    <Select label="主盟约" choices={[{ key: '', name: '自动' }, ...bonds.filter((b) => b.key)]} bind:value={pick.bond} />
+  </div>
+{/if}
 
 {#if windows}
   <Toggle label="连续开局" hint="打完自动开始下一局" bind:checked={pick.loop} />
@@ -56,6 +79,7 @@
 {/if}
 
 <style>
+  .model { display: grid; gap: 6px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .attach { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
   .attach .solid { height: 40px; }

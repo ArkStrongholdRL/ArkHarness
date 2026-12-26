@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from ..core.actions import TEMP
 from ..core.execution import (EQUIPMENT_MUTATIONS, MIMIC_RECRUIT, PROJECTION_IMMEDIATE,
-                        PROJECTIONS, device_action, equipment_execution, mimic_recruitment)
+                              PROJECTIONS, device_action, equipment_execution, mimic_recruitment)
 from ..core.errors import Stop, Unsupported
 
 
@@ -56,7 +56,8 @@ class LiveRewardMixin:
                 affected.update(loc["area"] for loc in self.track.merge_chess_sources(mimic["id"]))
         areas = tuple(sorted(affected))
         opens_dialog = bool(reward_kind or replace)
-        with device_action(self.state, self.save, "equip", areas):
+        doll = execution.income_doll(self.track, item.id, rnd)
+        with device_action(self.state, self.save, "equip", areas, doll=doll):
             self._equipment = SimpleNamespace(
                 tasker=self.tasker if screen_tasks is None else screen_tasks,
                 target=target, slot=source["idx"], board=board, name=name, carrier=self.name(carrier.id),
@@ -67,6 +68,8 @@ class LiveRewardMixin:
             self._equipment.facts = dict(area=target["area"], replace=replace is not None,
                                          reward=reward_kind, consumes=consumes, effect=effect)
             dispatch(self, "LiveEquip.Send", self._equipment.facts)
+            if doll and self._equipment.facts.get("consumed"):
+                self.state.resolve_doll(self.track)
         return {"item": item_uid, "target": target_uid, **self._equipment.receipt}
 
     def io_equip_reward(self, command):

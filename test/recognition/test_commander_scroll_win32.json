@@ -1,0 +1,17 @@
+{
+    "configs": {"name": "PC 指挥官选择页滚动条", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "multi-room/strategy-select.png", "hits": [
+            "Lifecycle.Strategy", {"node": "Commander.Thumb", "box": [1220, 95, 12, 205]}
+        ]},
+        {"image": "strategy-selection/suzuran-list-end-stop.png", "hits": [
+            "Lifecycle.Strategy", "Commander.ListEnd", {"node": "Commander.Thumb", "box": [1220, 490, 12, 210]}
+        ]},
+        {"image": "strategy-selection/suzuran-list-end-settled.png", "hits": [
+            "Lifecycle.Strategy", "Commander.ListEnd", {"node": "Commander.Thumb", "box": [1220, 475, 12, 210]}
+        ]},
+        {"image": "strategy-selection/suzuran-grid-detail.png", "hits": [
+            "Lifecycle.Strategy", "Commander.ConfirmText", {"node": "Commander.Thumb", "box": [982, 275, 12, 210]}
+        ]}
+    ]
+}

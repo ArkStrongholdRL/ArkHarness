@@ -14,7 +14,6 @@
     chevron: '<path d="m5 9 7 7 7-7"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/>',
     MCP: '<path d="M12 5 5 18h14z"/><circle class="fill" cx="12" cy="5" r="2.75"/><circle class="fill" cx="5" cy="18" r="2.75"/><circle class="fill" cx="19" cy="18" r="2.75"/>',
-    model: '<path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
   }
   let { name, size = 18 } = $props()
 </script>

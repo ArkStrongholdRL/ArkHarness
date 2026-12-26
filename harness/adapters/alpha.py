@@ -1,75 +1,34 @@
-"""AlphaArk v0.3.2 decisions: ArkGuardRL-Core lists the actions and the networks' inputs, the networks choose."""
+"""AlphaArk checkpoints and their opening and action choices."""
 import hashlib
-import time
 import zipfile
 from pathlib import Path
 
-from ..catalog import load
-from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
 from ..core.opening import group_options
-from ..engine import enemy_scale, engine_for, engine_view, mode_of
-from .contract import Capabilities, DecisionBackend, INPUTS, Prediction, SHOP_COMMANDS
-from .alpha_assets import RELEASE, read_weight
-from .alpha_layout import layout
-from .alpha_nets import DecisionNet
-from .profiles import BAND, ALPHA_MULTI, ALPHA_BANDS
-
-MOVE, EQUIP = 200, 201
-# Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
-EXCLUDED = ("chess_item_5_06",)
-
-
-def engine_state(st):
-    """The native engine expects a null slot for a sold card. Preserve the screen's slot numbers."""
-    own = st["self"]
-    shop = own.get("shop") or {}
-    slots = shop.get("slots")
-    if not slots:
-        return st
-    # A purchase needs space before the client can merge identical copies.
-    full = {kind for kind, row, size in (("chess", "hand", HAND), ("item", "temp", TEMP))
-            if sum(map(bool, (own.get(row) or [])[:size])) == size}
-    # An unread price is not a free offer. It also produces non-finite native policy features.
-    slots = [slot if slot and not slot.get("sold") and slot.get("price") is not None
-             and slot.get("kind") not in full else None for slot in slots]
-    return {**st, "self": {**own, "shop": {**shop, "slots": slots}}}
-
-
-def full_hand_reward(own):
-    """Resolve a mandatory free recruit when the engine rules out every slot."""
-    shop = own.get("shop") or {}
-    slots = (shop.get("rewardOffer") or {}).get("slots") or []
-    choices = [(i, card) for i, card in enumerate(slots) if card]
-    if (not shop.get("rewardPending") or not shop.get("rewardPhase") or not choices
-            or any(card.get("sold") or card.get("kind") != "chess" or card.get("price") != 0
-                   or not card.get("id") for _, card in choices)):
-        return None
-    gd = load()
-    if not all(gd.chess(card["id"]) for _, card in choices):
-        return None
-    # Prefer an immediate merge, then another copy. The ledger queues overflow.
-    def priority(choice):
-        cid = choice[1]["id"]
-        copies = sum(1 for piece in owned(own) if piece and piece["kind"] == "chess" and piece["id"] == cid)
-        need = gd.merge_count(cid)
-        return bool(need > 1 and copies + 1 >= need and gd.golden_id_of(cid)), copies
-
-    index, _ = max(choices, key=priority)
-    return dict(action=dict(kind="offer", idx=index), count=len(choices), value=None, probability=None,
-                fallback="full hand recruitment")
+from ..planning.commands import CLICK_BANDS
+from ..planning.rules import chess_command_target
+from .alpha_assets import DIGESTS, RELEASE
+from .contract import INPUTS, SHOP_COMMANDS, Capabilities
+from .economy import EconomyBackend, command_choice, predict
+from .networks import DecisionNet, read_weight
+from .profiles import ALPHA_BANDS, ALPHA_MULTI, BAND
 
 
 class AlphaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
         self.alpha_multi = self.checkpoint.name == ALPHA_MULTI
-        self.loaded = None if self.alpha_multi else (BAND, DecisionNet(
-            read_weight(self.checkpoint), read_weight(self.checkpoint.with_name(self.checkpoint.name + ".json"))))
+        self.loaded = None
+        if not self.alpha_multi:
+            spec = self.checkpoint.with_name(self.checkpoint.name + ".json")
+            self.loaded = BAND, DecisionNet(read_weight(self.checkpoint, DIGESTS[self.checkpoint.name]),
+                                            read_weight(spec, DIGESTS[spec.name]))
 
     def unpack(self, band):
         """A commander's weights: the base's bytes XOR its own difference."""
-        if band not in ALPHA_BANDS or band == "band_gain":
+        if band in CLICK_BANDS:
+            band = BAND  # Share only the network. Core needs the actual commander.
+        if band not in ALPHA_BANDS:
             raise Stop(f"Unsupported AlphaArk commander: {band}")
         with zipfile.ZipFile(self.checkpoint) as archive:
             raw = archive.read("base.bin")
@@ -89,113 +48,59 @@ class AlphaPolicy:
         return self.loaded[1]
 
     def predict(self, st, phase, **options):
-        scale = enemy_scale(st)
-        engine = engine_for(mode_of(st))
-        view = engine_view(engine_state(st))
-        excluded = list(EXCLUDED)
-        own = st["self"]
-        hand = (own.get("hand") or [])[:HAND]
-        # The pager grants a recruit immediately. A beacon frees its target's slot first.
-        beacons = {}
-        if phase == "econ" and len(hand) == HAND and all(hand):
-            gd = load()
-            for piece in own.get("temp") or ():
-                if not piece:
-                    continue
-                item = gd.item(piece["id"]) or {}
-                effect = (item.get("buffs") or [{}])[0].get("key")
-                if effect == "use_equip_spe_goods_first_bond":
-                    excluded.append(piece["id"])
-                elif effect == "equip_tier_recr_gift":
-                    beacons[piece["uid"]] = piece["id"]
-
-        def decide():
-            inputs, actions = engine.inputs(view, phase, enemyScale=scale, exclude=excluded, **options)
-            best, probability, value = self.net(st).choose(inputs)
-            return dict(value=value, probability=probability, count=len(actions), action=actions[best])
-
-        try:
-            result = decide()
-        except RuntimeError as error:
-            if (phase == "offer" and str(error) == "no executable offer candidate"
-                    and len(hand) == HAND and all(hand) and (reward := full_hand_reward(own))):
-                return reward
-            raise
-        action = result.get("action") or {}
-        if (action.get("kind") == "equip" and action["item"] in beacons
-                and not any(p["uid"] == action["target"] for p in hand)):
-            excluded.extend(beacons.values())
-            return decide()
-        return result
+        return predict(self.net(st), st, phase, **options)
 
 
-def decode(choice, own):
-    kind = choice["kind"]
-    if kind in ("field", "bench"):
-        return MOVE, dict(name="move", uid=choice["uid"], to=choice["to"], dir="RIGHT")
-    if kind == "equip":
-        return EQUIP, dict(name=kind, itemUid=choice["item"], targetUid=choice["target"])
-    if kind == "sell":
-        i = next(i for i, piece in enumerate(owned(own)) if piece and piece["uid"] == choice["uid"])
-        return ACT["SELL"] + i, dict(name=kind, uid=choice["uid"])
-    if kind in ("offer", "buy", "card"):
-        name = "reward" if kind == "offer" else kind
-        return ACT[name.upper()] + choice["idx"], dict(name=name, slot=choice["idx"])
-    if kind == "freeze":
-        return ACT["FREEZE"], dict(name=kind, frozen=True)
-    if kind in ("end", "refresh", "level"):
-        return ACT[kind.upper()], dict(name=kind)
-    raise Stop(f"Unsupported AlphaArk action {choice}")
+def should_click(own, offer, choice):
+    """Choose whether to spend an available command before the network's action."""
+    band, cost, shop = offer["bandId"], offer["currentCost"], own["shop"]
+    slots = [s for s in shop.get("slots") or () if s and not s.get("sold") and s.get("id")]
+    refresh = choice["kind"] == "refresh" and shop.get("refreshPrice") == 1
+    if band == "band_price":
+        return any(s["kind"] == "item" and (s.get("price") or 0) > 0 for s in slots)
+    if band == "band_fund":
+        return True
+    if band == "band_support":
+        return refresh
+    if band == "band_high":
+        return refresh and bool(own["board"]) and own["funds"] > cost
+    if band == "band_equipment":
+        return refresh and any(s["kind"] == "item" for s in slots)
+    if band in ("band_rich", "band_closeout"):
+        cards = [s for s in slots if s["kind"] == "chess"]
+        return bool(cards) and cost <= sum(s.get("price") or 0 for s in cards)
+    return band in ("band_kazimier", "band_ursus") and cost <= 2
 
 
-class AlphaBackend(DecisionBackend):
+class AlphaBackend(EconomyBackend):
+    result_key = "alphaArk"
     log_subdir = "alpha-ark"
     capabilities = Capabilities(
-        "alpha-ark", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
-        SHOP_COMMANDS + ("move", "equip", "end"), commander="fixed", bond_group="model",
+        "alpha-ark", INPUTS + ("deployTiles", "bondChoice", "activeCommand"), ("selectedProbability",),
+        SHOP_COMMANDS + ("move", "equip", "command", "clickCommand", "end"), commander="fixed", bond_group="model",
         reward_slots=6, supply="model", regulation=(20, 20),
         squad_picks=("赤刃明霄陈", "莫菲丝"))
 
-    def __init__(self, policy):
-        self.policy = policy
-        self.turn = None
-
-    def plan_end(self, st):
-        return layout(engine_state(st))  # The net fields, benches and equips by itself.
-
-    def reward_deployment(self, st):
-        """Use the placement model's extra operator, leaving existing units in place."""
-        from ..planning.layout import as_tile, permits, piece_features
+    def choose(self, st, phase, **options):
         own = st["self"]
-        if not own.get("deployCap") or own["deployCount"] >= own["deployCap"]:
-            return None
-        occupied = {(p["row"], p["col"]) for p in own["board"]}
-        tiles = own.get("deployTiles") or {}
-        hand = {p["uid"] for p in own["hand"] if p}
-        for p in layout(st, fill=True)["board"]:
-            if p.get("uid") not in hand:
-                continue
-            record = self.gd.chess(p["id"])
-            if not record or record.get("chessType") == "DIY" and not record.get("position"):
-                continue
-            profile = piece_features(record)
-            free = [t for t in map(as_tile, tiles) if t not in occupied and permits(tiles, profile, t)]
-            if free:
-                row, col = min(free, key=lambda t: abs(t[0] - p["row"]) + abs(t[1] - p["col"]))
-                return dict(name="move", uid=p["uid"], to=dict(area="board", row=row, col=col), dir=p["dir"])
-        return None
-
-    def checkpoint_ref(self):
-        return self.policy.checkpoint
+        offer = own.get("activeCommand") if phase == "econ" else None
+        if offer and "targets" in offer and own.get("bandId") in (self.capabilities.targets or {}):
+            target = chess_command_target(self.gd, own, offer["targets"])
+            return command_choice(offer, target, "command_start")
+        result = self.policy.predict(st, phase, **options)
+        if (offer and self.policy.alpha_multi and own.get("bandId") in CLICK_BANDS
+                and should_click(own, offer, result["action"])):
+            return {"action": {"kind": "clickCommand", "bandId": offer["bandId"], "cost": offer["currentCost"]},
+                    "probability": None, "decisionSource": "click_command"}
+        return result
 
     def probe_info(self):
         return {"backend": f"Archettto/alpha-ark-{RELEASE}", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}
 
-    def action_name(self, action):
-        return {MOVE: "move", EQUIP: "equip"}.get(action) or action_name(action)
-
     def opening_bond_choice(self, state, highlighted, rules):
         _, options = group_options(state["match"])
+        if self.policy.alpha_multi and not state["self"].get("bandId"):
+            state = {**state, "self": dict(state["self"], bandId=BAND)}
 
         def value(option):
             match = {**state["match"], "disabledBonds": option["disabledBonds"],
@@ -210,28 +115,6 @@ class AlphaBackend(DecisionBackend):
         band = (chosen or BAND) if self.policy.alpha_multi else BAND
         # The default can be locked, or a teammate can hold it first, so every other supported commander backs it up.
         # A configured commander drops them in apply_target_commander.
-        others = ([key for key in ALPHA_BANDS if key not in (band, "band_gain") and self.gd.band_allowed(key)]
+        others = ([key for key in ALPHA_BANDS if key != band and self.gd.band_allowed(key)]
                   if self.policy.alpha_multi else [])
         return band, {self.gd.band(key)["name"]: key for key in (band, *others)}, {"source": "alpha-ark"}
-
-    def decide(self, st, kind, *, ctx, state, telemetry=None, **kwargs):
-        started = time.perf_counter()
-        rnd, own = st["match"]["round"], st["self"]
-        if self.turn != (state.game, rnd):
-            self.turn = state.game, rnd
-            self.fielded, self.benched = set(), set()
-        phase = {"prep": "econ", "card": "card", "reward": "offer"}[kind]
-        view = state.session.view() if state.session else None
-        stats = view["stats"] if view and view["state"]["match"]["round"] == rnd else {}
-        result = self.policy.predict(st, phase, stats=dict(stats, steps=ctx.actions),
-                                     frozen=bool(ctx.freezes), fielded=sorted(self.fielded), benched=sorted(self.benched))
-        choice = result["action"]
-        action, command = decode(choice, own)
-        op = choice["kind"]
-        if op in ("field", "bench"):
-            (self.fielded if op == "field" else self.benched).add(choice["uid"])
-        if telemetry is not None:
-            telemetry["selectedProbability"] = result["probability"]
-        row = dict(screen=kind, round=rnd, decision=kind, actionId=action, action=self.action_name(action),
-                   state=st, alphaArk=result, inferMs=round((time.perf_counter() - started) * 1000, 1))
-        return Prediction(action, row, command)

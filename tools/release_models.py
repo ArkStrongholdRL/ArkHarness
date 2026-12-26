@@ -1,0 +1,74 @@
+"""Fetch the pinned decision models for both platforms. Maintainers use --pack to update the archive."""
+import argparse
+import hashlib
+import os
+import sys
+from pathlib import Path
+from urllib.request import Request
+from zipfile import ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from fetch_field_models import download
+from harness.adapters import alpha_assets as alpha, siracusa_assets as siracusa
+from harness.adapters.solo20_assets import SOLO20
+
+REPO = "HarcoChen/arkharness-models"
+REVISION = "63bfeca83d029b750177b63667ff55201fb2afda"
+SHA256 = "fdc3e52e7c2d0b9b3e01819704834f36b410e2cdb4a8a41442070256a1c124b5"
+ARCHIVE = ROOT / "build/models.zip"
+FILES = {
+    **{f"models/alpha-ark/{name}": digest for name, digest in alpha.DIGESTS.items()},
+    alpha.MULTI_PATH: alpha.MULTI_SHA256,
+    **{f"{siracusa.DIRECTORY}/{name}": digest for name, digest in siracusa.DIGESTS.items()},
+    **{f"models/solo20/{name}": None for name in SOLO20},
+}
+
+
+def pack(root):
+    ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(ARCHIVE, "w") as archive:
+        for name, digest in sorted(FILES.items()):
+            data = (root / name).read_bytes()
+            if digest and hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"Unexpected model: {name}")
+            # Fixed metadata makes an unchanged package byte-identical on all platforms.
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            archive.writestr(entry, data)
+    print(ARCHIVE, hashlib.sha256(ARCHIVE.read_bytes()).hexdigest())
+
+
+def verify(data):
+    if hashlib.sha256(data).hexdigest() != SHA256:
+        raise ValueError("Decision model archive checksum mismatch")
+
+
+def fetch():
+    token = os.environ.get("MODELSCOPE_TOKEN", "").strip()
+    if not token:
+        raise SystemExit(f"Set MODELSCOPE_TOKEN with read access to {REPO}")
+    request = Request(f"https://modelscope.cn/models/{REPO}/resolve/{REVISION}/{ARCHIVE.name}")
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    data = download(request)
+    verify(data)
+    ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
+    ARCHIVE.write_bytes(data)
+
+
+def unpack(out):
+    with ARCHIVE.open("rb") as stream:
+        verify(stream.read())
+        with ZipFile(stream) as archive:
+            for name in FILES:
+                archive.extract(name, out)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pack", action="store_true", help="Build models.zip from the local models directory")
+    if parser.parse_args().pack:
+        pack(ROOT)
+    else:
+        fetch()

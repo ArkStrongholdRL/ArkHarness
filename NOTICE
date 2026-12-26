@@ -28,3 +28,13 @@ ArkHarness 随附的第三方资源声明
 
 5. 游戏数据目录与指挥官头像（static/，来自 https://github.com/ArkStrongholdRL/ArkHarness-static ）
    - 著作权归上海鹰角网络科技有限公司所有，仅供学习和研究，本项目不授予任何相关权利。
+
+6. Siracusa V23
+   - 作者 JayziLi，https://github.com/JayziLi/siracusa-ai/tree/6986f281a7aa353094e86222c20dd75c385112a0/model
+   - models/siracusa-ai/ 下的 siracusa-v23.bin 和 siracusa-v23.json 为上游原始文件。
+   - CC BY-NC 4.0，仅供非商业使用。https://creativecommons.org/licenses/by-nc/4.0/
+
+7. Solo20
+   - models/solo20/ 下的七份 ONNX 权重仅供非商业使用。
+   - 叙拉古权重由上述 JayziLi/siracusa-ai V23 蒸馏而来，适用 CC BY-NC 4.0。
+     https://creativecommons.org/licenses/by-nc/4.0/

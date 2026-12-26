@@ -38,10 +38,15 @@ class LiveOpeningMixin:
         b = self._briefing
         if b.get("modeId"):
             self.use_mode(b["modeId"])
-        self.backend.capabilities.validate_opening(self.target_id("band"), self.target_id("bond"))
         s = solo_view(self.gd, b)
-        if getattr(getattr(self.backend, "policy", None), "alpha_multi", False):
-            s["self"]["bandId"] = self.target_id("band") or "band_bonus"
+        if self.router:
+            # Either solo group can still be chosen. Ignore the preview's temporary exclusions.
+            fixed, _ = group_options(s["match"])
+            self.route_opening(fixed)
+        band = self.target_id("band")
+        self.backend.capabilities.validate_opening(band, self.target_id("bond"))
+        if band:
+            s["self"]["bandId"] = band
         groups = s["match"]["bondChoice"]["groups"]
         vote = self.take_primary_vote()
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
@@ -76,11 +81,9 @@ class LiveOpeningMixin:
 
         match = state["match"]
         target = self.target_id("bond")
-        band = self.target_id("band")
+        band = state["self"].get("bandId")
         if target:
             match["priorityBond"] = target
-        if band:
-            state["self"]["bandId"] = band
         match["disabledBonds"], options = group_options(match, target)
         group = select_option(self.backend, "bondGroup", state, options)
         state = {**state, "match": {**match, "disabledBonds": group["disabledBonds"],
@@ -203,6 +206,9 @@ class LiveOpeningMixin:
         self.facts.update(start="current", noMode=False, jointOpening=True, noBand=True)
         briefing = confirm_multi_briefing(self.tasker, self.reader)
         self.use_mode(briefing["modeId"])
+        self.route_opening(briefing["incompleteBonds"])
+        if self.router:
+            self.backend.capabilities.validate_opening(self.target_id("band"), None)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
@@ -216,6 +222,7 @@ class LiveOpeningMixin:
         self.facts.update(start="attach", jointOpening=self.facts["multi"], noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
+        self.route_opening(None)
         self.reader.bind_stand_ins(self.state.stand_ins)
         self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
 
@@ -272,6 +279,9 @@ class LiveOpeningMixin:
 
     def io_attach_finish(self):
         rnd = self.state.round
+        if self.state.band_id in ("band_closeout", "band_kazimier"):
+            self.state.click_round = rnd  # No known discount history before takeover.
+        self.route_opening(self.state.incomplete_bonds, self.state.band_id)
         if self.facts["screen"] == "preparation":
             self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
         self._fresh_opening = self._match_start_owed = False
@@ -321,6 +331,8 @@ class LiveOpeningMixin:
     # ---------- configured opening targets (live.commander / live.bond) ----------
     def target_id(self, kind):
         """Resolve live.commander or live.bond, given as an id or a displayed name, against the catalog."""
+        if self.router and (kind == "bond" or self.backend is self.router.primary):
+            return None
         value = getattr(self.a, "commander" if kind == "band" else "bond", None)
         if not value:
             return None

@@ -10,7 +10,7 @@
 
 <div class="field">
   <span class="caption">{label}</span>
-  <Select.Root type="single" disabled={!choices.length}
+  <Select.Root type="single" allowDeselect={false} disabled={!choices.length}
     bind:value={() => wrap(value), (next) => { value = next.slice(1); onchange(value) }}>
     <Select.Trigger class="select" aria-label={label} title={name}>
       <span class={{ empty: !name }}>{name ?? placeholder}</span><Icon name="chevron" size={14} />

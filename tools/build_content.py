@@ -42,9 +42,10 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def bundle_alpha(out):
+def bundle_models(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, SOURCE_FILES
+    from harness.adapters.alpha_assets import ALPHA_WEIGHT, SOURCE_FILES
+    from release_models import unpack
 
     src = ASSETS / "static/alpha-ark"
     # Export only tracked runtime files from the static submodule.
@@ -55,12 +56,7 @@ def bundle_alpha(out):
     for name in paths:
         if name == "LICENSE" or name.endswith((".md", ".json")):
             copy(src / name, out / "engines/alpha-ark" / name)
-    weights = {Path("models/alpha-ark") / name: digest for name, digest in DIGESTS.items()}
-    weights[Path(MULTI_PATH)] = MULTI_SHA256
-    for weight, digest in weights.items():
-        if sha256(ROOT / weight) != digest:
-            raise ValueError(f"Invalid AlphaArk weight: {weight}")
-        copy(ROOT / weight, out / weight)
+    unpack(out)
     return f"models/alpha-ark/{ALPHA_WEIGHT}"
 
 
@@ -126,7 +122,7 @@ def assemble(out):
     # Without the golden model the harness settles golden copies from the ledger and the detail panel.
     if (ROOT / field / "item_gold.onnx").is_file():
         copy(ROOT / field / "item_gold.onnx", out / field / "item_gold.onnx")
-    default_policy = bundle_alpha(out)
+    default_policy = bundle_models(out)
     write_config(out, default_policy)
 
 

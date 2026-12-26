@@ -1,0 +1,14 @@
+{
+    "configs": {"name": "PC 铃兰主动指令", "controller": "Win32", "resource": "Official_CN", "imageRoot": "preparation"},
+    "cases": [
+        {"image": "command-gain-hand.png", "hits": [
+            "Command.Hud.band_gain", "Command.OperatorSource", "Command.ClickReady", {"node": "Command.DragOperator", "box": [1190, 170, 90, 85]}
+        ]},
+        {"image": "command-gain-board.png", "hits": [
+            "Command.Hud.band_gain", "Command.OperatorSource", "Command.ClickReady", {"node": "Command.DragOperator", "box": [1190, 170, 90, 85]}
+        ]},
+        {"image": "command-gain-inactive.png", "hits": [
+            "Command.Hud.band_gain", "Command.OperatorSource"
+        ]}
+    ]
+}

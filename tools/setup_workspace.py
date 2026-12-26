@@ -11,6 +11,7 @@ import sys
 import fetch_field_models
 import fetch_ocr
 import install_alpha_ark
+import install_siracusa
 from build_content import ROOT, write_config
 
 CONFIG = ROOT / "config.yaml"
@@ -56,7 +57,7 @@ def main():
     if missing:
         sys.exit(f"请先安装：{', '.join(missing)}")
     steps = [("目录数据和头像", static_data), ("识别模型", recognition_models), ("AlphaArk", alpha_ark),
-             ("配置", config)]
+             ("Siracusa V23", install_siracusa.install), ("配置", config)]
     steps.append(("桌面程序", desktop_app))
     for number, (title, step) in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {title}", flush=True)

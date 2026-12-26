@@ -60,9 +60,23 @@ class Simulation:
                 seat["shop"]["freeRefreshes"] = self.state.tactic_free_refreshes
         match = {k: v for k, v in observation["match"].items() if v is not None}
         delta = {"match": match, "self": seat, "unread": observation.get("unread", [])}
+        # The active-command UI still lives in Harness. Only confirmed buys
+        # can unlock a skipped click or reduce its displayed cost.
+        commands = ()
+        if (confirm and before["pending"]
+                and (self.state.band_id == "band_ursus" or self.state.click_skipped_round is not None)):
+            commands = session.save()["pending"]
         report = session.observe(before["frame"] + 1, delta,
                                  confirm=confirm, round_start=not same and not self.state.reconnecting)
         self._consume_report(report, before)
+        for entry in commands:
+            action = entry["action"]
+            if entry["seq"] in report["rolledBack"] or action["op"] != "buy":
+                continue
+            self.state.click_skipped_round = None
+            if (self.state.band_id == "band_ursus"
+                    and "ursusShip" in ((self.gd.chess(action["id"]) or {}).get("bonds") or [])):
+                self.state.command_discount += 1
 
     def _consume_report(self, report, before):
         if difference := report.get("divergence"):

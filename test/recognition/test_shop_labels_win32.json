@@ -5,6 +5,16 @@
             "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
             "Scene.RackVisible", "Shop.RefreshKnown"
         ]},
+        {"image": "shop-view/r07-upgrade-stale-level.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshKnown"
+        ]},
+        {"image": "shop-view/r08-upgrade-preview.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Scene.RackVisible", "Shop.RefreshKnown",
+            {"node": "Shop.ConfirmLevelText", "box": [138, 655, 93, 47]},
+            {"node": "Shop.UpgradePreview", "box": [138, 655, 93, 47]}
+        ]},
         {"image": "shop-view/r11-hand-sale-occluded.png", "hits": [
             "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
             "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshKnown"
@@ -20,6 +30,10 @@
         {"image": "shop-full/unavailable-operator.png", "hits": [
             "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
             "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshBlocked", "Shop.RefreshKnown"
+        ]},
+        {"image": "preparation/r09-holdings-count-stop.png", "hits": [
+            "Rest.Label", "Prep.ReadyLabel", "Shop.CollapseLabel", "Shop.RefreshLabel", "Shop.FreezeLabel",
+            "Shop.UpgradeLabel", "Scene.RackVisible", "Shop.RefreshKnown"
         ]},
         {"image": "preparation/r4-board-count-stop.png", "hits": ["Rest.Label", "Prep.ReadyLabel", "Shop.ExpandLabel"]},
         {"image": "shop-view/expand-under-pointer.png", "hits": ["Rest.Label", "Prep.ReadyLabel"]},
