@@ -6,10 +6,6 @@ repo = "ArkHarness"
 [changelog]
 body = """
 {%- set repo = "https://github.com/" ~ remote.github.owner ~ "/" ~ remote.github.repo -%}
-{%- if github.contributors -%}
-感谢本版贡献者{% for contributor in github.contributors %} @{{ contributor.username }}{% endfor %}
-
-{% endif -%}
 {%- if version %}
 {%- set files = repo ~ "/releases/download/" ~ version ~ "/ArkHarness-" ~ version ~ "-" -%}
 ## 下载
@@ -26,7 +22,7 @@ Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更�
 
 {% for commit in commits -%}
 - {{ commit.message | split(pat="\n") | first | trim }}
-{%- if commit.remote.username %} [@{{ commit.remote.username }}](https://github.com/{{ commit.remote.username }})\
+{%- if commit.remote.username %} @{{ commit.remote.username }}\
 {%- else %} {{ commit.author.name }}{% endif %}
 {% endfor -%}
 {% endfor -%}
