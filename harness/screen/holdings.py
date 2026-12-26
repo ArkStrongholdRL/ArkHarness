@@ -138,6 +138,7 @@ class HoldingsRead:
 
     def io_view(self, expanded):
         transition = set_shop_open(self.tasker, expanded)
+        self.shop_frame = None
         self.view = transition["after"]
         self.phases.append(self.view)
         self.facts.update(expanded=expanded, collapsed=not expanded,
@@ -165,7 +166,8 @@ class HoldingsRead:
 
     def io_items(self):
         hud = (self.view["round"], self.view["funds"]) if self.facts["expanded"] else None
-        self.temp = read_equipment_slots(self.tasker, self.reader, self.rack_slots, skip_bare=True, expanded_hud=hud)
+        self.temp = read_equipment_slots(self.tasker, self.reader, self.rack_slots, skip_bare=True, expanded_hud=hud,
+                                         shop_frame=self.shop_frame, field=self.board.get("deployField", "normal"))
         self.phases.append(self.temp)
 
 
@@ -187,8 +189,7 @@ def review_hints(track, rnd, stage, unchanged, *, force=False, reused=()):
                if review.key.partition(":")[0] in reused and previous.get(review.key) is review and review.appearance}
     hints = ReviewHints(track.reviewed_slots(rnd), previous)
     track.reviews.update(carried)
-    # A golden operator cannot become its normal copy in place. It could have
-    # been replaced, so inspect the slot instead of trusting either variant.
+    # A model downgrade requires corroboration against a trusted, unchanged tile.
     hints.golden_bases = {tuple(map(int, key.split(","))): track.gd.base_id_of(piece.id)
                           for key, piece in track.board.items()
                           if piece.kind == "chess" and track.gd.is_golden(piece.id)}
@@ -252,9 +253,9 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
 
 
 def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
-    """A rack slot can be refilled by a normal copy. Require both icon grade and details."""
+    """Allow a refilled slot to change grade on a clear icon or corroborated detail read."""
     if (prior is None or read == prior.id or not track.same_but_golden(prior.id, read)
-            or prior.kind == "item" and row.get("source") == "details+icon"
+            or prior.kind == "item" and row.get("source") in ("details+icon", "rack_icon")
             or not track.gd.is_golden(prior.id) and row.get("source", "").startswith("details")):
         return read
     return prior.id

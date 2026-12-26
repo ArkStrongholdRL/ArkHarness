@@ -39,7 +39,7 @@ class EquipRecognition(CustomRecognition):
             if not self.expected_item or equipment_recognizer() is None:
                 return None
             x, y = self.source
-            empty, icons, gold = scan_rack(argv.image, [(x + rack_shift(frame), y)])
+            empty, icons, gold, _ = scan_rack(argv.image, [(x + rack_shift(frame), y)])
             expected = self.expected_item
             candidates = icons.get(0, ())
             wrong_grade = len(candidates) > 1 and 0 in gold and gold[0] != expected.get("isGolden", False)
