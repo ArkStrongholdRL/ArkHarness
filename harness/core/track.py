@@ -1,32 +1,13 @@
-"""Self-maintained holdings with order (B5): hand (10), temp row (5, equipment), hidden temp queue, board.
+"""Physical positions, visual identities and layout operations.
 
-Ported from the engine (GPL, read only), regulation rules (config.version.rules.equipHand = true):
-  server/match/player/pieces.js      stow / _stowSplit, _fillSplitHand, find, allChess, _chessLocations, _detach, removeTokensOf,
-                                     grantTokensFor (a board owner's summons go to the hand)
-  server/match/player/acquire.js     acquireChess, _mergeChess (consumed copies: incoming, temp, hand, board; the elite takes a
-                                     consumed board copy's tile (mergeTile) else is stowed), acquireItem, _mergeItem, _fuseItem,
-                                     checkItemMerges
-  server/match/player/economy.js     buy, sell (equipment returned by stow, then checkItemMerges)
-  server/match/player/prep.js        pickReward
-  server/match/board.js              freeSlot (rightmost free), mergeTile, boardOrder (reading order)
-  server/match/effectsMeta.js        garrison gifts on gain (SERVER_GAIN -> SERVER_GAIN_EQUIP, repeated by 投资人)
-  server/match/player/views.js       privateView: hand, temp (5 visible), board in reading order
-
-API: Track(gd); calibrate(screen) resets from a read ScreenState (prep start; after a card or reward pick the harness re-reads);
-apply(action, read) runs one executed prep action (live ACT numbering; read = the ScreenState the policy saw before it, for
-the shop, reward offer and bonds); to_screen() gives the holdings in ScreenState form.
-
-Pieces carry our own uids (calibrated pieces get new ones: the screen shows none live); parity compares by content and
-position, never by uid.
-The board is a dict keyed 'row,col' (insertion order = JS Map order); reads use reading order, as privateView does.
-Not modelled: the hidden overflow queue at prep start (not on the ScreenState; only the visible row is read), deferred
-merges, pool stock, bond effects, random gifts (reported in `unpredicted`).
+Core projects gains, merges, equipment returns and shop transactions. Track
+keeps the corresponding device UIDs and the detail reviews that still apply.
 """
 
 from dataclasses import dataclass, field, replace
 
 from ..catalog import GameData
-from .actions import ACT, BOARD, HAND, SHOP, TEMP
+from .actions import HAND, TEMP
 
 AREAS = ("hand", "temp", "board")
 TOKEN_MAX = 9
@@ -60,10 +41,6 @@ class Piece:
     promotion_round: int | None = None  # an equipped normal Doctor Projection is due at this round start
 
 
-def _num(v) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
-
-
 def _pos(v, d):
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else d
 
@@ -91,13 +68,11 @@ class Track:
         self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
         self._uid = 0
+        self.layout_changed = False
         # Exact identities read from details are valid only for this piece at this
         # location and round. Restored samples must match the live sprite first.
         self.review_round = None
         self.reviews = {}
-        self.unpredicted: list = []  # gifts with a random roll the tracker cannot see
-        self.guessed: list = []  # pool gifts taken as their modal item
-        self.gift_rack_slots: list[int | None] = []
         self._bounty_picks: dict[tuple[int, str], dict] = {}
         eco = (gd.raw.get("config") or {}).get("economy") or {}
         self.item_merge_count = _pos(eco.get("itemMergeCount"), 2)
@@ -254,6 +229,7 @@ class Track:
 
     def _recompute(self):
         """engine recompute -> _fillSplitHand: hidden pieces move into free slots of their row, in arrival order."""
+        self.layout_changed = True
         for j in range(TEMP, len(self.temp)):
             p = self.temp[j]
             if p is None:
@@ -314,6 +290,7 @@ class Track:
                   if p.kind == "chess" and self.gd.base_id_of(p.id) in self.stand_ins}
         stale = {p.owner for p in (*self.hand, *self.temp, *self.board.values())
                  if p and p.kind == "token" and p.owner in owners}
+        self.layout_changed |= bool(stale)
         for uid in stale:
             self._remove_tokens_of(uid)
         return bool(stale)
@@ -358,120 +335,6 @@ class Track:
                   and self.gd.base_id_of(loc["piece"].id) == base]
         return copies[:self.gd.merge_count(cid) - 1]
 
-    def _merge_chess(self, base, incoming, merge_tile=None):
-        need = self.gd.merge_count(base)
-        golden = self.gd.golden_id_of(base)
-        if not (need > 1) or not golden:
-            return None
-        locs = [l for l in self._chess_locs()
-                if not self.gd.is_golden(l["piece"].id) and self.gd.base_id_of(l["piece"].id) == base]
-        consumed = [{"area": "new", "piece": incoming}]
-        for l in locs:
-            if len(consumed) >= need:
-                break
-            consumed.append(l)
-        if len(consumed) < need:
-            return None
-        items = []
-        reviews = []
-        for l in consumed:
-            if l["area"] != "new":
-                if (review := self._detach(l)) and review.appearance:
-                    reviews.append(review)
-            self._remove_tokens_of(l["piece"].uid)
-            items += l["piece"].items
-            l["piece"].items = []
-        elite = self._new("chess", golden)
-        deployed = [l for l in consumed if l["area"] == "board"]
-        if deployed:
-            # Offline parity follows the simulator's deployment order. A live
-            # projection can instead select one of the consumed positions.
-            if merge_tile is None:
-                tile = min(deployed, key=lambda l: (int(l["key"].split(",")[1]), -int(l["key"].split(",")[0])))
-            else:
-                tile = next(loc for loc in deployed if loc["key"] == merge_tile)
-            elite.dir = tile["piece"].dir
-            self.board[tile["key"]] = elite
-            where = "board"
-        else:
-            self._stow(elite)
-            where = "hand"
-        for it in items:
-            self._stow(it)
-        self._check_item_merges()
-        if where == "board":
-            self._grant_tokens_for(elite)
-        if len({(r.name, r.stage) for r in reviews}) == 1:
-            self._carry_review(elite, reviews[0])
-        return elite
-
-    def _acquire_chess(self, cid, source, read, merge_tile=None):
-        rec = self.gd.chess(cid)
-        if not rec:
-            return None
-        base = self.gd.base_id_of(cid)
-        piece = self._new("chess", cid)
-        owned = None
-        if not rec.get("isGolden") and self._completes_chess_merge(cid):
-            owned = self._merge_chess(base, piece, merge_tile)
-            if owned is None:
-                return None
-        else:
-            self._stow(piece)
-        self._recompute()
-        self._gain_gifts(owned or piece, read)
-        self._recompute()
-        return owned or piece
-
-    def _invest_repeat(self, read) -> int:
-        """effectsMeta investRepeat: 投资人 doubles (triples from 100 layers) every gain's garrisons."""
-        bonds = ((read or {}).get("self") or {}).get("bonds") or []
-        b = next((x for x in bonds if x.get("bondId") == "investShip"), None)
-        if not b or not b.get("active"):
-            return 1
-        bond = self.gd.bond("investShip") or {}
-        bb = bond.get("bb") if isinstance(bond.get("bb"), dict) else {}
-        base = bb["count"] if isinstance(bb.get("count"), int) and bb["count"] > 1 else 2
-        ms = next((x for x in (bond.get("layerMilestones") or []) if isinstance(x, dict) and _num(x.get("layer")) > 0), None)
-        hi = int(ms["layer"]) if ms else (bb["layer"] if isinstance(bb.get("layer"), int) and bb["layer"] > 0 else 100)
-        return base + 1 if (b.get("layers") or 0) >= hi else base
-
-    _RANDOM_GAIN = {"SERVER_POOL_EQUIP", "SERVER_MOST_BOND", "SERVER_POOL_CHAR", "SERVER_GAIN_RANDOM_EQUIP_CHESS_IN_POOL"}
-
-    def _gain_gifts(self, piece, read):
-        """onGain of an owned chess piece: its SERVER_GAIN garrisons (effectsMeta triggerGarrisons)."""
-        rec = self.gd.chess(piece.id)
-        if not rec:
-            return
-        repeat = self._invest_repeat(read)
-        for gid in rec.get("garrisonIds") or []:
-            g = self.gd.garrison(gid)
-            if not g or g.get("eventType") != "SERVER_GAIN":
-                continue
-            et = g.get("effectType")
-            if et == "SERVER_GAIN_EQUIP":
-                item = (g.get("bbStr") or {}).get("chess")
-                count = min(10, _pos((g.get("bb") or {}).get("count"), 1))
-                for _ in range(repeat):
-                    for _ in range(count):
-                        self._acquire_item(item, requirePool=False)
-            elif et == "SERVER_POOL_EQUIP":
-                golden = str(gid).endswith("_b")
-                count = min(10, _pos((g.get("bb") or {}).get("count"), 1))
-                for _ in range(repeat):
-                    for _ in range(count):
-                        # Live decisions must never consume a simulated roll.
-                        modal = (self._modal_pool_item((g.get("bbStr") or {}).get("pool"), golden)
-                                 if self.legacy_equip_snapshot else None)
-                        self.gift_rack_slots.append(self._pool_gift_rack_slot(g))
-                        if modal is None:
-                            self.unpredicted.append(("gain", et, gid))
-                        else:
-                            self.guessed.append(("gain", et, gid))
-                            self._acquire_item(modal)
-            elif et in self._RANDOM_GAIN:
-                self.unpredicted.append(("gain", et, gid))
-
     def _pool_gift_rack_slot(self, garrison):
         slot = self._handslot("item")
         if slot < 0 or any(self.temp[TEMP:]):
@@ -489,19 +352,6 @@ class Track:
         ):
             return None
         return slot
-
-    def _modal_pool_item(self, pool_id, golden):
-        """the equipment a pool roll gives most often (engine rollEquip weights); None when no item has half the weight."""
-        pool = ((self.gd.raw.get("choices") or {}).get("pools") or {}).get(pool_id) or {}
-        w = pool.get("weighted") or []
-        if golden and isinstance(pool.get("goldenWeights"), list) and len(pool["goldenWeights"]) == len(w):
-            w = [[x[0], g] for x, g in zip(w, pool["goldenWeights"])]
-        pairs = [(x[0], _num(x[1])) for x in w if isinstance(x, list) and len(x) >= 2 and self.gd.item(x[0])]
-        tot = sum(v for _, v in pairs)
-        if not pairs or tot <= 0:
-            return None
-        best, bv = max(pairs, key=lambda t: t[1])
-        return best if bv / tot >= 0.5 else None
 
     # ---------- items ----------
     def _item_mergeable(self, pid) -> bool:
@@ -523,23 +373,6 @@ class Track:
             return False
         return len(self._item_locs(pid)) + 1 >= self._need_item(pid)
 
-    def _merge_item(self, pid, incoming):
-        rec = self.gd.item(pid)
-        need = self._need_item(pid)
-        consumed = [{"area": "new", "piece": incoming}] if incoming is not None else []
-        for l in self._item_locs(pid):
-            if len(consumed) >= need:
-                break
-            consumed.append(l)
-        if len(consumed) < need:
-            return None
-        for l in consumed:
-            if l["area"] != "new":
-                self._detach(l)
-        golden = self._new("item", rec.get("upgradeChessId") or rec.get("goldenId"))
-        self._stow(golden)
-        return golden
-
     def _item_fusion_partner(self, pid):
         rec = self.gd.item(pid) or {}
         if rec.get("canFuse") is not True or not isinstance(rec.get("fuseWith"), str) or not isinstance(rec.get("fuseResult"), str):
@@ -550,108 +383,34 @@ class Track:
         locs = self._item_locs(rec["fuseWith"])
         return locs[0] if locs else None
 
-    def _acquire_item(self, pid, requirePool=True):
-        rec = self.gd.item(pid)
-        if not rec:
-            return None
-        piece = self._new("item", pid)
-        fusion = self._item_fusion_partner(pid)
-        if fusion is None and self._completes_item_merge(pid):
-            piece = self._merge_item(pid, piece)
-        elif fusion is None:
-            if self.legacy_equip_snapshot and _consumed_on_gain(rec):
+    def install_projection(self, patch, consumed_tiles, allocated):
+        """Copy Core rows without reacquiring pieces or re-running their effects."""
+        pieces = [p for p in (*self.hand, *self.temp, *self.board.values()) if p]
+        known = {p.uid: p for p in pieces + [item for p in pieces for item in p.items]}
+
+        def decode(row):
+            if not row:
                 return None
-            self._stow(piece)
-        else:
-            self._detach(fusion)
-            piece = self._new("item", self.gd.item(pid)["fuseResult"])
-            self._stow(piece)
-        self._recompute()
-        return piece
+            uid = row["uid"]
+            old = known.get(uid)
+            items = [known.get(i) or Piece(i, "item", key)
+                     for i, key in zip(row["itemUids"], row["items"], strict=True)]
+            if (old and old.id == row["id"] and old.items == items and old.count == (row["count"] or 1)
+                    and old.owner == row["ownerUid"] and (not row["dir"] or row["dir"] == old.dir)):
+                return old
+            return Piece(uid, row["kind"], row["id"], items=items, owner=row["ownerUid"],
+                         count=row["count"] or 1, dir=row["dir"], bought=row["boughtRound"])
 
-    def _check_item_merges(self):
-        """engine checkItemMerges: scan hand, temp, then equipped; the first id with enough copies merges; repeat."""
-        for _ in range(200):  # loop-cap
-            counts: dict = {}
-            for p in self.hand + self.temp:
-                if p is not None and p.kind == "item" and self._item_mergeable(p.id):
-                    counts[p.id] = counts.get(p.id, 0) + 1
-            for h in self._all_chess():
-                for it in h.items:
-                    if self._item_mergeable(it.id):
-                        counts[it.id] = counts.get(it.id, 0) + 1
-            did = False
-            for pid, n in counts.items():
-                if n >= self._need_item(pid):
-                    did = self._merge_item(pid, None) is not None
-                    break
-            if not did:
-                return
-
-    # ---------- intents ----------
-    def _owned(self):
-        """Encoder.owned order: hand (10), visible temp (5), board in reading order (12)."""
-        out = list(self.hand) + list(self.temp[:TEMP])
-        board = [p for _, _, _, p in self._board_sorted()][:BOARD]
-        return out + board + [None] * (BOARD - len(board))
-
-    def _find_loc(self, piece):
-        for i, p in enumerate(self.hand):
-            if p is piece:
-                return {"area": "hand", "idx": i, "piece": p}
-        for i, p in enumerate(self.temp):
-            if p is piece:
-                return {"area": "temp", "idx": i, "piece": p}
-        for k, p in self.board.items():
-            if p is piece:
-                return {"area": "board", "key": k, "piece": p}
-        return None
-
-    def _sell(self, j):
-        piece = self._owned()[j]
-        if piece is None or piece.kind != "chess":
-            return False
-        loc = self._find_loc(piece)
-        if loc is None:
-            return False
-        self._detach(loc)
-        self._remove_tokens_of(piece.uid)
-        for it in piece.items:
-            self._stow(it)
-        piece.items = []
-        for gid in (self.gd.chess(piece.id) or {}).get("garrisonIds") or []:
-            g = self.gd.garrison(gid) or {}
-            if g.get("eventType") == "SERVER_CHESS_SOLD" and g.get("effectType") == "SERVER_MOST_BOND":
-                self.unpredicted.append(("sell", "SERVER_MOST_BOND", piece.id))
-        self._check_item_merges()
-        self._recompute()
-        return True
-
-    def apply(self, a: int, read: dict, *, after_buy=None, purchased_chess_id=None, merge_tile=None) -> bool:
-        """One executed prep action (live ACT numbering). `read` is the ScreenState the policy saw before it: the shop,
-        the reward offer and the bonds are screen reads; hand, temp and board are the tracker's own."""
-        sh = ((read or {}).get("self") or {}).get("shop") or {}
-        if ACT["BUY"] <= a < ACT["SELL"]:
-            s = (sh.get("slots") or [None] * SHOP)[a - ACT["BUY"]]
-            if not s:
-                return False
-            piece = (self._acquire_chess(purchased_chess_id or s["id"], "buy", read, merge_tile)
-                     if s["kind"] == "chess" else self._acquire_item(s["id"]))
-            if after_buy is not None and piece is not None and piece.id == s["id"]:
-                after_buy(piece)
-            return piece is not None or s["kind"] != "chess"
-        if ACT["SELL"] <= a < ACT["REWARD"]:
-            return self._sell(a - ACT["SELL"])
-        if ACT["REWARD"] <= a < ACT["PERSONAL"]:
-            ro = ((sh.get("rewardOffer") or {}).get("slots")) or []
-            i = a - ACT["REWARD"]
-            if i >= len(ro) or not ro[i]:
-                return False
-            if ro[i]["kind"] == "chess":
-                return self._acquire_chess(ro[i]["id"], "reward", read, merge_tile) is not None
-            self._acquire_item(ro[i]["id"])
-            return True
-        return True  # END / refresh / level / freeze: no holding changes
+        hand = [decode(p) for p in patch["hand"]] if "hand" in patch else self.hand
+        temp = [decode(p) for p in patch["temp"]] if "temp" in patch else self.temp
+        board = ({f"{p['row']},{p['col']}": decode(p) for p in patch["board"]}
+                 if "board" in patch else self.board.copy())
+        for r, c in consumed_tiles:
+            board.pop(f"{r},{c}", None)
+        self.hand, self.temp, self.board = hand, temp, board
+        self._uid = max(self._uid, allocated, patch.get("uidBase", 0))
+        retained = set(hand + temp + list(board.values()))
+        self.reviews = {p: review for p, review in self.reviews.items() if p in retained}
 
     # ---------- layout operations (engine plans; UNVERIFIED: the teacher prep does not run them) ----------
     def _loc_by_uid(self, uid):
@@ -687,6 +446,7 @@ class Track:
             if p.dir != dir_:
                 self._carry_review(p, self._review_at(loc))
             p.dir = dir_
+            self.layout_changed = True
             return True
         if p.kind == "token":
             owner = self._loc_by_uid(p.owner)
@@ -762,18 +522,6 @@ class Track:
         self._recompute()
         return True
 
-    def destroy_chess(self, uid: int) -> bool:
-        loc = self._loc_by_uid(uid)
-        if loc is None or loc["piece"].kind != "chess":
-            return False
-        self._detach(loc)
-        self._remove_tokens_of(uid)
-        for item in loc["piece"].items:
-            self._stow(item)
-        self._check_item_merges()
-        self._recompute()
-        return True
-
     def promote(self, holder: Piece) -> str | None:
         """Promote in place, retaining the operator's UID, position and other equipment."""
         if holder.kind != "chess" or self.gd.is_golden(holder.id):
@@ -823,6 +571,7 @@ class Track:
     # ---------- calibration and views ----------
     def calibrate(self, screen: dict):
         """Reset from a read ScreenState (prep start, and after a card or reward pick the harness re-reads)."""
+        self.layout_changed = True
         S = screen["self"]
         self.reviews.clear()
         self.review_round = None
@@ -855,13 +604,15 @@ class Track:
             q.dir = dir_
         return q
 
-    def to_screen(self, *, include_overflow: bool = False) -> dict:
+    def to_screen(self, *, include_overflow: bool = False, identities=False) -> dict:
         """The tracker's holdings in ScreenState form (self.hand / self.temp / self.board), uids are the harness's own
         (the screen shows none). The hidden overflow queue is not on the screen: its size is reported as hidden_temp."""
         def pc(p, row=None, col=None, dir_=None):
             if p is None:
                 return None
             d = {"uid": p.uid, "kind": p.kind, "id": p.id, "items": [it.id for it in p.items] if p.kind == "chess" else []}
+            if identities:
+                d["itemUids"] = [it.uid for it in p.items]
             if p.kind == "token" and p.owner is not None:
                 d["ownerUid"] = p.owner
                 d["count"] = p.count

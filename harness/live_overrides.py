@@ -62,8 +62,7 @@ class LiveOverrides(Live):
         e.bought.add(e.slot)
         own = e.st["self"]
         own["shop"]["slots"][e.slot]["sold"] = True
-        funds = receipt["fundsBefore"]
-        own["funds"] = funds - receipt["price"] if receipt["submitted"] and funds is not None else funds
+        own["funds"] = receipt.get("fundsAfter") if receipt.get("submitted") else receipt.get("fundsBefore")
 
     def io_income_freeze(self):
         self._income_send(ACT["FREEZE"], self._freeze)
@@ -73,7 +72,6 @@ class LiveOverrides(Live):
         name = action_name(action)
         with device_action(self.state, self.save, name, self.action_areas(action, e.st)):
             receipt = send(action, e.st)
-            self.note_track_gifts()
             self.state.actions += 1
         self.log({"screen": "prep", "round": e.rnd, "decision": "end shop rule",
                   "action": name, "result": receipt})

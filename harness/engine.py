@@ -20,13 +20,21 @@ ENEMY_SCALE = (
 def check_files():
     """Stop before the match when something the engine loads later is missing."""
     try:
-        import arkguardrl_core.live  # noqa: F401
+        from arkguardrl_core.live import LiveEngine, VERSION
+        if not hasattr(LiveEngine, "session"):
+            raise Stop("ArkGuardRL-Core with LiveEngine.session is required")
     except ImportError as error:
         raise Stop(f"ArkGuardRL-Core is unavailable ({error}). Run uv sync --locked") from error
+    if VERSION != "act3autochess@V3_1_2":
+        raise Stop(f"Expected Core live data V3_1_2, got {VERSION}")
     if not (SOURCE / "data/simdata_v3_1_2_diy_p1.json").is_file():
         raise Stop(f"AlphaArk data missing or outdated in {SOURCE}. Run git submodule update --init assets/static")
-    if not (GAME_DATA / "chess.json").is_file():
+    if not (GAME_DATA / "chess.json").is_file() or not (GAME_DATA / "config.json").is_file():
         raise Stop("Game data missing. Run git submodule update --init assets/static")
+    from .catalog import load
+    if (load().raw["config"]["version"]["id"] != VERSION
+            or json.loads((GAME_DATA / "config.json").read_bytes())["version"]["id"] != VERSION):
+        raise Stop("Harness catalog and Core game data must both use V3_1_2")
 
 
 def mode_of(state):

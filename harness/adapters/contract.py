@@ -101,9 +101,6 @@ class DecisionBackend:
     def prep_command(self, action, row, state):
         return indexed_command(action, state)
 
-    def purchase_failed(self, game, rnd):
-        """A purchase this adapter chose did not go through."""
-
     def checkpoint_ref(self):
         from ..config import settings
         return settings("paths").fallback_policy.resolve()
