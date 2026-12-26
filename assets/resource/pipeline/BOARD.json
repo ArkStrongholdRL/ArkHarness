@@ -28,7 +28,13 @@
   "Screen.OperatorDetails": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [110, 281, 91, 44], "expected": "^攻击范围$"},
+      {"recognition": "ColorMatch", "method": 40, "roi": [0, 325, 300, 12],
+       "lower": [96, 175, 105], "upper": [108, 255, 255], "connected": true, "count": 250},
+      {"recognition": "Or", "any_of": [
+        {"recognition": "TemplateMatch", "template": "preparation/attack-range-label.png",
+         "roi": [110, 281, 91, 44], "threshold": 0.88},
+        {"recognition": "OCR", "roi": [110, 281, 91, 44], "expected": "^攻击范围$"}
+      ]},
       {"recognition": "OCR", "roi": [316, 318, 152, 33], "expected": "^生命$|^[0-9]+\\s*/\\s*[0-9]+$"}
     ]
   },
@@ -125,6 +131,12 @@
       {"recognition": "TemplateMatch", "template": "stage/stage-m12-normal-fence.png", "roi": [675, 232, 98, 180], "threshold": 0.86},
       {"recognition": "TemplateMatch", "template": "stage/stage-m12-normal-flowerbed.png", "roi": [841, 300, 109, 109], "threshold": 0.86}
     ]
+  },
+  "Screen.DeployLabel": {
+    "recognition": "OCR",
+    "roi": [1106, 451, 168, 32],
+    "expected": "^剩余可放置角色[：:][0-9]+$",
+    "only_rec": true
   },
   "Screen.DeployExpanded": {
     "recognition": "OCR",

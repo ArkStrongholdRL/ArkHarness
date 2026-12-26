@@ -28,7 +28,7 @@ PANEL_INPUTS = {
     "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
-    "Scene.FoldShop", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
+    "Scene.FoldShop", "Scene.ReopenHandDetails", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
 }
 RETRY_GUARDS = {
     "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",
@@ -109,6 +109,7 @@ def valid_retry(nodes, parent, guard):
             and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
 
 
+READY_RETRY = "Scene.RetryReady"
 BOUNTY_ENTRY = "Scene.EnterBountyConfirmation"
 BOUNTY_PICK = "__ScenePrivate.Bounty.SelectSlot"
 SHOP_REOPEN = "Scene.ReopenPurchase"
@@ -208,6 +209,12 @@ def check_structure(nodes):
             target = ATTRIBUTES.sub("", ref)
             if target.startswith("__ScenePrivate.") and not name.startswith(("Scene.", "__ScenePrivate.")):
                 errors.append(f"{name}: use a public scene interface for {target}")
+            if target == "Scene.ReopenHandDetails" and (name != "Hand.Pick" or ref != "[JumpBack]" + target
+                    or nodes.get(target, {}).get("all_of") != ["Scene.BoardVisible", "Hand.InspectTarget"]
+                    or nodes[target].get("box_index") != 1 or nodes[target].get("max_hit") != 1):
+                errors.append(f"{name}: invalid hand detail navigation")
+            if target == READY_RETRY and (name != "Battle.ClickReady" or ref != "[JumpBack]" + target):
+                errors.append(f"{name}: ready input requires JumpBack from Battle.ClickReady")
             if target == BOUNTY_ENTRY and (name != "Bounty.Select" or ref != "[JumpBack]" + target):
                 errors.append(f"{name}: bounty selection requires JumpBack from Bounty.Select")
             if target == BOUNTY_PICK and name != BOUNTY_ENTRY:
@@ -253,7 +260,16 @@ def check_structure(nodes):
                     if key != "next" or not index or not node.get("timeout") or not node.get("on_error"):
                         errors.append(f"{name}: JumpBack requires a prior target, timeout and on_error")
                     nav = nodes.get(target, {})
-                    if target == SHOP_REOPEN:
+                    if target == READY_RETRY:
+                        if (choices != ["Battle.ReadySubmitted", "Battle.ConfirmReady", "[JumpBack]" + READY_RETRY,
+                                        "[JumpBack]Battle.ReadyStalled"]
+                                or nav.get("enabled") is not False or nav.get("max_hit") != 1
+                                or nav.get("recognition") != "And" or nav.get("inverse")
+                                or nav.get("all_of") != ["InScene.ReadyEnabled", "Prep.ReadyText", "Battle.SameReadyRound"]
+                                or nav.get("action") != "Click" or nav.get("target") != [1185, 114]
+                                or nav.get("next") or nav.get("on_error")):
+                            errors.append(f"{name}: unsafe ready retry")
+                    elif target == SHOP_REOPEN:
                         if not valid_shop_reopen(nodes):
                             errors.append(f"{name}: unsafe shop reopening")
                     elif target == BOARD_REOPEN:

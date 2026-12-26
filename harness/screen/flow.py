@@ -89,6 +89,7 @@ class NavigationRecognition(CustomRecognition):
         self.expected_round = expected_round
         self.bounty = bounty
         self.started_round = None
+        self.ready_round = None
         self.snapshot = None
         self.stage_id = None
         self.inspection = None
@@ -150,7 +151,7 @@ class NavigationRecognition(CustomRecognition):
         if self.reader is None:
             return None
         ring = frame.attach("Screen.BondRing")
-        candidates = [box[0] + ring["centerOffset"] for box in frame.bond_boxes()
+        candidates = [box[0] + ring["centerOffset"] for box in self.reader.bond_boxes(frame)
                       if match_name(clean(frame.text("Screen.BondName", roi=box, min_score=MIN_NAME_SCORE)),
                                     self.reader.bonds) == self.bond]
         return (candidates[0], ring["clickY"], 1, 1) if len(candidates) == 1 else None
@@ -195,9 +196,11 @@ class NavigationRecognition(CustomRecognition):
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
-            if frame.hit("Bounty.MultiTurn") and frame.hit(f"Bounty.MultiTaken{slot}"):
-                return None
             equipment = self.action == "select-equipment"
+            if frame.hit("Bounty.MultiTurn"):
+                # A teammate's pick can finish fading out after the decision frame.
+                if not 0 <= slot < MULTI_SLOTS or frame.hit(f"Bounty.MultiTaken{slot}"):
+                    return None
             if equipment:
                 offer = self.reader.equipment_offer(frame, slot)
             elif self.action == "select-tactic":
@@ -215,8 +218,14 @@ class NavigationRecognition(CustomRecognition):
             if not frame.hit("Screen.MatchInfoCross"):
                 return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
+        if kind == "sameReadyRound":
+            if not self.expected_round or self.ready_round != self.expected_round:
+                return None
+            snapshot = screen_snapshot(frame)
+            return hit if snapshot["canReady"] and snapshot["round"] == self.expected_round else None
         if kind == "rememberRound":
             current = integer(frame.text("Round.Number"), r"回合([0-9]+)")
+            self.ready_round = current
             return self.AnalyzeResult(hit, {"readyRound": current}) if current is not None else None
 
         if kind == "enemyPreviewScrolled":
@@ -239,6 +248,8 @@ class NavigationRecognition(CustomRecognition):
             stage = None
             if snapshot["screen"] == "preparation":
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
+                if self.action == "observe":
+                    snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
             return hit if frame.hit("Rest.Text") and frame.in_preparation() else None
@@ -254,27 +265,46 @@ class NavigationRecognition(CustomRecognition):
 
 
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int | None = None, *,
-                   entry: str | None = None, scroll_preview: bool = False) -> None:
+                   entry: str | None = None, scroll_preview: bool = False, retry_ready: bool = False,
+                   solo: bool = False) -> None:
     entry = entry or ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "Panel.InspectEnemiesScrolled"
     override = {}
-    if recognition.action == "wait-battle" and timeout_ms is not None:
-        override["Battle.WaitBattle"] = {"timeout": timeout_ms}
+    if recognition.action == "ready-battle" and retry_ready:
+        override["Battle.ClickReady"] = {"post_delay": 900}
+        # On solo AVD use only the same-round retry, never both retry budgets.
+        override["Scene.RetryReady"] = {"enabled": True}
+        override["Battle.ReadyStalled"] = {"enabled": False}
+        # On the solo AVD, a short tap at the edge of the OCR box can
+        # leave the funds warning open. Submit the matched prompt once.
+        for node in ("Battle.ConfirmReady", "Battle.ResumeReady"):
+            override[node] = {"action": "LongPress", "target": [960, 485], "duration": 150}
+    if recognition.action == "wait-battle":
+        if timeout_ms is not None:
+            override["Battle.WaitBattle"] = {"timeout": timeout_ms}
+        if solo:
+            # Scope these overrides to this wait. Unknown modes, spectators and
+            # match recovery still need the complete set of scene transitions.
+            for node in ("Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam"):
+                override[node] = {"enabled": False}
+            override["Result.EndPanel"] = {"any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted"]}
+            override["Result.HomeButton"] = {"any_of": ["Interrupt.HomeText"]}
+            if recognition.boss_timing is None:
+                override["Battle.Wave"] = {"rate_limit": 2500}
     if entry in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
-    if entry == "Supply.Submit":
-        override["Supply.ConfirmSlot"] = {"all_of": ["Supply.Screen", "Supply.MultiConfirmation"]}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
         override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
-    if recognition.action == "select-equipment":
-        slot = recognition.bounty[0]
-        row, col = divmod(slot, len(BOUNTY_SLOTS))
-        point = [317 + 342 * col, 338 + 297 * row] if entry == "Supply.Submit" else [317 + 342 * slot, 483]
-        override["Supply.SendConfirm"] = {"target": point}
+    if recognition.action == "select-equipment" and entry == "Supply.Select":
+        override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
+        # The boss clock samples short-lived result text on these same frames.
+        if recognition.action == "wait-battle":
+            for node in ("Battle.Wave", "Battle.JointDefense"):
+                override[node] = {"rate_limit": 650}
     with task_recognition(tasker, "ArkNavigation", recognition):
         job = run_task(tasker, entry, override)
         steps = job.nodes
@@ -382,12 +412,12 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, timeout_ms: int, *,
     return result
 
 
-def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
+def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing, *, solo=False):
     """Enter the native result wait with the round from the ready receipt or battle entry."""
     recognition = NavigationRecognition(buttons, "wait-battle", None, None)
     recognition.started_round = battle_round
     recognition.boss_timing = boss_timing
-    run_navigation(tasker, recognition, timeout_ms)
+    run_navigation(tasker, recognition, timeout_ms, solo=solo)
     if recognition.steps[-1:] == ["Live.StopRequested"]:
         return None
     if boss_timing is not None:
@@ -403,7 +433,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             commander_fallbacks: tuple[str, ...] = (),
             expected_groups: list[list[str]] | None = None,
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
-            draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False) -> dict:
+            draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False,
+            retry_ready: bool = False) -> dict:
     buttons = slots["buttons"]
     if action == "close-panel":
         recognition = NavigationRecognition(buttons, action, None, None)
@@ -484,7 +515,8 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
     reader = (inspection_reader or Reader(catalog, slots)) if action in INSPECTIONS else None
     recognition = NavigationRecognition(buttons, action, bond, reader, before["round"])
     recognition.boss_timing = boss_timing
-    run_navigation(tasker, recognition, timeout_ms, scroll_preview=action == "inspect-enemies" and scroll_preview)
+    run_navigation(tasker, recognition, timeout_ms, retry_ready=retry_ready,
+                   scroll_preview=action == "inspect-enemies" and scroll_preview)
     after = recognition.snapshot
     if action == "open-entrance":
         return {"before": before, "after": after, "steps": recognition.steps}

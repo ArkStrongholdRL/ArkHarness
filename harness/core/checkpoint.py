@@ -1,12 +1,13 @@
 """The live match checkpoint and its atomic on-disk representation."""
 
+import base64
 import json
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .execution import PendingAction, PrepCutoff
-from .track import Piece, Track
+from .track import DetailReview, Piece, Track, _slot_key
 
 
 @dataclass
@@ -29,8 +30,6 @@ class GameState:
     prep_expires_at: float | None = None
     actions: int = 0
     move_history: list[dict] = field(default_factory=list)
-    # {"round", "units": {uid: [row, col, dir]}}: fielded for the policy, still in the hand on screen
-    deferred_field: dict | None = None
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     start_uids: list = field(default_factory=list)
@@ -51,20 +50,22 @@ class GameState:
     pending_upgrade_round: int | None = None
     shop_level_round: int | None = None  # the round the current shop level was reached (shop_derive.upgrade_price)
     pending_action: PendingAction | None = None
+    # A local purchase can precede the next observed balance.
+    projected_trade: dict | None = None
     end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
     holdings_round: int | None = None
     dirty_areas: list[str] = field(default_factory=list)
-    dirty_rack_slots: list[int] = field(default_factory=list)  # empty: the whole rack
-    dirty_hand_slots: list[int] = field(default_factory=list)  # empty: the whole hand
+    dirty_rack_slots: list[int] | None = None
     reconnecting: bool = False
     pending_opening: dict | None = None
+    stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
 
-    def arm_prep_clock(self, rnd, entered_at, seconds):
+    def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
         if not seconds or seconds <= 0:
             self._deadline = None
             return
@@ -74,13 +75,19 @@ class GameState:
             self.prep_expires_at = time.time() + (self._deadline - time.perf_counter())
         elif self._deadline is None:
             self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
+        # Joining mid-round can only shorten the table or saved deadline.
+        if observed_end is not None and observed_end < self._deadline:
+            self._deadline = observed_end
+            self.prep_expires_at = time.time() + (observed_end - time.perf_counter())
 
-    def prep_seconds_left(self):
-        return None if self._deadline is None else self._deadline - time.perf_counter()
+    def prep_seconds_left(self) -> float | None:
+        if self._deadline is None:
+            return None
+        return self._deadline - time.perf_counter()
 
     def check_prep_time(self, action):
-        left = self.prep_seconds_left()
-        if left is not None and left <= 3:
+        remaining = self.prep_seconds_left()
+        if remaining is not None and remaining <= 3:
             raise PrepCutoff(action)
 
     def disarm_prep_clock(self):
@@ -120,17 +127,65 @@ def snapshot_holdings(track: Track) -> dict:
         "nextUidBase": track._uid,
         "hand": [piece(p) for p in track.hand],
         "temp": [piece(p) for p in track.temp],
-        "pendingRecruits": track.pending_recruits,
-        "rackOverflow": track.rack_overflow,
-        "unknownRack": sorted(track.unknown_rack),
-        "unpredicted": list(track.unpredicted),
         "board": {key: piece(p) for key, p in track.board.items()},
     }
+
+
+# Version 1 stores a 20 x 12 BGR sample from the normal camera only.
+# Keep these out of snapshots used by policy, incident logs and layout recovery.
+_SAMPLE_BYTES = 20 * 12 * 3
+
+
+def _visual_reviews(track, state):
+    if not state.stage_id or track.review_round is None or track.review_round != state.holdings_round:
+        return None
+    slots = {}
+    for loc in track._chess_locs():
+        review = track._review_at(loc)
+        if (loc["area"] == "temp" or not review or not review.name or review.stage != state.stage_id
+                or len(review.appearance or b"") != _SAMPLE_BYTES):
+            continue
+        slots[review.key] = dict(uid=loc["piece"].uid, id=review.id, name=review.name,
+                                 relocated=review.relocated,
+                                 sample=base64.b64encode(review.appearance).decode("ascii"))
+    if slots:
+        return dict(version=1, game=state.game, stage=state.stage_id, round=track.review_round, slots=slots)
+
+
+def _restore_reviews(track, checkpoint):
+    track.reviews.clear()
+    track.review_round = None
+    cache, state = checkpoint.get("visualReviews"), checkpoint.get("state", {})
+    if (not isinstance(cache, dict) or cache.get("version") != 1 or not isinstance(cache.get("slots"), dict)
+            or not cache.get("stage") or cache["stage"] != state.get("stage_id")
+            or cache.get("game") != state.get("game") or type(cache.get("round")) is not int
+            or cache["round"] != state.get("holdings_round")):
+        return
+    for loc in track._chess_locs():
+        piece = loc["piece"]
+        key = _slot_key(loc)
+        row = cache["slots"].get(key)
+        if (loc["area"] == "temp" or not isinstance(row, dict) or row.get("uid") != piece.uid or row.get("id") != piece.id
+                or not isinstance(row.get("name"), str) or not row["name"]
+                or not isinstance(row.get("sample"), str) or len(row["sample"]) != 4 * _SAMPLE_BYTES // 3
+                or type(row.get("relocated")) is not bool):
+            continue
+        try:
+            sample = base64.b64decode(row["sample"], validate=True)
+        except ValueError:
+            continue
+        if len(sample) == _SAMPLE_BYTES:
+            track.reviews[piece] = DetailReview(key, piece.id, row["name"], cache["stage"], sample,
+                                                relocated=row["relocated"], requires_match=True)
+    if track.reviews:
+        track.review_round = cache["round"]
 
 
 def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path | str) -> None:
     payload = {"state": asdict(state), "track": snapshot_holdings(track),
                "bounties": [[*key, card] for key, card in track._bounty_picks.items()], "policy": str(policy)}
+    if reviews := _visual_reviews(track, state):
+        payload["visualReviews"] = reviews
     pending = path.with_suffix(".tmp")
     pending.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     pending.replace(path)
@@ -148,9 +203,6 @@ def restore_track(track: Track, checkpoint: dict) -> bool:
     track._uid = holdings["nextUidBase"]
     track.hand = [piece(p) for p in holdings["hand"]]
     track.temp = [piece(p) for p in holdings["temp"]]
-    track.pending_recruits = holdings.get("pendingRecruits", 0)
-    track.rack_overflow = holdings.get("rackOverflow", False)
-    track.unknown_rack = set(holdings.get("unknownRack", ()))
-    track.unpredicted = [tuple(event) for event in holdings.get("unpredicted", ())]
     track.board = {key: piece(p) for key, p in holdings["board"].items()}
+    _restore_reviews(track, checkpoint)
     return True

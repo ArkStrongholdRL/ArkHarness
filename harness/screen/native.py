@@ -51,8 +51,11 @@ def recognition_data(detail):
 def completed_data(nodes, *names):
     for node in reversed(nodes):
         if node.completed and node.name in names:
-            for data in recognition_data(node.recognition):
-                return data
+            # Boolean guards in a composite recognition may precede the payload with {}.
+            results = recognition_data(node.recognition)
+            first = next(results, None)
+            if first is not None:
+                return first or next((data for data in results if data), first)
     return None
 
 
@@ -72,10 +75,11 @@ class OfflineController(CustomController):
 
 
 class Frame:
-    def __init__(self, context: Context, image: ndarray):
+    def __init__(self, context: Context, image: ndarray, *, rack_visible: bool = False):
         self.context = context
         self.image = image
         self.results = {}
+        self.rack_visible = rack_visible
 
     def node(self, name: str, **override):
         key = (name, repr(override)) if override else name
@@ -98,6 +102,10 @@ class Frame:
         return self.data(name).get("attach") or {}
 
     def hit(self, name: str, **override) -> bool:
+        # Only positive boolean checks implied by the parent And. Text, boxes
+        # and overridden ROIs always need their own recognition result.
+        if self.rack_visible and not override and name in ("Rest.Text", "Shop.Expanded"):
+            return True
         result = self.node(name, **override)
         return result is not None and result.hit
 
@@ -144,6 +152,22 @@ class Frame:
             if child.hit:
                 return child.name
         return None
+
+    def shop_sold(self, roi: list[int]) -> bool:
+        """Read the striped NO INFO card. Ambiguous matches still use OCR."""
+        from .device.hud import AVD
+        if AVD:
+            label = self.node("Screen.ShopSoldLabel", roi=roi)
+            if label is not None:
+                if not label.hit:
+                    return False
+                if label.best_result.score >= self.attach("Screen.ShopSoldLabel")["confirmed"]:
+                    return True
+        return self.confirm_shop_sold(roi)
+
+    def confirm_shop_sold(self, roi: list[int]) -> bool:
+        """Confirm a purchase even when the fast label crop missed the marker."""
+        return self.hit("Screen.ShopSold", roi=roi) or self.hit("Screen.ShopSoldText", roi=roi)
 
     def stage_id(self) -> str | None:
         matches = [key for key, node in STAGE_MARKERS if self.hit(node)]

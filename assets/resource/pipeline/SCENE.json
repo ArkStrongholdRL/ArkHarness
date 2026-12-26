@@ -111,6 +111,15 @@
     ],
     "pre_delay": 0, "post_delay": 0
   },
+  "InScene.ReadyEnabled": {
+    "recognition": "ColorMatch", "roi": [1120, 98, 134, 32], "method": 40,
+    "lower": [73, 140, 150], "upper": [92, 255, 255], "count": 1400
+  },
+  "Scene.RetryReady": {
+    "enabled": false, "max_hit": 1,
+    "recognition": "And", "all_of": ["InScene.ReadyEnabled", "Prep.ReadyText", "Battle.SameReadyRound"],
+    "action": "Click", "target": [1185, 114], "pre_delay": 0, "post_delay": 350
+  },
   "InScene.PreparationClosing": {
     "recognition": "And", "all_of": [
       {"recognition": "ColorMatch", "method": 40, "roi": [1178, 21, 73, 37],
@@ -143,8 +152,8 @@
   },
   "Scene.Obstruction": {
     "recognition": "Or",
-    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon",
-               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.ConfirmLevelText", "Shop.Expanded"]}]
+    "any_of": ["Screen.OperatorDetailsVisible", "Scene.EquipmentFull", "Screen.MatchInfoCross", "Screen.EnemyPanelIcon", "Scene.DirectionPicker",
+               "Screen.BondPanel", "Board.SellText", {"recognition": "And", "all_of": ["Shop.Expanded", "Shop.UpgradePreview"]}]
   },
   "Scene.DirectionPicker": {
     "recognition": "And", "all_of": ["Rest.Text", "Board.FacingCancelIcon"]
@@ -231,8 +240,12 @@
              "[JumpBack]Scene.OpenRack"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "Scene.ReopenHandDetails": {
+    "recognition": "And", "all_of": ["Scene.BoardVisible", "Hand.InspectTarget"], "box_index": 1,
+    "action": "Click", "max_hit": 1, "pre_delay": 0, "post_delay": 600
+  },
   "Scene.BoardVisible": {
-    "recognition": "And", "all_of": ["Shop.ExpandText", "Screen.PrepHud"],
+    "recognition": "And", "all_of": [{"recognition": "Or", "any_of": ["Shop.ExpandLabel", "Shop.ExpandText"]}, "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.ReopenBoardDetails": {
@@ -321,8 +334,8 @@
   },
   "Scene.PendingMultiSupply": {
     "enabled": false,
-    "recognition": "And", "all_of": ["Supply.Screen", "Supply.MultiConfirmation"],
-    "box_index": 1, "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
+    "recognition": "And", "all_of": ["Supply.MultiConfirmation"],
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingSupply": {
     "enabled": false,

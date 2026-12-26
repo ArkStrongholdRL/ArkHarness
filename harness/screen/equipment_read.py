@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.errors import HoldingsFundsChanged
 from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .read import ROOT, Reader, catalog_identity, screen_integer
@@ -28,16 +29,7 @@ def equipment_recognizer():
     return module.EquipmentRecognizer(str(weights), str(meta))
 
 
-ICON_CONFIDENCE = 0.9
-GRADE_CONFIDENCE = 0.8
-
-
-def gold_light(image, center) -> bool:
-    """A golden copy lights the space above its icon. Warm terrain alone cannot prove a promotion."""
-    x, y = center
-    blue, green, red = image[y - 49:y - 27, x - 27:x + 27].astype("int16").transpose(2, 0, 1)
-    warm = (red > 160) & (red > green) & (green > 1.22 * blue) & (red - blue > 45)
-    return warm.mean() >= 0.05
+ICON_CONFIDENCE = 0.8
 
 
 def rack_shift(frame: Frame) -> int:
@@ -55,60 +47,43 @@ def scan_rack(image, centers) -> tuple[list[int], dict[int, set[str]], dict[int,
     icons = {row["slot"]: {item["id"] for item in row["candidates"]} for row in rows
              if row["occupied"] and row["confidence"] >= ICON_CONFIDENCE}
     # Without item_gold.onnx the recognizer reports no confidence, and no slot gets an answer.
-    gold = {}
-    for row in rows:
-        slot = row["slot"]
-        if slot not in icons or row.get("gold_confidence") is None:
-            continue
-        if not gold_light(image, centers[slot]):
-            gold[slot] = False
-        elif row["gold_confidence"] >= GRADE_CONFIDENCE:
-            gold[slot] = row["gold"]
+    gold = {row["slot"]: row["gold"] for row in rows
+            if row["slot"] in icons and (row.get("gold_confidence") or 0) >= ICON_CONFIDENCE}
     return empty, icons, gold
 
 
 def ledger_items(expected: list, icons: dict[int, set[str]], selected: list[int]) -> dict[int, str]:
     """Slots whose icon agrees with an item the ledger already holds in a selected slot.
 
-    Reserve observed copies before using the ledger to resolve ambiguous icons.
+    A ledger item may have moved between the selected slots, so exact positions are matched first.
     """
     held = {slot: expected[slot] for slot in selected if slot < len(expected) and expected[slot]}
-    found = {slot: next(iter(icons[slot])) for slot in selected if len(icons.get(slot, ())) == 1}
-    spare = list(held.values())
-    for item in found.values():
-        if item in spare:
-            spare.remove(item)
-    for slot, item in held.items():
-        if slot not in found and item in spare and item in icons.get(slot, ()):
-            found[slot] = item
-            spare.remove(item)
+    found = {slot: item for slot, item in held.items() if item in icons.get(slot, ())}
+    spare = [item for slot, item in held.items() if slot not in found]
     for slot in selected:
-        matches = set(spare).intersection(icons.get(slot, ()))
-        if slot not in found and len(matches) == 1:
-            item = matches.pop()
+        if slot not in found and (item := next((x for x in spare if x in icons.get(slot, ())), None)):
             spare.remove(item)
             found[slot] = item
     return found
 
 
-def rack_identities(reader: Reader, scan: dict, selected: list[int]) -> dict[int, str]:
-    """Resolve the observed grade before matching either a stationary or a moved item."""
-    normal = reader.shop_catalog["item"]
-    icons = {int(slot): set(ids) for slot, ids in scan.get("icons", {}).items()}
-    for slot, golden in scan.get("gold", {}).items():
-        slot = int(slot)
-        # A gift can consume another copy or refill from overflow outside the visible row.
-        # Its observed grade is independent of what the previous inventory could explain.
-        if len(icons[slot]) > 1:
-            icons[slot] = {key for key in icons[slot] if (key not in normal) == golden}
-    return ledger_items(getattr(reader, "ledger_rack", None) or [], icons, selected)
+def hud_status(frame: Frame) -> tuple[int, int] | None:
+    """Round and funds on the expanded preparation HUD. The rack does not depend on the shop level (whose heading OCR is unstable)."""
+    if not frame.hit("Rest.Text"):
+        return None
+    if not frame.hit("Shop.RefreshLabel") and len(frame.rows("Shop.RefreshText")) != 1:
+        return None
+    current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
+    funds = screen_integer(frame, "Screen.Funds")
+    return None if current_round is None or funds is None else (current_round, funds)
 
 
 class EquipmentReadRecognition(CustomRecognition):
     def __init__(self, reader: Reader, expected_hud: tuple[int, int]):
         super().__init__()
         self.reader = reader
-        self.hud = expected_hud
+        self.expected_hud = expected_hud
+        self.bare_slot = None
         self.sample = None
         self.centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
 
@@ -116,39 +91,46 @@ class EquipmentReadRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         kind = json.loads(argv.custom_recognition_param)
-        dx = 0
+        dx, occupancy = 0, True
         if isinstance(kind, dict):
-            kind, dx = kind["kind"], kind.get("dx", 0)
+            # The Pipeline branch states the camera shift and whether the occupancy model may skip slots.
+            kind, dx, occupancy = kind["kind"], kind.get("dx", 0), kind.get("occupancy", True)
+        if kind == "bareSlot" and self.bare_slot is None:
+            return None
         frame = Frame(context, argv.image)
         hit = (0, 0, 1, 1)
         if kind == "name":
             identity = catalog_identity(self.reader, frame, "EquipmentRead.Name", "item")
             return self.AnalyzeResult(hit, {"status": "occupied", **identity})
-        if frame.hit("Equip.DragHint"):
+        hud = hud_status(frame)
+        if kind == "fundsChanged":
+            if (hud and hud[0] == self.expected_hud[0] and hud[1] != self.expected_hud[1]
+                    and not frame.hit("Equip.DragHint") and not frame.hit("Shop.DismissibleDetails")):
+                return hit
             return None
-        if kind == "bare":
-            if frame.hit("Shop.DismissibleDetails"):
+        if hud != self.expected_hud or frame.hit("Equip.DragHint"):
+            return None
+        if kind in {"bare", "bareSlot"}:
+            if not frame.hit("Shop.Expanded") or frame.hit("Shop.DismissibleDetails"):
                 return None
-            # The shop transition can capture a changing balance. Consume the rack
-            # frame's HUD for holdings without making it a condition for recognition.
-            rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
-            funds = screen_integer(frame, "Screen.Funds")
-            self.hud = (rnd if rnd is not None else self.hud[0],
-                        funds if funds is not None else self.hud[1])
             centers = [[x + dx, y] for x, y in self.centers]
-            empty, icons, gold = scan_rack(argv.image, centers)
-            if samples := getattr(self.reader, "rack_samples", None):
-                self.sample = samples.capture(frame, *self.hud, "scan")
-            return self.AnalyzeResult(hit, {"empty": empty, "overflow": not empty and frame.hit("EquipmentRead.Overflow"),
-                                            "icons": {str(slot): sorted(ids) for slot, ids in icons.items()},
-                                            "gold": {str(slot): value for slot, value in gold.items()}})
+            empty, icons, gold = scan_rack(argv.image, centers) if occupancy else ([], {}, {})
+            if kind == "bare":
+                if samples := getattr(self.reader, "rack_samples", None):
+                    self.sample = samples.capture(frame, *self.expected_hud, "scan")
+                return self.AnalyzeResult(hit, {"empty": empty,
+                                                "icons": {str(slot): sorted(ids) for slot, ids in icons.items()},
+                                                "gold": {str(slot): value for slot, value in gold.items()}})
+            if self.bare_slot not in empty:
+                return None
+            return self.AnalyzeResult(hit, dict(empty_slot_row(self.bare_slot), source="rack_occupancy"))
         if kind == "before":
             if frame.hit("Shop.DismissibleDetails"):
                 return None
             if self.sample is None and (samples := getattr(self.reader, "rack_samples", None)):
-                self.sample = samples.capture(frame, *self.hud, "scan")
+                self.sample = samples.capture(frame, *self.expected_hud, "scan")
             return hit
-        if kind == "empty" and frame.hit("Scene.RackVisible"):
+        if kind == "empty":
             return self.AnalyzeResult(hit, {"status": "empty", "name": None, "id": None,
                                             "baseId": None, "candidateIds": []})
         return None
@@ -159,8 +141,8 @@ class RackRead:
         self.tasker, self.reader, self.selected, self.hud = tasker, reader, selected, hud
         self.observations = []
         self.sample = None
-        self.overflow = None
-        self.facts = dict(expanded=hud is not None, restore=False, skipBare=skip_bare, slots=True)
+        self.facts = dict(expanded=hud is not None, restore=False, skipBare=skip_bare,
+                          multiple=len(selected) > 1, slots=True)
 
     def io_expand(self):
         view = set_shop_open(self.tasker, True)
@@ -174,19 +156,24 @@ class RackRead:
         recognition = EquipmentReadRecognition(self.reader, self.hud)
         with task_recognition(self.tasker, "ArkEquipmentRead", recognition):
             job = run_task(self.tasker, "EquipmentRead.ScanBare")
+        if job.finished("EquipmentRead.FundsChanged"):
+            raise HoldingsFundsChanged("Funds changed during equipment scan")
         scan = completed_data(job.nodes, "EquipmentRead.BareSlots", "EquipmentRead.BareSlotsRight",
                               "EquipmentRead.BareSlotsLeft")
         if not job.succeeded or scan is None:
             raise RuntimeError("Equipment rack entry unavailable")
-        self.hud = recognition.hud
         bare = set(self.selected).intersection(scan["empty"])
-        self.overflow = scan["overflow"]
         self.sample = recognition.sample
         self.observations.extend(dict(empty_slot_row(slot), source="rack_occupancy") for slot in bare)
-        # An empty source can still explain an icon at a different slot.
-        known = rack_identities(self.reader, scan, self.selected)
         self.selected = [slot for slot in self.selected if slot not in bare]
+        icons = {int(slot): set(ids) for slot, ids in scan.get("icons", {}).items()}
+        known = ledger_items(getattr(self.reader, "ledger_rack", None) or [], icons, self.selected)
+        # A transient icon can appear over an empty slot. Only reuse equipment
+        # already in the ledger. Leave new or contradictory slots for io_slots.
+        gold = {int(slot): value for slot, value in scan.get("gold", {}).items()}
         for slot, item in known.items():
+            if slot in gold and gold[slot] != (item not in self.reader.shop_catalog["item"]):
+                continue
             if row := self.item_row(slot, item):
                 self.observations.append(row)
                 self.selected.remove(slot)
@@ -200,13 +187,14 @@ class RackRead:
                             "baseId": data.get("baseId") or item, "candidateIds": [item], "source": "ledger_icon"}
         return None
 
-    def io_slots(self):
+    def io_slots(self, check_slot):
         rack = self.reader.slots["equipment"]
         centers = rack["centersByView"]["shopExpanded"]
         dx, dy = rack["liftOffset"]
         recognition = EquipmentReadRecognition(self.reader, self.hud)
 
         def inspect_slot(screen_tasks, slot):
+            recognition.bare_slot = slot if check_slot else None
             x, y = centers[slot]
             job = run_task(screen_tasks, "EquipmentRead.ScanSlot", {
                 "EquipmentRead.Pick": {"target": [x, y]},
@@ -216,8 +204,12 @@ class RackRead:
                 "EquipmentRead.PickLeft": {"target": [x, y]},
                 "EquipmentRead.LiftLeft": {"target": [x + dx, y + dy]},
             })
-            result = completed_data(job.nodes, "EquipmentRead.Held", "EquipmentRead.Empty")
-            if not job.finished("EquipmentRead.Release") or result is None:
+            if job.finished("EquipmentRead.FundsChanged"):
+                raise HoldingsFundsChanged("Funds changed during equipment scan")
+            result = completed_data(job.nodes, "EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight",
+                                    "EquipmentRead.BareSlotLeft", "EquipmentRead.Held", "EquipmentRead.Empty")
+            if not job.finished("EquipmentRead.BareSlot", "EquipmentRead.BareSlotRight",
+                                                 "EquipmentRead.BareSlotLeft", "EquipmentRead.Release") or result is None:
                 raise RuntimeError(f"Equipment slot {slot} could not be read")
             self.observations.append({"screenSlot": slot, **result})
 
@@ -245,4 +237,4 @@ def read_equipment_slots(tasker: Tasker, reader: Reader, indices: list[int] | No
     observations = sorted(request.observations, key=lambda row: row["screenSlot"])
     if samples := getattr(reader, "rack_samples", None):
         samples.save(request.sample, observations)
-    return {"round": current_round, "funds": funds, "slots": observations, "overflow": request.overflow}
+    return {"round": current_round, "funds": funds, "slots": observations}

@@ -98,9 +98,18 @@
   },
   "Equip.Submitted": {"pre_delay": 0, "post_delay": 0},
   "Equip.DragHint": {
-    "recognition": "OCR",
-    "roi": [1113, 624, 151, 55],
-    "expected": "^拖拽至此销毁$"
+    "recognition": "Or", "any_of": [
+      {"recognition": "TemplateMatch", "template": "preparation/drag-destroy-label.png",
+       "roi": [1113, 624, 151, 55], "threshold": 0.92},
+      {"recognition": "OCR", "roi": [1113, 624, 151, 55], "expected": "^拖拽至此销毁$"}
+    ]
+  },
+  "Equip.DimSlot": {
+    "recognition": "TemplateMatch", "template": "preparation/equip-slot-label.png", "threshold": 0.90
+  },
+  "Equip.DimHighlight": {
+    "recognition": "ColorMatch", "method": 40,
+    "lower": [75, 65, 40], "upper": [99, 255, 104], "count": 500
   },
   "Equip.TargetHighlight": {
     "recognition": "ColorMatch",

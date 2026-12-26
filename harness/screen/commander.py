@@ -82,16 +82,17 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
     # On reconnect the scrollbar can be anywhere. A partial scan proves no absence.
     from_top = not resume
     while remaining:
-        # A pass takes the commander already shown or the first card it scrolls past, so the requested name
-        # gets a pass of its own.
-        alone = name in remaining
-        cards = [candidate for candidate in remaining if available_portraits((candidate,))][:1 if alone else CARD_SLOTS]
-        preview = {preview_key(candidate): candidate
-                   for candidate in (remaining[:1] if multiplayer or alone else remaining)}
+        # A fallback on page one must not preempt the requested commander on a later page.
+        pool = remaining[:1] if name in remaining else remaining
+        cards = [candidate for candidate in pool if available_portraits((candidate,))][:CARD_SLOTS]
+        preview = {preview_key(candidate): candidate for candidate in (pool[:1] if multiplayer else pool)}
         pattern = "|".join(map(re.escape, preview))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
         if multiplayer:
-            override["Commander.GridEntry"] = {"all_of": ["Multi.StrategyTurn"]}
+            # Other players can still be choosing when we reconnect at the grid.
+            override["Commander.Pick"] = {"timeout": 45000, "rate_limit": 300}
+            # The turn banner arrives before the dim overlay clears over the grid.
+            override["Commander.GridEntry"] = {"all_of": ["Multi.StrategyTurn"], "timeout": 2500, "rate_limit": 200}
         for slot, candidate in enumerate(cards):
             override[f"Commander.Portrait.{slot}"] = {"template": card_template(candidate)}
             override[f"Commander.Card.{slot}"] = {"enabled": True}

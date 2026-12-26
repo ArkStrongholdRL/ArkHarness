@@ -67,7 +67,7 @@ class LiveOpeningMixin:
             "band": band, "name": name, "passive": passive, "weights": bw,
             "addonDisabled": b["disabledAddonBonds"], "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
         })
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         self.save()
         self.facts.update(group=group, preview=b.get("previewSelected"), noMode=False, jointOpening=False)
 
@@ -207,7 +207,7 @@ class LiveOpeningMixin:
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
                                incomplete_bonds=briefing["incompleteBonds"])
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         self.state.pending_opening = {"modeId": self.gd.mode_id}
         self.save()
 
@@ -216,7 +216,8 @@ class LiveOpeningMixin:
         self.facts.update(start="attach", jointOpening=self.facts["multi"], noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.reader.bind_stand_ins(self.state.stand_ins)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
 
     def io_joint_commander(self):
         from ..screen.commander import select
@@ -272,7 +273,7 @@ class LiveOpeningMixin:
     def io_attach_finish(self):
         rnd = self.state.round
         if self.facts["screen"] == "preparation":
-            self.start_prep_timer(rnd, self._snapshot_at)
+            self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
         self._fresh_opening = self._match_start_owed = False
         self.facts.update(start="current", noMode=False, noBand=False)
         self.log({"screen": "preparation", "round": rnd, "decision": "match attached",
@@ -289,6 +290,7 @@ class LiveOpeningMixin:
         self.state.shop_level = self.state.shop_level_round = 1
         self.state.command_price_unknown = False
         self.state.pending_opening = None
+        self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.stage_hint = None
         self.reader.deploy_cap_floor = 0
         self.reader.reward_kind_hint = None
@@ -357,9 +359,15 @@ class LiveOpeningMixin:
     def io_bounty_turn(self):
         from ..screen.session import run
         turn = run(self.tasker, "Multi.WaitBountyTurn")
-        if not turn.succeeded:
+        if not turn.succeeded or turn.last == "Observe.UnexpectedScreen":
             raise Stop("Joint bounty turn not recognized")
-        self.facts["localTurn"] = turn.finished("Multi.BountyTurn") or turn.finished("Multi.TacticTurn")
+        # The draft can change while a teammate is choosing. Only dispatch the phase we entered.
+        visible = {"specialSelection": "Multi.BountyVisible", "tacticSelection": "Multi.TacticVisible",
+                   "equipmentSelection": "Multi.SupplyVisible"}
+        self.facts["localTurn"] = turn.finished(visible[self.facts["screen"]])
+        if self.facts["screen"] == "equipmentSelection":
+            # The initial snapshot may still belong to a teammate.
+            self.facts["ownTurn"] = self.facts["localTurn"]
 
     def draft_round(self, match, kind):
         """The last prepared round stays put across a submitted draft and its resume."""
@@ -422,9 +430,7 @@ class LiveOpeningMixin:
                 self.mark_holdings_dirty(*areas)
                 for buff in buffs:
                     count = buff.get("bb", {}).get("count", 1)
-                    if buff["key"] == "single_special_choice_gain_bond_chess":
-                        self.track.record_recruits(count)
-                    elif buff["key"] == "global_special_choice_refresh_free":
+                    if buff["key"] == "global_special_choice_refresh_free":
                         self.state.tactic_free_refreshes += count
                     elif buff["key"] == "single_special_choice_gloden_char_chess":
                         self.state.tactic_upgrades["chess"] = count
@@ -481,6 +487,11 @@ class LiveOpeningMixin:
             receipt = self.flow("select-equipment", slot=offer["idx"], expected_id=offer["id"], expected_round=rnd,
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
+            clean = not self.state.dirty_areas
             self.mark_holdings_dirty("temp")
+            if (clean and receipt.get("submitted") is True and receipt.get("cardId") == offer["id"]
+                    and receipt.get("slot") == offer["idx"] and receipt["round"] == rnd):
+                # A restart loses this hint but retains the dirty rack checkpoint.
+                self._supply_hint = (self.state.game, rnd, offer["id"])
         self._draft_binding = (pending, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

@@ -153,7 +153,8 @@ def main():
         for entry in ("Shop.RequestUpgrade.0", "Shop.RequestRefresh"):
             pad.load(reward)
             job = run(tasker, entry)
-            if job.last != "Observe.UnexpectedScreen" or pad.clicks:
+            expected = "Shop.RewardInstead" if entry == "Shop.RequestRefresh" else "Observe.UnexpectedScreen"
+            if job.last != expected or pad.clicks:
                 raise ValueError((entry, job.names, pad.clicks))
     # End before the gesture. Keep the real source selection and panel actions.
     ready = {"Board.Begin": {"next": []}}

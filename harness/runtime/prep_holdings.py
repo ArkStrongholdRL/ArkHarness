@@ -1,6 +1,7 @@
 """Choose which holdings need a screen read at the start of regulation prep."""
 
 from collections import Counter
+from copy import deepcopy
 
 from ..core.track import AREAS, TEMP, Track
 
@@ -16,77 +17,170 @@ FIXED_GRANT = "preparation_start_gain_chess_from_round"
 PERIODIC_GRANT = "preparation_start_gain_chess_every_n_round"
 
 
-def scheduled_rack_slot(track: Track, band_id: str, current_round: int) -> tuple[int, str] | None:
-    """Locate a single known, nonmerging grant in the rightmost free rack slot."""
+def can_carry_roster(state, track, observation, board, previous, view, *, force):
+    """A contiguous, settled preparation may inherit all unmodified areas."""
+    match, own = observation["match"], observation["self"]
+    rnd, shop = match["round"], own["shop"]
+    return (not force and previous == rnd - 1 == state.holdings_round
+            and state.stage_id == match.get("stageId") == board["stageId"]
+            and board.get("deployField", "normal") == "normal"
+            and bool(track.gd.band(state.band_id))
+            and not (state.reconnecting or state.pending_action or state.layout_step or state.layout_before
+                     or state.projected_trade or state.pending_mimic_recruit or state.pending_equipment_reward
+                     or track.guessed or track.unpredicted or any(track.temp[TEMP:]))
+            and view is not None and view["expanded"] and shop.get("rewardPhase") is False
+            and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("levelPreview"))
+            and type(own.get("deployCount")) is int and own["deployCount"] == track.deployed_chess_count())
+
+
+def scheduled_gain(track: Track, band_id: str, rnd: int, area: str):
+    """Predict a single fixed addition. No hidden queue, fusion, promotion or on-gain side effects."""
     due = [buff for buff in (track.gd.band(band_id) or {}).get("buffs", [])
-           if buff.get("key") == FIXED_GRANT
-           and (buff.get("bb") or {}).get("round") == current_round
-           and (buff.get("bbStr") or {}).get("type") == "equip"]
-    if len(due) != 1 or (due[0]["bb"].get("count") or 1) != 1:
+           if buff.get("key") == FIXED_GRANT and (buff.get("bb") or {}).get("round") == rnd]
+    if len(due) != 1 or due[0]["bb"].get("count", 1) != 1 or any(track.temp[TEMP:]):
         return None
-    item_id = due[0]["bbStr"].get("chess")
-    item = track.gd.item(item_id)
-    if not item or item.get("mergeable") or item.get("canFuse"):
+    params = due[0].get("bbStr") or {}
+    key = params.get("chess")
+    if not key or track.legacy_equip_snapshot:
         return None
-    if track.unknown_rack or track.rack_overflow:
-        return None
-    slot = track._handslot("item")
-    return (slot, item_id) if slot >= 0 else None
-
-
-def item_grants(track: Track, effects: list, *, include_gains: bool = False) -> tuple[set[str], int] | None:
-    """Possible grant IDs and roll count, keeping random draws out of the inventory."""
-    ids, count, unknown = set(), 0, False
-    grants = [(effect, (effect.get("bb") or {}).get("count") or 1) for effect in effects]
-    if include_gains:
-        # _gain_gifts records one entry per roll, including repeats of the same garrison.
-        grants.extend((track.gd.garrison(gid), 1) for _, effect, gid in track.unpredicted
-                      if effect == "SERVER_POOL_EQUIP")
-    if not grants:
-        return None
-    for effect, rolls in grants:
-        if not effect:
+    if area == "temp" and params.get("type") == "equip":
+        item = track.gd.item(key)
+        if not item or item.get("mergeable") or item.get("canFuse") or track._item_fusion_partner(key):
             return None
-        key = effect.get("effectKey") or effect.get("effectType")
-        cond = effect.get("bbStr") or {}
-        count += rolls
-        if key == "SERVER_GAIN_EQUIP" and cond.get("chess"):
-            ids.add(cond["chess"])
-        elif key == "SERVER_POOL_EQUIP":
-            pool = track.gd.equipment_pool_ids(cond.get("pool"))
-            if not pool:
+        kind = "item"
+    elif area == "hand" and params.get("type") == "char":
+        chess = track.gd.chess(key)
+        if not chess or track._completes_chess_merge(key) or any(
+                (track.gd.garrison(gid) or {}).get("eventType") in (None, "SERVER_GAIN")
+                for gid in chess.get("garrisonIds") or ()):
+            return None
+        kind = "chess"
+    else:
+        return None
+    slot = track._handslot(kind)
+    return (kind, slot, key) if slot >= 0 else None
+
+
+def scheduled_pool(track: Track, band_id: str):
+    """Only narrow a single direct draw with no competing gifts."""
+    for buff in (track.gd.band(band_id) or {}).get("buffs") or ():
+        if buff.get("key") in {FIXED_GRANT, PERIODIC_GRANT, "prep_start_random_equip_in_round",
+                               "prep_start_gain_chess_from_pool_in_round", "gain_bond_char_per_round"}:
+            return None
+    effects = []
+    for piece in track.board.values():
+        for gid in (track.gd.chess(piece.id) or {}).get("garrisonIds") or ():
+            effect = track.gd.garrison(gid) or {}
+            if effect.get("eventType") != "SERVER_PREP_START":
+                continue
+            key = effect.get("effectKey") or effect.get("effectType")
+            if key == "SERVER_POOL_EQUIP":
+                effects.append(effect)
+            elif key in ITEM_GRANTS or key in TRIGGER_GAIN:
                 return None
-            ids.update(pool)
-        elif key == "SERVER_GAIN_RANDOM_EQUIP":
-            unknown = True
-        else:
-            return None
-    owned = {item.id for piece in track.hand + track.temp + list(track.board.values()) if piece
-             for item in ([piece] if piece.kind == "item" else piece.items)}
-    return ids | (owned if unknown else set()), count
+    return effects[0] if len(effects) == 1 else None
 
 
-def effect_rack_slots(track: Track, effects: list) -> list[int] | None:
-    """Rack slots filled by these item grants; None when a merge or an overflow could change other slots."""
-    if not effects or track.unknown_rack or track.rack_overflow or any(track.temp[TEMP:]):
+def scheduled_pool_slots(track: Track, band_id: str):
+    effect = scheduled_pool(track, band_id)
+    if not effect or any(track.temp[TEMP:]):
         return None
-    grants = item_grants(track, effects)
-    if grants is None:
+    # On a bare rack even a merge with equipped gear can only populate
+    # the rightmost count slots. Occupied racks may also lose a partner.
+    if any(track.temp) and track._pool_gift_rack_slot(effect) is None:
         return None
-    ids, count = grants
-    for item_id in ids:
-        if (track._item_mergeable(item_id)
-                and len(track._item_locs(item_id)) + count >= track._need_item(item_id)):
+    count = (effect.get("bb") or {}).get("count", 1)
+    free = [i for i, item in enumerate(track.temp[:TEMP]) if not item]
+    return free[-count:] if type(count) is int and 0 < count <= len(free) else None
+
+
+def pool_draws(track, band_id, reader, frame, *, gift=None):
+    """Resolve a complete batch on a trial ledger before committing any draw."""
+    from ..screen.recognition.rack_templates import rack_glow, rack_icon
+    from ..screen.vision import rack_rows
+
+    effect = gift if gift is not None else scheduled_pool(track, band_id)
+    if not effect or track.legacy_equip_snapshot or any(track.temp[TEMP:]):
+        return None
+    params = effect.get("bbStr") or {}
+    count = (effect.get("bb") or {}).get("count", 1)
+    if gift is not None and (count != 1 or params.get("conditionkey")):
+        return None
+    if (params.get("conditionkey") not in (None, "character_target_inboard")
+            or type(count) is not int or not 1 <= count <= track.temp[:TEMP].count(None)):
+        return None
+    pool = (track.gd.raw.get("choices", {}).get("pools") or {}).get(params.get("pool")) or {}
+    candidates = set(pool.get("items") or ())
+    candidates.update(row[0] for row in pool.get("weighted") or () if row)
+    by_icon = {}
+    for key in candidates:
+        item = track.gd.item(key) or {}
+        label = item.get("iconId")
+        if not label or label in by_icon or item.get("isGolden") or item.get("canFuse"):
             return None
-    if any(track._item_fusion_partner(item_id) is not None for item_id in ids):
+        by_icon[label] = key
+    if not by_icon:
         return None
-    free = [i for i in range(TEMP - 1, -1, -1) if track.temp[i] is None][:count]
-    return sorted(free) if len(free) == count else None
+
+    centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
+    trial = deepcopy(track, {id(track.gd): track.gd})
+    draws = []
+    for _ in range(count):
+        slot = trial._handslot("item")
+        if slot < 0:
+            return None
+        center = centers[slot]
+        label = rack_icon(frame, center, by_icon)
+        if not label:
+            return None
+        key = by_icon[label]
+        # A consumed rack copy can change the destination or hide an earlier
+        # draw. The final frame alone cannot establish the original sequence.
+        if trial._completes_item_merge(key) and any(
+                loc["area"] != "equipped" for loc in trial._item_locs(key)):
+            return None
+        result = trial._acquire_item(key)
+        if not result or trial.temp[slot] is not result or trial.gd.item(result.id).get("iconId") != label:
+            return None
+        draw = dict(slot=slot, id=key, result=result.id)
+        if trial.gd.is_golden(result.id) != rack_glow(frame, center):
+            if gift is None:
+                return None
+            # The icon names the item, but only its details can settle the variant.
+            draw["needsDetails"] = True
+        draws.append(draw)
+    empty = {row["slot"]: row["p_empty"] for row in rack_rows(reader, frame)}
+    if gift is not None and empty.get(draws[0]["slot"], 1) > .05:
+        return None
+    if not rack_consistent(trial.temp, empty):
+        return None
+    return draws
+
+
+def rack_consistent(rack, empty):
+    """A missing row or a strong occupancy contradiction invalidates the batch."""
+    return all(i in empty and (empty[i] < .995 if piece else empty[i] > .05)
+               for i, piece in enumerate(rack[:TEMP]))
+
+
+def supply_gain(track, key, reader, frame):
+    """A submitted draft and an occupied destination must agree on a simple addition."""
+    from ..screen.vision import rack_rows
+
+    slot = track._handslot("item")
+    if (slot < 0 or track.legacy_equip_snapshot or any(track.temp[TEMP:]) or not track.gd.item(key)
+            or track._completes_item_merge(key) or track._item_fusion_partner(key)):
+        return None
+    empty = {row["slot"]: row["p_empty"] for row in rack_rows(reader, frame)}
+    expected = list(track.temp)
+    expected[slot] = key
+    if empty.get(slot, 1) > .05 or not rack_consistent(expected, empty):
+        return None
+    return "item", slot, key
 
 
 def prep_read_details(track: Track, band_id: str | None, current_round: int, tracked_round: int | None,
-                      deploy_count: int | None, *, force: bool = False,
-                      item_effects: list | None = None) -> tuple[dict[str, str], int]:
+                      deploy_count: int | None, *, force: bool = False) -> tuple[dict[str, str], int]:
     """Plan reads from the previous known roster and deterministic round schedule."""
     if force or tracked_round not in (current_round - 1, current_round) or not track.gd.band(band_id):
         reason = "requested or uncertain holdings" if force else "initial calibration"
@@ -94,6 +188,10 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
     board = {tuple(map(int, key.split(","))): piece for key, piece in track.board.items()
              if piece.kind == "chess"}
     reads = {}
+    if deploy_count != len(board):
+        reads["board"] = "deployment count unreadable" if deploy_count is None else "deployment count changed"
+        if tracked_round != current_round and type(deploy_count) is int and deploy_count < len(board):
+            reads["hand"] = "a planned deployment may still be in hand"
     if tracked_round == current_round:
         return reads, 0
     gd = track.gd
@@ -154,8 +252,6 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
                     continue
             if key in ITEM_GRANTS:
                 reads["temp"] = "equipment effect at prep start"
-                if item_effects is not None:
-                    item_effects.append(effect)
 
     # A settlement transformation can replace a fielded operator and return its gear.
     all_chess = list(board.values()) + [p for p in track.hand + track.temp if p and p.kind == "chess"]
@@ -181,6 +277,4 @@ def prep_read_details(track: Track, band_id: str | None, current_round: int, tra
         reads.setdefault("hand", "tracked overflow can refill the bench")
     if any(piece.kind == "item" for piece in overflow):
         reads["temp"] = "tracked overflow can refill the rack"
-    if track.rack_overflow or track.unknown_rack:
-        reads.setdefault("temp", "previous rack had pending items")
     return reads, grants

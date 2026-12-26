@@ -110,6 +110,13 @@
       "Multi.ResultHome"
     ]
   },
+  "Multi.PersonalCompleted": {
+    "recognition": "And", "all_of": [
+      "Result.CompleteText",
+      {"recognition": "OCR", "roi": [20, 260, 160, 46], "expected": "^通过回合$"},
+      {"recognition": "OCR", "roi": [1020, 625, 229, 65], "expected": "^下一步$"}
+    ], "box_index": 2
+  },
   "Multi.Completed": {
     "recognition": "And", "all_of": [
       {"recognition": "OCR", "roi": [18, 650, 201, 66], "expected": "^模拟完成$"},
@@ -155,13 +162,39 @@
     "recognition": "OCR", "roi": [927, 14, 175, 48], "expected": "^请选择策略$"
   },
   "Multi.WaitBountyTurn": {
-    "next": ["Multi.BountyTurn", "Multi.TacticTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
+    "next": ["Multi.BountyTurn", "Multi.TacticTurn", "Multi.SupplyTurn", "Screen.PrepHud", "Result.EndPanel", "Recovery.Notice"],
     "timeout": 120000, "rate_limit": 300
   },
   "Multi.BountyTurn": {
-    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"], "post_delay": 500
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"],
+    "post_delay": 350,
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.TurnBannerGone"],
+    "timeout": 2500, "rate_limit": 200
   },
   "Multi.TacticTurn": {
-    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"], "post_delay": 500
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.TurnBannerGone"],
+    "timeout": 2500, "rate_limit": 200
+  },
+  "Multi.SupplyTurn": {
+    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.MultiTurn"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.TurnBannerGone"],
+    "timeout": 2500, "rate_limit": 200
+  },
+  "Multi.BountyVisible": {
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.TacticVisible": {
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.SupplyVisible": {
+    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.TurnBannerGone": {
+    "recognition": "And", "inverse": true, "all_of": [
+      {"recognition": "OCR", "roi": [500, 347, 279, 77], "expected": "轮到你选"}
+    ],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.BountyVisible", "Multi.TacticVisible", "Multi.SupplyVisible"],
+    "timeout": 2500, "rate_limit": 200, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   }
 }

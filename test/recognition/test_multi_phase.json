@@ -11,8 +11,10 @@
         {"image": "direction-picker/direction-picker.png", "hits": [
             "Scene.Preparation", "Scene.DirectionPicker", {"node": "Board.FacingCancelIcon", "box": [694, 80, 80, 62]}
         ]},
+        {"image": "bounty-selection/multi-taken.png", "hits": ["Scene.ActionBoundary", "Bounty.Screen", "Multi.BountyVisible"]},
+        {"image": "equipment-selection/multi-supply-turn.png", "hits": ["Scene.ActionBoundary", "Supply.Screen", "Multi.SupplyVisible"]},
         {"image": "equipment-selection/teammate-turn.png", "hits": ["Scene.ActionBoundary", "Supply.Screen"]},
-        {"image": "tactic-selection/multi-confirm-second.png", "hits": ["Scene.ActionBoundary", "Tactic.Screen", "Multi.TacticTurn"]},
+        {"image": "tactic-selection/multi-confirm-second.png", "hits": ["Scene.ActionBoundary", "Tactic.Screen", "Multi.TacticTurn", "Multi.TacticVisible"]},
         {"image": "battle/equip-pick-crossing.png", "hits": ["Scene.ActionBoundary", "Battle.Active", "Scene.CancelInterruptedDrag"]},
         {"image": "ready-waiting/ready-waiting.png", "hits": [
             "Scene.ActionBoundary", "Scene.CancelInterruptedDrag", "Scene.PreparationClosing", "Battle.MultiReadyWaiting"

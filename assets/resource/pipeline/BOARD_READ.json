@@ -8,7 +8,7 @@
     "recognition": "Custom", "custom_recognition": "ArkBoardRead",
     "custom_recognition_param": {
       "kind": "field", "occupancy": 0.8, "identity": 0.6, "direction": 0.8, "corroboratedIdentity": 0.5,
-      "corroboratedDirection": 0.6
+      "assistStages": ["act3autochess_m03", "act3autochess_m12"], "corroboratedDirection": 0.6
     }
   },
   "BoardRead.Inspect": {

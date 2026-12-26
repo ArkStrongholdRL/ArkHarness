@@ -36,9 +36,9 @@
   "Battle.LeaderActive": {
     "recognition": "And",
     "all_of": [
-      {"recognition": "OCR", "roi": [454, 19, 73, 30], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"},
-      "Battle.LeaderHud"
-    ]
+      "Battle.LeaderHud",
+      {"recognition": "OCR", "roi": [454, 19, 73, 30], "only_rec": true, "expected": "^[0-9]+\\s*/\\s*[0-9]+$"}
+    ], "box_index": 1
   },
   "Battle.LeaderHud": {
     "recognition": "ColorMatch", "roi": [545, 20, 26, 27], "method": 40,
@@ -75,8 +75,8 @@
   },
   "Battle.ClickReady": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"], "max_hit": 1,
-    "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350,
-    "next": ["Battle.ReadySubmitted", "Battle.ConfirmReady", "[JumpBack]Battle.ReadyStalled"],
+    "action": "Click", "target": [1185, 114], "pre_delay": 0, "post_delay": 350,
+    "next": ["Battle.ReadySubmitted", "Battle.ConfirmReady", "[JumpBack]Scene.RetryReady", "[JumpBack]Battle.ReadyStalled"],
     "timeout": 30000, "rate_limit": 250, "on_error": ["Battle.WaitExpired"]
   },
   "Battle.ReadyStalled": {
@@ -86,11 +86,14 @@
   },
   "Battle.ReadyAgain": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"],
-    "action": "Click", "target": "Battle.ReadyOnce", "pre_delay": 0, "post_delay": 350
+    "action": "Click", "target": [1185, 114], "pre_delay": 0, "post_delay": 350
   },
   "Battle.ReadyLeft": {
     "recognition": "And", "all_of": ["Rest.Active", "Prep.ReadyText"], "inverse": true,
     "pre_delay": 0, "post_delay": 0
+  },
+  "Battle.SameReadyRound": {
+    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "sameReadyRound"
   },
   "Battle.ReadyPrompt": {
     "recognition": "And", "all_of": [
@@ -130,7 +133,7 @@
     "recognition": "Or", "any_of": ["Battle.InProgress", "Battle.LeaderActive"],
     "next": ["Live.StopRequested", "Multi.Spectating", "Battle.JointDefense", "Scene.BattleExit", "Battle.BossTiming",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 240000, "pre_delay": 0, "post_delay": 0
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 2000, "timeout": 240000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.JointDefense": {
     "recognition": "Or", "any_of": [
@@ -139,7 +142,7 @@
     ],
     "next": ["Live.StopRequested", "Multi.Spectating", "Scene.BattleExit", "Battle.BossTiming",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseOperator"],
-    "on_error": ["Battle.WaitExpired"], "rate_limit": 650, "timeout": 180000, "pre_delay": 0, "post_delay": 0
+    "on_error": ["Battle.WaitExpired"], "rate_limit": 1500, "timeout": 180000, "pre_delay": 0, "post_delay": 0
   },
   "Battle.MultiReadyWaiting": {
     "recognition": "Or", "any_of": ["InScene.PreparationClosing",
@@ -173,10 +176,10 @@
     "recognition": "And", "all_of": ["Result.EndPanel", "Result.HomeButton", "Observe.Snapshot"]
   },
   "Result.HomeButton": {
-    "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome", "Multi.StillRunning"]
+    "recognition": "Or", "any_of": ["Interrupt.HomeText", "Multi.ResultHome", "Multi.StillRunning", "Multi.PersonalCompleted"]
   },
   "Result.EndPanel": {
-    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted", "Multi.Completed", "Multi.Interrupted", "Multi.StillRunning"]
+    "recognition": "Or", "any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted", "Multi.Completed", "Multi.Interrupted", "Multi.StillRunning", "Multi.PersonalCompleted"]
   },
   "Lifecycle.Completed": {
     "recognition": "And", "all_of": ["Result.CompleteText", "Interrupt.HomeText"]
