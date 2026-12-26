@@ -302,6 +302,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         deferred = saved.pop("deferred_field", None)
         hand_slots = saved.pop("dirty_hand_slots", None)
         self.state = GameState(**saved)
+        self.invalidate_shop_level()
         holdings = doc.get("track", {})
         if deferred and deferred.get("units"):
             self.mark_holdings_dirty("hand", "board")
@@ -1183,9 +1184,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
     def io_flow(self, command):
         self.flow(command)
 
+    def invalidate_shop_level(self):
+        # The shop may have changed while disconnected. Keep pending upgrade
+        # routing, but let the next ordinary expanded shop establish the tier.
+        self.state.shop_level = self.reader.shop_level_hint = None
+        self.state.shop_level_round = None
+        self._paid_shop = None
+
     def io_recover(self):
         self.invalidate_trade()
-        self._paid_shop = None
+        self.invalidate_shop_level()
         self.mark_holdings_dirty("board", "hand", "temp")
         self.state.reconnecting = True
         self.save()
