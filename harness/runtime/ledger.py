@@ -1,6 +1,7 @@
 """Reconcile visible holdings with persistent identities and equipment."""
 
 from base64 import b64encode
+from collections import Counter
 from time import perf_counter
 
 from ..core.actions import ACT, TEMP
@@ -376,6 +377,17 @@ class LiveLedgerMixin(TradeLedger):
         scan["rackSlots"] = [draw["slot"]]
         return draws
 
+    def shop_may_have_changed(self, before):
+        """A newly observed promotion can replace the paid shop with recruitment."""
+        now = Counter(p.id for p in self.track._all_chess())
+        # A previously misidentified elite can mask a merge of its ordinary copies.
+        for cid in now:
+            if self.gd.is_golden(cid):
+                base = self.gd.base_id_of(cid)
+                if now[cid] > before[cid] or now[base] < before[base]:
+                    return True
+        return False
+
     def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
         """Advance the ledger, then reconcile only its unresolved areas."""
         from ..screen.holdings import reconcile_holdings, review_hints, scan_holdings
@@ -451,6 +463,7 @@ class LiveLedgerMixin(TradeLedger):
                     and all(p.kind == "chess" for p in self.track.board.values())):
                 reuse["board"] = {tuple(map(int, key.split(","))): (p.id, p.dir)
                                   for key, p in self.track.board.items()}
+        self.facts["shopStale"] = False
         self.facts["holdingsApplied"] = True
         if plan:
             if rack_slots and plan.get("temp") == "uncertain change in this area":
@@ -524,6 +537,10 @@ class LiveLedgerMixin(TradeLedger):
                 raise Retry("preparation round changed during holdings refresh")
             if scan["funds"] != s["self"]["funds"]:
                 raise HoldingsFundsChanged("Funds changed during holdings refresh")
+            before = None
+            if (shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")
+                    and ("board" in plan or "hand" in plan)):
+                before = Counter(p.id for p in self.track._all_chess())
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
@@ -537,6 +554,9 @@ class LiveLedgerMixin(TradeLedger):
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
+            if before is not None and self.shop_may_have_changed(before):
+                self.facts["shopStale"] = True
+                self._paid_shop = None
             if hand_slots and draws:
                 for draw in draws:
                     self.track._acquire_item(draw["id"])
