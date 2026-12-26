@@ -25,7 +25,7 @@
   },
   "OCR.IlluminatedGoldText": {
     "recognition": "ColorMatch", "method": 4,
-    "lower": [[165, 90, 0], [245, 241, 121]],
+    "lower": [[165, 90, 0], [233, 198, 85]],
     "upper": [[255, 205, 29], [255, 255, 255]]
   },
   "OCR.RefreshPrice": {
