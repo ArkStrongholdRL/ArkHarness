@@ -63,10 +63,6 @@
   "Shop.UpgradeHeading.0": {"roi": [159, 581, 47, 16]},
   "Screen.ShopLevelGlyph.0": {"roi": [155, 596, 54, 38]},
   "Screen.ShopLevelGlyphTight.0": {"roi": [165, 597, 34, 38]},
-  "OCR.UpgradePrice": {
-    "recognition": "ColorMatch", "method": 40,
-    "lower": [0, 0, 160], "upper": [179, 255, 255]
-  },
   "Screen.UpgradePrice.0": {"roi": [172, 543, 24, 18], "color_filter": "OCR.UpgradePrice"},
   "Screen.UpgradePriceTight.0": {"roi": [172, 542, 20, 19]},
   "Shop.UpgradeKnown.0": {"target": [182, 665]},
