@@ -7,10 +7,15 @@
         {"image": "match-info/commander-obscured-pr63.png", "hits": ["Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Scene.CloseMatchInfo"]},
         {"image": "strategy-selection/last-page-masked-pr64.png", "hits": ["Lifecycle.Strategy", "Commander.ListEnd"]},
         {"image": "preparation/vacant-summon-pr65.png", "hits": ["Scene.BoardVisible"]},
-        {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetailsVisible"]},
+        {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetailsVisible", "Scene.CloseOperator"]},
         {"image": "preparation/recruitment-after-merge-pr67.png", "hits": ["Scene.RackVisible", "InScene.RecruitmentReward"]},
         {"image": "preparation/shop-card-misread-pr68.png", "hits": ["Scene.RackVisible"]},
         {"image": "preparation/hand-sale-empty-pr69.png", "hits": ["Scene.RackVisible"]},
-        {"image": "preparation/board-inspect-touch-failed.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetailsVisible"]}
+        {"image": "preparation/board-inspect-touch-failed.png", "hits": [
+            "Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator"
+        ]},
+        {"image": "preparation/operator-details-merged-hp.png", "hits": [
+            "Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator"
+        ]}
     ]
 }

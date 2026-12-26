@@ -38,7 +38,7 @@
          "roi": [110, 281, 91, 44], "threshold": 0.88},
         {"recognition": "OCR", "roi": [110, 281, 91, 44], "expected": "^攻击范围$"}
       ]},
-      {"recognition": "OCR", "roi": [316, 318, 152, 33], "expected": "^生命$|^[0-9]+\\s*/\\s*[0-9]+$"}
+      {"recognition": "OCR", "roi": [316, 318, 152, 33], "expected": "^生命(?:\\s*[0-9]+\\s*/\\s*[0-9]+)?$|^[0-9]+\\s*/\\s*[0-9]+$"}
     ]
   },
   "Screen.StageM02": {
