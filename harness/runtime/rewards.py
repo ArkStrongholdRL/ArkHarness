@@ -230,6 +230,15 @@ class LiveRewardMixin:
                                       reward_phase=bool(shop.get("rewardPending")))
         if not choices:
             raise Stop(f"No readable {kind} reward slots")
+        # The reward screen consumes the source item's space. Keep its UID in
+        # the checkpoint until submission, but expose the free slot to the policy.
+        pending = self.state.pending_equipment_reward
+        if kind == "item" and pending:
+            rack = st["self"]["temp"]
+            slot = pending.get("rackSlot")
+            if (type(slot) is int and 0 <= slot < len(rack) and rack[slot]
+                    and rack[slot]["uid"] == pending["item"]):
+                rack[slot] = None
         phase, only, screen_slots = self.backend.reward_view(st, choices)
         self.action, self.row = self.decide(st, phase, only=only)
         index = self.command["slot"]
