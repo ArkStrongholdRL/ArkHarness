@@ -6,7 +6,7 @@ from functools import lru_cache
 from ..core.bond_derive import disabled_bonds_from_choice
 from ..core.checkpoint import GameState
 from ..core.execution import device_action
-from ..core.errors import Retry, Stop
+from ..core.errors import CommanderMissing, Retry, Stop
 from ..core.modes import MULTI_MODES
 from ..core.track import Track
 from ..core.opening import commander_options, group_options, opening_view, select_option, solo_view, squad_options
@@ -99,15 +99,44 @@ class LiveOpeningMixin:
         opening = self.state.pending_opening
         choose_bond_group(self.tasker, self.reader, opening["group"], expected_groups=opening["groups"])
 
-    def io_solo_commander(self):
+    def io_solo_commander(self, resume=False):
         from ..screen.commander import select
         opening = self.state.pending_opening
-        choice = select(self.tasker, opening["name"],
-                        fallback_names=self.opening_commander_fallbacks(opening["passive"]))
+        fallbacks = self.opening_commander_fallbacks(opening["passive"])
+        try:
+            choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
+        except CommanderMissing as error:
+            raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
         selected = choice["commander"]
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
         self.facts["noBand"] = False
         self.save()
+
+    def commander_missing(self, *names, joint=False):
+        """Explain why none of these commanders was found in the grid, and what can be picked instead."""
+        from ..screen.commander import available_portraits
+        unlock = {band["name"]: band.get("unlockDesc") for band in map(self.gd.band, self.gd.band_ids())}
+        tried = {name: unlock.get(name) for name in names}
+        listed = "、".join(f"「{name}」（{condition or '无需解锁'}）" for name, condition in tried.items())
+        portraits = available_portraits(tried)
+        if unseen := "、".join(f"「{name}」" for name in tried if name not in portraits):
+            # The scan could not have found these, so it says nothing about the account.
+            reason = f"脚本缺少{unseen}的头像模板，无法在列表中识别"
+        else:
+            reason = "账号可能尚未解锁" if all(tried.values()) else "可能是头像未能识别"
+            if joint:
+                reason += "，或已被队友选走"
+        supported = [self.gd.band(key)["name"] for key in self.backend.capabilities.targets or ()]
+        others = [name for name in supported if name not in tried]
+        # Matching a portrait takes 0.3 s per page, time the player needs to pick by hand, so the account's own list
+        # stays unread. A commander without an unlock condition is on every account.
+        if free := "、".join(f"「{name}」" for name in others if not unlock.get(name)):
+            advice = f"当前模型还支持无需解锁的{free}，可在启动器或 live.commander 中改选，新局生效"
+        elif others:
+            advice = "可在启动器或 live.commander 中改选其他已解锁的指挥官，新局生效"
+        else:
+            advice = "当前模型没有其他可选的指挥官，请先解锁，或换用支持其他指挥官的模型"
+        return f"策略列表中未找到指挥官{listed}，{reason}。{advice}。对局仍在进行，请到游戏中手动处理。"
 
     def io_squad(self):
         # The final roster is recorded only after the squad screen.
@@ -194,7 +223,12 @@ class LiveOpeningMixin:
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
-        choice = select(self.tasker, self.gd.band(band)["name"], fallback_names=tuple(options), multiplayer=True)
+        name = self.gd.band(band)["name"]
+        try:
+            choice = select(self.tasker, name, fallback_names=tuple(options),
+                            multiplayer=True, resume=self.facts["start"] in ("resume", "attach"))
+        except CommanderMissing as error:
+            raise Stop(self.commander_missing(name, *options, joint=True)) from error
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None

@@ -515,7 +515,8 @@
   },
   "Solo.ResumeCommander": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"strategySelection"},
-    "pre_delay":0,"post_delay":0,"next":["Solo.Choose"],"timeout":300
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_commander",true],
+    "pre_delay":0,"post_delay":0,"next":["Opening.Squad"],"timeout":300
   },
   "Solo.Choose": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_commander"],
