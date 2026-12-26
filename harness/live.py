@@ -36,7 +36,7 @@ from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
 from .core.events import Events
-from .core.modes import MULTI_MODES, SOLO_MODES
+from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
 from .runtime.ledger import LiveLedgerMixin
 from .runtime.opening import LiveOpeningMixin
@@ -49,6 +49,7 @@ from .engine import SOLO, engine_for, squad
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
 TIMEOUT_MS = 180_000
+LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
 # Match the placement budget in bridge/leader_rule_layout.mjs.
 DEPLOY_RESERVE_SECONDS = 25
 
@@ -473,16 +474,16 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def supports_mode(self, mode_id):
         low, high = self.backend.capabilities.regulation
-        level = SOLO_MODES.get(mode_id)
+        level = LIVE_MODES.get(mode_id)
         return mode_id in MULTI_MODES or (level is not None and low <= level <= high)
 
     def use_mode(self, mode_id):
         if not mode_id:
             raise Stop("尚未识别本局规程，且没有可用的模式记录")
-        if mode_id not in SOLO_MODES and mode_id not in MULTI_MODES:
+        if mode_id not in LIVE_MODES and mode_id not in MULTI_MODES:
             raise Stop(f"Harness supports regulation 1–20 or joint modes; screen reports {mode_id}")
         # Keep existing sessions on 10–20 resumable. Lower levels are opt-in per adapter.
-        if mode_id in SOLO_MODES and SOLO_MODES[mode_id] < 10 and not self.supports_mode(mode_id):
+        if mode_id in LIVE_MODES and LIVE_MODES[mode_id] < 10 and not self.supports_mode(mode_id):
             low, high = self.backend.capabilities.regulation
             raise Stop(f"Adapter supports regulation {low}–{high}; screen reports {mode_id}")
         if mode_id != self.gd.mode_id:
@@ -1043,7 +1044,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
         receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd),
-                                     solo=self.state.mode_id in SOLO_MODES)
+                                     solo=self.state.mode_id in LIVE_MODES)
         if receipt is None:
             self.save()
             return

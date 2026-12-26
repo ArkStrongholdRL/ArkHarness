@@ -4,7 +4,6 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ..core.actions import TEMP
-from ..core.modes import SOLO_MODES
 
 
 # Only effects that cannot modify this trade, plus extra recruitment
@@ -82,8 +81,7 @@ class TradeLedger:
             if (effect not in {"equip_destory_first_bond_char", "use_equip_take_shop"}
                     or type(count) is not int or count not in (1, 2) or self.track.unpredicted):
                 return None
-        if (state.mode_id not in SOLO_MODES
-                or state.round != state.holdings_round or state.round != state.prep_round
+        if (state.round != state.holdings_round or state.round != state.prep_round
                 or not state.stage_id or state.dirty_areas or state.projected_trade or state.reconnecting
                 or state.command_price_unknown or state.shop_level_uncertain or state.tactic_upgrades.get("chess")
                 or state.pending_mimic_recruit or state.pending_equipment_reward

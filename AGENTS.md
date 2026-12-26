@@ -7,6 +7,10 @@
 - 排查故障、采集和查询轨迹时读 [arkharness-maatrace](.agents/skills/arkharness-maatrace/SKILL.md)。
 - 新增场景按三层组织。`InScene.*` 只判断画面，`SCENE.json` 中的 `Scene.*` 提供公共导航接口，`__ScenePrivate.*` 实现内部跳转，仅供场景接口及其内部节点引用。业务节点通过公共接口导航，保留阶段专属条件、目标绑定和最终提交。Python 负责参数、复杂识别和消费结果。新增合法出口时优先修改公共场景，并做离线验证。
 
+## 性能优化
+
+- 性能优化原则上不得按难度等级（规程）或单人、多人模式区分。用实际影响正确性的条件决定能否启用优化，例如回合是否一致、账本是否可信、当前画面是否提供所需信息。条件不足时回退到常规路径。
+
 ## Core 与插件边界
 
 - core 指 `harness/core`、`screen`、`runtime`、`adapters` 及 live 的执行流程，只负责执行。与执行无关的展示、采集、打标和诊断，写成 `harness/plugins/` 下的订阅者。

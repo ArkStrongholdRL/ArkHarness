@@ -5,7 +5,6 @@ from time import perf_counter
 
 from ..core.actions import ACT, TEMP
 from ..core.errors import HoldingsFundsChanged, Retry, Stop
-from ..core.modes import SOLO_MODES
 from .prep_holdings import (ITEM_GRANTS, can_carry_roster, pool_draws, prep_read_details, scheduled_gain,
                             scheduled_pool_slots, supply_gain)
 from .trades import TradeLedger
@@ -436,7 +435,7 @@ class LiveLedgerMixin(TradeLedger):
         field = (board or {}).get("deployField", "normal")
         if (not force and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
                 and self.state.stage_id == board["stageId"] and field in ("normal", "bossLeft", "bossRight")
-                and self.state.mode_id in SOLO_MODES and not self.state.reconnecting
+                and not self.state.reconnecting
                 and not self.state.pending_action and not self.state.layout_step and not self.state.layout_before
                 and not any(self.track.temp[TEMP:]) and frame is not None and shop_view and shop_view["expanded"]
                 and shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")):

@@ -1,6 +1,4 @@
-"""Supported solo levels and multiplayer labels."""
-
-SOLO_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
+"""Multiplayer mode IDs and their in-game labels."""
 
 MODE_BY_LABEL = {
     "标准模拟": "mode_multi_funny",
