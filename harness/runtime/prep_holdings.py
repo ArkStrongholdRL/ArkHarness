@@ -1,7 +1,6 @@
 """Choose which holdings need a screen read at the start of regulation prep."""
 
 from collections import Counter
-from copy import deepcopy
 
 from ..core.track import AREAS, TEMP, Track
 
@@ -26,8 +25,8 @@ def can_carry_roster(state, track, observation, board, previous, view, *, force)
             and board.get("deployField", "normal") == "normal"
             and bool(track.gd.band(state.band_id))
             and not (state.reconnecting or state.pending_action or state.layout_step or state.layout_before
-                     or state.projected_trade or state.pending_mimic_recruit or state.pending_equipment_reward
-                     or track.guessed or track.unpredicted or any(track.temp[TEMP:]))
+                     or state.pending_inputs or state.pending_mimic_recruit or state.pending_equipment_reward
+                     or any(track.temp[TEMP:]))
             and view is not None and view["expanded"] and shop.get("rewardPhase") is False
             and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("levelPreview"))
             and type(own.get("deployCount")) is int and own["deployCount"] == track.deployed_chess_count())
@@ -94,18 +93,16 @@ def scheduled_pool_slots(track: Track, band_id: str):
     return free[-count:] if type(count) is int and 0 < count <= len(free) else None
 
 
-def pool_draws(track, band_id, reader, frame, *, gift=None):
-    """Resolve a complete batch on a trial ledger before committing any draw."""
+def pool_draws(track, band_id, reader, frame):
+    """Read icon and variant together. Core validates the resulting rack positions."""
     from ..screen.recognition.rack_templates import rack_glow, rack_icon
     from ..screen.vision import rack_rows
 
-    effect = gift if gift is not None else scheduled_pool(track, band_id)
+    effect = scheduled_pool(track, band_id)
     if not effect or track.legacy_equip_snapshot or any(track.temp[TEMP:]):
         return None
     params = effect.get("bbStr") or {}
     count = (effect.get("bb") or {}).get("count", 1)
-    if gift is not None and (count != 1 or params.get("conditionkey")):
-        return None
     if (params.get("conditionkey") not in (None, "character_target_inboard")
             or type(count) is not int or not 1 <= count <= track.temp[:TEMP].count(None)):
         return None
@@ -123,36 +120,18 @@ def pool_draws(track, band_id, reader, frame, *, gift=None):
         return None
 
     centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
-    trial = deepcopy(track, {id(track.gd): track.gd})
+    expected = list(track.temp)
+    free = [i for i, p in enumerate(expected[:TEMP]) if not p]
     draws = []
-    for _ in range(count):
-        slot = trial._handslot("item")
-        if slot < 0:
-            return None
+    for slot in reversed(free[-count:]):
         center = centers[slot]
-        label = rack_icon(frame, center, by_icon)
-        if not label:
+        key = by_icon.get(rack_icon(frame, center, by_icon))
+        if not key:
             return None
-        key = by_icon[label]
-        # A consumed rack copy can change the destination or hide an earlier
-        # draw. The final frame alone cannot establish the original sequence.
-        if trial._completes_item_merge(key) and any(
-                loc["area"] != "equipped" for loc in trial._item_locs(key)):
-            return None
-        result = trial._acquire_item(key)
-        if not result or trial.temp[slot] is not result or trial.gd.item(result.id).get("iconId") != label:
-            return None
-        draw = dict(slot=slot, id=key, result=result.id)
-        if trial.gd.is_golden(result.id) != rack_glow(frame, center):
-            if gift is None:
-                return None
-            # The icon names the item, but only its details can settle the variant.
-            draw["needsDetails"] = True
-        draws.append(draw)
+        expected[slot] = key
+        draws.append(dict(kind="item", slot=slot, id=key, golden=bool(rack_glow(frame, center))))
     empty = {row["slot"]: row["p_empty"] for row in rack_rows(reader, frame)}
-    if gift is not None and empty.get(draws[0]["slot"], 1) > .05:
-        return None
-    if not rack_consistent(trial.temp, empty):
+    if not rack_consistent(expected, empty):
         return None
     return draws
 

@@ -38,7 +38,7 @@ from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
-from .runtime.ledger import LiveLedgerMixin
+from .runtime.holdings import LiveHoldingsMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
@@ -54,7 +54,7 @@ LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
 DEPLOY_RESERVE_SECONDS = 25
 
 
-class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
+class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
 
     SEED = 0
     _fresh_opening = False
@@ -250,6 +250,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                          ensure_ascii=False, default=str), flush=True)
 
     def save(self):
+        if self.state.session and self.track.layout_changed:
+            self.sync_holdings()
         save_checkpoint(self.game_dir() / "state.json", self.state, self.track, self.backend.checkpoint_ref())
 
     def read_checkpoint(self):
@@ -269,10 +271,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         saved = dict(doc["state"])
         saved.pop("trade_sequence", None)
         saved.pop("trade_counters", None)
-        if ("sequence" in (saved.get("projected_trade") or {})
-                or "transaction" in (saved.get("pending_purchase") or {})):
-            saved.pop("projected_trade", None)
-            saved.pop("pending_purchase", None)
+        projected = saved.pop("projected_trade", None)
+        if saved.pop("pending_purchase", None) or projected:
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
         # A previous agent's end command is not authorization for a new MCP session.
         # Preserve the interrupted layout for reconciliation before the next decision.
@@ -311,9 +311,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.mark_holdings_dirty("temp")
         if holdings.get("unpredicted"):
             self.mark_holdings_dirty("hand", "board", "temp")
-        # The UI could have advanced during an interruption, including between
-        # two free picks. Keep the projected pieces as hints until calibration.
-        self.invalidate_trade()
+        if "liveSession" in doc:
+            self.state.session = engine_for(self.state.mode_id).restore_session(doc["liveSession"])
         # A resumed material drop can displace older cards. Resolve the entire hand.
         if self.state.pending_mimic_recruit and not self.state.pending_mimic_recruit.get("id"):
             self.state.pending_mimic_recruit = None
@@ -772,7 +771,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
-        self.settle_purchase(s)
         self.reconcile_reward_entry(s)
         # A multiplayer timer can advance while a layout gesture is unresolved.
         # Never apply an old gesture to the next round. Rebuild the roster first.

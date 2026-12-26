@@ -20,7 +20,9 @@ ENEMY_SCALE = (
 def check_files():
     """Stop before the match when something the engine loads later is missing."""
     try:
-        import arkguardrl_core.live  # noqa: F401
+        from arkguardrl_core.live import LiveEngine
+        if not hasattr(LiveEngine, "session"):
+            raise Stop("ArkGuardRL-Core with LiveEngine.session is required")
     except ImportError as error:
         raise Stop(f"ArkGuardRL-Core is unavailable ({error}). Run uv sync --locked") from error
     if not (SOURCE / "data/simdata_v3_1_2_diy_p1.json").is_file():

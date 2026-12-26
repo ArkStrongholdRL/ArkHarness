@@ -214,27 +214,22 @@ class AlphaBackend(DecisionBackend):
                   if self.policy.alpha_multi else [])
         return band, {self.gd.band(key)["name"]: key for key in (band, *others)}, {"source": "alpha-ark"}
 
-    def purchase_failed(self, game, rnd):
-        if self.turn == (game, rnd) and self.counts["buys"]:
-            self.counts["buys"] -= 1
-
     def decide(self, st, kind, *, ctx, state, telemetry=None, **kwargs):
         started = time.perf_counter()
         rnd, own = st["match"]["round"], st["self"]
         if self.turn != (state.game, rnd):
             self.turn = state.game, rnd
-            self.counts = dict(buys=0, sells=0, refreshes=0)
             self.fielded, self.benched = set(), set()
         phase = {"prep": "econ", "card": "card", "reward": "offer"}[kind]
-        result = self.policy.predict(st, phase, stats=dict(self.counts, steps=ctx.actions),
+        view = state.session.view() if state.session else None
+        stats = view["stats"] if view and view["state"]["match"]["round"] == rnd else {}
+        result = self.policy.predict(st, phase, stats=dict(stats, steps=ctx.actions),
                                      frozen=bool(ctx.freezes), fielded=sorted(self.fielded), benched=sorted(self.benched))
         choice = result["action"]
         action, command = decode(choice, own)
         op = choice["kind"]
         if op in ("field", "bench"):
             (self.fielded if op == "field" else self.benched).add(choice["uid"])
-        elif op in ("buy", "sell", "refresh"):
-            self.counts[{"buy": "buys", "sell": "sells", "refresh": "refreshes"}[op]] += 1
         if telemetry is not None:
             telemetry["selectedProbability"] = result["probability"]
         row = dict(screen=kind, round=rnd, decision=kind, actionId=action, action=self.action_name(action),
