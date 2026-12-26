@@ -53,7 +53,6 @@
   <p class="note">{HINTS[pick.input]}</p>
 {:else if pick.via !== 'macos'}
   {#if !typed}<button class="link" onclick={() => (opened = !opened)}>{opened ? '收起' : '手动填写'}</button>{/if}
-  {#if typed && pick.address}<p class="note" role="status">没有搜到 {pick.address}，它可能还没启动。地址已保留，要换设备请重新选择。</p>{/if}
   {#if opened || typed}
     <label class="text"><span class="caption">设备地址或序列号</span><input spellcheck="false" placeholder="127.0.0.1:16384" bind:value={pick.address} oninput={() => (opened = true)} /></label>
     <label class="text"><span class="caption">ADB 程序的位置</span><input spellcheck="false" bind:value={pick.adb} /></label>
