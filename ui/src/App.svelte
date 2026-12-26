@@ -62,10 +62,12 @@
     use()
   }
 
-  // Take a device that was found. Without one, take the only candidate of this connection, or keep the last address.
+  // Take a device that was found. The only candidate is taken just when nothing is set: a device that is
+  // offline must not turn into another one.
   function use(device) {
     const found = devices?.filter((d) => d.via.includes(pick.via)) ?? []
-    device ??= found.find((d) => d.key === (pick.via === 'win32' ? pick.window : pick.address)) ?? (found.length === 1 ? found[0] : null)
+    const target = pick.via === 'win32' ? pick.window : pick.address
+    device ??= target ? found.find((d) => d.key === target) : found.length === 1 ? found[0] : null
     if (device) Object.assign(pick, device.settings)
     else if (pick.via === 'win32') pick.window = ''
   }

@@ -51,7 +51,7 @@ export default {
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
     return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: query.get('system') === 'windows' ? [profile, { ...profile, name: 'AlphaArk 多指挥官' }, { ...profile, name: 'MCP' }] : [profile], maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
              selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
-                         via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
+                         via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: query.get('address') ?? '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
   listen(f) {
     listeners.add(f)

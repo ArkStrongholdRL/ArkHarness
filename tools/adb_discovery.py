@@ -21,15 +21,19 @@ def discover(configured):
                 extras.get("modavd", {}).get("path"),
                 extras.get("mumu", {}).get("path"),
             ]
-    paths = [configured, shutil.which("adb.exe")]
+    windows = sys.platform == "win32"
+    program = "adb.exe" if windows else "adb"
+    paths = [configured, shutil.which(program)]
     for var in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
         if os.environ.get(var):
-            paths.append(Path(os.environ[var]) / "platform-tools/adb.exe")
-    if os.environ.get("LOCALAPPDATA"):
+            paths.append(Path(os.environ[var]) / "platform-tools" / program)
+    if sys.platform == "darwin":  # An app opened from Finder has neither the shell's PATH nor its variables.
+        paths += [Path.home() / "Library/Android/sdk/platform-tools/adb", "/opt/homebrew/bin/adb"]
+    if windows and os.environ.get("LOCALAPPDATA"):
         paths.append(Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk/platform-tools/adb.exe")
     seen = {Path(path) for _, path, *_ in devices.values()}
     for path in map(Path, filter(None, paths)):
-        if path in seen or not path.is_file() or path.name.lower() != "adb.exe":
+        if path in seen or not path.is_file() or path.name.lower() != program:
             continue
         seen.add(path)
         try:
@@ -40,7 +44,7 @@ def discover(configured):
                 timeout=4,
                 encoding="utf8",
                 errors="replace",
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=subprocess.CREATE_NO_WINDOW if windows else 0,
             )
         except (OSError, subprocess.TimeoutExpired):
             continue
