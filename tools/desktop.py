@@ -2,8 +2,9 @@
 
   options       print the choices and the saved selection as one JSON object
   devices       print the emulators and game windows found on this PC (Windows)
-  saved MODEL   print whether MODEL has an unfinished match
+  saved MODEL MODE   print whether MODEL has an unfinished match, MODE being solo or multi
   update        read {"token": str | null} from stdin, print the newer release or null
+  remember FLAG save the selection from stdin without playing, for a restart as administrator
   run FLAG      read the selection from stdin, then play; stdout carries one JSON event per line and another
                 line on stdin asks the match to stop after its current action
 
@@ -50,25 +51,55 @@ def load_config():
     return cfg
 
 
+# The ways to reach the game on Windows, in the order the page shows them.
+CONNECTIONS = {"win32": "PC 客户端", "mumu": "MuMu 模拟器", "adb": "其他模拟器（ADB）", "modavd": "ModAVD"}
+
+
 def devices():
-    """Everything playable on this PC. `settings` goes into the device section when the entry is chosen."""
+    """Every game window and Android device on this PC: the connections it suits, and the fields it fills in."""
     from harness.screen.device.win32 import windows
     from tools.adb_discovery import discover
-    from tools.launcher import is_admin
 
-    device = load_config()["device"]
-    found = [dict(key="window:" + token, name="PC 客户端" + (f"（{i}）" if i > 1 else ""), window=token,
-                  settings=dict(controller="win32", win32_ipc=False))
-             for i, token in enumerate(windows().values(), 1)]
-    for address, (name, adb, modavd, mumu) in discover(device["adb"]).items():
-        settings = dict(controller="modavd" if modavd else "adb", address=address, adb=adb)
+    found = [dict(key=token, name=title, via=["win32"], settings=dict(window=token)) for title, token in windows().items()]
+    for address, (name, adb, modavd, mumu) in discover(load_config()["device"]["adb"]).items():
+        settings = dict(address=address, adb=adb)
         settings.update({key: value for key, value in (("modavd", modavd), ("mumu", mumu)) if value})
-        found.append(dict(key=address, name=f"{name}  ·  {address}", mumu=bool(mumu), settings=settings))
-    last = "" if device.get("controller") == "win32" else device["address"]
-    if is_admin():  # Only the PC client needs that, so the app was reopened for it.
-        last = ""
-    selected = next((d["key"] for d in found if d["key"] == last), found[0]["key"] if found else "")
-    return dict(found=found, selected=selected)
+        found.append(dict(key=address, name=f"{name}  ·  {address}", settings=settings,
+                          via=["adb"] + ["mumu"] * bool(mumu) + ["modavd"] * bool(modavd)))
+    return found
+
+
+def connection(cfg):
+    """The saved connection, as the page edits it."""
+    device = cfg["device"]
+    via = device.get("controller")
+    if via not in ("win32", "modavd"):
+        via = "mumu" if cfg["live"].get("use_mumu") else "adb"
+    fields = {key: device.get(key) or "" for key in ("address", "adb", "mumu", "modavd")}
+    if not SETTINGS.exists():  # The example's address is nobody's choice.
+        fields["address"] = ""
+    return dict(via=via, window="", **fields)
+
+
+def use_connection(cfg, selection):
+    """Write the page's connection into the settings, or stop with what is missing."""
+    device, via = cfg["device"], selection["via"]
+    cfg["live"]["use_mumu"] = via == "mumu"
+    device.update(controller=via if via in ("win32", "modavd") else "adb", win32_input=selection["input"], win32_ipc=False)
+    if via == "win32":
+        if not selection["window"]:
+            raise SystemExit("请先选择游戏窗口。没有找到时，打开游戏后点「搜索」。")
+        return
+    filled = {key: selection[key].strip() for key in ("address", "adb", "mumu", "modavd")}
+    if not filled["address"]:
+        raise SystemExit("请填写设备地址或序列号。")
+    if not Path(filled["adb"]).is_file():
+        raise SystemExit("没有找到 adb.exe，请在设备页检查它的位置。")
+    if via == "mumu" and not (filled["mumu"] and Path(filled["mumu"]).is_dir()):
+        raise SystemExit("没有找到 MuMu 安装目录，请在设备页检查。")
+    if via == "modavd" and not (Path(filled["modavd"]) / "extras/modavd_extras.dll").is_file():
+        raise SystemExit("ModAVD 目录里没有 extras/modavd_extras.dll，请在设备页检查。")
+    device.update({key: value for key, value in filled.items() if value})
 
 
 def profiles():
@@ -102,7 +133,8 @@ def options():
                  bonds=[dict(key=b, name=gd.bond(b)["name"]) for b in routes_for(targets, key)])
             for key in (None, *targets)
         ]))
-    live = load_config()["live"]
+    cfg = load_config()
+    live = cfg["live"]
     policy = Path(live["policy"] or "").name
     chosen = next((p for p in rows if Path(installed[p["name"]].path or "").name == policy and policy), rows[0])
     if not MAC and live.get("backend") == "mcp":
@@ -117,12 +149,18 @@ def options():
     from tools.launcher import is_admin
 
     from tools.agent_bridge import Bridge
-    selected.update(device="", input=load_config()["device"].get("win32_input") or "seize",
+    selected.update(connection(cfg), input=cfg["device"].get("win32_input") or "seize",
                     multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
                     search=live.get("search", False), loop=live.get("loop", False),
                     overlay=live.get("recognition_overlay", False), record=live.get("observe_record", False), stage="")
     return dict(version=local_version(), system="windows", admin=is_admin(), token=token, profiles=rows, prompt=Bridge.connection_prompt(),
-                selected=selected, maps=attach_maps(gd))
+                selected=selected, maps=attach_maps(gd),
+                connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
+
+
+def saved(model, mode):
+    # An Agent takes over whichever match is unfinished, as Live does without a named model.
+    return saved_match(None if model == "MCP" else profiles()[model], mode == "multi")
 
 
 def update():
@@ -268,16 +306,14 @@ def force_stop_key(stream):
     return hotkey
 
 
-def run(flag):
+def remember(flag):
+    """Save the selection from stdin, as the next match and the next start of the app read it."""
     selection = json.loads(sys.stdin.readline())
     # config.CONFIG binds at import time, before the worker parses --config.
     os.environ["ARK_HARNESS_CONFIG"] = str(SETTINGS)
     cfg = load_config()
     if not MAC:
-        chosen = selection.get("device")
-        if not chosen:
-            raise SystemExit("请先选择设备。没有找到时，打开游戏或模拟器后点「重新搜索」。")
-        cfg["device"].update(chosen["settings"], win32_input=selection["input"])
+        use_connection(cfg, selection)
         from harness.config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN
 
         multi = selection["multi"]
@@ -288,18 +324,22 @@ def run(flag):
             if not re.fullmatch(ALLIANCE_KEY_PATTERN, key):
                 raise SystemExit("请填写同盟密钥（小写字母和数字）。")
             os.environ[ALLIANCE_KEY_ENV] = key
-        cfg["live"].update(use_mumu=bool(chosen.get("mumu")), restart=flag == "--new" and not multi,
+        cfg["live"].update(restart=flag == "--new" and not multi,
                            multi=multi, room=room, search=multi and room != "join" and selection["search"],
                            backend="mcp" if selection["model"] == "MCP" else "local",
                            loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
-        os.environ["ARK_HARNESS_WINDOW"] = chosen.get("window") or ""
+        os.environ["ARK_HARNESS_WINDOW"] = selection["window"] if selection["via"] == "win32" else ""
     cfg["live"].update(policy=profiles()[selection["model"]].path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)
     tmp = SETTINGS.with_suffix(".tmp")
     tmp.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
     tmp.replace(SETTINGS)
+    return selection, cfg
 
+
+def run(flag):
+    selection, cfg = remember(flag)
     stream = EventStream(os.fdopen(os.dup(1), "w", encoding="utf-8"))
     stopped = native_output(stream)
     sys.stdout = sys.stderr = stream
@@ -364,7 +404,10 @@ def main():
     command, *rest = sys.argv[1:]
     if command == "run":
         return run(*rest)
-    result = dict(options=options, devices=devices, saved=lambda model: saved_match(profiles()[model], False), update=update)[command](*rest)
+    if command == "remember":
+        remember(*rest)
+        return print("null")
+    result = dict(options=options, devices=devices, saved=saved, update=update)[command](*rest)
     print(json.dumps(result, ensure_ascii=False))
 
 

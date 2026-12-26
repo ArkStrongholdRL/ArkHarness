@@ -27,3 +27,11 @@ button:disabled { opacity: .45; }
 .link:hover:enabled { color: var(--jade-hover); text-decoration: underline; text-underline-offset: 3px; }
 .num { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.caption { display: block; margin-bottom: 6px; color: var(--muted); }
+.note { color: var(--muted); font-size: 12px; }
+.tab-page > .note { margin-top: -6px; }
+.wide { width: 100%; }
+.text { display: block; }
+.text input { width: 100%; height: 38px; padding: 0 12px; background: var(--field); border: 1px solid var(--line); }
+.text input:focus { outline: none; border-color: var(--jade); }
+hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
