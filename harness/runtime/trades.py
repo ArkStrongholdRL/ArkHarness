@@ -227,17 +227,45 @@ class TradeLedger:
                   "sequence": pending.get("sequence"), "action": pending.get("action"),
                   "field": field, "expected": expected, "actual": actual})
 
+    def _check_balance(self, pending, funds):
+        if pending.get("unknownFunds"):
+            return True
+        expected = pending.get("fundsRange", pending["funds"])
+        if type(funds) is int:
+            if "fundsRange" in pending:
+                low, high = expected
+                if funds >= low and (high is None or funds <= high):
+                    return True
+            elif funds == expected:
+                return True
+        self.trade_difference(pending, "funds", expected, funds)
+        return False
+
     def observe_balance(self, funds):
         """Use the balance already attached to the next command's input frame."""
         pending = self.state.projected_trade
         if pending:
             if pending.get("covered") and funds is None:
                 return
-            if not pending.get("unknownFunds") and funds != pending["funds"]:
-                self.trade_difference(pending, "funds", pending["funds"], funds)
+            if not self._check_balance(pending, funds):
                 self.invalidate_trade()
             elif not pending.get("covered") and ("action" not in pending or not pending.get("areas")):
                 self.state.projected_trade = None
+
+    def carry_equipment_gain(self, before, gain):
+        """Use the drag input to narrow cumulative gains without settling the roster."""
+        pending = self.state.projected_trade
+        if not pending or before["round"] != pending["round"] or pending.get("unknownFunds"):
+            return
+        funds = before.get("funds")
+        if funds is not None and not self._check_balance(pending, funds):
+            self.invalidate_trade()
+            return
+        low, high = pending.get("fundsRange", (pending["funds"], pending["funds"]))
+        if funds is not None:
+            low = high = funds
+        if low is not None:
+            pending["fundsRange"] = [low + gain[0], None if high is None or gain[1] is None else high + gain[1]]
 
     def carry_balance(self, receipt):
         # Refresh and level commands compute their receipts from the preceding
@@ -245,6 +273,7 @@ class TradeLedger:
         pending = self.state.projected_trade
         if pending:
             pending["funds"] = receipt["after"]["funds"]
+            pending.pop("fundsRange", None)
             pending.pop("unknownFunds", None)
 
     def invalidate_trade(self):
@@ -262,20 +291,28 @@ class TradeLedger:
         pending = state.projected_trade
         if not pending:
             return
+        # Round income and scheduled grants belong to the new prep roster.
+        rnd = observation["match"]["round"]
+        if not state.reconnecting and rnd == pending["round"] + 1:
+            state.projected_trade = None
+            return
         own = observation["self"]
         shop = own["shop"]
         reward = bool(shop.get("rewardOffer") or shop.get("rewardPending"))
         covered = reward or shop.get("rewardPhase") is not False
-        compare_funds = not pending.get("unknownFunds") and not (covered and own.get("funds") is None)
-        if (observation["match"]["round"] != pending["round"] or state.reconnecting
-                or pending.get("stage") and observation["match"].get("stageId") != pending["stage"]
-                or compare_funds and (type(pending["funds"]) is not int or own.get("funds") != pending["funds"])
-                or "action" not in pending and covered):
-            for key, actual in (("round", observation["match"]["round"]), ("stage", observation["match"].get("stageId")),
-                                ("funds", own.get("funds"))):
-                if pending.get(key) is not None and pending[key] != actual:
-                    self.trade_difference(pending, key, pending[key], actual)
-                    break
+        stage = observation["match"].get("stageId")
+        if rnd != pending["round"]:
+            self.trade_difference(pending, "round", pending["round"], rnd)
+            self.invalidate_trade()
+            return
+        if pending.get("stage") and stage != pending["stage"]:
+            self.trade_difference(pending, "stage", pending["stage"], stage)
+            self.invalidate_trade()
+            return
+        funds = own.get("funds")
+        visible = not (covered and funds is None)
+        if (state.reconnecting or ("action" not in pending and covered)
+                or (visible and not self._check_balance(pending, funds))):
             self.invalidate_trade()
             return
         if (pending.get("rewards", {}).get("added") and not reward and shop.get("rewardPhase") is False):

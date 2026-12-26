@@ -82,6 +82,8 @@ class LiveRewardMixin:
     def io_equip_consume(self):
         e = self._equipment
         effect = e.execution.effect
+        if e.execution.gain_range:
+            self.carry_equipment_gain(e.receipt["before"], e.execution.gain_range)
         grant = self.hand_grant(e)
         e.facts["consumed"] = self.track.destroy(e.item)
         if not e.facts["consumed"]:
