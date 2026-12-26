@@ -205,7 +205,7 @@ class LiveOpeningMixin:
     def io_attach_roster(self, entry):
         observed = self._attach_observation = self.read_observation(entry=entry)
         mode = observed["config"].get("modeId")
-        rnd = observed["match"]["round"]
+        rnd = self.state.round = observed["match"]["round"]  # a refused takeover reports the round it read
         record = self.reader.mode_records.get(mode, {})
         self.facts.update(observedMulti=mode in MULTI_MODES,
                           knownRound=type(rnd) is int and str(rnd) in record.get("rounds", {}))
@@ -219,7 +219,6 @@ class LiveOpeningMixin:
         self._attach_observation = None
         self.use_mode(observed["config"]["modeId"])
         self.apply_observation(observed)
-        self.state.round = observed["match"]["round"]
 
     def io_attach_info(self):
         result = self.flow("inspect-info", inspection_reader=self.reader, expected_round=self.state.round)
