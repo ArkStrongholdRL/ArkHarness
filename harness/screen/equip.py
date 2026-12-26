@@ -12,7 +12,7 @@ from .deploy import tile_point
 from .equipment_read import equipment_recognizer, rack_shift, scan_rack
 from .native import Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import Reader, clean, screen_integer
+from .read import Reader, clean
 
 
 class EquipRecognition(CustomRecognition):
@@ -28,6 +28,7 @@ class EquipRecognition(CustomRecognition):
         self.samples = None
         self.sample = None
         self.expected_item = None
+        self.funds = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | tuple | None:
         if argv.image.shape != (720, 1280, 3):
@@ -64,12 +65,8 @@ class EquipRecognition(CustomRecognition):
             return None
         if kind != "before":
             return None
-        # Scene.RackVisible anchors the drag; round and balance only fill the receipt.
-        current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
-        if current_round is None:
-            current_round = self.expected_round
-        funds = screen_integer(frame, "Screen.Funds")
-        if self.samples is not None and current_round is not None and funds is not None:
+        current_round, funds = self.expected_round, self.funds
+        if self.samples is not None and current_round is not None:
             self.sample = self.samples.capture(frame, current_round, funds, "equip",
                                                slot=self.item_slot, name=self.item_name)
         return self.AnalyzeResult((0, 0, 1, 1), {"round": current_round, "funds": funds})
@@ -78,14 +75,14 @@ class EquipRecognition(CustomRecognition):
 def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: int,
                   name: str, *, expected_gain: int | None = None,
                   expected_round: int | None = None, opens_choice: bool = False,
-                  gain_range: tuple[int, int | None] | None = None, samples=None, expected_item=None) -> dict:
+                  gain_range: tuple[int, int | None] | None = None, samples=None, funds=None) -> dict:
     centers = calibration["hand"]["centersByView"]
     targets = centers["drag"]
     if type(hand_slot) is not int or not 0 <= hand_slot < len(targets):
         raise ValueError("A valid zero-based hand slot is required")
     recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
     recognition.samples = samples
-    recognition.expected_item = expected_item
+    recognition.funds = funds
     result = drag_equipment(tasker, calibration, item_slot, name, targets[hand_slot], recognition,
                             entry="Equip.Hand", opens_choice=opens_choice,
                             expanded_hand_target=centers["shopExpanded"][hand_slot])
@@ -95,7 +92,7 @@ def equip_to_hand(tasker: Tasker, calibration: dict, item_slot: int, hand_slot: 
 def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, name: str,
                    row: int, col: int, operator_name: str, *, expected_gain: int | None = None,
                    expected_round: int | None = None, opens_choice: bool = False,
-                   gain_range: tuple[int, int | None] | None = None, expected_item=None) -> dict:
+                   gain_range: tuple[int, int | None] | None = None, funds=None) -> dict:
     """Drag to the verified board occupant and return the observed release result."""
     validate_equipment(reader.slots, item_slot, name, expected_gain)
     operator_name = clean(operator_name)
@@ -110,7 +107,7 @@ def equip_to_board(tasker: Tasker, reader: Reader, board: dict, item_slot: int, 
         expected_round = snapshot["round"]
     recognition = EquipRecognition(expected_gain, expected_round=expected_round, gain_range=gain_range)
     recognition.samples = getattr(reader, "rack_samples", None)
-    recognition.expected_item = expected_item
+    recognition.funds = funds
     result = drag_equipment(tasker, reader.slots, item_slot, name, target, recognition, entry="Equip.Board",
                             tracked=tracked, opens_choice=opens_choice)
     return {"stageId": board["stageId"], "row": row, "col": col,
@@ -184,9 +181,9 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
         recognition.source = (sx, sy)
         recognition.item_slot, recognition.item_name = item_slot, name
         job = run_task(tasker, entry, override)
-    if job.finished("Equip.SourceChanged"):
+    if job.finished("Equip.DestroySourceChanged"):
         return {"itemSlot": item_slot, "name": name, "submitted": False, "reason": "rack changed",
-                "observed": completed_data(job.nodes, "Equip.SourceChanged")}
+                "observed": completed_data(job.nodes, "Equip.DestroySourceChanged")}
     before = completed_data(job.nodes, "Equip.Pick", "Equip.PickRight", "Equip.PickLeft")
     if recognition.samples is not None and recognition.sample is not None and before is not None:
         recognition.samples.save(recognition.sample)
@@ -202,7 +199,7 @@ def drag_equipment(tasker: Tasker, calibration: dict, item_slot: int, name: str,
             raise RuntimeError(f"Equipment input sequence did not finish ({detail})")
         if {"Equip.Pick", "Equip.PickRight", "Equip.PickLeft"}.intersection(job.names) and "Board.CancelDrag" not in completed:
             raise EquipmentDragUncleared(f"Equipment drag cancellation failed ({detail})")
-        message = f"Equip did not reach a verified item and highlighted target ({detail})"
+        message = f"Equipment drag did not reach its target ({detail})"
         if (entry in ("Equip.Hand", "Equip.Board") and "Equip.Hover" in completed
                 and {"Board.CancelMove", "Board.CancelDrag"} <= completed
                 and not {"Equip.Drop", "Equip.DropExpandedHand", "Equip.DropTracked", "Equip.DestroyDrop"}.intersection(job.names)):

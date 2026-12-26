@@ -94,11 +94,8 @@ class ShopCommands:
                 grant = self.hand_grant(sold_id=r.piece.id, returned=slots, hand_sale=r.loc["area"] == "hand")
             self.mark_holdings_dirty("hand", "board", "temp")
             self._hand_grant = grant
-        elif r.equipped:
-            if intact:
-                self.mark_rack_slots(slots)
-            else:
-                self.mark_holdings_dirty("temp")
+        elif r.equipped and not intact:
+            self.mark_holdings_dirty("temp")
 
     def _submit_shop(self, send):
         action, state = self.action, self.model_state

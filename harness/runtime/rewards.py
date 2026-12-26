@@ -11,7 +11,7 @@ from ..core.errors import Stop, Unsupported
 class LiveRewardMixin:
     """Equipment execution, reward resolution, mimicry recruit, and reconnect helpers for Live."""
 
-    def apply_equipment(self, operation, board, rnd, *, screen_tasks=None):
+    def apply_equipment(self, operation, board, rnd, *, screen_tasks=None, funds=None):
         from ..screen.live_bridge import dispatch
 
         item_uid, target_uid = operation["item"], operation["target"]
@@ -62,7 +62,7 @@ class LiveRewardMixin:
                 target=target, slot=source["idx"], board=board, name=name, carrier=self.name(carrier.id),
                 replace=replace, piece=carrier, item=item_uid, rnd=rnd, execution=execution,
                 areas=areas, mimic=mimic, params=params,
-                options=dict(expected_round=rnd, expected_item=record, opens_choice=opens_dialog,
+                options=dict(expected_round=rnd, funds=funds, opens_choice=opens_dialog,
                              expected_gain=expected_gain, gain_range=gain_range))
             self._equipment.facts = dict(area=target["area"], replace=replace is not None,
                                          reward=reward_kind, consumes=consumes, effect=effect)
@@ -118,18 +118,12 @@ class LiveRewardMixin:
         row, col = map(int, e.target["key"].split(","))
         e.receipt = equip_to_board(e.tasker, self.reader, e.board, e.slot, e.name, row, col,
                                    e.carrier, **e.options)
-        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
 
     def io_equip_hand(self):
         from ..screen.equip import equip_to_hand
         e = self._equipment
         e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
                                   samples=getattr(self.reader, "rack_samples", None), **e.options)
-        e.facts["sourceChanged"] = e.receipt.get("submitted") is False
-
-    def io_rack_refill(self):
-        # The source no longer matches. No drag was sent and the target is unchanged.
-        self.mark_rack_slots(None)
 
     def io_replace(self):
         from ..screen.navigation.equip_choice import choose_equipment_dialog

@@ -950,7 +950,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             carrier = self.track._loc_by_uid(operation["target"])["piece"]
             operation["replace"] = carrier.items[self.command["replaceSlot"]].uid
         board = self.board_calibration(self.model_state["match"]["stageId"])
-        self._receipt(self.apply_equipment(operation, board, self.state.round))
+        self._receipt(self.apply_equipment(operation, board, self.state.round,
+                                           funds=self.model_state["self"].get("funds")))
 
     def io_move(self):
         if self.defer_move():
