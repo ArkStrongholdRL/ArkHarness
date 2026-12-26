@@ -11,9 +11,8 @@
   let { info, pick = $bindable(), tab = $bindable(), run, saved, lines, update, devices, search, use, start } = $props()
 
   const windows = $derived(info.system === 'windows')
-  const pages = $derived([['play', '对局', 'play'], ...(windows ? [['device', '设备', 'link']] : []), ['settings', '设置', 'settings']])
-  const place = $derived(!windows ? '《明日方舟》窗口'
-    : info.connections.find((c) => c.key === pick.via).name + (pick.via === 'win32' ? '' : `  ·  ${pick.address || '未填写地址'}`))
+  const pages = $derived([['play', '对局', 'play'], ['device', '设备', 'link'], ['settings', '设置', 'settings']])
+  const place = $derived(info.connections.find((c) => c.key === pick.via).name + (['win32', 'macos'].includes(pick.via) ? '' : `  ·  ${pick.address || '未填写地址'}`))
   const guide = $derived(!pick.multi ? '打开《明日方舟》，停在「卫戍协议 → 个人模拟」入口。'
     : pick.room === 'manual' ? '请先进入联合模拟房间。' : '请停在卫戍协议入口。')
 </script>
@@ -39,13 +38,13 @@
         {#each pages as [key, name, icon]}<Tabs.Trigger class="tab" value={key}><Icon name={icon} size={15} />{name}</Tabs.Trigger>{/each}
       </Tabs.List>
       <Tabs.Content class="tab-page" value="play"><Play {info} bind:pick {start} /></Tabs.Content>
-      {#if windows}<Tabs.Content class="tab-page" value="device"><Devices {info} bind:pick {devices} {search} {use} /></Tabs.Content>{/if}
+      <Tabs.Content class="tab-page" value="device"><Devices {info} bind:pick {devices} {search} {use} /></Tabs.Content>
       <Tabs.Content class="tab-page" value="settings"><Settings {info} bind:pick /></Tabs.Content>
     </Tabs.Root>
 
     <footer>
       <div class="target">
-        <button class="place" disabled={!windows} title="更换设备" onclick={() => (tab = 'device')}>{place}</button>
+        <button class="place" title="更换设备" onclick={() => (tab = 'device')}>{place}</button>
         {#if windows}<button class="link" disabled={run.running} title="只截图识别，不操作游戏" onclick={() => start('--observe')}>观战</button>{/if}
         <button class="link" onclick={() => (run.probing ? bridge.stop() : start('--probe'))}>{run.probing ? '取消检查' : '检查连接'}</button>
       </div>
@@ -80,8 +79,7 @@
   footer { flex: none; padding: 14px 22px 20px; border-top: 1px solid var(--line); }
   .target { display: flex; gap: 14px; margin-bottom: 12px; }
   .place { flex: 1; min-width: 0; display: block; padding: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .place:disabled { opacity: 1; }
-  .place:hover:enabled { color: var(--ink); }
+  .place:hover { color: var(--ink); }
   .actions { display: flex; gap: 8px; }
   .actions button { flex: 1; }
 </style>

@@ -71,7 +71,7 @@
   }
 
   async function start(flag) {
-    if (info.system === 'windows') {
+    if (pick.via !== 'macos') {
       const missing = pick.via === 'win32' ? !pick.window && '请先选择游戏窗口。没有找到时，打开游戏后点「搜索」。'
         : !pick.address.trim() && '请先选择设备，或手动填写设备地址。'
       if (missing) {
@@ -101,9 +101,9 @@
       saved = await bridge.saved(pick.model, !!pick.multi)
       info = loaded
       bridge.ready()
-      if (info.system === 'windows') search().then(() => {
+      search().then(() => {
         // Nothing was saved yet: start on a connection that has something to play on.
-        if (pick.address || pick.via === 'win32' || !devices.length || devices.some((d) => d.via.includes(pick.via))) return
+        if (pick.address || ['win32', 'macos'].includes(pick.via) || !devices.length || devices.some((d) => d.via.includes(pick.via))) return
         pick.via = devices[0].via.at(-1)
         use()
       })

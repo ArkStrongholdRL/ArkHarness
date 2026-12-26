@@ -1,7 +1,10 @@
 // Recorded-looking data for designing in a browser. ?view=match|error|resume|opening|broken picks a starting point.
 const query = new URLSearchParams(location.search)
 const view = query.get('view') ?? ''
-const CONNECTIONS = [['win32', 'PC 客户端'], ['mumu', 'MuMu 模拟器'], ['adb', '其他模拟器（ADB）'], ['modavd', 'ModAVD']].map(([key, name]) => ({ key, name }))
+const windows = query.get('system') === 'windows'
+const CONNECTIONS = (windows
+  ? [['win32', 'PC 客户端'], ['mumu', 'MuMu 模拟器'], ['avd', '安卓官方模拟器（AVD）'], ['modavd', 'ModAVD'], ['adb', '其他模拟器（ADB）']]
+  : [['macos', 'Mac 客户端'], ['avd', '安卓官方模拟器（AVD）']]).map(([key, name]) => ({ key, name }))
 const listeners = new Set()
 const send = (event) => listeners.forEach((f) => f(event))
 const time = () => new Date().toLocaleTimeString('zh-CN', { hour12: false })
@@ -48,7 +51,7 @@ export default {
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
     return { version: 'v0.5.0', system: new URLSearchParams(location.search).get('system') ?? 'macos', admin: false, token: '', profiles: query.get('system') === 'windows' ? [profile, { ...profile, name: 'AlphaArk 多指挥官' }, { ...profile, name: 'MCP' }] : [profile], maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
              selected: { model: 'AlphaArk', commander: 'band_bonus', bond: 'ursusShip', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
-                         via: query.get('via') ?? 'mumu', window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
+                         via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
   listen(f) {
     listeners.add(f)
@@ -65,7 +68,7 @@ export default {
     return [
       { key: '1:2', name: '明日方舟', via: ['win32'], settings: { window: '1:2' } },
       { key: '127.0.0.1:16384', name: 'MuMu  ·  127.0.0.1:16384', via: ['mumu', 'adb'], settings: { address: '127.0.0.1:16384', adb: 'D:\\MuMu\\nx_main\\adb.exe', mumu: 'D:\\MuMu' } },
-      { key: 'emulator-5554', name: 'Pixel  ·  emulator-5554', via: ['modavd', 'adb'], settings: { address: 'emulator-5554', adb: 'D:\\sdk\\adb.exe', modavd: 'D:\\ModAVD' } },
+      { key: 'emulator-5554', name: 'Pixel  ·  emulator-5554', via: ['avd', 'adb', 'modavd'], settings: { address: 'emulator-5554', adb: 'D:\\sdk\\adb.exe', modavd: 'D:\\ModAVD' } },
     ]
   },
   async elevate() { throw '没有获得管理员权限，无法控制 PC 客户端。' },

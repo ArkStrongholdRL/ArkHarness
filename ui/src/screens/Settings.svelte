@@ -24,8 +24,8 @@
   <Toggle label="识别叠层" hint="在游戏画面上标出识别结果" bind:checked={pick.overlay} />
   <Toggle label="观战采集" hint="观战时保存回放和标注样本" bind:checked={pick.record} />
   <hr />
-{:else}
-  <p class="note">需要「屏幕录制」和「辅助功能」权限。缺少时会自动打开系统设置，允许后请重新打开本程序。游戏请用 16:9 窗口，运行时不要最小化或切换桌面。</p>
+{:else if pick.via === 'macos'}
+  <p class="note">需要「屏幕录制」和「辅助功能」权限。缺少时会自动打开系统设置，允许后请重新打开本程序。</p>
   <hr />
 {/if}
 <div class="row"><span>当前版本 {info.version}</span><button class="solid" onclick={check}><Icon name="refresh" size={15} />检查更新</button></div>

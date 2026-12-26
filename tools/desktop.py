@@ -1,7 +1,7 @@
 """Python side of the desktop app in ui/. Every command is its own short-lived process.
 
   options       print the choices and the saved selection as one JSON object
-  devices       print the emulators and game windows found on this PC (Windows)
+  devices       print the emulators and game windows found on this computer
   saved MODEL MODE   print whether MODEL has an unfinished match, MODE being solo or multi
   update        read {"token": str | null} from stdin, print the newer release or null
   remember FLAG save the selection from stdin without playing, for a restart as administrator
@@ -41,31 +41,36 @@ def load_config():
     source = ROOT / "config.yaml"
     cfg = yaml.safe_load((source if source.exists() else ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
     if SETTINGS.exists():
-        saved = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))["live"]
-        cfg["live"].update({key: saved[key] for key in ("policy", "commander", "bond") if key in saved})
-    # The only combination harness.screen.device.macos.prepare_launch accepts.
-    cfg["device"] = {"controller": "macos"}
+        previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
+        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond") if key in previous["live"]})
+        cfg["device"] = previous["device"]
+    if cfg["device"].get("controller") != "avd":
+        cfg["device"] = {"controller": "macos"}
+    # The only combination harness.screen.device.macos.prepare_launch accepts. The emulator plays the same way.
     cfg["live"].update(mode="auto", backend="local", games=1, multi=False, room="manual", loop=False, restart=False,
                        overrides=False, use_mumu=False, recognition_overlay=False, observe_record=False)
     cfg["recording"] = {"enabled": False}
     return cfg
 
 
-# The ways to reach the game on Windows, in the order the page shows them.
-CONNECTIONS = {"win32": "PC 客户端", "mumu": "MuMu 模拟器", "adb": "其他模拟器（ADB）", "modavd": "ModAVD"}
+# The ways to reach the game, in the order the page shows them.
+CONNECTIONS = {"macos": "Mac 客户端", "avd": "安卓官方模拟器（AVD）"} if MAC else {
+    "win32": "PC 客户端", "mumu": "MuMu 模拟器", "avd": "安卓官方模拟器（AVD）", "modavd": "ModAVD", "adb": "其他模拟器（ADB）"}
 
 
 def devices():
-    """Every game window and Android device on this PC: the connections it suits, and the fields it fills in."""
-    from harness.screen.device.win32 import windows
+    """Every game window and Android device on this computer: the connections it suits, and the fields it fills in."""
     from tools.adb_discovery import discover
 
-    found = [dict(key=token, name=title, via=["win32"], settings=dict(window=token)) for title, token in windows().items()]
-    for address, (name, adb, modavd, mumu) in discover(load_config()["device"]["adb"]).items():
+    found = []
+    if not MAC:
+        from harness.screen.device.win32 import windows
+        found = [dict(key=token, name=title, via=["win32"], settings=dict(window=token)) for title, token in windows().items()]
+    for address, (name, adb, modavd, mumu) in discover(load_config()["device"].get("adb")).items():
         settings = dict(address=address, adb=adb)
         settings.update({key: value for key, value in (("modavd", modavd), ("mumu", mumu)) if value})
         found.append(dict(key=address, name=f"{name}  ·  {address}", settings=settings,
-                          via=["adb"] + ["mumu"] * bool(mumu) + ["modavd"] * bool(modavd)))
+                          via=["avd"] * address.startswith("emulator-") + ["adb"] + ["mumu"] * bool(mumu) + ["modavd"] * bool(modavd)))
     return found
 
 
@@ -73,7 +78,7 @@ def connection(cfg):
     """The saved connection, as the page edits it."""
     device = cfg["device"]
     via = device.get("controller")
-    if via not in ("win32", "modavd"):
+    if via not in ("macos", "win32", "avd", "modavd"):
         via = "mumu" if cfg["live"].get("use_mumu") else "adb"
     fields = {key: device.get(key) or "" for key in ("address", "adb", "mumu", "modavd")}
     if not SETTINGS.exists():  # The example's address is nobody's choice.
@@ -84,8 +89,11 @@ def connection(cfg):
 def use_connection(cfg, selection):
     """Write the page's connection into the settings, or stop with what is missing."""
     device, via = cfg["device"], selection["via"]
+    if via == "macos":
+        cfg["device"] = {"controller": "macos"}
+        return
     cfg["live"]["use_mumu"] = via == "mumu"
-    device.update(controller=via if via in ("win32", "modavd") else "adb", win32_input=selection["input"], win32_ipc=False)
+    device.update(controller=via if via in ("win32", "avd", "modavd") else "adb", win32_input=selection["input"], win32_ipc=False)
     if via == "win32":
         if not selection["window"]:
             raise SystemExit("请先选择游戏窗口。没有找到时，打开游戏后点「搜索」。")
@@ -94,7 +102,7 @@ def use_connection(cfg, selection):
     if not filled["address"]:
         raise SystemExit("请填写设备地址或序列号。")
     if not Path(filled["adb"]).is_file():
-        raise SystemExit("没有找到 adb.exe，请在设备页检查它的位置。")
+        raise SystemExit("没有找到 ADB 程序，请在设备页检查它的位置。")
     if via == "mumu" and not (filled["mumu"] and Path(filled["mumu"]).is_dir()):
         raise SystemExit("没有找到 MuMu 安装目录，请在设备页检查。")
     if via == "modavd" and not (Path(filled["modavd"]) / "extras/modavd_extras.dll").is_file():
@@ -143,19 +151,19 @@ def options():
                      chosen["commanders"][0])
     bond = next((b["key"] for b in commander["bonds"] if live.get("bond") in (b["key"], b["name"])), "")
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
-    selected = dict(model=chosen["name"], commander=commander["key"], bond=bond)
+    selected = dict(model=chosen["name"], commander=commander["key"], bond=bond, **connection(cfg),
+                    input=cfg["device"].get("win32_input") or "seize")
+    shared = dict(version=local_version(), token=token, profiles=rows, selected=selected,
+                  connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
     if MAC:
-        return dict(version=local_version(), system="macos", token=token, profiles=rows, selected=selected)
+        return dict(system="macos", **shared)
     from tools.launcher import is_admin
 
     from tools.agent_bridge import Bridge
-    selected.update(connection(cfg), input=cfg["device"].get("win32_input") or "seize",
-                    multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
+    selected.update(multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
                     search=live.get("search", False), loop=live.get("loop", False),
                     overlay=live.get("recognition_overlay", False), record=live.get("observe_record", False), stage="")
-    return dict(version=local_version(), system="windows", admin=is_admin(), token=token, profiles=rows, prompt=Bridge.connection_prompt(),
-                selected=selected, maps=attach_maps(gd),
-                connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
+    return dict(system="windows", admin=is_admin(), prompt=Bridge.connection_prompt(), maps=attach_maps(gd), **shared)
 
 
 def saved(model, mode):
@@ -312,8 +320,8 @@ def remember(flag):
     # config.CONFIG binds at import time, before the worker parses --config.
     os.environ["ARK_HARNESS_CONFIG"] = str(SETTINGS)
     cfg = load_config()
+    use_connection(cfg, selection)
     if not MAC:
-        use_connection(cfg, selection)
         from harness.config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN
 
         multi = selection["multi"]
@@ -360,7 +368,7 @@ def run(flag):
 
             return worker()
     launch = parse_launch(live=True)
-    if MAC:
+    if selection["via"] == "macos":
         require_permissions(launch.start != "probe")
     from harness import live
 

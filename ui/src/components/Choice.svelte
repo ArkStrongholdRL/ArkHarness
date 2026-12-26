@@ -3,12 +3,12 @@
   import { RadioGroup } from 'bits-ui'
   import Icon from './Icon.svelte'
 
-  let { label, choices, value = $bindable(), onchange = () => {}, tiles = false, columns = choices.length } = $props()
+  let { label, choices, value = $bindable(), onchange = () => {}, tiles = false } = $props()
 </script>
 
 <div>
   <span class="caption">{label}</span>
-  <RadioGroup.Root class="choices" aria-label={label} style="grid-template-columns: repeat({columns}, minmax(0, 1fr))"
+  <RadioGroup.Root class="choices" aria-label={label} style="grid-template-columns: repeat({choices.length}, minmax(0, 1fr))"
     bind:value={() => value, (next) => { value = next; onchange(next) }}>
     {#each choices as c (c.key)}
       <RadioGroup.Item class={['choice', { tile: tiles }]} value={c.key}>
