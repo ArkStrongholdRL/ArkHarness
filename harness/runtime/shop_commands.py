@@ -276,8 +276,8 @@ class ShopCommands:
         from ..screen.shop import submit_shop_control
         receipt = submit_shop_control(self.tasker, "refresh", st, projected_trade=bool(self.state.projected_trade))
         if not receipt["clicked"]:
-            self._paid_shop = None
             return receipt
+        self._paid_shop = None
         self.carry_balance(receipt)
         if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
@@ -290,6 +290,8 @@ class ShopCommands:
         self.state.freezes += 1
         shop = self.observed["self"]["shop"]
         shop["frozen"] = receipt["after"]["frozen"]
+        if self._paid_shop is not None:
+            self._paid_shop.frozen = shop["frozen"]
         for slot in shop["slots"]:
             if slot and not slot.get("sold"):
                 slot["frozen"] = shop["frozen"]

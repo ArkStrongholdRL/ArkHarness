@@ -174,6 +174,8 @@ class LiveRewardMixin:
         else:
             self.mark_holdings_dirty("hand")
         self.state.pending_mimic_recruit = None
+        # A known recruit leaves the already observed reward row on screen.
+        self.facts["rewardDirty"] = self.reward_holdings_dirty()
         self.save()
         self.log({"screen": "preparation", "round": self.state.round, "decision": "Mimicry Material recruit",
                   "result": {"id": cid, "handSlot": pending.get("handSlot")}})
@@ -213,6 +215,11 @@ class LiveRewardMixin:
         # exposing this choice to the policy, restoring the active offer.
         self.refresh_dirty_holdings(self.observed, keep_open=True)
         self.facts["expanded"] = self._shop_open
+
+    def reward_holdings_dirty(self):
+        return (self.state.holdings_round == self.state.round
+                and not self.state.pending_equipment_reward
+                and bool({"hand", "board"}.intersection(self.state.dirty_areas)))
 
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
@@ -262,6 +269,7 @@ class LiveRewardMixin:
         row, st = self.row, self.model_state
         slot, offer = self.reward_slot, self.offer
         gain_areas = self.chess_gain_areas(offer["id"]) if reward_kind == "chess" else ("temp",)
+        merge = reward_kind == "chess" and self.track._completes_chess_merge(offer["id"])
         areas = ("board", "hand", "temp") if consume_target else (*gain_areas, "temp") if pending else gain_areas
         with device_action(self.state, self.save, decision, areas):
             receipt = pick_reward(self.tasker, self.reader, slot, expected_id=offer["id"], expected_round=rnd,
@@ -290,6 +298,7 @@ class LiveRewardMixin:
         if missed and self._reward_missed == choice:
             raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")
         self._reward_missed = choice if missed else None
+        self.facts["purchaseAnimation"] = merge and not missed
         return receipt
 
     def io_closed_reward(self, consume_target):

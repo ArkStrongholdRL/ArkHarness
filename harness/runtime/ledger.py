@@ -579,7 +579,8 @@ class LiveLedgerMixin(TradeLedger):
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
             if before is not None and self.shop_may_have_changed(before):
                 self.facts["shopStale"] = True
-                self._paid_shop = None
+                if self._paid_shop is not None and not self._paid_shop.frozen:
+                    self._paid_shop = None
             if hand_slots and draws:
                 for draw in draws:
                     self.track._acquire_item(draw["id"])

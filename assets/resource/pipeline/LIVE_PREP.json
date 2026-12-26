@@ -46,7 +46,7 @@
   "Prep.MimicKnown": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"mimic":true,"mimicKnown":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_gain"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Reward.Visible","Reward.Pending","Prep.ShopNext"],"timeout":300
   },
   "Prep.MimicHand": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"mimic":true},
@@ -59,7 +59,7 @@
   },
   "Prep.MimicApply": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_gain"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
   },
   "Reward.Visible": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardVisible":true},
@@ -108,7 +108,7 @@
   "Reward.Submit": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"equipmentReward":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_submit","recruitment reward",false],
-    "pre_delay":0,"post_delay":650,"next":["Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.PurchaseAnimation","Prep.ShopNext"],"timeout":300
   },
   "Prep.State": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["ledger"],
@@ -232,7 +232,7 @@
   "Prep.Equip": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["equip","g.equip"]},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.Move": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["move","g.move"]},
@@ -305,17 +305,17 @@
   "Reward.Beacon": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"equipmentReward":true,"rewardEffect":"equip_tier_recr_gift"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_submit","equipment reward",true],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.PurchaseAnimation","Prep.ShopNext"],"timeout":300
   },
   "Reward.Pager": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"equipmentReward":true,"rewardEffect":"use_equip_spe_goods_first_bond"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_submit","pager reward",false],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.PurchaseAnimation","Prep.ShopNext"],"timeout":300
   },
   "Reward.EquipmentSubmit": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"equipmentReward":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_submit","equipment reward",false],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.PurchaseAnimation","Prep.ShopNext"],"timeout":300
   },
   "Reward.ClosedBeacon": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"equipmentReward":true,"paidShop":true,"rewardPending":false,"rewardEffect":"equip_tier_recr_gift"},

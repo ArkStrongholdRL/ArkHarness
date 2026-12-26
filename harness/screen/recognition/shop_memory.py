@@ -23,6 +23,7 @@ class PaidShop:
     level: int
     slots: list[dict | None]
     portraits: list[np.ndarray | None]
+    frozen: bool = False
 
     @classmethod
     def capture(cls, reader, game, state, image):
@@ -49,7 +50,8 @@ class PaidShop:
             if card and (card.get("kind") == pos["kind"] or empty_prefix and card.get("kind") == "item"):
                 portraits[i] = _portrait(image, reader.shop_face_roi(pos))
             empty_prefix = False
-        return cls(game, rnd, mode, shop["level"], [dict(s) if s else None for s in slots], portraits)
+        return cls(game, rnd, mode, shop["level"], [dict(s) if s else None for s in slots], portraits,
+                   frozen=shop.get("frozen") is True)
 
     def purchased(self, receipt: dict) -> bool:
         if not receipt.get("submitted") or receipt.get("alreadyTracked") or receipt.get("bookkeeping"):

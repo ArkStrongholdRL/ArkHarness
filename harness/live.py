@@ -413,12 +413,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         from .screen.recognition.shop_memory import PaidShop
         previous = self.facts.get("previous")
         row, self._paid_shop = self._paid_shop, None
-        if (previous != "Prep.ShopNext" or self.state.pending_action or self.state.pending_equipment_reward
-                or self.state.reconnecting or self.state.prep_round != self.state.round
-                or row and (row.game != self.state.game or row.mode != self.state.mode_id)):
+        # Equipment and reward panels can interrupt a frozen row. PaidShop
+        # still matches each surviving portrait before using its identity.
+        if row and (self.state.pending_action or self.state.reconnecting
+                    or self.state.prep_round != self.state.round or row.round != self.state.round
+                    or row.game != self.state.game or row.mode != self.state.mode_id
+                    or not row.frozen and (previous != "Prep.ShopNext" or self.state.pending_equipment_reward)):
             row = None
         update = None
-        if previous == "Prep.RefreshNext":
+        # A refresh actually sent to the client has already cleared the row.
+        # If a reward intercepted the request, keep the frozen offers separate.
+        if previous == "Prep.RefreshNext" and row is None:
             # Only the shop changes on a reroll. Moves can leave stale bonds
             # even when the number of deployed units hasn't changed.
             own = self.observed["self"]
@@ -791,9 +796,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
             untracked=self.state.holdings_round is None and not self._fresh_opening,
-            rewardDirty=(self.state.holdings_round == rnd
-                         and not self.state.pending_equipment_reward
-                         and bool({"hand", "board"}.intersection(self.state.dirty_areas))),
+            rewardDirty=self.reward_holdings_dirty(),
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
         )
