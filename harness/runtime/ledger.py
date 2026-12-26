@@ -143,6 +143,10 @@ class LiveLedgerMixin(TradeLedger):
         if result := purchase.get("transaction"):
             self.apply_transaction(result, observed=observed)
             return
+        # Legacy gains update pieces but cannot advance Core's purchase gift counters.
+        self.state.forget_trade_counters()
+        if self.state.projected_trade:
+            self.state.projected_trade["unknownFunds"] = True
         st, i = purchase["state"], purchase["slot"]
         offer = st["self"]["shop"]["slots"][i]
         item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
@@ -180,19 +184,23 @@ class LiveLedgerMixin(TradeLedger):
             return True
         return None
 
-    def settle_purchase(self, s):
-        """Resolve the clicked purchase from the observation the next decision reads anyway."""
+    def reconcile_trades(self, s):
+        """Settle the last click before comparing the combined roster with this frame."""
         purchase = self.state.pending_purchase
         if not purchase:
+            self.observe_trade(s)
             return
         landed = self.purchase_landed(purchase, s)
         if landed:
             self.record_purchase(purchase, observed=s)
             self.note_track_gifts()
         elif landed is None:
+            if self.state.projected_trade:
+                self.state.projected_trade["unknownFunds"] = True
             self.note_uncertain_action(ACT["BUY"] + purchase["slot"], purchase["state"])
         else:
             self.backend.purchase_failed(self.state.game, purchase["round"])
+        self.observe_trade(s)
         self.state.pending_purchase = None
         self.save()
         if not landed:

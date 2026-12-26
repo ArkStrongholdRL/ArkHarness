@@ -223,11 +223,6 @@ class TradeLedger:
             elif area in ROWS:
                 self.mark_holdings_dirty(area)
 
-        # settle_purchase runs after io_read has processed the previous projection.
-        # Reuse that very frame for this newly installed delta as well.
-        if observed is not None:
-            self.observe_trade(observed)
-
     def trade_difference(self, pending, field, expected, actual):
         self.log({"decision": "transaction mismatch", "round": pending["round"],
                   "sequence": pending.get("sequence"), "action": pending.get("action"),

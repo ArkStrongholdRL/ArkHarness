@@ -262,10 +262,6 @@ class ShopCommands:
                                      or patch.get("freeRefreshes") != self.state.tactic_free_refreshes
                                      or patch.get("fundsDelta") != -sl["price"])
         if needs_observation:
-            # The next frame may include this purchase. Keep prior roster checks
-            # without comparing its new balance to the pre-click amount.
-            if self.state.projected_trade:
-                self.state.projected_trade["unknownFunds"] = True
             if r.get("shopChanged"):
                 purchase["shopChanged"] = True
             self.state.pending_purchase = purchase
