@@ -17,6 +17,42 @@ FIXED_GRANT = "preparation_start_gain_chess_from_round"
 PERIODIC_GRANT = "preparation_start_gain_chess_every_n_round"
 
 
+def command_grants_equipment(gd, chess, gains, layers):
+    """Include possible milestone equipment when replaying on-gain traits."""
+    added = Counter()
+    for gain in gains:
+        key = gain.get("effectKey") or gain.get("effectType")
+        if key in ITEM_GRANTS:
+            return True
+        if not key or not key.startswith("SERVER_ADD_BOND"):
+            continue
+        if key == "SERVER_ADD_BOND_CHESS_ALL":
+            targets = chess.get("bonds")
+        else:
+            targets = ((gain.get("bbStr") or {}).get("bond") or "").split(",")
+        if not targets or not all(targets):
+            return True
+        count = (gain.get("bb") or {}).get("count")
+        # Dynamic grants depend on prior triggers outside this observation.
+        fixed = key in {"SERVER_ADD_BOND", "SERVER_ADD_BOND_CHESS_ALL"} and type(count) is int
+        for target in targets:
+            bond = gd.bond(target)
+            if not bond:
+                return True
+            if fixed:
+                added[target] += count
+            for milestone in bond.get("layerMilestones") or ():
+                if milestone.get("effect") != "bond_layer_added_reward_equip":
+                    continue
+                before, step = layers.get(target), milestone.get("layer")
+                if (not fixed or type(before) is not int or before < 0
+                        or type(step) is not int or step <= 0 or milestone.get("mode") != "every"):
+                    return True
+                if before // step != (before + added[target]) // step:
+                    return True
+    return False
+
+
 def can_carry_roster(state, track, observation, board, previous, view, *, force):
     """A contiguous, settled preparation may inherit all unmodified areas."""
     match, own = observation["match"], observation["self"]

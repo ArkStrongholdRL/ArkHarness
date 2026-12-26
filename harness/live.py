@@ -980,7 +980,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                                            self.model_state["match"]["stageId"])])
 
     def io_use_command(self):
-        from .runtime.prep_holdings import ITEM_GRANTS
+        from .runtime.prep_holdings import command_grants_equipment
         from .screen.command import drag_command
         rnd, uid = self.state.round, self.command["targetUid"]
         offer = self.model_state["self"].get("activeCommand")
@@ -993,10 +993,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         piece = target["piece"]
         chess = self.gd.chess(piece.id) or {}
         effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
-        gains = {e.get("effectKey") or e.get("effectType") for e in effects if e.get("eventType") == "SERVER_GAIN"}
+        gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
         if not gains:
             raise Stop("指令目标没有获得时特质")
-        areas = ("temp",) if gains & ITEM_GRANTS else ()
+        layers = {b["bondId"]: b.get("layers") for b in self.model_state["self"].get("bonds") or ()}
+        areas = ("temp",) if command_grants_equipment(self.gd, chess, gains, layers) else ()
         board = self.board_calibration(self.model_state["match"]["stageId"])
         self.state.active_command_round = rnd
         with device_action(self.state, self.save, "command", areas):

@@ -53,7 +53,7 @@ def full_hand_reward(own):
                 fallback="full hand recruitment")
 
 
-def predict(net, st, phase, **options):
+def predict(net, st, phase, *, extend=None, **options):
     scale = enemy_scale(st)
     engine = engine_for(mode_of(st))
     view = engine_view(engine_state(st))
@@ -76,6 +76,8 @@ def predict(net, st, phase, **options):
 
     def decide():
         inputs, actions = engine.inputs(view, phase, enemyScale=scale, exclude=excluded, **options)
+        if extend is not None:
+            inputs, actions = extend(inputs, actions)
         best, probability, value = net.choose(inputs)
         return dict(value=value, probability=probability, count=len(actions), action=actions[best])
 

@@ -75,6 +75,15 @@ class SuzuranNet:
         return scores
 
 
+def v23_inputs(inputs, round_no, hidden_round):
+    """Apply the OPS15 goal and blind-core encoding to Core's economy tokens."""
+    ti, tf = inputs["ti"].copy(), inputs["tf"].copy()
+    tf[(ti[:, 0] == 3) & (ti[:, 1] == 6), 11] = 1
+    if len(ti) and ti[0, 0] == 0:
+        ti[0, 5] = int(hidden_round is not None and round_no >= hidden_round)
+    return {**inputs, "ti": ti, "tf": tf}
+
+
 class SiracusaPolicy:
     def __init__(self, checkpoint):
         self.checkpoint = Path(checkpoint).resolve()
@@ -86,7 +95,11 @@ class SiracusaPolicy:
     def predict(self, st, phase, **options):
         if st["self"].get("bandId") != BAND:
             raise Stop("Siracusa V23 需要铃兰指挥官")
-        return predict(self.economy, st, phase, **options)
+
+        def extend(inputs, actions):
+            return v23_inputs(inputs, st["match"]["round"], st["config"].get("hiddenRound")), actions
+
+        return predict(self.economy, st, phase, extend=extend, **options)
 
 
 class SiracusaBackend(EconomyBackend):
