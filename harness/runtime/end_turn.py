@@ -283,6 +283,7 @@ class LiveEndTurnMixin:
                     self.mark_holdings_dirty("board")
                 raise
             self.state.layout_before = None
+            self.state.deferred_field = None
 
     def io_end_equipment(self):
         self.facts.update(hasEquipment=bool(self.end.equipment))

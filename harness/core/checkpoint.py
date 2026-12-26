@@ -30,6 +30,7 @@ class GameState:
     prep_expires_at: float | None = None
     actions: int = 0
     move_history: list[dict] = field(default_factory=list)
+    deferred_field: dict | None = None  # policy-only positions of operators still in hand
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
     start_uids: list = field(default_factory=list)

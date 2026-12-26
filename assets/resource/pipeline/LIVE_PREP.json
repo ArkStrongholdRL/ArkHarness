@@ -93,6 +93,15 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Reward.Encode"],"timeout":300
   },
   "Reward.Encode": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["field_window"],
+    "pre_delay":0,"post_delay":0,"next":["Reward.FreeHandSlot","Reward.Choose"],"timeout":300
+  },
+  "Reward.FreeHandSlot": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingField":true,"handFull":true,"rewardKind":[null,"chess"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flush_field","reward"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
+  },
+  "Reward.Choose": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_decide"],
     "pre_delay":0,"post_delay":0,"next":["Reward.Beacon","Reward.Pager","Reward.EquipmentSubmit","Reward.Submit"],"timeout":300
   },
@@ -180,6 +189,20 @@
     "pre_delay":0,"post_delay":0,"next":["Prep.Decide"],"timeout":300
   },
   "Prep.Decide": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["field_window"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.FieldDue","Prep.FreeHandSlot","Prep.Ask"],"timeout":300
+  },
+  "Prep.FieldDue": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingField":true,"fieldDue":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flush_field","time"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Ask"],"timeout":300
+  },
+  "Prep.FreeHandSlot": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingField":true,"handFull":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["flush_field","full hand"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Ask"],"timeout":300
+  },
+  "Prep.Ask": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["decide"],
     "pre_delay":0,"post_delay":0,"next":["Prep.Target","Prep.RepeatedMove","Prep.Confirm","Prep.OpenForCommand","Prep.OpenCollapsed","Prep.Dispatch"],"timeout":300
   },
