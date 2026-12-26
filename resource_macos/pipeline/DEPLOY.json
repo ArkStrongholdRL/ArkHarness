@@ -1,6 +1,0 @@
-{
-  "Board.PickHand": {"post_delay": 220, "next": ["Board.NudgeHand"]},
-  "Board.LiftHand": {"post_delay": 140},
-  "Board.MoveToTile": {"post_delay": 160},
-  "Board.ReleaseTarget": {"timeout": 2500}
-}
