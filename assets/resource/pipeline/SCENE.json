@@ -262,7 +262,7 @@
   },
   "Scene.FoldShop": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
-    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 250
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 600
   },
   "Scene.OpenRack": {
     "recognition": "And", "all_of": ["Scene.BoardVisible"], "box_index": 0,
