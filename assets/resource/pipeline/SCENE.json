@@ -334,8 +334,8 @@
   },
   "Scene.PendingMultiSupply": {
     "enabled": false,
-    "recognition": "And", "all_of": ["Supply.Screen", "Supply.MultiConfirmation"],
-    "box_index": 1, "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
+    "recognition": "And", "all_of": ["Supply.MultiConfirmation"],
+    "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 350
   },
   "Scene.PendingSupply": {
     "enabled": false,

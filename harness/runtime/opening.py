@@ -359,9 +359,15 @@ class LiveOpeningMixin:
     def io_bounty_turn(self):
         from ..screen.session import run
         turn = run(self.tasker, "Multi.WaitBountyTurn")
-        if not turn.succeeded:
+        if not turn.succeeded or turn.last == "Observe.UnexpectedScreen":
             raise Stop("Joint bounty turn not recognized")
-        self.facts["localTurn"] = turn.finished("Multi.DraftVisible")
+        # The draft can change while a teammate is choosing. Only dispatch the phase we entered.
+        visible = {"specialSelection": "Multi.BountyVisible", "tacticSelection": "Multi.TacticVisible",
+                   "equipmentSelection": "Multi.SupplyVisible"}
+        self.facts["localTurn"] = turn.finished(visible[self.facts["screen"]])
+        if self.facts["screen"] == "equipmentSelection":
+            # The initial snapshot may still belong to a teammate.
+            self.facts["ownTurn"] = self.facts["localTurn"]
 
     def draft_round(self, match, kind):
         """The last prepared round stays put across a submitted draft and its resume."""

@@ -168,22 +168,33 @@
   "Multi.BountyTurn": {
     "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"],
     "post_delay": 350,
-    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.DraftVisible"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.TurnBannerGone"],
     "timeout": 2500, "rate_limit": 200
   },
   "Multi.TacticTurn": {
     "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"],
-    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.DraftVisible"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.TurnBannerGone"],
     "timeout": 2500, "rate_limit": 200
   },
   "Multi.SupplyTurn": {
     "recognition": "And", "all_of": ["Supply.Screen", "Bounty.MultiTurn"],
-    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.DraftVisible"],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.TurnBannerGone"],
     "timeout": 2500, "rate_limit": 200
   },
-  "Multi.DraftVisible": {
+  "Multi.BountyVisible": {
+    "recognition": "And", "all_of": ["Bounty.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.TacticVisible": {
+    "recognition": "And", "all_of": ["Tactic.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.SupplyVisible": {
+    "recognition": "And", "all_of": ["Supply.Screen", "Bounty.MultiTurn"]
+  },
+  "Multi.TurnBannerGone": {
     "recognition": "And", "inverse": true, "all_of": [
       {"recognition": "OCR", "roi": [500, 347, 279, 77], "expected": "轮到你选"}
-    ]
+    ],
+    "next": ["Screen.PrepHud", "Result.EndPanel", "Recovery.Notice", "Multi.BountyVisible", "Multi.TacticVisible", "Multi.SupplyVisible"],
+    "timeout": 2500, "rate_limit": 200, "post_delay": 0, "on_error": ["Observe.UnexpectedScreen"]
   }
 }

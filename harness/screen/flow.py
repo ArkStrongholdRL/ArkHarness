@@ -294,8 +294,6 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
                 override["Battle.Wave"] = {"rate_limit": 2500}
     if entry in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
-    if entry == "Supply.Submit":
-        override["Supply.ConfirmSlot"] = {"all_of": ["Supply.Screen", "Supply.MultiConfirmation"]}
     if entry == "Bounty.Select":
         # The raised card no longer has its top edge in this strip (ADB and PC).
         override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}

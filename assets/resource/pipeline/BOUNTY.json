@@ -128,7 +128,7 @@
     "next": ["Bounty.MultiConfirm"], "timeout": 3500
   },
   "Supply.MultiResumeConfirm": {
-    "recognition": "And", "all_of": ["Multi.SupplyTurn", "Bounty.MultiConfirm"], "box_index": 1,
+    "recognition": "And", "all_of": ["Supply.MultiConfirmation"],
     "action": "Click", "pre_delay": 0, "post_delay": 0, "max_hit": 1,
     "next": ["Draft.Submitted"]
   },
@@ -142,7 +142,7 @@
     "pre_delay": 0, "post_delay": 0, "next": ["Supply.SendConfirm"], "timeout": 300
   },
   "Supply.MultiConfirmation": {
-    "recognition": "And", "all_of": ["Bounty.MultiTurn", "Bounty.MultiConfirm"], "box_index": 1
+    "recognition": "And", "all_of": ["Multi.SupplyVisible", "Bounty.MultiConfirm", "Bounty.ExpectedOffer"], "box_index": 1
   },
   "Supply.SendConfirm": {
     "action": "LongPress", "duration": 200, "pre_delay": 0, "post_delay": 250,
