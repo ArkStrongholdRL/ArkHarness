@@ -303,10 +303,13 @@ class ShopCommands:
             return receipt
         self.carry_balance(receipt)
         counters = self.state.trade_counters
-        if counters and counters["round"] == self.state.round:
+        if counters and counters["round"] == self.state.round and "refreshes" in counters["stats"]:
             counters["stats"]["refreshes"] += 1
         if receipt["before"]["funds"] is not None and receipt["before"]["funds"] == receipt["after"]["funds"]:
             self.state.tactic_free_refreshes = max(self.state.tactic_free_refreshes - 1, 0)
+            pending = self.state.projected_trade
+            if pending and "refreshBefore" in pending:
+                pending["refreshBefore"] = max(pending["refreshBefore"] - 1, 0)
         return receipt
 
     def _freeze(self, action, st, *, frozen=True):
