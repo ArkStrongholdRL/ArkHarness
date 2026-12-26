@@ -3,7 +3,14 @@
     "recognition": "And", "all_of": ["Command.Panel", "Rest.Text"],
     "box_index": 0, "action": "Click", "pre_delay": 200, "post_delay": 250
   },
-  "Command.View": {"recognition": "OCR", "roi": [1129, 222, 64, 34], "expected": "^查看$"},
+  "Command.View": {
+    "recognition": "Or", "any_of": ["Command.ViewLabel", "Command.ViewOCR"]
+  },
+  "Command.ViewLabel": {
+    "recognition": "TemplateMatch", "template": "preparation/view-label.png",
+    "roi": [1138, 230, 41, 27], "threshold": 0.94
+  },
+  "Command.ViewOCR": {"recognition": "OCR", "roi": [1129, 222, 64, 34], "expected": "^查看$"},
   "Command.Panel": {
     "recognition": "And", "all_of": ["Command.View", "Command.Title"], "box_index": 0
   },

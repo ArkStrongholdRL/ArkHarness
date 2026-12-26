@@ -8,15 +8,16 @@ from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
 from .deploy import tile_point
-from .native import Frame, completed_data
+from .native import MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
-from .read import clean, integer, screen_integer
+from .read import clean, detail_name, integer, screen_integer, single_operator_matches
 
 
 class SellRecognition(CustomRecognition):
     def __init__(self, layout: dict, name: str, base_price: int | None = None, *,
-                 expected_round: int | None = None, inspect: bool = False):
+                 expected_round: int | None = None, inspect: bool = False, reader=None):
         super().__init__()
+        self.reader = reader
         self.layout = layout
         self.name = name
         self.base_price = base_price
@@ -45,8 +46,11 @@ class SellRecognition(CustomRecognition):
         if not frame.hit("Withdraw.Icon"):
             self.reason = "Board operator details were not recognized"
             return None
-        names = [clean(row.text) for row in frame.rows("Board.CarriedName")]
-        if self.name not in names:
+        names = [detail_name(row.text) for row in frame.rows("Board.CarriedName")
+                 if len(self.name) > 1 or row.score >= MIN_NAME_SCORE]
+        matched = (single_operator_matches(frame, self.name, names, self.reader)
+                   if len(self.name) == 1 else self.name in names)
+        if not matched:
             self.reason = f"Expected {self.name} in board details, read {names}"
             return None
         self.identity_matched = True
@@ -68,13 +72,14 @@ class SellRecognition(CustomRecognition):
 
 def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, col: int, *,
                inspect: bool = False, base_price: int | None = None,
-               expected_round: int | None = None) -> dict:
+               expected_round: int | None = None, reader=None) -> dict:
     name = clean(name)
     if not name:
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
-    recognition = SellRecognition(slots["sale"], name, base_price, expected_round=expected_round, inspect=inspect)
+    recognition = SellRecognition(slots["sale"], name, base_price, expected_round=expected_round,
+                                  inspect=inspect, reader=reader)
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
         override = {"Board.OpenSellDetails": {"target": list(source)}}

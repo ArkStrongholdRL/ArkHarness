@@ -10,7 +10,7 @@ import subprocess
 @contextmanager
 def claim_device(device, directory):
     """Share one input owner across CLI and launcher, including ADB aliases of a local AVD."""
-    if device.controller not in ("adb", "modavd"):
+    if device.controller not in ("adb", "avd", "modavd"):
         yield
         return
     address = device.address.strip().lower()

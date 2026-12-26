@@ -25,7 +25,7 @@ except ModuleNotFoundError as error:
 SCHEMA = {
     "paths": dict(fallback_policy=Path, models=Path),
     "device": dict(adb=Path, address=str, mumu=Path, ocr_provider=("cpu", "default"),
-                   controller=("adb", "modavd", "win32", "macos"), modavd=Path | None,
+                   controller=("adb", "avd", "modavd", "win32", "macos"), modavd=Path | None,
                    win32_input=("seize", "window_pos", "anchored_touch"), win32_ipc=bool),
     "live": dict(
         mode=("observe", "confirm", "auto"),
@@ -105,6 +105,8 @@ def settings(section):
         if values.get("controller") == "macos":
             # Desktop capture uses the mobile HUD without an Android device.
             values = {"adb": "adb", "address": "", "mumu": ".", "ocr_provider": "cpu", **values}
+        elif values.get("controller") == "avd":
+            values = {"mumu": ".", "ocr_provider": "cpu", **values}
         values = {"controller": "adb", "modavd": None, "win32_input": "seize", "win32_ipc": False, **values}
     if section == "paths" and isinstance(values, dict):
         # Settings from older releases still name the Node engine and its data.
@@ -115,7 +117,7 @@ def settings(section):
                   "endpoint_key_env": None,
                   "save_battle_layout": False, "recognition_overlay": False, "observe_record": False, "multi": False, "loop": False,
                   "restart": False, "commander": None, "bond": None, "field_check": False, "ledger_samples": False,
-                  "room": "manual", "search": False, "lenient": True, **values}
+                  "room": "manual", "search": False, "lenient": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
                   "danmaku_wait_seconds": 8, **values}

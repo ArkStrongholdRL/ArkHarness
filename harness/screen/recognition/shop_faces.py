@@ -6,52 +6,49 @@ from maa.define import OCRResult, OrRecognitionResult
 from ..native import MIN_NAME_SCORE
 
 
-def displaced_price_row(image, positions):
-    """Two or more price badges moving together put the whole row outside its calibrated ROIs."""
-    # At 720p the rim is 32 x 24 with a dark inset. Sample the four
-    # extremities, leaving the digit itself out of the scene recognition.
-    dx, up, down = 40, 12, 90
-    votes = np.zeros((up + down + 1, 2 * dx + 1), dtype=np.uint8)
-    for pos in positions:
-        x, y, w, h = pos["priceROI"]
-        cx, cy = x + w // 2, y + h // 2
-        crop = image[cy-up-12:cy+down+13, cx-dx-16:cx+dx+17]
-        if crop.shape[:2] != (votes.shape[0] + 24, votes.shape[1] + 32):
-            continue
-        b, g, r = crop.astype(np.int16).transpose(2, 0, 1)
-        # During refresh the whole card fades in. Both gold and gray rims
-        # retain contrast with their own inset before reaching full brightness.
-        gold = (g > 55) & (r > g) & (b * 2 < g)
-        gray = (g > 70) & (abs(r - g) < 12) & (abs(b - g) < 12)
-        rim = np.where(gold | gray, g, 0)
-        edge = np.minimum(np.minimum(rim[12:-12, :-32], rim[12:-12, 32:]),
-                          np.minimum(rim[:-24, 16:-16], rim[24:, 16:-16]))
-        inset = np.maximum(g[12:-12, 6:-26], g[12:-12, 26:-6])
-        votes += (inset < 90) & (edge >= inset + 14)
-    # Reward artwork can sit higher. Horizontally, a quarter badge width
-    # already puts the digit near the edge of the narrow price ROI.
-    aligned = votes[:2 * up + 1, dx - 8:dx + 9]
-    return bool(votes.max() >= 2 and votes.max() > aligned.max())
+def aligned_shop_positions(image, positions):
+    """Return aligned crops, or None when only the bottom of the card row is visible."""
+    if image is None or len(positions) < 3:
+        return positions
+    centers = np.array([slot["center"][0] for slot in positions])
+    radius = int(np.median(np.diff(centers))) // 4
+    midpoints = (centers[1:] + centers[:-1]) // 2
+    if radius < 1 or midpoints[0] < radius or midpoints[-1] + radius >= image.shape[1]:
+        return positions
+    top = positions[0]["tierROI"][1]
+    bottom = positions[0]["nameROI"][1]
+    # Only sample the strips around inter-card gaps. Each gap has a pair of
+    # long, parallel edges, with the same displacement across the entire row.
+    offsets = np.arange(-radius, radius + 1)
+    x = midpoints[:, None] + offsets
+    pixels = image[top:bottom:3, x].astype(np.int16)
+    edges = np.abs(np.diff(pixels, axis=2)).max(axis=3) >= 18
+    # The controls appear before the cards. A repeated gutter at the bottom
+    # with no corresponding edges at the top means the cards are still rising.
+    upper, _, lower = np.array_split(edges, 3)
+    coverage = np.median(lower.mean(axis=0), axis=0)
+    rims = offsets[:-1][coverage >= 0.75]
+    if len(rims) < 2 or not radius // 8 <= rims[-1] - rims[0] <= radius // 2:
+        return positions
+    # A late reroll frame can already fill most of the upper third while
+    # the name and tier are still below their ROIs. Require the same gutters
+    # to reach the top of the tier strip before publishing the row.
+    top_edges = upper[:3, :, coverage >= 0.75]
+    if (np.median(upper.mean(axis=0), axis=0).max() < 0.25
+            or np.median(top_edges.mean(axis=0), axis=0).max() < 0.5):
+        return None
+    if rims[0] <= 0 <= rims[-1]:
+        return positions
+    shift = round((int(rims[0]) + int(rims[-1]) + 1) / 2)
+    return [{key: [value[0] + shift, *value[1:]] if key == "center" or key.endswith("ROI") else value
+             for key, value in slot.items()} for slot in positions]
 
 
-def allowed_faces(frame, faces):
-    labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
-    return [i for i, label in enumerate(labels) if i and len(faces.get(label, ())) == 1]
-
-
-def portrait_identity(frame, roi, faces):
-    allowed = allowed_faces(frame, faces)
-    if allowed:
-        result = frame.node("Shop.Face", enabled=True, roi=roi, expected=allowed)
-        if result and result.hit and result.best_result is not None:
-            prediction = result.best_result
-            return faces[prediction.label][0], prediction.score
-    return None, None
-
-
-def card_identity(frame, name_roi, expected, *, face_roi, faces):
+def card_identity(frame, name_roi, expected, *, face_roi, faces, stand_ins=None):
     nodes = {}
-    allowed = allowed_faces(frame, faces)
+    labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
+    allowed = [i for i, label in enumerate(labels)
+               if i and (len(faces.get(label, ())) == 1 or (stand_ins and label in stand_ins))]
     if allowed:
         nodes["Shop.Face"] = {"enabled": True, "roi": face_roi, "expected": allowed}
     else:
@@ -63,6 +60,9 @@ def card_identity(frame, name_roi, expected, *, face_roi, faces):
         for child in result.best_result.sub_results:
             if child.name == "Shop.Face" and child.hit and child.best_result is not None:
                 prediction = child.best_result
+                # A stand-in label describes the portrait, not a unique shop ID.
+                if stand_ins and prediction.label in stand_ins:
+                    return None, stand_ins[prediction.label], prediction.score
                 return faces[prediction.label][0], "", prediction.score
             if child.name == "Screen.ShopCardName":
                 rows = child.filtered_results or child.all_results

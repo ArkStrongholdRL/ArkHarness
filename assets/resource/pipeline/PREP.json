@@ -4,6 +4,10 @@
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "preparation"
   },
+  "Screen.PrepSeconds": {
+    "recognition": "OCR", "roi": [1095, 12, 104, 68], "only_rec": true,
+    "model": "digits", "expected": "^[0-9]{1,3}$"
+  },
   "Screen.PrepHud": {
     "recognition": "And",
     "all_of": ["Rest.Text", {
@@ -19,12 +23,33 @@
     ]
   },
   "Rest.Text": {
+    "recognition": "Or", "any_of": ["Rest.Label", "Rest.TextOCR"]
+  },
+  "Rest.Label": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "method": 40, "roi": [619, 15, 86, 31],
+       "lower": [70, 95, 108], "upper": [102, 255, 255], "count": 90},
+      {"recognition": "TemplateMatch", "template": "preparation/rest-label.png",
+       "roi": [619, 15, 86, 31], "threshold": 0.92}
+    ], "box_index": 1
+  },
+  "Rest.TextOCR": {
     "recognition": "OCR",
     "roi": [617, 14, 85, 34],
     "only_rec": true,
     "expected": "^休息一下$"
   },
   "Prep.ReadyText": {
+    "recognition": "Or", "any_of": ["Prep.ReadyLabel", "Prep.ReadyTextOCR"]
+  },
+  "Prep.ReadyLabel": {
+    "recognition": "And", "all_of": [
+      "InScene.ReadyEnabled",
+      {"recognition": "TemplateMatch", "template": "preparation/ready-label.png",
+       "roi": [1158, 97, 90, 34], "threshold": 0.93}
+    ], "box_index": 1
+  },
+  "Prep.ReadyTextOCR": {
     "recognition": "OCR",
     "roi": [1115, 93, 148, 44],
     "expected": "准备就绪"
@@ -37,9 +62,10 @@
     "replace": [["^回?合\\s*([?？]|[?？2]{2})$", "回合15"], ["^合\\s*([0-9]+)$", "回合$1"]]
   },
   "Screen.BossRight": {
-    "recognition": "TemplateMatch", "roi": [731, 300, 126, 132],
-    "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png"],
-    "threshold": 0.70
+    "recognition": "TemplateMatch", "roi": [720, 285, 155, 165],
+    "template": ["deploy/boss-right-normal.png", "deploy/boss-right-shopExpanded.png",
+                 "deploy/leader-marker.png", "deploy/leader-marker-expanded.png"],
+    "threshold": [0.70, 0.70, 0.86, 0.86]
   },
   "Screen.BossLeft": {
     "recognition": "And", "all_of": [

@@ -41,7 +41,9 @@ def report_shop(reader, result, image=None, *, missing_reward=False):
     mode_id = state["config"].get("modeId") or reader.mode_id_hint
     mode = reader.mode_records.get(mode_id, {})
     level = shop.get("level")
-    positions = reader.shop_positions(mode, level)
+    positions = reader.shop_positions(mode, level, image=image)
+    if positions is None:
+        return
     slots = shop.get("slots") or []
     reward = bool(shop.get("rewardPhase") or shop.get("rewardOffer"))
     issues = []
@@ -88,7 +90,8 @@ def report_shop(reader, result, image=None, *, missing_reward=False):
         if row:
             if raw.get("tier") is not None and raw["tier"] != row.get("tier"):
                 errors.append("tier")
-            if raw.get("text") and normalized_name(raw["text"]) != normalized_name(row["name"]):
+            if raw.get("text") and normalized_name(raw["text"]) not in {
+                    normalized_name(row["name"]), normalized_name(reader.stand_in_names.get(key, ""))}:
                 errors.append("name")
             fixed = reader.fixed_shop_price(kind, key, mode) if not reward else None
             if fixed is not None and type(price) is int and price >= 0 and price != fixed:

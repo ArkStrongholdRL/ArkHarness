@@ -7,12 +7,13 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..planning.layout import MONSTR_PROSTHESIS
 from .live_bridge import dispatch
 from .native import Frame, completed_data
 from .session import run as run_task, run_sequence, task_recognition
 from .read import DetailReads, Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
-from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, confident_identity, field_identity, recognizer,
+from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, ReviewHints, confident_identity, field_identity, recognizer,
                           reviewed_identity, token_identity)
 
 
@@ -25,26 +26,49 @@ def report_bench(reader, rows, view="normal"):
                       for row in rows if row["occupied"]])
 
 
-def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None):
-    """Read all visible slots, including new cards and newly empty slots."""
+def bench_rows(reader, image, view, *, field="normal"):
+    """Share the immutable shop frame between roster checks and slot reads."""
+    cached = getattr(reader, "bench_frame", None)
+    # The expanded left-boss bench moves right by the same half tile as
+    # the equipment rack. Normalise the model input only, not the HUD or taps.
+    dx = 41 if view == "shopExpanded" and field == "bossLeft" else 0
+    if view == "shopExpanded" and cached is not None and cached[0] is image and cached[2] == dx:
+        return cached[1]
     model = recognizer()
     if model is None:
         return []
     reader.bench_image = image
-    matches = []
-    rows = model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view)
+    aligned = image
+    if dx:
+        aligned = image.copy()
+        aligned[:, :-dx] = image[:, dx:]
+        aligned[:, -dx:] = 0
+    rows = model.recognize_bench(aligned[:, :, ::-1], include_empty=True, view=view)
     report_bench(reader, rows, view)
+    if view == "shopExpanded":
+        reader.bench_frame = image, rows, dx
+    return rows
+
+
+def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None, field="normal"):
+    """Read all visible slots, including new cards and newly empty slots."""
+    matches = []
+    rows = bench_rows(reader, image, view, field=field)
+    if not rows:
+        return matches
+    centers = None
+    if view == "normal" and isinstance(reviewed, ReviewHints):
+        centers = reader.slots["hand"]["centersByView"][view]
     for row in rows:
         slot = row["slot"]
         if row["p_empty"] >= FIELD_CONFIDENCE:
             matches.append(empty_slot_row(slot))
-        elif f"hand:{slot}" in reader.doubted:
-            continue
         elif confident_identity(row):
             read = token_identity if row.get("summon") else field_identity
             if identity := read(reader, row, f"hand:{slot}"):
                 matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
-        elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}"):
+        elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}", image, view,
+                                           centers[slot] if centers else None):
             matches.append(dict(screenSlot=slot, status="occupied", **identity))
         elif variants is not None and 1 - row["p_empty"] >= FIELD_CONFIDENCE and row.get("top"):
             # Keep an uncertain top prediction separate until the detail panel supplies the name.
@@ -74,6 +98,7 @@ class HandRecognition(CustomRecognition):
         self.reader = reader
         self.reviewed = None
         self.center = None
+        self.vacant_candidate = None
         self.hint = None
         self.anchor = None
         self.details = DetailReads()
@@ -83,13 +108,20 @@ class HandRecognition(CustomRecognition):
             return None
         kind = json.loads(argv.custom_recognition_param)
         frame = Frame(context, argv.image)
-        if not frame.in_preparation() or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
+        if kind == "vacant" and (self.vacant_candidate is None or not self.anchor):
+            return None
+        if kind == "summon":
+            # The prosthesis has no detail panel and a different scale on the bench.
+            x, y = self.center
+            if not frame.hit("Hand.MonstrProsthesis", roi=[x - 36, y - 43, 72, 73]):
+                return None
+        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         board_details = frame.hit("Withdraw.Icon")
         hand_details = frame.hit("HandSale.Button") or frame.hit("Screen.OperatorDetails")
         token = None
-        if not board_details and not hand_details and kind in {"read", "token"}:
-            candidate = chess_identity(self.reader, frame)
+        if not board_details and not hand_details and kind in {"read", "token", "repick"}:
+            candidate = chess_identity(self.reader, frame, token_panel=True)
             if candidate.get("kind") == "token":
                 token = candidate
         details = board_details or hand_details or token is not None
@@ -104,6 +136,17 @@ class HandRecognition(CustomRecognition):
             result = self.details.settle(tuple(self.center), result, exact)
             return self.AnalyzeResult(hit, result) if result else None
         if details:
+            return None
+        if kind == "repick":
+            # A detail tap can be swallowed while the bench is animating.
+            # Only reopen an occupied slot on the original, unobstructed board.
+            if (not self.anchor or frame.hit("Scene.Obstruction")
+                    or screen_integer(frame, "Round.Number", r"回合([0-9]+)") != self.anchor["round"]):
+                return None
+            centers = self.reader.slots["hand"]["centersByView"]["normal"]
+            for row in bench_rows(self.reader, argv.image, "normal"):
+                if centers[row["slot"]] == self.center and 1 - row["p_empty"] >= FIELD_CONFIDENCE:
+                    return (*self.center, 1, 1)
             return None
         hud = {
             "round": screen_integer(frame, "Round.Number", r"回合([0-9]+)"),
@@ -120,9 +163,21 @@ class HandRecognition(CustomRecognition):
             hud["remaining"] = deployment["deployCap"] - deployment["deployCount"]
         if None in hud.values() or (self.anchor is not None and self.anchor != hud):
             return None
+        if kind == "vacant":
+            # A projected summon may no longer exist. Require agreement with
+            # the bare scan on the same HUD before skipping its detail tap.
+            if not frame.hit("Scene.Obstruction") and any(
+                    row["slot"] == self.vacant_candidate and row["p_empty"] >= FIELD_CONFIDENCE
+                    for row in bench_rows(self.reader, argv.image, "normal")):
+                return self.AnalyzeResult(hit, hud)
+            return None
         if kind == "bare":
             return self.AnalyzeResult(hit, bare_hand(self.reader, argv.image, hud, reviewed=self.reviewed))
+        if kind == "summon":
+            return self.AnalyzeResult(hit, hud)
         if kind == "pick":
+            # Nested Maa tasks expose the parent history, not this slot's pick.
+            self.anchor = hud
             return self.AnalyzeResult((*self.center, 1, 1), hud)
         return None
 
@@ -139,6 +194,7 @@ class HandRead:
         self.anchor = None
         self.observations = []
         self.variants = {}
+        self.vacant_summons = set()
         self.bare = bare
 
     def io_bare(self):
@@ -160,6 +216,8 @@ class HandRead:
             slot = row["screenSlot"]
             if slot not in self.summons or row.get("kind") == "token":
                 known[slot] = row
+            elif row["status"] == "empty":
+                self.vacant_summons.add(slot)
         self.observations.extend(known[slot] for slot in self.selected if slot in known)
         self.selected = [slot for slot in self.selected if slot not in known]
         self.facts.update(slots=bool(self.selected))
@@ -170,15 +228,23 @@ class HandRead:
 
         def inspect_slot(screen_tasks, slot):
             recognition.center, recognition.anchor = centers[slot], self.anchor
+            recognition.vacant_candidate = slot if slot in self.vacant_summons else None
             recognition.hint = self.variants.get(slot)
             job = run_task(screen_tasks, "Hand.Inspect")
             nodes = job.nodes
-            result = completed_data(nodes, "Hand.ReadDetails")
-            self.anchor = completed_data(nodes, "Hand.Pick")
+            self.anchor = completed_data(nodes, "Hand.Pick", "Hand.ReadSummon", "Hand.VacantSummon")
+            if job.last == "Hand.VacantSummon":
+                result = empty_slot_row(slot)
+            elif job.last == "Hand.ReadSummon":
+                token = MONSTR_PROSTHESIS
+                result = dict(status="occupied", kind="token", name="重构体", id=token, baseId=token, candidateIds=[token])
+            else:
+                result = completed_data(nodes, "Hand.ReadDetails")
             if not job.succeeded or result is None or self.anchor is None:
                 raise HandSlotUnread(f"Hand slot {slot} could not be read")
             result = resolve_hand_details(result, self.variants.get(slot))
-            self.observations.append({"screenSlot": slot, "source": "details", **result})
+            source = "bench" if job.last in ("Hand.ReadSummon", "Hand.VacantSummon") else "details"
+            self.observations.append({"screenSlot": slot, "source": source, **result})
 
         run_sequence(self.tasker, [partial(inspect_slot, slot=slot) for slot in self.selected],
                      name="Hand.InspectSequence")
@@ -186,7 +252,7 @@ class HandRead:
 
 def read_hand(tasker: Tasker, reader: Reader, indices: list[int] | None = None, *,
               skip_bare: bool = False, known_summons: tuple[int, ...] = (),
-              bare: dict | None = None, reviewed: dict[str, str] | None = None) -> dict:
+              bare: dict | None = None, reviewed: ReviewHints | dict[str, str] | None = None) -> dict:
     """Return hand slots from one preparation round and restore its anchor.
 
     skip_bare: clear slots are recognized on one settled, collapsed-shop frame, including an entirely empty bench.

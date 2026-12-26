@@ -11,10 +11,10 @@ from maa.tasker import Tasker
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
-from .board.field import (confident_identity, deployment_count, deployment_rows, field_observation, field_rows,
+from .board.field import (ReviewHints, confident_identity, deployment_count, deployment_rows, field_observation, field_rows,
                           recognizer, token_identity)
 from .session import RunResult, run as run_task, run_sequence, task_recognition
-from .read import DetailReads, Reader, chess_identity, screen_integer
+from .read import DetailReads, Reader, chess_identity, remaining_deployments, screen_integer
 
 
 class BoardReadRecognition(CustomRecognition):
@@ -51,7 +51,7 @@ class BoardReadRecognition(CustomRecognition):
         params = json.loads(argv.custom_recognition_param)
         kind = params["kind"] if isinstance(params, dict) else params
         frame = Frame(context, argv.image)
-        if not frame.in_preparation() or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
+        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         if self.field != "normal" and self.leader_round != current_round:
@@ -68,11 +68,11 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = f"Preparation HUD read round and funds as {hud}"
             return None
         if kind == "read":
-            identity = chess_identity(self.reader, frame)
-            if not details and identity.get("kind") != "token":
-                return None
+            identity = chess_identity(self.reader, frame, token_panel=not details)
             if not identity.get("candidateIds"):
-                if not self.allow_missing:
+                # Stage devices can show a name without operator controls.
+                # Consume their panel before the empty-tile branch can win.
+                if not (self.allow_missing or self.inferred_remaining):
                     return None
                 devices = self.reader.stages[self.stage].get("devices", [])
                 names = sorted({device["name"] for device in devices if device.get("name")})
@@ -82,6 +82,8 @@ class BoardReadRecognition(CustomRecognition):
                 if name not in names:
                     return None
                 identity = {"kind": "device", "name": name, "candidateIds": []}
+            elif not details and identity.get("kind") != "token":
+                return None
             identity = self.details.settle(self.tile, identity, bool(identity.get("id")) or identity.get("kind") == "device")
             return self.AnalyzeResult(hit, identity) if identity else None
         if details or (self.reader.stage_hint or frame.stage_id()) != self.stage:
@@ -102,7 +104,7 @@ class BoardReadRecognition(CustomRecognition):
             expected = deployment_count(rows, self.points, self.deploy_cap, self.summons, params["occupancy"])
             self.inferred_remaining = expected is not None
             if expected is None:
-                remaining = screen_integer(frame, "Screen.DeployCollapsed")
+                remaining = remaining_deployments(frame, expanded=False)
                 if remaining is None or not 0 <= remaining <= self.deploy_cap:
                     self.scan_reason = f"Uncertain deployment count and invalid HUD remaining {remaining} on {self.stage}"
                     return None
@@ -198,7 +200,7 @@ def board_points(board: dict, tiles: set[tuple[int, int]], *, view="normal") -> 
 
 
 def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
-                     include_hand: bool = False, reviewed: dict[str, str] | None = None,
+                     include_hand: bool = False, reviewed: ReviewHints | dict[str, str] | None = None,
                      saved_ids: dict[tuple[int, int], str] | None = None,
                      saved_facings: dict[tuple[int, int], str] | None = None,
                      board_summons: dict[tuple[int, int], str | None] | None = None,

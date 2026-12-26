@@ -37,7 +37,7 @@ def main():
     # The panel never closes: the portrait read must end by itself after two taps, not use up every frame.
     pad.load(*[info] * 9)
     if identify_commander(tasker, navigate=True) or len(pad.clicks) != 2:
-        raise ValueError(("Command.ReadPortrait", pad.clicks))
+        raise ValueError(("Command.Identify", pad.clicks))
 
     geometry = read_board(Path("assets/calib/board.m02.bossRight.json"))
     reader.stage_hint = geometry["stageId"]

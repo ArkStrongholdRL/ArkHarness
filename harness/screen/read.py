@@ -2,12 +2,13 @@
 
 import json
 import re
-import time
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
@@ -17,11 +18,14 @@ from ..catalog import GAME_DATA
 from ..core.shop_derive import known_upgrade_price
 from ..paths import ASSETS
 from .capture import save_board_sample
+from .vision import Observation, recognize, shop_reward_phase
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, completed_data
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
+from .recognition.shop_memory import PaidShop
+from .recognition.shop_templates import ShopTemplates
 from .session import run as run_task, task_recognition
-from .recognition.shop_faces import card_identity, displaced_price_row, portrait_identity
+from .recognition.shop_faces import aligned_shop_positions, card_identity
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,15 +49,6 @@ def clean(text: str) -> str:
 
 def shop_frozen(frame: Frame) -> bool | None:
     return {"冻结": False, "解冻": True, "解除冻结": True}.get(clean(frame.text("Shop.FreezeText")))
-
-
-def shop_reward_phase(frame: Frame) -> bool | None:
-    """Classify the freeze button on an already verified expanded shop."""
-    if frame.hit("Shop.FreezeDisabledColor"):
-        return True
-    if frame.hit("Shop.FreezeEnabledColor"):
-        return False
-    return None
 
 
 def shop_reward_choices(slots: list[dict | None], *, min_cards: int = 3,
@@ -93,6 +88,36 @@ def screen_integer(frame: Frame, node: str, pattern: str = r"([0-9]+)", **overri
     return integer(text, pattern)
 
 
+def shop_card_price(frame: Frame, roi: list[int]) -> int | None:
+    node = "Screen.ShopCardPrice"
+    price = screen_integer(frame, node, roi=roi)
+    if price is not None:
+        return price
+    # The price badge can sit slightly higher while the rack settles. Only
+    # recover a paid price when two shifted crops agree at high confidence.
+    x, y, width, height = roi
+
+    def shifted(offset):
+        crop = [x, y - round(height * offset), width, height]
+        return integer(frame.text(node, roi=crop, min_score=0.95))
+
+    value = shifted(0.15)
+    return value if value and value == shifted(0.25) else None
+
+
+def remaining_deployments(frame: Frame, *, expanded: bool) -> int | None:
+    node = "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed"
+    count = screen_integer(frame, node)
+    if count is not None:
+        return count
+    # A sprite behind the translucent HUD can obscure the isolated digit.
+    # Read the full label on the same frame, retaining the layout's vertical offset.
+    x, y, w, h = frame.roi("Screen.DeployLabel")
+    y += frame.roi(node)[1] - frame.roi("Screen.DeployCollapsed")[1]
+    text = frame.text("Screen.DeployLabel", roi=[x, y, w, h], min_score=0.95)
+    return integer(text, r"剩余可放置角色:([0-9]+)")
+
+
 def tier(text: str) -> int | None:
     label = clean(unicodedata.normalize("NFKC", text)).upper()
     number = integer(label)
@@ -107,6 +132,12 @@ def inside(region: list[int], x: int, y: int) -> bool:
 def upgrade_index(level: int) -> int:
     """Upgrade card position: 0 (left) for levels IV to VI, 1 for II and III, 2 (right) for I."""
     return 2 if level == 1 else 1 if level <= 3 else 0
+
+
+def shop_upgrade_pending(frame: Frame) -> bool:
+    # The plain two-character label is centred at one of three fixed
+    # positions. A preview has a longer title, with the suffix shifted.
+    return frame.hit("Shop.UpgradePreview")
 
 
 def shop_upgrade_index(frame: Frame) -> int | None:
@@ -129,9 +160,22 @@ def expanded_shop_level(frame: Frame) -> int | None:
     index = shop_upgrade_index(frame)
     if index is None:
         return None
+    # An upgrade flashes the whole card white: no template matches, and every stroke does, so II would read as III.
+    # The margin beside the numerals is dark on a settled card, and stays bright as long as the flash can mislead.
+    # Wait for the next frame, where the templates can tell them apart.
+    if index == 1 and frame.hit("Screen.ShopLevelFlash"):
+        frame.shop_in_motion = True
+        return None
     # II and III share the same position. A narrow center strip distinguishes their printed strokes.
     if index == 1 and frame.hit("Screen.ShopLevelStroke.Left") and frame.hit("Screen.ShopLevelStroke.Right"):
-        return 3 if frame.hit("Screen.ShopLevelStroke.Center") else 2
+        # The upgrade flash can light the gap in II above the fixed brightness
+        # threshold. Measure stroke and gap brightness on this same badge.
+        x, y, _, h = frame.roi("Screen.ShopLevelStroke.Left")
+        right, _, w, _ = frame.roi("Screen.ShopLevelStroke.Right")
+        columns = frame.image[y:y + h, x:right + w].max(axis=2).mean(axis=0)
+        if columns.max() - columns.min() >= 20:
+            threshold = max(128, round((columns.max() + columns.min()) / 2))
+            return 3 if frame.hit("Screen.ShopLevelStroke.Center", lower=[0, 0, threshold]) else 2
     level = tier(frame.text(f"Screen.ShopLevelGlyph.{index}"))
     if level is None:
         # The wider crop can pick up neighboring strokes on the level III badge.
@@ -176,16 +220,17 @@ def expected_names(names) -> str:
     return r"^\s*(?:" + "|".join(labels) + r")\s*$" if labels else r"(?!)"
 
 
-def chess_identity(reader: "Reader", frame: Frame) -> dict:
+def chess_identity(reader: "Reader", frame: Frame, *, token_panel: bool = False) -> dict:
     identity = catalog_identity(reader, frame, "Board.CarriedName", "chess")
-    if not identity["candidateIds"]:
-        tokens = reader.tokens.get(identity["name"], [])
-        if tokens:
-            ids = [key for key, _ in tokens]
-            token_id = ids[0] if len(ids) == 1 else None
-            return {**identity, "kind": "token", "id": token_id, "baseId": token_id,
-                    "candidateIds": ids}
-    return identity
+    # A map character can share a name with a shop replacement. The operator
+    # panel may only use the replacement slot learned in this match.
+    name = identity["name"]
+    tokens = reader.tokens.get(name, [])
+    if not tokens or (not token_panel and (identity["candidateIds"] or name in reader.stand_in_slots)):
+        return identity
+    ids = [key for key, _ in tokens]
+    token_id = ids[0] if len(ids) == 1 else None
+    return {**identity, "kind": "token", "id": token_id, "baseId": token_id, "candidateIds": ids}
 
 
 class DetailReads:
@@ -215,6 +260,7 @@ def normalize_item_description(text: str) -> str:
 def item_description(rows) -> str:
     """Group OCR fragments by line before ordering them from left to right."""
     lines = []
+    line_center = line_height = 0
     for row in sorted(rows, key=lambda r: r.box[1] + r.box[3] / 2):
         _, y, _, height = row.box
         center = y + height / 2
@@ -222,15 +268,118 @@ def item_description(rows) -> str:
             lines.append([])
             line_center, line_height = center, height
         lines[-1].append(row)
+    # The bench can bleed through the translucent panel. A tier badge
+    # sometimes reads as a stray glyph far below the last effect line.
+    while len(lines) > 1 and len(lines[-1]) == 1:
+        tail = lines[-1][0]
+        bottom = max(r.box[1] + r.box[3] for r in lines[-2])
+        # A sprite can produce several spurious characters in a single box.
+        # Use line spacing and confidence, independent of the OCR string length.
+        height = max(r.box[3] for r in lines[-2])
+        detached = tail.box[1] + tail.box[3] / 2 - bottom > 2 * height
+        oversized = tail.box[3] > 2 * height
+        if (normalize_item_description(tail.text) not in {"I", "II", "III", "IV", "V", "VI"}
+                and not (detached and (oversized or tail.score < MIN_NAME_SCORE))):
+            break
+        lines.pop()
     text = "".join(row.text for line in lines for row in sorted(line, key=lambda r: r.box[0]))
     return normalize_item_description(text)
+
+
+@lru_cache(maxsize=1)
+def detail_aliases() -> dict[str, str]:
+    """Only map unique catalogue appellations on the operator detail panel."""
+    from ..catalog import load
+
+    raw = load().raw
+    names = {clean(row["name"]) for row in raw["chess"].values() if row.get("name")}
+    names.update(clean(row["name"]) for row in raw.get("tokens", {}).values() if row.get("name"))
+    # A replacement's displayed name can also be a regular operator's
+    # English appellation. Keep the literal name for the match's slot index.
+    backups = GAME_DATA / "backups.json"
+    if backups.is_file():
+        names.update(clean(row["name"]) for row in read_json(backups).get("units", {}).values()
+                     if row.get("name") and row.get("standsIn"))
+    aliases = defaultdict(set)
+    for row in raw["chess"].values():
+        alias = clean(row.get("appellation") or "")
+        if len(alias) > 1 and alias not in names and row.get("name"):
+            aliases[alias].add(clean(row["name"]))
+    return {alias: next(iter(targets)) for alias, targets in aliases.items() if len(targets) == 1}
+
+
+def detail_name(text: str) -> str:
+    name = clean(text)
+    return detail_aliases().get(name, name)
+
+
+def full_operator_name(frame: Frame) -> str:
+    node = "Board.CarriedName"
+    line = frame.text(node, only_rec=True, min_score=0.95)
+    if not line:
+        x, y, width, height = frame.roi(node)
+        inset, pad = round(height / 6), round(height / 12)
+        roi = [x + pad, y + inset, width - pad, height - 2 * inset]
+        line = frame.text(node, roi=roi, only_rec=True, min_score=0.95)
+    return detail_name(line)
+
+
+def short_operator(frame: Frame, node: str = "Board.CarriedName") -> str | None:
+    """Only accept an isolated glyph if two tighter crops agree on an uncertain line."""
+    rows = frame.rows(node)
+    if any(row.score >= MIN_NAME_SCORE for row in rows):
+        return None
+    x, y, width, height = frame.roi(node)
+
+    def read(ratio, inset=0):
+        crop = [x + inset, y + inset, min(width - inset, round(height * ratio)), height - 2 * inset]
+        return clean(frame.text(node, roi=crop, only_rec=True, min_score=0.95))
+
+    first = read(0.88)
+    if len(first) == 1 and first == read(1.22):
+        return first
+    # Reduce background bleed only for a single low-confidence glyph.
+    if len(rows) != 1 or len(clean(rows[0].text)) != 1 or rows[0].box[2] > height:
+        return None
+    inset = max(1, round(height * .05))
+    tight = read(.88, inset)
+    return tight if len(tight) == 1 and tight == read(.75, inset) else None
+
+
+def single_operator_matches(frame: Frame, expected: str, names: list[str], reader=None) -> bool:
+    """Reject clipped longer names. Never override a different known name."""
+    if expected in names or short_operator(frame) == expected:
+        line = full_operator_name(frame)
+        return not (len(line) > 1 and line.startswith(expected))
+    if (reader is None or len(names) != 1 or len(names[0]) != 1
+            or names[0] in reader.chess_detail_names):
+        return False
+    # A translucent teammate badge can change one stroke. Filter it out,
+    # then corroborate the exact glyph with the operator's full bond set.
+    node = "Board.CarriedName"
+    x, y, w, h = frame.roi(node)
+    title = frame.text(node, roi=[x, y, min(w, 3 * h), h], only_rec=True,
+                       color_filter="OCR.BondLayerText", min_score=.85)
+    if clean(title) != expected:
+        return False
+    rows = frame.rows("Board.OperatorBonds")
+    labels = {clean(row.text) for row in rows if row.score >= .95}
+    if len(labels) < 2 or len(labels) != len(rows):
+        return False
+    matches = [key for key, card in reader.shop_catalog["chess"].items() if reader.card_bonds(card) == labels]
+    return (len(matches) == 1 and matches[0] not in reader.stand_ins
+            and clean(reader.shop_catalog["chess"][matches[0]]["name"]) == expected)
 
 
 def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> dict:
     if kind == "chess":
         rows = frame.rows(node, expected=reader.chess_detail_expected)
-        names = {clean(row.text) for row in rows if row.score >= MIN_NAME_SCORE}
+        names = {detail_name(row.text) for row in rows if row.score >= MIN_NAME_SCORE}
         names.intersection_update(reader.chess_detail_names)
+        if not names:
+            candidate = short_operator(frame, node)
+            if candidate in reader.chess_detail_names:
+                names.add(candidate)
         if not names:
             # The regular name crop can give a low score to a single Latin glyph.
             # Confirm it on the tight crop before using the operator level below.
@@ -259,6 +408,21 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
             levels = frame.rows("Board.OperatorLevel")
             level = integer(levels[0].text) if len(levels) == 1 and levels[0].score >= 0.9 else None
             exact = [entry for entry in candidates if level is not None and entry[1].get("status", {}).get("level") == level]
+            if len(exact) > 1 and name in reader.stand_in_slots:
+                # Different slots can share the same replacement name and operator level.
+                # Only use the detail panel's bonds when they disambiguate those slots.
+                labels = {clean(r.text) for r in frame.rows("Board.OperatorBonds")
+                          if r.score >= MIN_NAME_SCORE} & reader.bonds.keys()
+                if labels:
+                    native = {key: reader.card_bonds(row) for key, row in exact}
+                    matches = [(key, row) for key, row in exact if labels <= native[key]]
+                    # Equipment may append one bond. Only accept a complete
+                    # native set plus a bond foreign to every candidate.
+                    if not matches:
+                        extras = labels.difference(*native.values())
+                        if len(extras) == 1:
+                            matches = [(key, row) for key, row in exact if native[key] == labels - extras]
+                    exact = matches
         else:
             description = item_description(frame.rows("EquipmentRead.Description"))
             exact = [entry for entry in candidates if description and
@@ -269,6 +433,10 @@ def catalog_identity(reader: "Reader", frame: Frame, node: str, kind: str) -> di
     bases = {row.get("baseId") or entity_id for entity_id, row in candidates}
     identity = {"name": name, "id": ids[0] if len(ids) == 1 else None,
                 "baseId": next(iter(bases)) if len(bases) == 1 else None, "candidateIds": ids}
+    if kind == "chess" and len(ids) > 1 and len(levels) == 1 and 0.8 <= levels[0].score < 0.9:
+        # Weak level evidence can corroborate a tracked hand slot but must
+        # never establish a new identity or promotion by itself.
+        identity["levelHint"] = integer(levels[0].text)
     if name is None and kind == "chess":
         # Keep what the name crop did read, so an unresolved slot can be diagnosed from the log alone.
         identity["seen"] = [[row.text, round(row.score, 2)] for row in rows[:4]]
@@ -288,14 +456,17 @@ def unread_fields(value: Any, path: str = "") -> set[str]:
 
 
 class Reader:
+    save_board_samples = True
     shop_report = None
     shop_log_dir = None
     mode_id_hint: str | None = None
     stage_hint: str | None = None
     shop_level_hint: int | None = None
     shop_state = None
+    right_field_at: tuple[int, str, int] | None = None
     preparation_frame = (None, None)
     field_frame = None
+    bench_frame = None
     board_summons = None
     ledger_ids = {}  # "board:row,col" and "hand:slot" -> the id the ledger holds there, during a holdings scan
     deploy_cap_floor: int = 0
@@ -303,10 +474,9 @@ class Reader:
     band_id_hint: str | None = None
     visi_disabled_hint: bool = False
 
-    doubted = frozenset()  # slots whose model identity must not be used
-
     def __init__(self, catalog: Path, slots: dict, *, squad_records=None):
         self.slots = slots
+        self._bond_layouts = deque(maxlen=4)
         config = read_json(catalog / "config.json")
         self.mode_records = config["modes"]
         self.refresh_base = config.get("economy", {}).get("refreshPrice", 1)
@@ -345,7 +515,6 @@ class Reader:
             by_name = index_names(records)
             if kind == "chess":
                 self.chess_detail_names = by_name.keys() | self.tokens.keys()
-                self.chess_detail_expected = expected_names(self.chess_detail_names)
             for name, entries in by_name.items():
                 self.shop_names.setdefault(name, []).extend((kind, key, row) for key, row in entries)
                 # Keep hidden units in board details, never in shop/recruitment
@@ -362,13 +531,30 @@ class Reader:
                         bucket = self.shop_by_tier_price[row.get("tier"), price]
                         bucket.setdefault(name, []).append((key, row))
         # Catalog keys can change between seasons. The model labels use stable character IDs.
+        self.templates = ShopTemplates(self.shop_catalog)
         self.face_keys = defaultdict(list)
         for key, row in self.shop_catalog["chess"].items():
             if row.get("charId"):
                 self.face_keys[row["charId"]].append(key)
         for key in self.shop_catalog["item"]:
             self.face_keys[key].append(key)
-        self.offer_expected = expected_names(self.offer_names)
+        backups = catalog / "backups.json"
+        units = read_json(backups).get("units", {}) if backups.is_file() else {}
+        self.stand_in_slots = defaultdict(set)
+        self.stand_in_faces = {}
+        for face_id, unit in units.items():
+            name = clean(unit.get("name") or "")
+            if name and name not in self.shop_names and unit.get("standsIn"):
+                self.stand_in_slots[name].update(unit["standsIn"])
+                if face_id not in self.face_keys:
+                    self.stand_in_faces[face_id] = name
+        self.bond_labels = {key: clean(row["name"]) for key, row in bonds.items() if row.get("name")}
+        self.offer_expected = expected_names(self.offer_names.keys() | self.stand_in_slots.keys())
+        self.chess_detail_names.update(self.stand_in_slots)
+        aliases = {key for key, value in detail_aliases().items() if value in self.chess_detail_names}
+        self.chess_detail_expected = expected_names(self.chess_detail_names | aliases)
+        self.stand_in_names = {}
+        self.stand_ins = {}
         raw_cards = read_json(catalog / "choices.json")["cards"]
         self.bounties = BountyCatalog(raw_cards.get("bounty", []))
         self.tactics = index_names({row["effectId"]: row for row in raw_cards.get("tactic", [])})
@@ -435,7 +621,8 @@ class Reader:
             expanded = self.read_shop(frame, shop, mode, incomplete, round_no=match["round"])
             if scene == "preparation":
                 self.read_deployment(frame, own, match["stageId"], expanded, match["round"], mode)
-                save_board_sample(frame, match["stageId"])
+                if self.save_board_samples:
+                    save_board_sample(frame, match["stageId"])
             leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
             own["bonds"] = self.read_bonds(frame, scene, leader=leader)
             if own["bonds"] is not None:
@@ -456,10 +643,9 @@ class Reader:
                     if enemy_key := boss.get("enemyKey"):
                         state["enemyKinds"] = sorted({*state["enemyKinds"], enemy_key})
         elif scene == "equipmentSelection":
-            multi = frame.hit("Bounty.MultiTurn")
-            state["equipmentOffers"] = [offer[0] for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))
-                                        if not (multi and frame.hit(f"Bounty.MultiTaken{slot}"))
-                                        and (offer := self.equipment_offer(frame, slot))]
+            capacity = MULTI_SLOTS if frame.hit("Bounty.MultiTurn") else len(BOUNTY_SLOTS)
+            state["equipmentOffers"] = [offer[0] for slot in range(capacity)
+                                        if (offer := self.equipment_offer(frame, slot))]
         elif scene in ("bountySelection", "tacticSelection"):
             match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             match["spRound"] = True
@@ -499,9 +685,13 @@ class Reader:
         return candidates[0][1], tuple(rows[0].box)
 
     def equipment_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        name_node = (f"Bounty.MultiName{slot}" if frame.hit("Bounty.MultiTurn")
-                     else f"Bounty.Name{BOUNTY_SLOTS[slot]}")
-        rows = sorted(frame.rows(name_node), key=lambda row: (row.box[1], row.box[0]))
+        multi = frame.hit("Bounty.MultiTurn")
+        if not 0 <= slot < (MULTI_SLOTS if multi else len(BOUNTY_SLOTS)):
+            return None
+        if multi and frame.hit(f"Bounty.MultiTaken{slot}"):
+            return None
+        node = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"
+        rows = sorted(frame.rows(node), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
@@ -512,6 +702,24 @@ class Reader:
         key, item = items[0]
         return {"idx": slot, "id": key, "name": name, "tier": item.get("tier"), "kind": item.get("kind")}, tuple(rows[0].box)
 
+    def bond_boxes(self, frame: Frame, *, leader: bool = False) -> list[list[int]]:
+        if leader:
+            return frame.bond_boxes(leader=True)
+        # Match the white lettering, ignoring the animated map behind the strip.
+        # Only reuse positions. Names and stack counts still come from this frame.
+        x, y, w, h = frame.roi("Screen.BondNameRow")
+        row = frame.image[y:y + h, x:x + w]
+        if row.shape != (h, w, 3):
+            return frame.bond_boxes()
+        lettering = np.maximum(row.min(axis=2), 120).astype(np.int16)
+        for template, boxes in self._bond_layouts:
+            if template.shape == lettering.shape and np.max(np.abs(template - lettering)) <= 18:
+                return boxes
+        boxes = frame.bond_boxes()
+        if boxes and lettering.max() >= 160:
+            self._bond_layouts.appendleft((lettering, boxes))
+        return boxes
+
     def read_bonds(self, frame: Frame, scene: str, *, leader: bool = False) -> list[dict] | None:
         detail = scene == "bondDetail"
         prefix = "Leader" if leader else "Screen"
@@ -519,7 +727,7 @@ class Reader:
             records = [(frame.text("Screen.BondDetailName", min_score=MIN_NAME_SCORE), None)]
         else:
             records = [(frame.text(f"{prefix}.BondName", roi=box, min_score=MIN_NAME_SCORE), box)
-                       for box in frame.bond_boxes(leader=leader)]
+                       for box in self.bond_boxes(frame, leader=leader)]
         bonds = []
         for name, box in records:
             entries = self.bonds.get(match_name(clean(name), self.bonds), [])
@@ -557,10 +765,18 @@ class Reader:
         own["deployCap"] = cap
         mode = mode or self.mode_records.get(self.mode_id_hint, {})
         leader = rnd is not None and rnd in (mode.get("bossRound"), mode.get("hiddenRound"))
-        field = ("bossRight" if frame.hit("Screen.BossRight") else "bossLeft") if leader else "normal"
+        field = "normal"
+        if leader:
+            # The field is fixed during a preparation. A later overlay can
+            # obscure the base, and the entry snapshot can predate its reveal.
+            key = (self.shop_state.game, stage_id, rnd) if self.shop_state is not None else None
+            right = frame.hit("Screen.BossRight")
+            if right and key is not None:
+                self.right_field_at = key
+            field = "bossRight" if right or (key is not None and self.right_field_at == key) else "bossLeft"
         own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
         if own["deployCount"] is None:
-            remaining = screen_integer(frame, "Screen.DeployExpanded" if expanded else "Screen.DeployCollapsed")
+            remaining = remaining_deployments(frame, expanded=expanded)
             if remaining is not None and 0 <= remaining <= cap:
                 own["deployCount"] = cap - remaining
 
@@ -583,6 +799,7 @@ class Reader:
             return None
         params = frame.data("BoardRead.Anchor")["recognition"]["param"]["custom_recognition_param"]
         rows = deployment_rows(model, self, frame.image, stage, points, params, view=view, field=field)
+        frame.field_rows = rows
         summons = self.board_summons() if self.board_summons else ()
         return deployment_count(rows, points, cap, summons, params["occupancy"])
 
@@ -681,44 +898,71 @@ class Reader:
                 if type(free) is int and free > 0:
                     return 0
                 if free == 0 and type(self.refresh_base) is int and self.refresh_base >= 0:
-                    return self.refresh_base
+                    # Random free rolls are not part of the tracked grant count.
+                    # Keep the base price unless this frame shows a free roll.
+                    return 0 if shop_refresh_price(frame) == 0 else self.refresh_base
             return shop_refresh_price(frame)
         mode = mode or self.mode_records.get(self.mode_id_hint, {})
         price = known_upgrade_price(mode, self.shop_state, level, round_no)
         return price if price is not None else shop_upgrade_price(frame, level=level)
 
+    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, *,
+                         allow_reward: bool = False) -> dict | None:
+        if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
+            return None
+        rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
+        funds = screen_integer(frame, "Screen.Funds")
+        if rnd != previous["match"]["round"] or funds is None:
+            return None
+        own = dict(previous["self"], funds=funds, deployCount=None)
+        self.read_deployment(frame, own, previous["match"].get("stageId"), True, rnd, mode)
+        if (own["deployCount"] is None
+                or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
+            return None
+        shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
+        incomplete = set()
+        self.read_shop(frame, shop, mode, incomplete, round_no=rnd)
+        if not shop.get("slots") or (not allow_reward and (
+                shop.get("rewardPhase") is not False or shop.get("rewardOffer")
+                or shop.get("level") != previous["self"]["shop"].get("level"))):
+            return None
+        affected = ("self.shop", "self.funds")
+        unread = {key for key in previous["unread"] if not key.startswith(affected)}
+        unread.update(unread_fields(shop, "self.shop") | incomplete)
+        return {**previous, "self": own, "unread": sorted(unread)}
+
     def read_shop(self, frame: Frame, shop: dict, mode: dict, incomplete: set[str], *,
-                  round_no: int | None = None, verified_level: int | None = None) -> bool:
+                  round_no: int | None = None) -> bool:
         expanded = frame.hit("Shop.Expanded")
         if report := getattr(self, "report_recognition", None):
             report("view", expanded=expanded)
-        shop["level"] = verified_level if verified_level is not None else self.shop_level_hint
+        shop["level"] = self.shop_level_hint
         if shop["level"] is None:
             shop["level"] = expanded_shop_level(frame) if expanded else tier(frame.text("Screen.ShopLevelCollapsed"))
         shop["maxLevel"] = mode.get("maxShopLevel")
         if not expanded:
             return False
-        if frame.hit("Shop.ConfirmLevelText"):
+        if shop_upgrade_pending(frame):
             shop["levelPreview"] = True
             return True
-        frame.shop_evidence = {}
         shop["upgradePrice"] = self.control_price(frame, "level", shop["level"], round_no, mode)
         shop["refreshPrice"] = self.control_price(frame, "refresh", shop["level"], round_no)
-        shop["frozen"] = shop_frozen(frame)
+        # Only shortcut a clear offer to freeze. The action still reads the
+        # actual button, including both variants of the unfreeze label.
+        shop["frozen"] = False if frame.hit("Shop.FreezeLabel") else shop_frozen(frame)
+        if shop["frozen"] is None and frame.hit("Shop.FreezeEnabledColor"):
+            # Detection can join the snowflake icon to the text. Read the
+            # complete label without detection, only for this observation.
+            label = frame.text("Shop.FreezeText", only_rec=True, min_score=.93)
+            if clean(label) == "冻结":
+                shop["frozen"] = False
         phase = shop_reward_phase(frame)
         shop["rewardPhase"] = phase
         if phase is True:
             shop["rewardPending"] = True
-            shop["handFull"] = frame.hit("Shop.HandFull")
-        positions = self.shop_positions(mode, shop["level"])
-        if not positions:
+        output = self.read_shop_row(frame, mode, shop["level"], phase, round_no=round_no)
+        if output is None:
             return True
-        if displaced_price_row(frame.image, positions):
-            frame.shop_moving = True
-            incomplete.add("self.shop.slots")
-            return True
-        output = self.read_shop_slots(frame, positions, reward_kind=self.reward_kind_hint, reward_phase=phase is True,
-                                      paid_mode=mode if phase is False and self.reward_kind_hint is None else None)
         if any(value is None for value in output):
             incomplete.add("self.shop.slots")
         shop["slots"] = output
@@ -728,12 +972,40 @@ class Reader:
             shop["rewardOffer"] = {"slots": [card for _, card in choices]}
         return True
 
+    def read_shop_row(self, frame: Frame, mode: dict, level: int | None, phase: bool | None, *,
+                      round_no: int | None = None) -> list[dict | None] | None:
+        frame.shop_evidence = {}
+        positions = self.shop_positions(mode, level, image=frame.image)
+        if positions is None:
+            frame.shop_in_motion = True
+            return None
+        if not positions:
+            return None
+        paid = phase is False and self.reward_kind_hint is None
+        row = getattr(frame, "paid_shop", None)
+        known = row.project(self, frame, mode, round_no, level, positions) if paid and row else {}
+        return self.read_shop_slots(frame, positions, reward_kind=self.reward_kind_hint, reward_phase=phase is True,
+                                    paid_mode=mode if paid else None, known=known)
+
     def read_shop_slots(self, frame: Frame, positions: list[dict], *, reward_kind: str | None = None,
-                        reward_phase: bool = False, paid_mode: dict | None = None) -> list[dict | None]:
+                        reward_phase: bool = False, paid_mode: dict | None = None,
+                        known: dict[int, dict] | None = None) -> list[dict | None]:
         output = [None] * len(positions)
         for position in positions:
-            output[position["engineIndex"]] = self.read_shop_slot(frame, position, reward_kind=reward_kind,
-                                                                reward_phase=reward_phase, paid_mode=paid_mode)
+            index = position["engineIndex"]
+            if known and index in known:
+                card = known[index]
+                evidence = {"source": "ledger"}
+                if not card.get("sold") and card.get("price") is None:
+                    # Discounts can change independently of the portrait.
+                    price = shop_card_price(frame, position["priceROI"])
+                    card["price"] = evidence["price"] = price
+                frame.shop_evidence[str(index)] = evidence
+                output[index] = card
+            else:
+                output[index] = self.read_shop_slot(frame, position, reward_kind=reward_kind,
+                                                    reward_phase=reward_phase, paid_mode=paid_mode,
+                                                    positions=positions)
         if report := getattr(self, "report_recognition", None):
             cells = []
             for pos in positions:
@@ -747,7 +1019,7 @@ class Reader:
             report("recognition", source="shop", cells=cells)
         return output
 
-    def shop_positions(self, mode: dict, level: int | None) -> list[dict]:
+    def shop_positions(self, mode: dict, level: int | None, *, image=None) -> list[dict] | None:
         shop = self.slots.get("shop", {})
         level_key = str(level)
         layout_key = shop.get("layoutAliases", {}).get(level_key, level_key)
@@ -756,7 +1028,7 @@ class Reader:
         if not expected or len(positions) != sum(Counter(expected).values()):
             return []
         indices = {row["engineIndex"] for row in positions}
-        return positions if indices == set(range(len(positions))) else []
+        return aligned_shop_positions(image, positions) if indices == set(range(len(positions))) else []
 
     def shop_face_roi(self, position: dict, *, reward: bool = False) -> list[int]:
         shop = self.slots["shop"]
@@ -798,47 +1070,252 @@ class Reader:
                 price = max(0, price - discount)
         return price
 
+    def bind_stand_ins(self, saved: dict[str, str]):
+        """Rebuild the detail index for this match, including golden variants."""
+        for name in self.stand_in_names.values():
+            self.shop_names.pop(name, None)
+        self.stand_in_names.clear()
+        self.stand_ins = saved
+        for key, name in saved.items():
+            if key in self.stand_in_slots.get(name, ()) and key in self.shop_catalog["chess"]:
+                self._index_stand_in(name, key)
+
+    def _index_stand_in(self, name, key):
+        row = self.shop_catalog["chess"][key]
+        entries = self.shop_names.setdefault(name, [])
+        for entry in self.shop_names[clean(row["name"])]:
+            kind, variant, _ = entry
+            if kind == "chess" and variant in (key, row.get("goldenId")) and entry not in entries:
+                self.stand_in_names[variant] = name
+                entries.append(entry)
+
+    def card_bonds(self, row: dict) -> set:
+        return {self.bond_labels.get(b) for b in row.get("bonds", ())}
+
+    @staticmethod
+    def shop_badge(frame: Frame, position: dict) -> int | None:
+        # The tall price strip below the badge makes OCR drop the I in VI.
+        left, top, w, h = position["tierROI"]
+        badge = [left + 1, top, w - 2, min(h, round(w * .85))]
+        level = tier(frame.text("Screen.ShopCardTier", roi=badge))
+        if level is None:
+            # Paid cards sit slightly lower than reward cards.
+            centered = [left + 1, top + (h - w) // 2, w - 2, min(h, w - 2)]
+            level = tier(frame.text("Screen.ShopCardTier", roi=centered, min_score=0.90))
+        return level or tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
+
+    @staticmethod
+    def shop_bond_roi(position: dict) -> list[int]:
+        # Bond labels sit directly above the name on both HUD scales.
+        x, y, width, height = position["nameROI"]
+        return [x - round(width * .025), y - 2 * height - 1, round(width * 1.04), 2 * height - 1]
+
+    def reward_operator(self, frame: Frame, position: dict) -> str | None:
+        # An unreadable title alone cannot identify a reward. Require a unique
+        # full bond set and a matching tier, without overriding known stand-ins.
+        rows = frame.rows("Screen.ShopCardTier", roi=self.shop_bond_roi(position), only_rec=False, threshold=0.0)
+        labels = {clean(row.text) for row in rows if row.score >= 0.95}
+        if len(labels) < 2 or len(labels) != len(rows) or not labels <= self.bonds.keys():
+            return None
+        level = self.shop_badge(frame, position)
+        if level is None:
+            return None
+        # A missing label must not turn a longer bond list into a unique match.
+        candidates = [key for key, row in self.shop_catalog["chess"].items()
+                      if row.get("tier") == level and labels <= self.card_bonds(row)]
+        if len(candidates) != 1 or candidates[0] in self.stand_ins:
+            return None
+        key = candidates[0]
+        return key if self.card_bonds(self.shop_catalog["chess"][key]) == labels else None
+
+    def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
+        # One backup name can represent multiple operators, even within the same match.
+        level = self.shop_badge(frame, position)
+        missing_badge = level is None
+        if missing_badge and name in self.stand_ins.values():
+            # Two wider crops of a dim badge can confirm a known substitute.
+            # Do not infer a new mapping from this fallback.
+            x, top, w, h = position["tierROI"]
+            pad = round(w / 5)
+            first = [x - pad, top + round(h * .2), w + 2 * pad, h // 2]
+            second = [x - pad, top + h // 8, w + 2 * pad, h - h // 8]
+            value = tier(frame.text("Screen.ShopCardTier", roi=first, min_score=.95))
+            if value and value == tier(frame.text("Screen.ShopCardTier", roi=second, min_score=.90)):
+                level = value
+            elif value is None:
+                # Trim the price strip and keep the full width of the Roman
+                # numeral. Both crops must agree for a known substitute.
+                top += round(h * .2)
+                narrow = [x + 1, top, w + 2, h // 2]
+                wide = [x - 1, top, w + 6, h // 2]
+                value = tier(frame.text("Screen.ShopCardTier", roi=narrow, min_score=.93))
+                if value and value == tier(frame.text("Screen.ShopCardTier", roi=wide, min_score=.80)):
+                    level = value
+        _, y, _, height = position["nameROI"]
+        roi = self.shop_bond_roi(position)
+        rows = frame.rows("Screen.ShopCardTier", roi=roi, only_rec=False)
+        labels = {clean(r.text) for r in rows if r.score >= MIN_NAME_SCORE} & self.bonds.keys()
+        # A larger detection area helps with isolated one-character labels.
+        expanded = [roi[0], roi[1] - height, roi[2], roi[3] + height]
+        if not labels:
+            rows = frame.rows("Screen.ShopCardTier", roi=expanded, only_rec=False)
+            expanded = [roi[0] - 2, y - 3 * height, roi[2] + 4, 3 * height]
+            labels = {clean(r.text) for r in rows if r.score >= MIN_NAME_SCORE} & self.bonds.keys()
+            if not labels:
+                return None
+        catalog = self.shop_catalog["chess"]
+        candidates = {key: self.card_bonds(catalog[key]) for key in self.stand_in_slots[name]
+                      if key in catalog and (level is None or catalog[key].get("tier") == level)}
+        slots = [key for key, bonds in candidates.items() if labels <= bonds]
+        if level is None:
+            # A missed tier badge must not create a new mapping. Require a complete,
+            # unique multi-bond match across all tiers and a prior observation.
+            if (len(labels) < 2 or len(slots) != 1 or candidates[slots[0]] != labels
+                    or self.stand_ins.get(slots[0]) != name):
+                return None
+        if len(slots) > 1:
+            # A single bond may also be a subset of a longer list. Require a
+            # unique exact set and corroborate it on a taller crop of this frame.
+            slots = [key for key in slots if candidates[key] == labels]
+            if len(slots) != 1:
+                return None
+            check = frame.rows("Screen.ShopCardTier", roi=expanded, only_rec=False, threshold=0.0)
+            if (any(r.score < MIN_NAME_SCORE or clean(r.text) not in labels for r in (*rows, *check))
+                    or {clean(r.text) for r in check} != labels):
+                return None
+        if len(slots) != 1:
+            return None
+        key = slots[0]
+        if missing_badge and self.stand_ins.get(key) != name:
+            return None
+        if self.stand_ins.get(key, name) != name:
+            return None
+        self.stand_ins[key] = name
+        self._index_stand_in(name, key)
+        return key
+
     def read_shop_slot(self, frame: Frame, position: dict, *, reward_kind: str | None = None,
-                       reward_phase: bool = False, paid_mode: dict | None = None) -> dict | None:
+                       reward_phase: bool = False, paid_mode: dict | None = None,
+                       positions: list[dict] | None = None) -> dict | None:
         evidence = {}
         if hasattr(frame, "shop_evidence"):
             frame.shop_evidence[str(position["engineIndex"])] = evidence
         price_roi = position["priceROI"]
-        if position.get("soldROI") and frame.hit("Screen.ShopSold", roi=position["soldROI"]):
+        if position.get("soldROI") and frame.shop_sold(position["soldROI"]):
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
         if reward_phase:
             price = 0
         else:
-            price = None if paid_mode else screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+            price = None if paid_mode else shop_card_price(frame, price_roi)
             if price == 0 and not frame.hit("Screen.ShopRewardBadge", roi=price_roi):
                 price = None
-        key, raw_name, score = card_identity(
-            frame, position["nameROI"], self.offer_expected,
-            face_roi=self.shop_face_roi(position, reward=reward_phase), faces=self.face_keys)
-        if reward_phase and not key and not raw_name and frame.hit("Screen.ShopRewardBadge", roi=price_roi):
-            # Some reward portraits share the ordinary shop's vertical alignment.
-            key, score = portrait_identity(frame, self.shop_face_roi(position), self.face_keys)
+        face_roi = self.shop_face_roi(position, reward=reward_phase)
+        artwork = None
+        if paid_mode and not reward_phase and not reward_kind:
+            artwork = self.templates.identify(frame.image, face_roi, position.get("kind"), self.stand_ins)
+            # Upgrading can insert empty slots ahead of the old item. Only the
+            # first live card after that empty prefix can use the item template.
+            if positions and position.get("kind") == "chess" and not (artwork and artwork.accepted):
+                prefix = positions[:position["screenIndex"]]
+                if prefix and all(p.get("soldROI") and frame.shop_sold(p["soldROI"]) for p in prefix):
+                    item = self.templates.identify(frame.image, face_roi, "item", self.stand_ins)
+                    if item and item.accepted:
+                        artwork = item
+        matched = artwork is not None and artwork.accepted
+        if matched:
+            key, raw_name, score = artwork.key, "", None
+        else:
+            key, raw_name, score = card_identity(frame, position["nameROI"], self.offer_expected,
+                                                 face_roi=face_roi, faces=self.face_keys, stand_ins=self.stand_in_faces)
+        # A weak match alone cannot select a card. Independent agreement with
+        # the classifier can still avoid a redundant name read.
+        agreed = artwork and key == artwork.key and score is not None and score >= .95
+        # A dim portrait can classify as a cheap item in a chess slot.
+        # Upgrades can also shift real items, so resolve conflicts by name
+        # on this frame. Reward rows have a different layout.
+        if key and not (matched or agreed):
+            kind = self.offer_kinds[key]
+            conflict = paid_mode is not None and position.get("kind") not in (None, kind)
+            if conflict or (self.stand_in_slots and kind == "chess"):
+                rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
+                if rows and rows[0].score >= MIN_NAME_SCORE:
+                    displayed = clean(rows[0].text)
+                    # Bloom can swap two portraits of the same kind between the
+                    # decision and purchase frames. Prefer a unique, exact name.
+                    matches = self.offer_names.get(displayed, ())
+                    mismatch = (len(rows) == 1 and rows[0].score >= 0.95 and len(matches) == 1
+                                and matches[0][0] != key)
+                    if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
+                        key, raw_name, score = None, rows[0].text.strip(), None
+        name = clean(raw_name)
+        if (not key and name and self.stand_in_slots and name not in self.stand_in_slots
+                and name not in self.offer_names and position.get("kind") == "chess"):
+            # Long stand-in titles can lose the last stroke on dim cards.
+            # Require an exact title and the usual tier/bond resolution below.
+            x, y, w, h = position["nameROI"]
+            pad = round(h / 10)
+            title = clean(frame.text("Screen.ShopCardName", roi=[x - pad, y, w + 2 * pad, h], min_score=.95))
+            if title in self.stand_in_slots:
+                evidence["rejectedText"] = raw_name
+                name, score = title, None
+        if key:
+            if matched:
+                evidence.update(source="template", price=price)
+            else:
+                evidence.update(source="model", confidence=score, price=price)
+            if artwork and artwork.key == key:
+                evidence.update(similarity=artwork.similarity, margin=artwork.margin)
+        elif name in self.stand_in_slots:
+            # Similar portraits can represent distinct stand-ins. Prefer an
+            # exact, confident title when available, then resolve the slot.
+            if score is not None:
+                rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
+                if len(rows) == 1 and rows[0].score >= MIN_NAME_SCORE:
+                    title = clean(rows[0].text)
+                    if title in self.stand_in_slots and title != name:
+                        name, score = title, None
+            if score is None:
+                evidence.update(source="ocr", text=name, price=price)
+            else:
+                evidence.update(source="model", text=name, confidence=score, price=price)
+            key = self.stand_in_slot(frame, name, position)
+            if not key:
+                return None
         if key:
             kind = self.offer_kinds[key]
-            evidence.update(source="model", confidence=score, price=price)
             if paid_mode and price != 0:
                 price = self.fixed_shop_price(kind, key, paid_mode)
                 if price is None:
-                    price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+                    price = shop_card_price(frame, price_roi)
                     evidence["price"] = price
             return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
         evidence.update(source="ocr", text=raw_name, price=price)
-        name = clean(raw_name)
         names = self.offer_names
         if name not in names and shop_confirm_box(frame, position):
-            detail = {clean(row.text) for row in frame.rows("Board.CarriedName") if row.score >= MIN_NAME_SCORE}
+            detail = {detail_name(row.text) for row in frame.rows("Board.CarriedName") if row.score >= MIN_NAME_SCORE}
             detail.intersection_update(names)
             if len(detail) == 1:
                 name = detail.pop()
                 evidence.update(source="details", text=name, buttonText=raw_name)
         candidates = names.get(match_name(name, names, approximate=False), [])
+        if not candidates and artwork and position.get("kind") == "item" and name:
+            # Dim cards lose strokes near the edge of the name strip. A weak icon
+            # match needs an exact, unique title from a second crop of this frame.
+            x, y, w, h = position["nameROI"]
+            title = clean(frame.text("Screen.ShopCardName", roi=[x, y + round(h / 8), w, h],
+                                     min_score=MIN_NAME_SCORE))
+            exact = names.get(title, ())
+            if len(exact) == 1 and exact[0][0] == artwork.key:
+                candidates = exact
+                evidence.update(text=title, rejectedText=raw_name, similarity=artwork.similarity,
+                                margin=artwork.margin)
+        if not candidates and reward_phase and reward_kind in (None, "chess"):
+            if key := self.reward_operator(frame, position):
+                evidence.update(source="bonds", rejectedText=evidence.pop("text"),
+                                tier=self.shop_catalog["chess"][key]["tier"])
+                return {"kind": "chess", "id": key, "price": 0, "sold": False, "frozen": None}
         if paid_mode and not candidates and name:
-            price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+            price = shop_card_price(frame, price_roi)
         fuzzy = not candidates and price is not None and bool(name)
         if fuzzy or len({data.get("tier") for _, data in candidates}) > 1:
             level = tier(frame.text("Screen.ShopCardTier", roi=position["tierROI"]))
@@ -857,118 +1334,72 @@ class Reader:
         if paid_mode and key and price is None:
             price = self.fixed_shop_price(kind, key, paid_mode)
             if price is None:
-                price = screen_integer(frame, "Screen.ShopCardPrice", roi=price_roi)
+                price = shop_card_price(frame, price_roi)
                 evidence["price"] = price
         return {"kind": kind, "id": key, "price": price, "sold": False, "frozen": None}
 
 
-SHOP_UPDATES = ("Screen.ReadShopUpdate", "Screen.ReadRefreshedShop")
-FUNDS_GLOW_SECONDS = 1.5
-
-
 class ScreenRecognition(CustomRecognition):
-    def __init__(self, reader: Reader, *,
-                 shop_update: tuple[dict, dict] | None = None, refreshed: bool = False):
+    def __init__(self, reader: Reader, *, rack_visible: bool = False,
+                 shop_update: tuple[dict, dict] | None = None, paid_shop: PaidShop | None = None):
         super().__init__()
         self.reader = reader
+        self.rack_visible = rack_visible
+        self.paid_shop = paid_shop
+        self.waited_for_phase = False
         self.shop_update = shop_update
         self.shop_frame = None
-        self.refreshed, self.since = refreshed, None
-        self.funds_pending = False
-
-    def waiting(self) -> bool:
-        """Still inside the short window in which a frame may be read again instead of accepted."""
-        self.since = self.since or time.monotonic()
-        return time.monotonic() - self.since < FUNDS_GLOW_SECONDS
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
-        if argv.image.shape != (720, 1280, 3):
-            return self.AnalyzeResult(hit, {"error": f"Expected a 1280×720 BGR screenshot, got {argv.image.shape}"})
         try:
-            frame = Frame(context, argv.image)
-            if json.loads(argv.custom_recognition_param or "null") == "shop":
-                # A miss leaves Pipeline to take the full preparation observation instead.
-                state = self.shop_update and self.read_shop_update(
-                    frame, *self.shop_update, allow_reward=not self.refreshed)
-                if not state:
+            frame = Frame(context, argv.image, rack_visible=self.rack_visible)
+            # Rack controls settle before the cards. Reject a moving row before
+            # spending the preparation scene's time budget on HUD and bond OCR.
+            level = getattr(self.reader, "shop_level_hint", None)
+            if self.rack_visible and level is not None:
+                mode = self.reader.mode_records.get(self.reader.mode_id_hint, {})
+                if self.reader.shop_positions(mode, level, image=frame.image) is None:
                     return None
-            else:
-                # The balance glows for a moment after it changes and cannot be read. A full read of that
-                # frame would tell the policy it has no funds, so wait for the next one.
-                if self.funds_pending and self.waiting():
-                    return None
-                state = self.reader.read(frame)
-                if getattr(frame, "shop_moving", False):
-                    return None
-            return self.AnalyzeResult(hit, self.observation(frame, state))
+            result = recognize(self.reader, frame, shop_update=self.shop_update, paid_shop=self.paid_shop,
+                               wait_for_phase=not self.waited_for_phase)
+            if result.route == "wait_phase":
+                self.waited_for_phase = True
+            if result.state is None:
+                return None
+            return self.AnalyzeResult(hit, self.observation(frame, result))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
 
-    def observation(self, frame: Frame, state: dict) -> dict:
+    def observation(self, frame: Frame, observation: Observation) -> dict:
+        state = observation.state
         result = {"state": state}
-        if hasattr(frame, "shop_evidence"):
-            result["shopEvidence"] = frame.shop_evidence
+        if observation.shop_evidence is not None:
+            result["shopEvidence"] = observation.shop_evidence
             self.shop_frame = frame.image
             if samples := getattr(self.reader, "rack_samples", None):
                 samples.save(samples.capture(frame, state["match"].get("round"),
                                              state["self"].get("funds"), "shop"))
         return result
 
-    def read_shop_update(self, frame: Frame, previous: dict, mode: dict, bonds: bool = False, *,
-                         hud: tuple[int, int] | None = None,
-                         verified_level: int | None = None, allow_reward: bool = False) -> dict | None:
-        if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
-            return None
-        if hud is None:
-            rnd = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
-            funds = screen_integer(frame, "Screen.Funds")
-        else:
-            rnd, funds = hud
-        self.funds_pending = funds is None
-        if rnd != previous["match"]["round"] or funds is None:
-            return None
-        own = dict(previous["self"], funds=funds)  # shop input never moves the board
-        shop = own["shop"] = dict.fromkeys(SHOP_FIELDS)
-        incomplete = set()
-        self.reader.read_shop(frame, shop, mode, incomplete, round_no=rnd, verified_level=verified_level)
-        if not shop.get("slots") or (not allow_reward and (shop.get("rewardPending") or shop.get("rewardOffer"))):
-            return None
-        if all(slot and not slot.get("id") and slot.get("sold") is None for slot in shop["slots"]):
-            return None  # the cards are still dimmed by a refresh: nothing is on offer to read yet
-        affected = ("self.shop", "self.funds")
-        unread = {key for key in previous["unread"] if not key.startswith(affected)}
-        unread.update(unread_fields(shop, "self.shop") | incomplete)
-        if bonds:  # buying, selling and equipping move the bond counts and layers
-            # A promotion can remove deployed copies when the reward opens.
-            if shop.get("rewardPending") or shop.get("rewardOffer"):
-                deployment = dict.fromkeys(("deployCap", "deployCount"))
-                self.reader.read_deployment(frame, deployment, previous["match"]["stageId"], True, rnd, mode)
-                own.update(deployment)
-                unread.difference_update(("self.deployCap", "self.deployCount"))
-                unread.update(unread_fields(deployment, "self"))
-            leader = rnd in (previous["config"].get("bossRound"), previous["config"].get("hiddenRound"))
-            own["bonds"] = self.reader.read_bonds(frame, "preparation", leader=leader)
-            unread.add("self.bonds")
-        return {**previous, "self": own, "unread": sorted(unread)}
-
-
     def publish(self, result, *, missing_reward=False):
         report_shop(self.reader, result, self.shop_frame, missing_reward=missing_reward)
 
 
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None,
-                entry: str = "ReadScreen") -> dict:
+                entry: str = "ReadScreen", paid_shop: PaidShop | None = None) -> dict:
     reader.preparation_frame = (None, None)
-    recognition = ScreenRecognition(reader, shop_update=shop_update, refreshed=entry == "Screen.ReadRefreshedShop")
+    reader.bench_frame = None
+    # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.Read.
+    recognition = ScreenRecognition(reader, rack_visible=entry == "Screen.ReadPreparation",
+                                    shop_update=shop_update, paid_shop=paid_shop)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, entry)
-    result = completed_data(job.nodes, "Screen.Read", "Screen.PrepObservation", "Screen.ShopObservation",
-                            "Screen.RosterObservation")
+    result = completed_data(job.nodes, "Screen.Read", "Screen.PrepObservation", "Screen.RosterObservation")
     if not job.succeeded or result is None or result.get("state") is None:
         raise RuntimeError((result or {}).get("error") or "MaaFramework ReadScreen did not return a ScreenState")
     recognition.publish(result)
-    if entry in ("Screen.ReadPreparation", *SHOP_UPDATES) and recognition.shop_frame is not None:
+    if entry == "Screen.ReadPreparation" and recognition.shop_frame is not None:
         # Bind the frame to this observation only. Pixels never enter ScreenState or checkpoints.
         reader.preparation_frame = (result["state"], recognition.shop_frame.copy())
     return result["state"]

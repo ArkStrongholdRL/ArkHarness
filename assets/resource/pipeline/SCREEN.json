@@ -11,23 +11,6 @@
              "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.ReturnToField", "[JumpBack]Scene.OpenRack"],
     "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
   },
-  "Screen.ReadShopUpdate": {
-    "pre_delay": 0, "post_delay": 0, "rate_limit": 200,
-    "next": ["Screen.ShopObservation", "Screen.PrepObservation", "Scene.ActionBoundary",
-             "[JumpBack]Scene.OpenRack", "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview",
-             "[JumpBack]Scene.CloseBond", "[JumpBack]Scene.CloseEquipmentFull",
-             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.ReturnToField"],
-    "timeout": 3000, "on_error": ["Observe.UnexpectedScreen"]
-  },
-  "Screen.ReadRefreshedShop": {
-    "pre_delay": 0, "post_delay": 0, "rate_limit": 100,
-    "next": ["Screen.ShopObservation"],
-    "timeout": 3000, "on_error": ["Screen.ReadShopUpdate"]
-  },
-  "Screen.ShopObservation": {
-    "recognition": "Custom", "custom_recognition": "ArkReadScreen", "custom_recognition_param": "shop",
-    "pre_delay": 0, "post_delay": 0
-  },
   "Screen.PrepObservation": {
     "recognition": "And", "all_of": ["Scene.RackVisible", "Screen.Read"],
     "pre_delay": 0, "post_delay": 0
@@ -80,10 +63,10 @@
     "any_of": ["Recovery.Notice", "Lifecycle.Title", "Lifecycle.GameHome", "Lifecycle.Entrance", "Lifecycle.MultiEntrance",
       "Lifecycle.Difficulty", "Lifecycle.PrivateRoom", "InScene.AllianceChoice", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
       "Lifecycle.LeaveConfirm", "Lifecycle.AbandonConfirm", "Lifecycle.Interrupted", "Lifecycle.Completed",
-      "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning"]
+      "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning", "Multi.PersonalCompleted"]
   },
   "Screen.OperatorDetailsVisible": {
-    "recognition": "Or", "any_of": ["Screen.OperatorDetails", "HandSale.Button", "Withdraw.Icon"]
+    "recognition": "Or", "any_of": ["Screen.OperatorDetails", "Withdraw.Icon", "HandSale.Visible"]
   },
   "Screen.MatchInfoPanel": {
     "recognition": "And", "all_of": ["Screen.MatchInfoCross", "Panel.MatchInfoTitle"]

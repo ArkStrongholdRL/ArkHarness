@@ -6,7 +6,7 @@ from functools import lru_cache
 from ..core.bond_derive import disabled_bonds_from_choice
 from ..core.checkpoint import GameState
 from ..core.execution import device_action
-from ..core.errors import Retry, Stop
+from ..core.errors import CommanderMissing, Retry, Stop
 from ..core.modes import MULTI_MODES
 from ..core.track import Track
 from ..core.opening import commander_options, group_options, opening_view, select_option, solo_view, squad_options
@@ -67,7 +67,7 @@ class LiveOpeningMixin:
             "band": band, "name": name, "passive": passive, "weights": bw,
             "addonDisabled": b["disabledAddonBonds"], "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
         })
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         self.save()
         self.facts.update(group=group, preview=b.get("previewSelected"), noMode=False, jointOpening=False)
 
@@ -99,15 +99,44 @@ class LiveOpeningMixin:
         opening = self.state.pending_opening
         choose_bond_group(self.tasker, self.reader, opening["group"], expected_groups=opening["groups"])
 
-    def io_solo_commander(self):
+    def io_solo_commander(self, resume=False):
         from ..screen.commander import select
         opening = self.state.pending_opening
-        choice = select(self.tasker, opening["name"],
-                        fallback_names=self.opening_commander_fallbacks(opening["passive"]))
+        fallbacks = self.opening_commander_fallbacks(opening["passive"])
+        try:
+            choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
+        except CommanderMissing as error:
+            raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
         selected = choice["commander"]
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
         self.facts["noBand"] = False
         self.save()
+
+    def commander_missing(self, *names, joint=False):
+        """Explain why none of these commanders was found in the grid, and what can be picked instead."""
+        from ..screen.commander import available_portraits
+        unlock = {band["name"]: band.get("unlockDesc") for band in map(self.gd.band, self.gd.band_ids())}
+        tried = {name: unlock.get(name) for name in names}
+        listed = "、".join(f"「{name}」（{condition or '无需解锁'}）" for name, condition in tried.items())
+        portraits = available_portraits(tried)
+        if unseen := "、".join(f"「{name}」" for name in tried if name not in portraits):
+            # The scan could not have found these, so it says nothing about the account.
+            reason = f"脚本缺少{unseen}的头像模板，无法在列表中识别"
+        else:
+            reason = "账号可能尚未解锁" if all(tried.values()) else "可能是头像未能识别"
+            if joint:
+                reason += "，或已被队友选走"
+        supported = [self.gd.band(key)["name"] for key in self.backend.capabilities.targets or ()]
+        others = [name for name in supported if name not in tried]
+        # Matching a portrait takes 0.3 s per page, time the player needs to pick by hand, so the account's own list
+        # stays unread. A commander without an unlock condition is on every account.
+        if free := "、".join(f"「{name}」" for name in others if not unlock.get(name)):
+            advice = f"当前模型还支持无需解锁的{free}，可在启动器或 live.commander 中改选，新局生效"
+        elif others:
+            advice = "可在启动器或 live.commander 中改选其他已解锁的指挥官，新局生效"
+        else:
+            advice = "当前模型没有其他可选的指挥官，请先解锁，或换用支持其他指挥官的模型"
+        return f"策略列表中未找到指挥官{listed}，{reason}。{advice}。对局仍在进行，请到游戏中手动处理。"
 
     def io_squad(self):
         # The final roster is recorded only after the squad screen.
@@ -178,7 +207,7 @@ class LiveOpeningMixin:
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
                                incomplete_bonds=briefing["incompleteBonds"])
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         self.state.pending_opening = {"modeId": self.gd.mode_id}
         self.save()
 
@@ -187,14 +216,20 @@ class LiveOpeningMixin:
         self.facts.update(start="attach", jointOpening=self.facts["multi"], noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
-        self.track = Track(self.gd, legacy_equip_snapshot=False)
+        self.reader.bind_stand_ins(self.state.stand_ins)
+        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
 
     def io_joint_commander(self):
         from ..screen.commander import select
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
-        choice = select(self.tasker, self.gd.band(band)["name"], fallback_names=tuple(options), multiplayer=True)
+        name = self.gd.band(band)["name"]
+        try:
+            choice = select(self.tasker, name, fallback_names=tuple(options),
+                            multiplayer=True, resume=self.facts["start"] in ("resume", "attach"))
+        except CommanderMissing as error:
+            raise Stop(self.commander_missing(name, *options, joint=True)) from error
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None
@@ -205,7 +240,7 @@ class LiveOpeningMixin:
     def io_attach_roster(self, entry):
         observed = self._attach_observation = self.read_observation(entry=entry)
         mode = observed["config"].get("modeId")
-        rnd = observed["match"]["round"]
+        rnd = self.state.round = observed["match"]["round"]  # a refused takeover reports the round it read
         record = self.reader.mode_records.get(mode, {})
         self.facts.update(observedMulti=mode in MULTI_MODES,
                           knownRound=type(rnd) is int and str(rnd) in record.get("rounds", {}))
@@ -219,7 +254,6 @@ class LiveOpeningMixin:
         self._attach_observation = None
         self.use_mode(observed["config"]["modeId"])
         self.apply_observation(observed)
-        self.state.round = observed["match"]["round"]
 
     def io_attach_info(self):
         result = self.flow("inspect-info", inspection_reader=self.reader, expected_round=self.state.round)
@@ -239,7 +273,7 @@ class LiveOpeningMixin:
     def io_attach_finish(self):
         rnd = self.state.round
         if self.facts["screen"] == "preparation":
-            self.start_prep_timer(rnd, self._snapshot_at)
+            self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
         self._fresh_opening = self._match_start_owed = False
         self.facts.update(start="current", noMode=False, noBand=False)
         self.log({"screen": "preparation", "round": rnd, "decision": "match attached",
@@ -256,6 +290,7 @@ class LiveOpeningMixin:
         self.state.shop_level = self.state.shop_level_round = 1
         self.state.command_price_unknown = False
         self.state.pending_opening = None
+        self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.stage_hint = None
         self.reader.deploy_cap_floor = 0
         self.reader.reward_kind_hint = None
@@ -324,9 +359,15 @@ class LiveOpeningMixin:
     def io_bounty_turn(self):
         from ..screen.session import run
         turn = run(self.tasker, "Multi.WaitBountyTurn")
-        if not turn.succeeded:
+        if not turn.succeeded or turn.last == "Observe.UnexpectedScreen":
             raise Stop("Joint bounty turn not recognized")
-        self.facts["localTurn"] = turn.finished("Multi.BountyTurn") or turn.finished("Multi.TacticTurn")
+        # The draft can change while a teammate is choosing. Only dispatch the phase we entered.
+        visible = {"specialSelection": "Multi.BountyVisible", "tacticSelection": "Multi.TacticVisible",
+                   "equipmentSelection": "Multi.SupplyVisible"}
+        self.facts["localTurn"] = turn.finished(visible[self.facts["screen"]])
+        if self.facts["screen"] == "equipmentSelection":
+            # The initial snapshot may still belong to a teammate.
+            self.facts["ownTurn"] = self.facts["localTurn"]
 
     def draft_round(self, match, kind):
         """The last prepared round stays put across a submitted draft and its resume."""
@@ -389,9 +430,7 @@ class LiveOpeningMixin:
                 self.mark_holdings_dirty(*areas)
                 for buff in buffs:
                     count = buff.get("bb", {}).get("count", 1)
-                    if buff["key"] == "single_special_choice_gain_bond_chess":
-                        self.track.record_recruits(count)
-                    elif buff["key"] == "global_special_choice_refresh_free":
+                    if buff["key"] == "global_special_choice_refresh_free":
                         self.state.tactic_free_refreshes += count
                     elif buff["key"] == "single_special_choice_gloden_char_chess":
                         self.state.tactic_upgrades["chess"] = count
@@ -448,6 +487,11 @@ class LiveOpeningMixin:
             receipt = self.flow("select-equipment", slot=offer["idx"], expected_id=offer["id"], expected_round=rnd,
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
+            clean = not self.state.dirty_areas
             self.mark_holdings_dirty("temp")
+            if (clean and receipt.get("submitted") is True and receipt.get("cardId") == offer["id"]
+                    and receipt.get("slot") == offer["idx"] and receipt["round"] == rnd):
+                # A restart loses this hint but retains the dirty rack checkpoint.
+                self._supply_hint = (self.state.game, rnd, offer["id"])
         self._draft_binding = (pending, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

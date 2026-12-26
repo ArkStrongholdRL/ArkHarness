@@ -28,6 +28,7 @@ ENTRY_STATES = {
     "Lifecycle.Completed": "matchCompleted",
     "Multi.Interrupted": "matchInterrupted",
     "Multi.Completed": "matchCompleted",
+    "Multi.PersonalCompleted": "matchCompleted",
     "Multi.StillRunning": "matchInterrupted",  # We are out, teammates are still playing.
 }
 
@@ -95,7 +96,10 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen is None and current_round is not None and frame.hit("Screen.ReturnToDecision"):
         screen = "decisionCollapsed"  # The decision panel was folded away; its button returns to it.
     if screen is None and current_round is not None and frame.hit("Rest.Text"):
-        screen = "transition"  # Rest is also visible before the ready button appears after a draft.
+        # On reconnect the header appears before the preparation controls.
+        # A missing button alone cannot establish that Ready was submitted.
+        # Wait for an anchored scene, including same-round preparation.
+        screen = "transition"
     snapshot = {
         "screen": screen or ("roundHud" if current_round is not None else "unknown"),
         "round": current_round,
@@ -112,6 +116,7 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen in RESULT_SCREENS:
         outcome = "completed" if screen == "matchCompleted" else "interrupted"
         rounds = {"Lifecycle.Completed": "Result.CompletedRounds", "Lifecycle.Interrupted": "Result.PassedRounds",
+                  "Multi.PersonalCompleted": "Result.CompletedRounds",
                   "Multi.Completed": "Multi.PassedRounds", "Multi.Interrupted": "Multi.PassedRounds"}
         snapshot["result"] = {"outcome": outcome, "passedRounds": integer(frame.text(rounds[lifecycle])) if lifecycle in rounds else None}
     return snapshot

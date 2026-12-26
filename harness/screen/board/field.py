@@ -2,10 +2,12 @@
 import importlib.util
 import json
 from copy import copy
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 import numpy as np
 
+from ...core.track import DetailReview
 from ..read import ROOT, clean
 from .fusion import FieldFusion
 
@@ -53,6 +55,10 @@ def confident_identity(row, threshold=IDENTITY_CONFIDENCE):
     """Identity confidence is conditional on the tile being occupied."""
     return (bool(seen_name(row)) and row["confidence"] >= threshold
             and 1 - row.get("p_empty", 0) >= FIELD_CONFIDENCE)
+
+
+def confident_operator(row, threshold=FIELD_CONFIDENCE):
+    return bool(row.get("operator")) and confident_identity(row, threshold)
 
 
 def field_differences(board, rows, name_of):
@@ -142,7 +148,16 @@ def substitute_identity(reader, row, key=None):
 
 
 def field_identity(reader, row, key=None):
-    """Resolve visible variants by name, tier and golden status. Only substitutes also use the ledger's position."""
+    """Resolve visible variants, leaving unpredicted promotions to the detail panel."""
+    identity = visible_identity(reader, row, key)
+    held = reader.ledger_ids.get(key) if key else None
+    if (identity and held and row.get("gold") and held != identity["id"]
+            and held[:-2] == identity["id"][:-2]):
+        return None
+    return identity
+
+
+def visible_identity(reader, row, key):
     if row.get("substitute"):
         return substitute_identity(reader, row, key)
     if not row.get("operator"):
@@ -158,16 +173,100 @@ def field_identity(reader, row, key=None):
     if len(entries) != 1:
         return None
     exact, data = entries[0]
+    # A stand-in shares the regular operator's sprite. Resolve the two
+    # different catalog IDs by reading the displayed name in details.
+    alias = clean(data.get("appellation") or "")
+    if alias and any(label == alias and cid != data.get("baseId", exact)
+                     for cid, label in reader.stand_ins.items()):
+        return None
     if ("gold" in row and "isGolden" in data and row["gold"] != data["isGolden"]
             or "tier" in row and "tier" in data and row["tier"] != data["tier"]):
         return None
     return dict(name=name, id=exact, candidateIds=[exact], confidence=row["confidence"])
 
 
-def reviewed_identity(reader, row, reviewed, key):
+@dataclass
+class ReviewHints:
+    """Keep last round's candidates separate from this round's trusted IDs."""
+    current: dict[str, str]
+    previous: dict[str, DetailReview]
+    samples: dict[str, bytes] = field(default_factory=dict)
+    # A predicted downgrade needs a detail read. This never supplies an identity.
+    golden_bases: dict[tuple[int, int], str] = field(default_factory=dict)
+
+
+def appearance(image, point):
+    """Pool the sprite above its calibrated foot, excluding the base and overhead labels."""
+    if not point or image.shape[:2] != (720, 1280):
+        return None
+    x, y = map(round, point)
+    if not (24 <= x <= 1256 and 86 <= y <= 720):
+        return None
+    # Keep four-pixel blocks for alignment. Compare at eight pixels to tolerate idle animation.
+    patch = image[y - 86:y - 6, x - 24:x + 24]
+    pooled = patch.reshape(20, 4, 12, 4, 3).mean(axis=(1, 3))
+    if pooled.mean(axis=2).std() < 16:
+        return None
+    return pooled.astype(np.uint8).tobytes()
+
+
+def appearance_matches(review, sample):
+    """Compare only the predicted destination with the original detail frame."""
+    ref = np.frombuffer(review.appearance, dtype=np.uint8).reshape(20, 12, 3).astype(np.int16)
+    current = np.frombuffer(sample, dtype=np.uint8).reshape(20, 12, 3)
+    delta = np.abs((ref - current).reshape(10, 2, 6, 2, 3).mean(axis=(1, 3)))
+    if delta.mean() <= 12 and (delta > 32).mean() <= 0.08:
+        return True
+    if not review.relocated:
+        return False
+    # Board and hand feet have different offsets. Align a fixed-size central crop
+    # within ±16 px vertically and ±4 px horizontally, including the opposite facing.
+    for facing in (current, current[:, ::-1]):
+        for dy in range(-4, 5):
+            for dx in (-1, 0, 1):
+                y, x = 2 - dy // 2, 1 - dx // 2
+                before = ref[y:y + 16, x:x + 10]
+                after = facing[y + dy:y + dy + 16, x + dx:x + dx + 10]
+                delta = np.abs((before - after).reshape(8, 2, 5, 2, 3).mean(axis=(1, 3)))
+                if delta.mean() <= 20 and (delta > 32).mean() <= 0.18:
+                    return True
+    return False
+
+
+def previous_identity(reader, row, review, sample):
+    if not review.name or not review.appearance or not row.get("tier") or type(row.get("gold")) is not bool:
+        return None
+    name = review.name
+    # Stand-ins are outside the vocabulary. Require the same match-specific alias
+    # and a unique variant. For regular operators also require the top prediction.
+    alias = getattr(reader, "stand_in_names", {}).get(review.id)
+    top = row.get("top")
+    predicted = row.get("operator") or (top[0][0] if top else "")
+    if (alias or clean(predicted)) != name:
+        return None
+    ids = [cid for kind, cid, data in reader.shop_names.get(name, ())
+           if kind == "chess" and data.get("tier") == row["tier"] and bool(data.get("isGolden")) == row["gold"]]
+    if ids != [review.id]:
+        return None
+    if review.relocated and row.get("tier_confidence", 1) < FIELD_CONFIDENCE:
+        return None
+    if not appearance_matches(review, sample):
+        return None
+    return dict(name=name, id=review.id, candidateIds=ids, source="previousReview")
+
+
+def reviewed_identity(reader, row, reviewed, key, image, view, point):
     """Reuse an exact detail read only on an occupied, compatible position."""
+    if not row.get("occupied", True) or 1 - row.get("p_empty", 1) < FIELD_CONFIDENCE:
+        return None
+    if isinstance(reviewed, ReviewHints):
+        if view == "normal" and (sample := appearance(image, point)):
+            reviewed.samples[key] = sample
+            if previous := reviewed.previous.get(key):
+                return previous_identity(reader, row, previous, sample)
+        reviewed = reviewed.current
     exact = (reviewed or {}).get(key)
-    if not exact or 1 - row.get("p_empty", 1) < FIELD_CONFIDENCE:
+    if not exact:
         return None
     names = [row["operator"]] if row.get("operator") else [name for name, _ in row.get("top", ())]
     for name in names:
@@ -186,7 +285,7 @@ def field_rows(model, image, stage, points, params, *, view="normal", field="nor
     """Rows of the occupied tiles; include_empty also returns the empty ones with their p_empty."""
     # MaaFW supplies BGR, the model takes RGB.
     rgb = image[:, :, ::-1]
-    if field == "normal" and model._stage(stage) in model.stages:
+    if field == "normal" and (model.is_validated(stage) or stage in params.get("assistStages", ())):
         return model.recognize(rgb, stage, include_empty=include_empty, cells=list(points) if all_points else None,
                                view=view)
     # Leader boards and maps without model geometry use the calibrated
@@ -213,7 +312,8 @@ def report_field(reader, rows, stage, points, params, *, view="normal", board=No
 def deployment_count(rows, points, cap, summons=(), occupancy=FIELD_CONFIDENCE):
     """Count only when every non-summon position has an unambiguous occupancy prediction."""
     unseen = set(points).difference(summons)
-    count = 0
+    occupied_tiles = set()
+    unlabelled = set()
     for row in rows:
         tile = row["row"], row["col"]
         if tile in summons:
@@ -225,8 +325,15 @@ def deployment_count(rows, points, cap, summons=(), occupancy=FIELD_CONFIDENCE):
         confidence = 1 - row["p_empty"] if occupied else row["p_empty"]
         if not occupancy <= confidence <= 1:
             return None
-        count += int(occupied)
-    return count if points and not unseen and 0 <= count <= cap else None
+        if occupied:
+            occupied_tiles.add(tile)
+            if not row.get("operator"):
+                unlabelled.add(tile)
+    # A tall sprite can fill the cell above its own feet even at high
+    # occupancy confidence. Use the HUD count to disambiguate the pair.
+    if any((r - 1, c) in occupied_tiles for r, c in unlabelled):
+        return None
+    return len(occupied_tiles) if points and not unseen and len(occupied_tiles) <= cap else None
 
 
 def deployment_rows(model, reader, image, stage, points, params, *, view="normal", field="normal"):
@@ -286,8 +393,13 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
         return None
     if len(candidates) + len(uncertain) + len(seen.intersection(summons)) < expected:
         return None
+    assist = not model.is_validated(stage)
     facings, pieces = {}, {}
     for tile, row in candidates.items():
+        # A new position on an assist map needs explicit occupancy evidence.
+        # Its identity is obtained from the detail panel, never from a displaced UID.
+        if assist and tile not in saved_ids and "p_empty" not in row:
+            return None
         direction = row.get("dir")
         score = row.get("dir_confidence") or 0
         threshold = params["direction"]
@@ -295,20 +407,21 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
             threshold = params.get("corroboratedDirection", threshold)
         facing = direction if direction in ("RIGHT", "LEFT", "UP", "DOWN") and score >= threshold else None
         facings[tile] = facing
-        if f"board:{tile[0]},{tile[1]}" in reader.doubted:
-            continue  # the detail panel decides this one
         if not confident_identity(row, params["identity"]):
-            cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}")
+            cached = reviewed_identity(reader, row, reviewed, f"board:{tile[0]},{tile[1]}", image, view, points[tile])
             if cached and not other_operator(cached, carriers.get(tile)):
                 pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **cached)
                 continue
         if not confident_identity(row, params.get("corroboratedIdentity", params["identity"])):
             continue
         identity = field_identity(reader, row, f"board:{tile[0]},{tile[1]}")
-        if not identity or other_operator(identity, carriers.get(tile)):
+        if (not identity or assist and saved_ids.get(tile) != identity["id"]
+                or other_operator(identity, carriers.get(tile))):
+            continue
+        if isinstance(reviewed, ReviewHints) and reviewed.golden_bases.get(tile) == identity["id"]:
             continue
         if row["confidence"] < params["identity"] and (
-                saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing
+                assist or saved_ids.get(tile) != identity["id"] or facing is None or (saved_facings or {}).get(tile) != facing
                 or row.get("tier_confidence", 0) < FIELD_CONFIDENCE):
             continue
         pieces[tile] = dict(row=tile[0], col=tile[1], facing=facing, dirConfidence=score, **identity)
