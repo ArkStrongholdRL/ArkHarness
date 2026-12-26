@@ -111,13 +111,13 @@ def use_connection(cfg, selection):
 
 
 def profiles():
-    from harness.adapters.profiles import ALPHA_WEIGHT, PROFILES, installed_profiles
+    from harness.adapters.profiles import ALPHA_MULTI, ALPHA_WEIGHT, PROFILES, installed_profiles
 
     found = installed_profiles(ROOT)
     if not found:
         raise SystemExit("没有找到模型，请重新解压完整的安装包。")
-    # A fresh source install may only have the original AlphaArk checkpoint.
-    if len(found) > 1:
+    # Keep the original AlphaArk available until its multi-commander replacement is installed.
+    if PROFILES[ALPHA_MULTI].label in found:
         found.pop(PROFILES[ALPHA_WEIGHT].label, None)
     if not MAC:
         from harness.adapters.profiles import MCP_PROFILE

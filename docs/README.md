@@ -17,7 +17,7 @@ uv run tools/setup_workspace.py
 $run = '.\.venv\Scripts\python.exe'
 ```
 
-uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk，并生成 `config.yaml`。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型和配置不会被覆盖。
+uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk 和 Siracusa V23，并生成 `config.yaml`。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型和配置不会被覆盖。
 
 已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
@@ -35,7 +35,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 2. 配置设备和模型
 
-「对局」页的「决策模型」下拉框按安装情况提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23) 和[自动路由](../models/README.md#自动路由)。Windows 还支持 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页的「决策模型」下拉框按安装情况提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23)、[Solo20](../models/README.md#solo20) 和[自动路由](../models/README.md#自动路由)。Windows 还支持 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -260,22 +260,22 @@ doctor:
 
 下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
-本地构建需要 Windows x64、Python 3.12、uv、Node.js、Rust MSVC、WebView2 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，运行 `python tools/install_alpha_ark.py` 下载 AlphaArk 后，从仓库根目录执行
+本地构建需要 Windows x64、Python 3.12、uv、Node.js、Rust MSVC、WebView2 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，设置有模型仓库读取权限的 `MODELSCOPE_TOKEN` 后，从仓库根目录执行
 
 ```powershell
 uv sync --locked
-& .\.venv\Scripts\python.exe tools/install_alpha_ark.py --multi
+& .\.venv\Scripts\python.exe tools/release_models.py
 .\.venv\Scripts\python.exe tools/build_content.py
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```
 
 默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型）一致时使用，否则提示下载完整包。
 
-打包分两步。`build_content.py` 从当前工作区选取模型、资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+打包分两步。`build_content.py` 从校验过的 `build/models.zip` 提取决策模型，选取本地资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出完整包和热更新包，macOS 只输出完整包。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。手动触发只生成 Actions 产物。推送与项目版本一致的 `vX.Y.Z` 标签后，全部通过才创建 GitHub Release 草稿，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出完整包和热更新包，macOS 只输出完整包。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
