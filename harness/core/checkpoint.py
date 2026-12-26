@@ -53,8 +53,6 @@ class GameState:
     pending_action: PendingAction | None = None
     # A local purchase can precede the next observed balance.
     projected_trade: dict | None = None
-    trade_sequence: int = 0
-    trade_counters: dict | None = None  # Core's round and persistent counters, saved with the holdings
     end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
@@ -67,10 +65,6 @@ class GameState:
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
-
-    def forget_trade_counters(self):
-        # Omit both counter groups, even if the first input lost its receipt.
-        self.trade_counters = {"round": self.round, "stats": {}}
 
     def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
         if not seconds or seconds <= 0:

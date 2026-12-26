@@ -46,8 +46,8 @@ def rack_roster(reader: "Reader", frame: Frame) -> dict:
     }
 
 
-def rack_rows(reader, image, *, field="normal"):
-    from .equipment_read import RACK_OFFSETS, equipment_recognizer
+def rack_rows(reader, image):
+    from .equipment_read import equipment_recognizer
 
     if image is None:
         return []
@@ -55,18 +55,12 @@ def rack_rows(reader, image, *, field="normal"):
     if model is None:
         return []
     centers = reader.slots["equipment"]["centersByView"]["shopExpanded"]
-    if dx := RACK_OFFSETS[field]:
-        centers = [(x + dx, y) for x, y in centers]
     return model.recognize(image[:, :, ::-1], centers=centers)
 
 
-def rack_conflicts(reader, image, rack, *, unexpected=.005, field="normal", require_complete=False):
+def rack_conflicts(reader, image, rack, *, unexpected=.005):
     """Detect occupancy contradictions only. Equipment icons do not distinguish golden variants."""
-    rows = rack_rows(reader, image, field=field)
-    if require_complete:
-        from ..core.actions import TEMP
-        if sorted(r["slot"] for r in rows) != list(range(TEMP)) or any(rack[TEMP:]):
-            return None
+    rows = rack_rows(reader, image)
     return [r["slot"] for r in rows if (r["p_empty"] >= .995 if rack[r["slot"]] else r["p_empty"] <= unexpected)]
 
 
@@ -104,12 +98,11 @@ def round_hand_slots(reader, image, track):
 
 
 def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), round_start=False,
-                     field="normal", hand_probes: set[int] | None = None, unchecked=None):
+                     field="normal", hand_probes: set[int] | None = None):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
     A random grant also needs the expected formation in place.
     Remove only positively confirmed vacancies from the caller's hand probes.
-    When supplied, unchecked collects areas needing the normal holdings read.
     """
     from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
     from .hand import bench_rows
@@ -137,35 +130,13 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
                 return row["confidence"] >= .95
         return False
 
-    if unchecked is not None:
-        unchecked.update(areas)
     state, image = getattr(reader, "preparation_frame", (None, None))
     if state is not observation or image is None:
         return set(areas) if skip_hand_slots else set()
     conflicts = set()
     cached = getattr(reader, "field_frame", None)
-    same_frame = (cached is not None and cached[0][1] == "shopExpanded"
-                  and cached[0][0] == observation["match"].get("stageId") and np.array_equal(cached[1], image))
-    if unchecked is not None:
-        # Use the camera geometry selected by the reader on this exact frame.
-        if same_frame:
-            field = cached[0][2]
-        elif observation["match"]["round"] in (track.gd.boss_round, track.gd.hidden_round):
-            return conflicts
-        if field not in ("normal", "bossLeft", "bossRight"):
-            return conflicts
-        if "temp" in areas:
-            suspect = rack_conflicts(reader, image, track.temp, field=field, require_complete=True)
-            if suspect is not None:
-                unchecked.discard("temp")
-                if suspect:
-                    conflicts.add("temp")
-    if "board" in areas and same_frame and cached[0][2] == field:
-        if unchecked is not None:
-            visible = {f"{r['row']},{r['col']}" for r in cached[2]
-                       if not r.get("fusedFrames") and r.get("p_empty") is not None}
-            if visible and visible.issuperset(track.board) and len(visible) == len(cached[2]):
-                unchecked.discard("board")
+    if ("board" in areas and cached is not None and cached[0][1:3] == ("shopExpanded", "normal")
+            and cached[0][0] == observation["match"].get("stageId") and np.array_equal(cached[1], image)):
         expected = set(track.board) if skip_hand_slots else set()
         # A sprite can extend into the tile immediately above it. Require
         # evidence of the lower occupant as well as a matching HUD count.
@@ -207,10 +178,6 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
         conflicts.add("board")
     if "hand" in areas:
         rows = bench_rows(reader, image, "shopExpanded", field=field)
-        if unchecked is not None:
-            visible = {r["slot"] for r in rows if not r.get("fusedFrames") and r.get("p_empty") is not None}
-            if visible == set(range(len(track.hand))):
-                unchecked.discard("hand")
         for row in rows:
             slot = row["slot"]
             if hand_probes and slot in hand_probes:

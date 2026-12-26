@@ -20,15 +20,6 @@ _TRADE_SAFE_EFFECTS = {
 }
 
 
-def generic_trade_supported(gd, band_id, own):
-    band = gd.band(band_id)
-    if (not band or own.get("bandId") not in (None, band_id)
-            or (own.get("command") or {}).get("swapped")):
-        return False
-    return all(buff.get("key") in _TRADE_SAFE_EFFECTS
-               for row in (band, *band.get("skills", ())) for buff in row.get("buffs") or ())
-
-
 @dataclass(frozen=True)
 class HandGrant:
     game: int
@@ -103,7 +94,7 @@ class TradeLedger:
             return None
         own = model["self"]
         shop = own["shop"]
-        if (not slots or not generic_trade_supported(self.gd, self.state.band_id, own)
+        if (not slots or not self._generic_trade_supported(own)
                 or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")):
             return None
         if sold_id:
@@ -182,70 +173,13 @@ class TradeLedger:
         areas = ("hand",) if leader_bench else ("board", "hand")
         return not roster_conflicts(self.reader, observation, self.track, areas, skip_hand_slots=grant.slots, field=field)
 
-    def apply_transaction(self, result, *, observed=None):
-        """An accepted receipt is consumed once, in the same checkpoint as its delta."""
-        from .transaction import ROWS, apply_rows
-        state, patch = self.state, result["patch"]
-        if result["sequence"] <= state.trade_sequence:
-            return
-        state.trade_sequence = result["sequence"]
-        if "shop" in result["observe"]:
-            self._paid_shop = None
-        stale = (result["round"] != state.round or result["uidBase"] != self.track._uid
-                 or (observed is not None and result["stage"] and result["stage"] != observed["match"].get("stageId"))
-                 or state.reconnecting or state.dirty_areas)
-        if stale or "uidBase" not in patch:
-            self.invalidate_trade()
-            # Without a final UID we cannot install even the deterministic rows.
-            affected = set(result["observe"]).union(patch).intersection(ROWS)
-            if stale or not affected:
-                self.mark_holdings_dirty(*ROWS)
-            else:
-                self.mark_holdings_dirty(*(affected - {"temp"}))
-                if "temp" in affected:
-                    self.mark_rack_slots(result.get("rackSlots"))
-            state.forget_trade_counters()
-            self.log({"decision": "unresolved transaction", "action": result["action"],
-                      "reason": result.get("reason", "stale ledger")})
-            return
-        areas = [area for area in ROWS if area in patch]
-        if (observed is not None and "funds" in patch and observed["self"].get("funds") is not None
-                and observed["self"]["funds"] != patch["funds"]):
-            self.trade_difference(result, "funds", patch["funds"], observed["self"].get("funds"))
-            self.mark_holdings_dirty(*set(areas).union(set(result["observe"]).intersection(ROWS)))
-            state.forget_trade_counters()
-            return
-        apply_rows(self.track, patch, result.get("boardSlots", ()))
-        state.trade_counters = {"round": state.round, "stats": patch["stats"]}
-        pending = state.projected_trade or {}
-        state.projected_trade = dict(round=state.round, stage=result["stage"], funds=patch.get("funds"),
-                                     unknownFunds="funds" in result["observe"], covered=pending.get("covered", False),
-                                     areas=sorted(set(areas).union(pending.get("areas", []))),
-                                     action=result["action"], sequence=result["sequence"],
-                                     rewards=patch["rewards"],
-                                     refreshBefore=pending.get("refreshBefore", state.tactic_free_refreshes))
-        state.tactic_free_refreshes = patch["freeRefreshes"]
-        for area in result["observe"]:
-            if area == "temp":
-                self.mark_rack_slots(result.get("rackSlots"))
-            elif area in ROWS:
-                self.mark_holdings_dirty(area)
-
-    def trade_difference(self, pending, field, expected, actual):
-        self.log({"decision": "transaction mismatch", "round": pending["round"],
-                  "sequence": pending.get("sequence"), "action": pending.get("action"),
-                  "field": field, "expected": expected, "actual": actual})
-
     def observe_balance(self, funds):
         """Use the balance already attached to the next command's input frame."""
         pending = self.state.projected_trade
         if pending:
-            if pending.get("covered") and funds is None:
-                return
-            if not pending.get("unknownFunds") and funds != pending["funds"]:
-                self.trade_difference(pending, "funds", pending["funds"], funds)
+            if funds != pending["funds"]:
                 self.invalidate_trade()
-            elif not pending.get("covered") and ("action" not in pending or not pending.get("areas")):
+            else:
                 self.state.projected_trade = None
 
     def carry_balance(self, receipt):
@@ -254,15 +188,11 @@ class TradeLedger:
         pending = self.state.projected_trade
         if pending:
             pending["funds"] = receipt["after"]["funds"]
-            pending.pop("unknownFunds", None)
 
     def invalidate_trade(self):
         pending = self.state.projected_trade
         if pending:
             self.mark_holdings_dirty(*pending["areas"])
-            if "refreshBefore" in pending:
-                self.state.tactic_free_refreshes = pending["refreshBefore"]
-                self.state.forget_trade_counters()
             self.state.projected_trade = None
 
     def observe_trade(self, observation):
@@ -274,37 +204,24 @@ class TradeLedger:
         own = observation["self"]
         shop = own["shop"]
         reward = bool(shop.get("rewardOffer") or shop.get("rewardPending"))
-        covered = reward or shop.get("rewardPhase") is not False
-        compare_funds = not pending.get("unknownFunds") and not (covered and own.get("funds") is None)
         if (observation["match"]["round"] != pending["round"] or state.reconnecting
                 or pending.get("stage") and observation["match"].get("stageId") != pending["stage"]
-                or compare_funds and (type(pending["funds"]) is not int or own.get("funds") != pending["funds"])
-                or "action" not in pending and covered):
-            for key, actual in (("round", observation["match"]["round"]), ("stage", observation["match"].get("stageId")),
-                                ("funds", own.get("funds"))):
-                if pending.get(key) is not None and pending[key] != actual:
-                    self.trade_difference(pending, key, pending[key], actual)
-                    break
+                or type(pending["funds"]) is not int
+                or own.get("funds") != pending["funds"]
+                or reward or shop.get("rewardPhase") is not False):
             self.invalidate_trade()
-            return
-        if (pending.get("rewards", {}).get("added") and not reward and shop.get("rewardPhase") is False):
-            self.trade_difference(pending, "rewardOffer", "pending", "absent")
-            self.invalidate_trade()
-            return
-        if covered:
-            # A visible offer settles the queue prediction, but not the roster.
-            pending["covered"] = True
-            if reward:
-                pending.pop("rewards", None)
             return
         from ..screen.vision import roster_conflicts
 
-        unchecked = set()
-        conflicts = roster_conflicts(self.reader, observation, self.track, pending["areas"], unchecked=unchecked)
+        conflicts = roster_conflicts(self.reader, observation, self.track, pending["areas"])
         state.projected_trade = None
-        if unchecked:
-            self.mark_holdings_dirty(*unchecked)
         if conflicts:
-            self.trade_difference(pending, sorted(conflicts)[0], "projected", "roster conflict")
-            state.forget_trade_counters()
             self.mark_holdings_dirty(*conflicts)
+
+    def _generic_trade_supported(self, own):
+        band = self.gd.band(self.state.band_id)
+        if (not band or own.get("bandId") not in (None, self.state.band_id)
+                or (own.get("command") or {}).get("swapped")):
+            return False
+        return all(buff.get("key") in _TRADE_SAFE_EFFECTS
+                   for row in (band, *band.get("skills", ())) for buff in row.get("buffs") or ())
