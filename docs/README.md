@@ -275,7 +275,7 @@ uv sync --locked
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建一次公共内容，由 Windows 和 macOS 任务并行打包。Windows 输出完整包和热更新包，macOS 只输出完整包。启动器页面源码在 `ui/`，在 Mac 上从源码运行启动器前也要先执行 `npm ci && npm run build`。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时只提供 Windows x64 便携包、热更新包和更新清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 

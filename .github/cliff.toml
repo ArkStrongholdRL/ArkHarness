@@ -11,7 +11,6 @@ body = """
 ## 下载
 
 - **[Windows]({{ files }}windows-x64-portable.zip)**：含 AlphaArk、Siracusa V23、Solo20 和 MCP。
-- [macOS]({{ files }}macos-arm64.zip)（试验）：Apple Silicon，仅支持个人模拟单局，首次打开前请看包内「使用说明.md」。
 
 Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更高版本时，先在启动器内更新，提示需要完整包再下载。`update` 文件供启动器使用，无需手动下载。
 
