@@ -31,5 +31,5 @@ def alpha_source(root):
 def read_weight(path, digest=None):
     data = path.read_bytes() if path.is_file() else b""
     if hashlib.sha256(data).hexdigest() != (digest or DIGESTS[path.name]):
-        raise Stop(f"Missing or invalid AlphaArk weight: {path}")
+        raise Stop(f"Missing or invalid model file: {path}")
     return data

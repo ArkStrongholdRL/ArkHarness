@@ -47,11 +47,12 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。使用本机
 
 <img src="docs/images/policies.svg" alt="04 关于模型" width="100%">
 
-启动器支持 AlphaArk 和 MCP，也欢迎大家来PR自己的模型适配器！
+启动器支持 AlphaArk、Siracusa V23 和 MCP，也欢迎大家来PR自己的模型适配器！
 
 | 模型 | 训练与设计 |
 | --- | --- |
 | [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由生成器按贪心策略选取，模型输入和合法动作由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 给出。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
+| [**Siracusa V23**](https://github.com/JayziLi/siracusa-ai) | JayziLi 训练的铃兰叙拉古模型。[单独安装](models/README.md#siracusa-v23)，支持铃兰主动指令，沿用 AlphaArk 站位。 |
 
 <img src="docs/images/credits.svg" alt="05 特别感谢" width="100%">
 

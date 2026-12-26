@@ -24,7 +24,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## AlphaArk 多指挥官
 
-发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。
+发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
 
 权重保存在 [ModelScope 私有仓库](https://modelscope.cn/models/HarcoChen/arkharness-alpha-multi)。源码运行默认模型无需私有仓库权限。需要多指挥官时，可以从发行包复制该文件，也可以设置有读取权限的环境变量 `MODELSCOPE_TOKEN` 并运行 `python tools/install_alpha_ark.py --multi`。
 
@@ -33,3 +33,25 @@ Release 工作流只在下载步骤注入同名 GitHub Actions Secret。更换�
 ## 引擎负责什么
 
 MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本转换为训练侧的对局状态，引擎据此计算特征和候选动作，模型从中选出要执行的动作。实机战斗仍由游戏完成。
+
+## Siracusa V23
+
+先完成[源码环境准备](../docs/README.md)，保留 AlphaArk 的引擎数据和站位权重。在仓库根目录运行以下命令。
+
+```sh
+uv run tools/install_siracusa.py
+```
+
+脚本从 [JayziLi/siracusa-ai 的固定版本](https://github.com/JayziLi/siracusa-ai/tree/6986f281a7aa353094e86222c20dd75c385112a0/model) 下载原始 `siracusa-v23.bin` 和 `siracusa-v23.json`，校验 SHA-256 后放入 Git 忽略的 `models/siracusa-ai/`。权重遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，仅供非商业使用，发行包不内置。
+
+清空游戏内自选编队，重启启动器，选择「Siracusa V23」。推荐个人模拟规程 20。指挥官和盟约留在「自动」即可，个人模拟开局固定选铃兰并保留叙拉古。命令行使用以下配置，日志在 `logs/live/siracusa-ai/`。
+
+```yaml
+live:
+  backend: local
+  policy: models/siracusa-ai/siracusa-v23.bin
+  commander: null
+  bond: null
+```
+
+V23 负责经济决策、选卡与奖励选择。铃兰「御守之力」与 AlphaArk 多指挥官共用同一条拖动流程。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 AlphaArk 站位。上游使用专用站位模型，实战表现可能不同。

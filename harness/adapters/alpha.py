@@ -166,10 +166,10 @@ class AlphaBackend(DecisionBackend):
         self.rules = Rules(gd)
 
     def gain_command(self, st, state):
-        # Core's live candidates exclude active commands. The multi-weight
-        # profile has one active commander, with one free drag each round.
+        # Core excludes active commands. Both fixed and multi-commander
+        # profiles can support Suzuran's once-per-round drag.
         own, rnd = st["self"], st["match"]["round"]
-        if (not self.policy.alpha_multi or own.get("bandId") != "band_gain"
+        if (own.get("bandId") != "band_gain" or "band_gain" not in (self.capabilities.targets or {})
                 or state.active_command_round == rnd or state.dirty_areas or state.pending_purchase
                 or state.pending_equipment_reward or state.pending_mimic_recruit or state.reconnecting):
             return None
