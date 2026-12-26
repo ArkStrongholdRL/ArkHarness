@@ -6,8 +6,8 @@ from time import perf_counter
 
 from ..core.actions import ACT, TEMP
 from ..core.errors import HoldingsFundsChanged, Retry, Stop
-from .prep_holdings import (ITEM_GRANTS, can_carry_roster, pool_draws, prep_read_details, scheduled_gain,
-                            scheduled_pool_slots, supply_gain)
+from .prep_holdings import (ITEM_GRANTS, can_carry_roster, pool_draws, prep_read_details, resolve_command_merge,
+                            scheduled_gain, scheduled_pool_slots, supply_gain)
 from .trades import TradeLedger
 
 
@@ -583,6 +583,8 @@ class LiveLedgerMixin(TradeLedger):
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
             if scan["temp"] is not None:
                 self.state.resolve_doll(self.track)
+                resolve_command_merge(self.track, self.state.pending_command_merge)
+                self.state.pending_command_merge = None
             if before is not None and self.shop_may_have_changed(before):
                 self.facts["shopStale"] = True
                 if self._paid_shop is not None and not self._paid_shop.frozen:
