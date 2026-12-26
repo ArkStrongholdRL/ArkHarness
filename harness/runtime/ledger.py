@@ -15,6 +15,7 @@ class LiveLedgerMixin(TradeLedger):
     """Prepare inventory inputs and consume the observations selected by Pipeline."""
 
     _supply_hint = None
+    _plain_gain = None  # Only until the next preparation observation.
 
     @staticmethod
     def single_tactic_grant_bond(buffs):
@@ -123,6 +124,7 @@ class LiveLedgerMixin(TradeLedger):
         buying = ACT["BUY"] <= action < ACT["SELL"]
         if buying and self.track._handslot("chess") < 0:
             # The game sells no operator into a full hand, so the tracked hand is wrong.
+            self._plain_gain = (self.state.game, self.state.round)
             self.mark_holdings_dirty("hand")
             return True
         upgraded = self.tactic_chess_purchase(chess_id) if buying else None
@@ -132,6 +134,10 @@ class LiveLedgerMixin(TradeLedger):
         sources = self.track.merge_chess_sources(gained)
         if not buying:
             self.invalidate_trade()
+        # Some squads offer a second recruitment even when the first pick did not merge.
+        buffs = (self.gd.band(self.state.band_id) or {}).get("buffs") or ()
+        double_offer = not buying and any(b.get("key") == "promote_char_extra_award" for b in buffs)
+        self._plain_gain = None if sources or double_offer else (self.state.game, self.state.round)
         # Live games keep the highest row then column. Offline simulation
         # still uses its own default order when no tile is specified.
         tiles = (loc["key"] for loc in sources if loc["area"] == "board")
@@ -195,6 +201,23 @@ class LiveLedgerMixin(TradeLedger):
         if not landed:
             self.log({"screen": "preparation", "round": s["match"]["round"], "decision": "purchase not recorded",
                       "result": {"slot": purchase["slot"], "landed": landed}})
+
+    def reconcile_reward_entry(self, s):
+        gain, self._plain_gain = self._plain_gain, None
+        own, rnd = s["self"], s["match"]["round"]
+        shop = own["shop"]
+        if (self.state.pending_equipment_reward or self.state.holdings_round != rnd
+                or not (shop.get("rewardPending") or shop.get("rewardOffer"))):
+            return
+        deployed = own.get("deployCount")
+        mismatch = type(deployed) is int and deployed != self.track.deployed_chess_count()
+        if gain != (self.state.game, rnd) and not mismatch:
+            return
+        # A surprise recruitment can move pieces and return gear. The opening
+        # animation is not a reliable baseline for the reward's holdings read.
+        self.mark_holdings_dirty("hand", "board", "temp")
+        self.reader.preparation_frame = (None, None)
+        self.save()
 
     def apply_tactic_purchase(self, piece):
         remaining = self.state.tactic_upgrades.get(piece.kind, 0)
