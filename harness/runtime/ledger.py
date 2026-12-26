@@ -435,7 +435,7 @@ class LiveLedgerMixin(TradeLedger):
         field = (board or {}).get("deployField", "normal")
         if (not force and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
                 and self.state.stage_id == board["stageId"] and field in ("normal", "bossLeft", "bossRight")
-                and self.state.mode_id == "mode_single_20" and not self.state.reconnecting
+                and not self.state.reconnecting
                 and not self.state.pending_action and not self.state.layout_step and not self.state.layout_before
                 and not any(self.track.temp[TEMP:]) and frame is not None and shop_view and shop_view["expanded"]
                 and shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")):
