@@ -1003,9 +1003,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             receipt = click_command(self.tasker, band)
             state.active_command_round = None
             if receipt["submitted"]:
-                state.click_uses = (state.click_uses if state.click_round == state.round else 0) + 1
-                state.click_round = state.round
-                state.command_discount = 0
+                state.record_click(state.round)
                 self._paid_shop = None
                 if areas:
                     self.mark_holdings_dirty(*areas)

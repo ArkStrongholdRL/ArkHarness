@@ -10,14 +10,27 @@ DRAG_BANDS = ("band_gain", "band_mess", "band_yan2")
 def click_offer(gd, own, state):
     """Reserve enough hand space and compute the cost. The HUD supplies actual readiness."""
     band, shop, rnd = state.band_id, own["shop"], state.round
-    if (state.click_skipped_round == rnd or state.shop_level_uncertain
+    if (state.active_command_round == rnd or state.click_skipped_round == rnd or state.shop_level_uncertain
             or shop.get("rewardOffer") or shop.get("rewardPending")
             or shop.get("rewardPhase") is not False or shop.get("levelPreview")
             or (own.get("command") or {}).get("swapped")):
         return None
     skill = next((s for s in gd.band(band)["skills"]
                   if s["type"] == "ACTIVE" and s.get("targetType") == "NO_TARGET"), None)
-    if not skill or (state.click_round == rnd and state.click_uses >= (skill["availCount"] or 1)):
+    if not skill:
+        return None
+    limit = skill["availCount"]
+    if skill["availType"] == "ROUND_RESET":
+        if state.click_round == rnd and state.click_uses >= limit:
+            return None
+    elif skill["availType"] == "COOLDOWN":
+        # At least one round. The HUD determines when the random cooldown ends.
+        if state.click_round == rnd:
+            return None
+    elif skill["availType"] == "ALL_LIMIT":
+        if state.click_total >= limit:
+            return None
+    elif skill["availType"] != "DEFAULT" or limit != 0:
         return None
     free = own["hand"][:HAND].count(None)
     if band in ("band_closeout", "band_rich"):

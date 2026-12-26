@@ -116,13 +116,12 @@ def profiles():
     found = installed_profiles(ROOT)
     if not found:
         raise SystemExit("没有找到模型，请重新解压完整的安装包。")
-    # Keep the single-commander checkpoint available to CLI and saved matches only.
-    found.pop(PROFILES[ALPHA_WEIGHT].label, None)
+    # A fresh source install may only have the original AlphaArk checkpoint.
+    if len(found) > 1:
+        found.pop(PROFILES[ALPHA_WEIGHT].label, None)
     if not MAC:
         from harness.adapters.profiles import MCP_PROFILE
         found["MCP"] = MCP_PROFILE
-    if not found:
-        raise SystemExit("请安装 AlphaArk 多指挥官、Siracusa V23 或 Solo20 后再打开启动器。")
     return found
 
 
