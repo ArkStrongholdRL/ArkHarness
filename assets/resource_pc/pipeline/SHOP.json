@@ -46,5 +46,6 @@
   "Screen.ShopLevelStroke.Left": {"roi": [310, 606, 16, 23], "count": 78},
   "Screen.ShopLevelStroke.Right": {"roi": [334, 606, 16, 23], "count": 78},
   "Screen.ShopLevelStroke.Center": {"roi": [328, 606, 4, 23], "count": 60},
+  "Screen.ShopLevelFlash": {"roi": [294, 606, 9, 23], "count": 41},
   "Shop.ConfirmBuyText": {"color_filter": "", "attach": {"aroundName": [-20, -17, 32, 45]}}
 }

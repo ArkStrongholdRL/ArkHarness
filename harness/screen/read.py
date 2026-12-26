@@ -129,6 +129,12 @@ def expanded_shop_level(frame: Frame) -> int | None:
     index = shop_upgrade_index(frame)
     if index is None:
         return None
+    # An upgrade flashes the whole card white: no template matches, and every stroke does, so II would read as III.
+    # The margin beside the numerals is dark on a settled card, and stays bright as long as the flash can mislead.
+    # Wait for the next frame, where the templates can tell them apart.
+    if index == 1 and frame.hit("Screen.ShopLevelFlash"):
+        frame.shop_moving = True
+        return None
     # II and III share the same position. A narrow center strip distinguishes their printed strokes.
     if index == 1 and frame.hit("Screen.ShopLevelStroke.Left") and frame.hit("Screen.ShopLevelStroke.Right"):
         return 3 if frame.hit("Screen.ShopLevelStroke.Center") else 2
