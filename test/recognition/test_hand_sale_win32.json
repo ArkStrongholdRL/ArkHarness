@@ -1,0 +1,10 @@
+{
+    "configs": {"name": "PC 首领视角手牌出售详情", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "operator-details/r14-hand-sale-mismatch.png", "hits": [
+            "Screen.OperatorDetails",
+            {"node": "HandSale.Button", "box": [530, 215, 240, 145]}
+        ]},
+        {"image": "shop-view/r14-boss-left-touch-blocked.png", "hits": ["Screen.BossLeft", "Shop.Expanded"]}
+    ]
+}
