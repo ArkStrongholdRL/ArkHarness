@@ -47,6 +47,7 @@ class GameState:
     doll_due: int = 0
     doll_due_round: int | None = None  # Round in which the next-round payment is still pending.
     pending_mimic_recruit: dict | None = None
+    pending_command_merge: dict | None = None
     active_command_round: int | None = None  # Reserve before sending a once-per-round command.
     click_round: int | None = None
     click_uses: int = 0

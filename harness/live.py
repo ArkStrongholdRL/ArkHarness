@@ -1013,7 +1013,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def io_use_command(self):
         from .planning.commands import DRAG_BANDS
-        from .runtime.prep_holdings import command_grants_equipment
+        from .runtime.prep_holdings import command_grants_equipment, command_merge_candidate
         from .screen.command import drag_command
         rnd, uid = self.state.round, self.command["targetUid"]
         band = self.state.band_id
@@ -1031,6 +1031,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess":
             raise Stop("主动指令或目标已失效")
         piece = target["piece"]
+        merge = None
         if band == "band_gain":
             chess = self.gd.chess(piece.id) or {}
             effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
@@ -1038,16 +1039,19 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             if not gains:
                 raise Stop("指令目标没有获得时特质")
             areas = ("temp",) if command_grants_equipment(self.track, piece, gains, self.model_state) else ()
+            merge = command_merge_candidate(self.track, gains)
         else:
             areas = ("hand", "board", "temp")
         board = self.board_calibration(self.model_state["match"]["stageId"])
         self.state.active_command_round = rnd
-        with device_action(self.state, self.save, "command", areas):
+        with device_action(self.state, self.save, "command", areas, command_merge=merge):
             receipt = drag_command(self.tasker, self.slots, board, target, band)
             self._shop_open = False
             self._paid_shop = None
             if receipt["submitted"] and areas:
                 self.mark_holdings_dirty(*areas)
+            else:
+                self.state.pending_command_merge = None
         self._receipt(dict(receipt, targetUid=uid, operatorName=self.name(piece.id)))
 
     def io_equip(self):

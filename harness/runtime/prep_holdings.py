@@ -18,6 +18,38 @@ FIXED_GRANT = "preparation_start_gain_chess_from_round"
 PERIODIC_GRANT = "preparation_start_gain_chess_every_n_round"
 
 
+def command_merge_candidate(track, gains):
+    """The first fixed gift can consume a worn copy before later gifts enter the rack."""
+    for gain in gains:
+        if (gain.get("effectKey") or gain.get("effectType")) != "SERVER_GAIN_EQUIP":
+            continue
+        key = (gain.get("bbStr") or {}).get("chess")
+        if not key or not track._completes_item_merge(key) or track._item_fusion_partner(key):
+            continue
+        copies = track._item_locs(key)
+        if len(copies) != 1 or copies[0]["area"] != "equipped":
+            continue
+        item = track.gd.item(key)
+        golden = item.get("upgradeChessId") or item["goldenId"]
+        return dict(id=key, uid=copies[0]["piece"].uid, holder=copies[0]["holder"].uid,
+                    golden=golden, before=len(track._item_locs(golden)))
+
+
+def resolve_command_merge(track, pending):
+    """Only a net new golden item on the rack can retire the original worn copy."""
+    if not pending:
+        return
+    golden = pending["golden"]
+    if (not any(piece and piece.id == golden for piece in track.temp[:TEMP])
+            or len(track._item_locs(golden)) <= pending["before"]):
+        return
+    for loc in track._item_locs(pending["id"]):
+        if (loc["area"] == "equipped" and loc["holder"].uid == pending["holder"]
+                and loc["piece"].uid == pending["uid"]):
+            track._detach(loc)
+            return
+
+
 def command_grants_equipment(track, piece, gains, observation):
     """Include possible milestone equipment when replaying on-gain traits."""
     gd = track.gd

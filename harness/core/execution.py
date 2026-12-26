@@ -171,11 +171,14 @@ class SceneBoundary(PrepCutoff):
 
 @contextmanager
 def device_action(state: "GameState", save: Callable[[], None], action: str,
-                  areas: tuple[str, ...] = (), *, doll: dict | None = None) -> Iterator[PendingAction]:
+                  areas: tuple[str, ...] = (), *, doll: dict | None = None,
+                  command_merge: dict | None = None) -> Iterator[PendingAction]:
     """Save before input and after the receipt and its bookkeeping are applied."""
     if state.pending_action is not None:
         raise RuntimeError("An earlier device action still needs recovery")
     state.check_prep_time(action)
+    if command_merge:
+        state.pending_command_merge = command_merge
     if doll:
         if state.pending_doll:
             raise RuntimeError("An earlier doll still needs recovery")
@@ -186,6 +189,8 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     try:
         yield intent
     except PrepCutoff:
+        if command_merge:
+            state.pending_command_merge = None
         if doll:
             state.pending_doll = None
         # A layout batch can reach the deadline between committed steps.
