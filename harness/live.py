@@ -1038,7 +1038,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
             if not gains:
                 raise Stop("指令目标没有获得时特质")
-            areas = ("temp",) if command_grants_equipment(self.track, piece, gains, self.model_state) else ()
+            grants_equipment = command_grants_equipment(self.track, piece, gains, self.model_state, self.state.session)
+            areas = ("temp",) if grants_equipment else ()
             merge = command_merge_candidate(self.track, gains)
         else:
             areas = ("hand", "board", "temp")

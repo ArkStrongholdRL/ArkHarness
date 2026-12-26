@@ -50,7 +50,7 @@ def resolve_command_merge(track, pending):
             return
 
 
-def command_grants_equipment(track, piece, gains, observation):
+def command_grants_equipment(track, piece, gains, observation, session):
     """Include possible milestone equipment when replaying on-gain traits."""
     gd = track.gd
     own = observation["self"]
@@ -62,8 +62,9 @@ def command_grants_equipment(track, piece, gains, observation):
         repeat = 1 if can_derive_bonds(own["board"], own["hand"], gd) else None
     elif investor.get("active") is False:
         repeat = 1
-    elif investor.get("active") and type(investor.get("layers")) is int and not investor.get("layerReadFailed"):
-        repeat = track._invest_repeat(observation)
+    elif (investor.get("active") and type(investor.get("layers")) is int and investor["layers"] >= 0
+          and not investor.get("layerReadFailed")):
+        repeat = session.invest_repeat(investor["layers"])
     else:
         repeat = None
     added = Counter()

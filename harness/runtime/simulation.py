@@ -53,8 +53,8 @@ class Simulation:
             if conflicts := roster_conflicts(self.reader, observation, self.track, areas):
                 self.mark_holdings_dirty(*conflicts)
         # Do not acknowledge an input from an obscured frame with no evidence.
-        confirm = not same or "funds" in seat or not covered or bool(seat["shop"].get("rewardOffer"))
-        if not same:
+        confirm = same and ("funds" in seat or not covered or bool(seat["shop"].get("rewardOffer")))
+        if not same and not before["pending"]:
             seat["tacticUpgrades"] = self.state.tactic_upgrades
             if self.state.tactic_free_refreshes and seat["shop"].get("refreshPrice") == 0:
                 seat["shop"]["freeRefreshes"] = self.state.tactic_free_refreshes
@@ -79,12 +79,18 @@ class Simulation:
                 self.state.command_discount += 1
 
     def _consume_report(self, report, before):
-        if difference := report.get("divergence"):
-            self._paid_shop = None
-            self.mark_holdings_dirty(*before["pendingAreas"])
-            restored = self.state.session.view()["state"]["self"]
-            self.state.tactic_upgrades = restored.get("tacticUpgrades", {})
-            self.state.tactic_free_refreshes = restored["shop"].get("freeRefreshes", 0)
+        unknown = report.get("unconfirmed")
+        difference = report.get("divergence")
+        if not (difference or unknown):
+            return
+        self._paid_shop = None
+        self.mark_holdings_dirty(*before["pendingAreas"])
+        restored = self.state.session.view()["state"]["self"]
+        self.state.tactic_upgrades = restored.get("tacticUpgrades", {})
+        self.state.tactic_free_refreshes = restored["shop"].get("freeRefreshes", 0)
+        if unknown:
+            self.log({"decision": "unconfirmed inputs at round change", "sequences": unknown})
+        else:
             self.log({"decision": "session divergence", **difference, "rolledBack": report["rolledBack"]})
 
     def inject_grants(self, observation, grants, *, source="prep"):
@@ -113,7 +119,10 @@ class Simulation:
         areas = ROWS if track.layout_changed else scanned
         seat = {k: rows[k] for k in areas if k in rows}
         seat["uidBase"] = track._uid
-        report = session.observe(before["frame"] + 1, {"self": seat})
+        if track.layout_changed:
+            report = session.sync_layout(before["frame"] + 1, **seat)
+        else:
+            report = session.observe(before["frame"] + 1, {"self": seat})
         track.layout_changed = False
         self._consume_report(report, before)
 
