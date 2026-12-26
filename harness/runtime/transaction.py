@@ -2,6 +2,7 @@
 
 from ..core.track import Piece
 from ..engine import engine_for, engine_view
+from .trades import generic_trade_supported
 
 ROWS = ("hand", "temp", "board")
 
@@ -22,6 +23,23 @@ def project(state, track, model, action):
         return None
 
     own = model["self"]
+    previous = state.trade_counters or {}
+    if previous.get("round") == state.round:
+        stats = previous["stats"]
+    else:
+        stats = {"extra": {}} if state.actions == 0 else {}
+        if previous and "counters" in previous["stats"]:
+            stats["counters"] = previous["stats"]["counters"]
+        elif state.round == 1 and not state.actions and not state.trade_sequence:
+            stats["counters"] = {}
+    # Extra recruitment is observed at the next reward screen. Its unknown
+    # round counter cannot change the underlying trade. Use the incremental
+    # ledger before any Core rule runs, without inventing a zero counter.
+    if ("extra" not in stats and generic_trade_supported(track.gd, state.band_id, own)
+            and any(buff.get("key") == "promote_char_extra_award"
+                    for buff in track.gd.band(state.band_id).get("buffs") or ())):
+        return None
+
     # Include overflow and attachment identities omitted from policy inputs.
     rows = track.to_screen(include_overflow=True)["self"]
     attachments = {p.uid: [item.uid for item in p.items] for p in track._all_chess()}
@@ -35,15 +53,6 @@ def project(state, track, model, action):
     shop = dict(own["shop"], freeRefreshes=state.tactic_free_refreshes)
     # No enemy-wave matching is needed for a preparation trade.
     snapshot = {**model, "self": dict(own, **rows, shop=shop, uidBase=track._uid, nextEnemies=[])}
-    previous = state.trade_counters or {}
-    if previous.get("round") == state.round:
-        stats = previous["stats"]
-    else:
-        stats = {"extra": {}} if state.actions == 0 else {}
-        if previous and "counters" in previous["stats"]:
-            stats["counters"] = previous["stats"]["counters"]
-        elif state.round == 1 and not state.actions and not state.trade_sequence:
-            stats["counters"] = {}
     result = engine_for(state.mode_id).transaction(engine_view(snapshot), action, version=version, stats=stats)
     # Core 0.4.3 rejects some modes before applying any rules.
     if result["status"] == "rejected" and result.get("reason") == "unsupported mode or data version":

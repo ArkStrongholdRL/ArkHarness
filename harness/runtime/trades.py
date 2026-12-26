@@ -20,6 +20,15 @@ _TRADE_SAFE_EFFECTS = {
 }
 
 
+def generic_trade_supported(gd, band_id, own):
+    band = gd.band(band_id)
+    if (not band or own.get("bandId") not in (None, band_id)
+            or (own.get("command") or {}).get("swapped")):
+        return False
+    return all(buff.get("key") in _TRADE_SAFE_EFFECTS
+               for row in (band, *band.get("skills", ())) for buff in row.get("buffs") or ())
+
+
 @dataclass(frozen=True)
 class HandGrant:
     game: int
@@ -94,7 +103,7 @@ class TradeLedger:
             return None
         own = model["self"]
         shop = own["shop"]
-        if (not slots or not self._generic_trade_supported(own)
+        if (not slots or not generic_trade_supported(self.gd, self.state.band_id, own)
                 or shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending")):
             return None
         if sold_id:
@@ -299,11 +308,3 @@ class TradeLedger:
             self.trade_difference(pending, sorted(conflicts)[0], "projected", "roster conflict")
             state.forget_trade_counters()
             self.mark_holdings_dirty(*conflicts)
-
-    def _generic_trade_supported(self, own):
-        band = self.gd.band(self.state.band_id)
-        if (not band or own.get("bandId") not in (None, self.state.band_id)
-                or (own.get("command") or {}).get("swapped")):
-            return False
-        return all(buff.get("key") in _TRADE_SAFE_EFFECTS
-                   for row in (band, *band.get("skills", ())) for buff in row.get("buffs") or ())
