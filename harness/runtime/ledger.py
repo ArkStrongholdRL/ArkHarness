@@ -581,6 +581,8 @@ class LiveLedgerMixin(TradeLedger):
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
+            if scan["temp"] is not None:
+                self.state.resolve_doll(self.track)
             if before is not None and self.shop_may_have_changed(before):
                 self.facts["shopStale"] = True
                 if self._paid_shop is not None and not self._paid_shop.frozen:

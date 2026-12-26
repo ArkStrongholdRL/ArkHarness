@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from ..core.actions import owned
 from ..core.errors import Stop
 from ..core.opening import group_options
 from .economy import EconomyBackend, predict
@@ -20,8 +19,6 @@ CORES = ("yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip", "sir
          "iberiaShip", "lethaniaShip")
 
 
-# Extra income the engine's inputs leave out: these dolls vanish once equipped. Item → (coins every round, coins next round).
-DOLLS = {"chess_item_2_05_e_a": (1, 0), "chess_item_2_05_e_b": (2, 0), "chess_item_2_07_e_a": (0, 2), "chess_item_2_07_e_b": (0, 4)}
 USE, FUNDS = 12, 42  # The candidate type of a skill, and the column of the funds in `cd`. The price follows it.
 FORESIGHT, INVESTOR = 16, 18  # Core's BONDS position + 1
 
@@ -85,7 +82,6 @@ class Solo20Backend(EconomyBackend):
     def __init__(self, policy):
         super().__init__(policy)
         self.log_subdir = policy.checkpoint.stem
-        self.income, self.due, self.worn = {}, {}, None
         self.capabilities = Capabilities(
             "solo20", INPUTS + ("deployTiles", "bondChoice", "activeCommand"), ("selectedProbability",),
             SHOP_COMMANDS + ("move", "equip", "command", "clickCommand", "end"), commander="fixed", bond_group="model",
@@ -103,20 +99,9 @@ class Solo20Backend(EconomyBackend):
         return predict(self.policy, st, phase, extend=extend, **options)
 
     def decide(self, st, kind, *, ctx, state, **kwargs):
-        """Keep the dolls' income by game. An equip counts once its doll has left the hand and the equipment row."""
-        rnd, pieces = st["match"]["round"], {p["uid"]: p["id"] for p in owned(st["self"]) if p}
-        if self.worn and self.worn[0] == state.game and self.worn[2] not in pieces:
-            _, when, _, item = self.worn
-            every, once = DOLLS[item]
-            self.income[state.game] = self.income.get(state.game, 0) + every
-            self.due[state.game, when] = self.due.get((state.game, when), 0) + once
-        self.worn = None
-        self.policy.income, self.policy.due = self.income.get(state.game, 0), self.due.get((state.game, rnd), 0)
-        prediction = super().decide(st, kind, ctx=ctx, state=state, **kwargs)
-        choice = prediction.row[self.result_key]["action"]
-        if choice["kind"] == "equip" and pieces.get(choice["item"]) in DOLLS:
-            self.worn = state.game, rnd, choice["item"], pieces[choice["item"]]
-        return prediction
+        self.policy.income = state.doll_income
+        self.policy.due = state.doll_due if state.doll_due_round == st["match"]["round"] else 0
+        return super().decide(st, kind, ctx=ctx, state=state, **kwargs)
 
     def opening_bond_choice(self, state, highlighted, rules):
         """The group that leaves the network's bond open. A briefing that disables it in both groups stops here."""
