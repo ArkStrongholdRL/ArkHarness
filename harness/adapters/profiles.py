@@ -50,7 +50,9 @@ PROFILES = {
     siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",
                              {siracusa.BAND: (siracusa.BOND,)}),
 }
-LOG_DIRS = tuple(profile.log_dir for profile in PROFILES.values())
+# A launcher choice, never a checkpoint. Its commander setting applies to the fallback.
+AUTO_PROFILE = Profile("自动路由", "auto", "auto", {key: () for key in ALPHA_BANDS})
+LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 
 def checkpoint_name(path):
@@ -71,6 +73,8 @@ def installed_profiles(root):
             continue
         if (root / path).is_file():
             installed[profile.label] = profile
+    if all(PROFILES[key].label in installed for key in (siracusa.WEIGHT, ALPHA_MULTI)):
+        installed[AUTO_PROFILE.label] = AUTO_PROFILE
     return installed
 
 

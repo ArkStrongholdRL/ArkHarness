@@ -502,6 +502,16 @@ class Reader:
                 text = clean(ability.get("text") or "")
                 if text:
                     self.enemy_abilities[text].add(key)
+        self.bond_labels = {key: clean(row["name"]) for key, row in bonds.items() if row.get("name")}
+        raw_cards = read_json(catalog / "choices.json")["cards"]
+        self.bounties = BountyCatalog(raw_cards.get("bounty", []))
+        self.tactics = index_names({row["effectId"]: row for row in raw_cards.get("tactic", [])})
+        self.cards = index_names({row["effectId"]: row for group in raw_cards.values()
+                                  for row in group if row.get("effectId")})
+        self.bind_squad(catalog, squad_records)
+
+    def bind_squad(self, catalog, squad_records):
+        """Rebuild only the indexes that depend on the chosen policy's squad."""
         self.shop_names = {}
         self.shop_base_names = {"chess": {}, "item": {}}
         self.shop_catalog = {"chess": {}, "item": {}}
@@ -548,18 +558,12 @@ class Reader:
                 self.stand_in_slots[name].update(unit["standsIn"])
                 if face_id not in self.face_keys:
                     self.stand_in_faces[face_id] = name
-        self.bond_labels = {key: clean(row["name"]) for key, row in bonds.items() if row.get("name")}
         self.offer_expected = expected_names(self.offer_names.keys() | self.stand_in_slots.keys())
         self.chess_detail_names.update(self.stand_in_slots)
         aliases = {key for key, value in detail_aliases().items() if value in self.chess_detail_names}
         self.chess_detail_expected = expected_names(self.chess_detail_names | aliases)
         self.stand_in_names = {}
         self.stand_ins = {}
-        raw_cards = read_json(catalog / "choices.json")["cards"]
-        self.bounties = BountyCatalog(raw_cards.get("bounty", []))
-        self.tactics = index_names({row["effectId"]: row for row in raw_cards.get("tactic", [])})
-        self.cards = index_names({row["effectId"]: row for group in raw_cards.values()
-                                  for row in group if row.get("effectId")})
 
     def read_mode(self, frame: Frame) -> dict:
         # The regulation is fixed for the match, even when a panel covers the HUD.

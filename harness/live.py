@@ -27,9 +27,9 @@ from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_track, save_checkpoint
 from .adapters.alpha_layout import prepare
-from .adapters.profiles import LOG_DIRS
+from .adapters.profiles import AUTO_PROFILE, LOG_DIRS
 from .adapters.mcp import McpDecisionBackend
-from .decision import checkpoint_backend, create_decision_backend, default_policy, resolve_policy
+from .decision import OpeningRouter, checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
@@ -74,8 +74,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             requested = default_policy(paths)
         if requested:
             print(f"正在加载模型 {requested.name}…", file=sys.stderr, flush=True)
-        explicit = checkpoint_backend(requested) if requested else None
+        automatic = requested is not None and requested.name == AUTO_PROFILE.path
+        explicit = checkpoint_backend(requested) if requested and not automatic else None
         self.log_dir = LOGS / explicit.log_subdir if explicit else LOGS
+        if automatic:
+            self.log_dir = LOGS / AUTO_PROFILE.log_dir
         self.resume_doc = None
         if backend_name in ("mcp", "endpoint"):
             self.log_dir = LOGS / McpDecisionBackend.log_subdir
@@ -86,13 +89,15 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                     state = self.resume_doc["state"]
                     state["game"] = max(state["game"], max((i for i, _ in self.game_checkpoints()), default=-1) + 1)
                     print(f"MCP 接管 {source.parent.parent.name}/{source.parent.name}，原存档保留。", flush=True)
-        elif backend_name == "local" and requested is None and a.start == "resume":
-            latest, self.resume_doc = latest_session((LOGS / name for name in LOG_DIRS), multi=a.multi)
+        elif backend_name == "local" and (requested is None or automatic) and a.start == "resume":
+            sources = [self.log_dir] if automatic else [LOGS / name for name in LOG_DIRS]
+            latest, self.resume_doc = latest_session(sources, multi=a.multi)
             if latest:
                 self.log_dir = latest.parent.parent
+                automatic = self.log_dir == LOGS / AUTO_PROFILE.log_dir
         elif a.start == "resume":
             self.resume_doc = self.read_checkpoint()
-        if backend_name == "local" and explicit is None and self.resume_doc is None:
+        if backend_name == "local" and not automatic and explicit is None and self.resume_doc is None:
             explicit = checkpoint_backend(default_policy(paths))
             self.log_dir = LOGS / explicit.log_subdir
         if a.start == "resume":
@@ -100,10 +105,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         saved_policy = None
         if self.resume_doc and backend_name == "local":
             saved_policy = resolve_policy(Path(self.resume_doc.get("policy", paths.fallback_policy)), paths.models)
-        if backend_name == "local" and requested is not None and saved_policy is not None and requested != saved_policy:
+        if explicit and saved_policy is not None and requested != saved_policy:
             raise Stop(f"Saved match uses {saved_policy}. Select the saved weight to resume.")
         self.models_dir = paths.models
-        if backend_name == "local":
+        self.router = OpeningRouter(paths.models) if automatic else None
+        if self.router:
+            self.backend = self.router.initial(saved_policy)
+        elif backend_name == "local":
             self.backend = explicit or checkpoint_backend(saved_policy)
         else:
             self.backend = create_decision_backend(
@@ -117,20 +125,14 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                 endpoint_key_env=getattr(a, "endpoint_key_env", None),
                 endpoint_format=getattr(a, "endpoint_format", "openai"),
             )
-        self.gd = load()
         self.state = GameState()
         if a.start == "attach":
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
         prepare()
-        names = self.backend.capabilities.squad_picks
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
-        self.squad_records, self.squad_loadouts = squad(names, saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
-        self.gd = self.gd.with_squad(self.squad_records)
-        self.configure_encoder()
-        self.check_policy_width()
-        self.rules = Rules(self.gd)
+        self.configure_squad(load(), saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
         self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
         if hasattr(self.backend, "on_transcript"):
             self.backend.on_transcript = self.write_transcript
@@ -478,11 +480,27 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             kw["retry_ready"] = bool(kw.get("expected_round"))
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
 
-    def configure_encoder(self):
-        self.backend.configure(self.gd)
+    def configure_squad(self, catalog, mode_hint=None):
+        self.squad_records, self.squad_loadouts = squad(self.backend.capabilities.squad_picks, mode_hint or catalog.mode_id)
+        self.configure_catalog(catalog.with_squad(self.squad_records))
 
-    def check_policy_width(self):
+    def configure_catalog(self, gd):
+        self.gd = gd
+        self.backend.configure(self.gd)
         self.backend.check_width()
+        self.rules = Rules(self.gd)
+
+    def route_opening(self, disabled, band=None):
+        if not self.router:
+            return
+        backend = self.router.choose(self.gd, disabled, band)
+        if backend is not self.backend:
+            self.backend = backend
+            self.configure_squad(load().for_mode(self.gd.mode_id))
+            self.reader.bind_squad(self.catalog_dir, self.squad_records)
+            self.track.gd = self.gd
+            self.publish("capabilities", manifest=backend.capabilities.describe())
+        print(f"自动路由选用 {backend.checkpoint_ref().name}", flush=True)
 
     def supports_mode(self, mode_id):
         low, high = self.backend.capabilities.regulation
@@ -499,11 +517,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             low, high = self.backend.capabilities.regulation
             raise Stop(f"Adapter supports regulation {low}–{high}; screen reports {mode_id}")
         if mode_id != self.gd.mode_id:
-            self.gd = self.gd.for_mode(mode_id)
-            self.configure_encoder()
-            self.rules = Rules(self.gd)
+            self.configure_catalog(self.gd.for_mode(mode_id))
             self.track.gd = self.gd
-            self.check_policy_width()
         self.state.mode_id = mode_id
         self.reader.mode_id_hint = mode_id
         stages = self.gd.mode.get("stages") or ()
@@ -1567,7 +1582,7 @@ def _run_session(device, a, live_type, launch, stop_event):
             raise SystemExit(2) from error
     finally:
         live.events.close()
-        live.backend.close()
+        (live.router or live.backend).close()
         from maa.tasker import Tasker
         Tasker.flush_plugins()  # A recorder plugin buffers events; the stop it should explain is in that tail.
     if pending:

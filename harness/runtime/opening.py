@@ -38,9 +38,13 @@ class LiveOpeningMixin:
         b = self._briefing
         if b.get("modeId"):
             self.use_mode(b["modeId"])
+        s = solo_view(self.gd, b)
+        if self.router:
+            # Either solo group can still be chosen. Ignore the preview's temporary exclusions.
+            fixed, _ = group_options(s["match"])
+            self.route_opening(fixed)
         band = self.target_id("band")
         self.backend.capabilities.validate_opening(band, self.target_id("bond"))
-        s = solo_view(self.gd, b)
         if band:
             s["self"]["bandId"] = band
         groups = s["match"]["bondChoice"]["groups"]
@@ -202,6 +206,9 @@ class LiveOpeningMixin:
         self.facts.update(start="current", noMode=False, jointOpening=True, noBand=True)
         briefing = confirm_multi_briefing(self.tasker, self.reader)
         self.use_mode(briefing["modeId"])
+        self.route_opening(briefing["incompleteBonds"])
+        if self.router:
+            self.backend.capabilities.validate_opening(self.target_id("band"), None)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
@@ -215,6 +222,7 @@ class LiveOpeningMixin:
         self.facts.update(start="attach", jointOpening=self.facts["multi"], noBand=True)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game)
+        self.route_opening(None)
         self.reader.bind_stand_ins(self.state.stand_ins)
         self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
 
@@ -271,6 +279,7 @@ class LiveOpeningMixin:
 
     def io_attach_finish(self):
         rnd = self.state.round
+        self.route_opening(self.state.incomplete_bonds, self.state.band_id)
         if self.facts["screen"] == "preparation":
             self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
         self._fresh_opening = self._match_start_owed = False
@@ -320,6 +329,8 @@ class LiveOpeningMixin:
     # ---------- configured opening targets (live.commander / live.bond) ----------
     def target_id(self, kind):
         """Resolve live.commander or live.bond, given as an id or a displayed name, against the catalog."""
+        if self.router and (kind == "bond" or self.backend is self.router.primary):
+            return None
         value = getattr(self.a, "commander" if kind == "band" else "bond", None)
         if not value:
             return None

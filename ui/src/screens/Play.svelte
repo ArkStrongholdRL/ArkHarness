@@ -10,6 +10,7 @@
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
   const HINTS = {
+    '自动路由': '叙拉古可用时选 Siracusa V23 和铃兰。被禁时改用 AlphaArk 多指挥官，默认优先复奏。请先清空游戏内自选编队。',
     'AlphaArk 多指挥官': '可以选择不同的指挥官',
     'Siracusa V23': '铃兰 · 叙拉古。请清空自选编队。自动施放「御守之力」，沿用 AlphaArk 站位。',
     MCP: '由外部 Agent 决策，接入前不会操作游戏'
@@ -46,10 +47,14 @@
   {/if}
 {/if}
 
-<div class="pair">
-  <Select label="指挥官" choices={profile.commanders} bind:value={pick.commander} onchange={() => (pick.bond = '')} />
-  <Select label="主盟约" choices={[{ key: '', name: '自动' }, ...bonds.filter((b) => b.key)]} bind:value={pick.bond} />
-</div>
+{#if pick.model === '自动路由'}
+  <Select label="AlphaArk 备选指挥官" choices={profile.commanders} bind:value={pick.commander} />
+{:else}
+  <div class="pair">
+    <Select label="指挥官" choices={profile.commanders} bind:value={pick.commander} onchange={() => (pick.bond = '')} />
+    <Select label="主盟约" choices={[{ key: '', name: '自动' }, ...bonds.filter((b) => b.key)]} bind:value={pick.bond} />
+  </div>
+{/if}
 
 {#if windows}
   <Toggle label="连续开局" hint="打完自动开始下一局" bind:checked={pick.loop} />

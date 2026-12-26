@@ -4,6 +4,15 @@
 
 Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。
 
+## 自动路由
+
+安装 [Siracusa V23](#siracusa-v23) 和 [AlphaArk 多指挥官](#alphaark-多指挥官) 后，先清空游戏内自选编队，再在启动器的「决策方式」中选「自动路由」，或设置 `live.policy: auto`。
+
+- 叙拉古可用时，使用 Siracusa V23 和铃兰。个人模拟中，只要能选到包含叙拉古的那组盟约，就会选它。
+- 叙拉古被禁时，使用 AlphaArk 多指挥官。备选指挥官设为「自动」时优先复奏，复奏不可选再尝试其他支持的指挥官。也可以在启动器或 `live.commander` 指定备选指挥官。自动路由下主盟约由模型选择。
+
+连续开局会逐局读取简报。跳过简报直接进入选人时，使用 AlphaArk 多指挥官。日志和存档放在 `logs/live/auto/`，续局沿用该局已选定的权重。
+
 ## AlphaArk
 
 发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。

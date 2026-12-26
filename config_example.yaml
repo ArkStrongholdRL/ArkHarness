@@ -21,6 +21,8 @@ live:
   # 新局目标指挥官 / 盟约，可填 id 或显示名（如 band_bonus / 复奏，ursusShip / 乌萨斯）；null 由模型或规则决定
   commander: null
   bond: null
+  # 填 auto 启用自动路由。叙拉古可用时选 Siracusa V23 和铃兰，被禁时选 AlphaArk 多指挥官。
+  # 自动路由下 commander 只指定 AlphaArk 的指挥官，留空优先复奏。bond 由模型决定。
   policy: models/alpha-ark/econ-v0.3.2
   overrides: false
   lenient: false  # 宽容模式允许部分操作失败后重试，单人选卡无法识别时可盲选中间卡牌
