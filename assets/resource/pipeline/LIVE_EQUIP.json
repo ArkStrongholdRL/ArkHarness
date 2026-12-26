@@ -38,7 +38,7 @@
   "LiveEquip.Consume": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"consumes":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_consume"],
-    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Promote","LiveEquip.Mimic","LiveEquip.Deploy","LiveEquip.Sent"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Promote","LiveEquip.Mimic","LiveEquip.Deploy","LiveEquip.GrantAnimation","LiveEquip.Sent"],"timeout":300
   },
   "LiveEquip.ProjectNext": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"effect":"equip_round_start_upgrade_char"},
@@ -64,6 +64,10 @@
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"effect":"equip_use_deploy"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_deploy"],
     "pre_delay":0,"post_delay":0
+  },
+  "LiveEquip.GrantAnimation": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"effect":"equip_destory_first_bond_char"},
+    "pre_delay":0,"post_delay":1300,"next":["LiveEquip.Sent"],"timeout":300
   },
   "LiveEquip.Sent": {
     "pre_delay":0,"post_delay":0
