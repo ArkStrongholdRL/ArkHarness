@@ -48,10 +48,12 @@ class EquipRecognition(CustomRecognition):
             return None
         if kind == "handHighlight":
             # The detail panel can shade the slot under the pointer. Only
-            # accept a dim glow inside a matching equipment slot frame.
+            # accept a dim glow inside a matching equipment slot frame. The
+            # item description may run over the slot, so neither match is exact.
             slots = (self.highlight_roi, self.hand_second_highlight_roi)
             if any(frame.hit("Equip.TargetHighlight", roi=roi) for roi in slots) or any(
-                    frame.hit("Equip.DimSlot", roi=roi) and frame.hit("Equip.DimHighlight", roi=roi)
+                    frame.hit("Equip.DimSlot", roi=roi)
+                    and frame.hit("Equip.DimHighlight", roi=list(frame.node("Equip.DimSlot", roi=roi).box))
                     for roi in slots):
                 return (0, 0, 1, 1)
             return None
