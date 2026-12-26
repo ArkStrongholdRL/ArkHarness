@@ -7,6 +7,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from . import siracusa_assets as siracusa
+from .solo20_assets import SOLO20
 from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, MULTI_PATH, PLACEMENT, alpha_source
 
 BAND = "band_bonus"
@@ -49,6 +50,8 @@ PROFILES = {
     ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in ALPHA_BANDS}),
     siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",
                              {siracusa.BAND: (siracusa.BOND,)}),
+    **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
+       for name, (label, bond, bands, _) in SOLO20.items()},
 }
 # A launcher choice, never a checkpoint. Its commander setting applies to the fallback.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {key: () for key in ALPHA_BANDS})

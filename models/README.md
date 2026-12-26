@@ -13,6 +13,24 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 连续开局会逐局读取简报。跳过简报直接进入选人时，使用 AlphaArk 多指挥官。日志和存档放在 `logs/live/auto/`，续局沿用该局已选定的权重。
 
+## Solo20
+
+将单独取得的 ONNX 文件放到 `models/solo20/`，重启启动器。选择「Solo20」后，主盟约决定使用哪份权重。只需安装要用的盟约，指挥官列表会按训练组合和已有头像筛选。请先清空自选编队，开局会带赤刃明霄陈和莫菲丝。
+
+| 主盟约 | 权重文件 |
+| --- | --- |
+| 叙拉古 | `solo20-siracusa.onnx` |
+| 炎 | `solo20-yan.onnx` |
+| 乌萨斯 | `solo20-ursus.onnx` |
+| 谢拉格 | `solo20-kjerag.onnx` |
+| 维多利亚 | `solo20-victoria.onnx` |
+| 萨尔贡 | `solo20-sargon.onnx` |
+| 莱塔尼亚 | `solo20-lethania.onnx` |
+
+例如，可设置 `live.policy: models/solo20/solo20-siracusa.onnx` 和 `live.commander: band_gain` 使用叙拉古和铃兰。日志与存档按权重保存在 `logs/live/solo20-*/`。如果简报中两组都禁用了所选主盟约，开局会停止。
+
+权重使用 V3_1_1 数据训练，训练场景为单人规程 20。其他规程和联合模拟使用相同的推理流程，实战表现有待验证。权重仅供非商业使用，叙拉古权重蒸馏自 JayziLi/siracusa-ai V23（CC BY-NC 4.0）。
+
 ## AlphaArk
 
 发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。

@@ -279,6 +279,8 @@ class LiveOpeningMixin:
 
     def io_attach_finish(self):
         rnd = self.state.round
+        if self.state.band_id == "band_closeout":
+            self.state.click_round = rnd  # No known discount history before takeover.
         self.route_opening(self.state.incomplete_bonds, self.state.band_id)
         if self.facts["screen"] == "preparation":
             self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))

@@ -98,6 +98,8 @@ def predict(net, st, phase, *, extend=None, **options):
 
 def decode(choice, own):
     kind = choice["kind"]
+    if kind == "clickCommand":
+        return COMMAND, dict(name=kind, bandId=choice["bandId"], cost=choice["cost"])
     if kind == "command":
         return COMMAND, {"name": kind, "effectId": choice["effectId"], "targetUid": choice["targetUid"]}
     if kind in ("field", "bench"):

@@ -148,6 +148,9 @@ class LiveLedgerMixin(TradeLedger):
         """Enter a purchase into the ledger, merges included."""
         st, i = purchase["state"], purchase["slot"]
         offer = st["self"]["shop"]["slots"][i]
+        if (self.state.band_id == "band_ursus" and offer["kind"] == "chess"
+                and "ursusShip" in ((self.gd.chess(offer["id"]) or {}).get("bonds") or [])):
+            self.state.command_discount += 1
         item = (self.gd.item(offer["id"]) or {}) if offer["kind"] == "item" else {}
         consume_equip = (item.get("kind") or "").startswith("consume_on_equip")
         # These items take effect when equipped. A plain purchase just fills a known rack slot.

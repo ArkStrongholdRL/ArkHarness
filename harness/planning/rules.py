@@ -286,7 +286,7 @@ class Rules:
             st["used"] = 0
 
     def _unlocked(self, s: dict, skill: dict) -> bool:
-        a, b = (skill.get("unlockParam") or [None, None])[:2]
+        a, b = (*(skill.get("unlockParam") or ()), None, None)[:2]
         t = skill.get("unlockType")
         if t == "band_skill_load_by_round":
             return (s["match"]["round"] or 0) >= float(a)

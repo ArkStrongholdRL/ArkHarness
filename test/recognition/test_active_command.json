@@ -8,11 +8,11 @@
     "cases": [
         {
             "image": "command-gain-board.png",
-            "hits": ["Command.Hud.band_gain", {"node": "Command.DragOperator", "box": [1190, 194, 80, 80]}]
+            "hits": ["Command.Hud.band_gain", "Command.ClickReady", {"node": "Command.DragOperator", "box": [1190, 194, 80, 80]}]
         },
         {
             "image": "command-gain-hand.png",
-            "hits": ["Command.Hud.band_gain", {"node": "Command.DragOperator", "box": [1190, 194, 80, 80]}]
+            "hits": ["Command.Hud.band_gain", "Command.ClickReady", {"node": "Command.DragOperator", "box": [1190, 194, 80, 80]}]
         },
         {
             "image": "command-gain-inactive.png",
@@ -20,7 +20,7 @@
         },
         {
             "image": "command-gain-prepare.png",
-            "hits": ["Command.Hud.band_gain"]
+            "hits": ["Command.Hud.band_gain", "Command.ClickReady"]
         },
         {
             "image": "command-gain-unused.png",

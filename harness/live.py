@@ -724,8 +724,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         action, row = prediction
         self.command = prediction.command
         if (kind == "prep" and only is None and self.mode == "auto"
-                and self.state.mode_id in MULTI_MODES and "end" in self.backend.capabilities.commands
-                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze"}):
+                and "end" in self.backend.capabilities.commands
+                and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze", "clickCommand"}):
             remaining = self.state.prep_seconds_left()
             shop = st["self"]["shop"]
             if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS
@@ -895,17 +895,22 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return st
 
     def active_command(self, st):
-        """Offer legal targets by UID. The pipeline resolves the physical source when submitting."""
+        """Offer a tap or legal target UIDs. The pipeline binds the portrait when submitting."""
+        from .planning.commands import CLICK_BANDS, DRAG_BANDS, click_offer
         state, own, rnd = self.state, st["self"], st["match"]["round"]
-        if (state.band_id != "band_gain" or own.get("bandId") != state.band_id or rnd != state.round
+        if (own.get("bandId") != state.band_id or rnd != state.round
                 or state.active_command_round == rnd or state.dirty_areas or state.pending_action
                 or state.pending_purchase or state.pending_equipment_reward or state.pending_mimic_recruit
                 or state.reconnecting):
             return None
+        if state.band_id in CLICK_BANDS and "clickCommand" in self.backend.capabilities.commands:
+            return None if state.projected_trade else click_offer(self.gd, own, state)
+        if state.band_id not in DRAG_BANDS:
+            return None
         command = self.rules.sync_command(st, None)
         view = self.rules.command_view({**st, "self": dict(own, command=command)})
         if view and view["usable"] and view["targets"]:
-            return {"effectId": view["effectId"], "targets": view["targets"]}
+            return {"effectId": view["effectId"], "targets": view["targets"], "currentCost": view["currentCost"]}
         return None
 
     def io_field_window(self):
@@ -979,29 +984,66 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self._receipt([self.remove_visible("destroy", self.command["uid"], self.state.round,
                                            self.model_state["match"]["stageId"])])
 
+    def io_click_command(self):
+        from .planning.commands import CLICK_BANDS
+        from .screen.command import click_command
+        state, band = self.state, self.command["bandId"]
+        offer = self.model_state["self"].get("activeCommand") or {}
+        if (band not in CLICK_BANDS or band != state.band_id or offer.get("bandId") != band
+                or offer.get("currentCost") != self.command["cost"] or state.round != self.model_state["match"]["round"]
+                or state.active_command_round == state.round):
+            raise Stop("点击指令已失效")
+        areas = ("hand", "board", "temp") if band in ("band_closeout", "band_ursus") else ()
+        if areas:
+            self.flush_deferred()
+        # Reserve before input. A skipped or interrupted cast must not loop on this round.
+        state.active_command_round = state.round
+        with device_action(state, self.save, "clickCommand", areas):
+            receipt = click_command(self.tasker, band)
+            if receipt["submitted"]:
+                state.click_uses = (state.click_uses if state.click_round == state.round else 0) + 1
+                state.click_round = state.round
+                state.active_command_round = None
+                state.command_discount = 0
+                self._paid_shop = None
+                if areas:
+                    self.mark_holdings_dirty(*areas)
+        self._receipt(receipt)
+
     def io_use_command(self):
+        from .planning.commands import DRAG_BANDS
         from .runtime.prep_holdings import command_grants_equipment
         from .screen.command import drag_command
         rnd, uid = self.state.round, self.command["targetUid"]
-        offer = self.model_state["self"].get("activeCommand")
-        target = self.track._loc_by_uid(uid)
-        if (not offer or offer["effectId"] != self.command["effectId"]
+        band = self.state.band_id
+        own = self.model_state["self"]
+        offer = own.get("activeCommand")
+        if (band not in DRAG_BANDS or own.get("bandId") != band or not offer
+                or offer.get("effectId") != self.command["effectId"]
                 or not any(t["uid"] == uid for t in offer["targets"])
-                or self.model_state["match"]["round"] != rnd or self.state.active_command_round == rnd
-                or not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess"):
+                or self.model_state["match"]["round"] != rnd or self.state.active_command_round == rnd):
+            raise Stop("主动指令或目标已失效")
+        if band != "band_gain":
+            # The target may be replaced. Its planned placement cannot outlive it.
+            self.flush_deferred()
+        target = self.track._loc_by_uid(uid)
+        if not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess":
             raise Stop("主动指令或目标已失效")
         piece = target["piece"]
-        chess = self.gd.chess(piece.id) or {}
-        effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
-        gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
-        if not gains:
-            raise Stop("指令目标没有获得时特质")
-        layers = {b["bondId"]: b.get("layers") for b in self.model_state["self"].get("bonds") or ()}
-        areas = ("temp",) if command_grants_equipment(self.gd, chess, gains, layers) else ()
+        if band == "band_gain":
+            chess = self.gd.chess(piece.id) or {}
+            effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
+            gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
+            if not gains:
+                raise Stop("指令目标没有获得时特质")
+            layers = {b["bondId"]: b.get("layers") for b in own.get("bonds") or ()}
+            areas = ("temp",) if command_grants_equipment(self.gd, chess, gains, layers) else ()
+        else:
+            areas = ("hand", "board", "temp")
         board = self.board_calibration(self.model_state["match"]["stageId"])
         self.state.active_command_round = rnd
         with device_action(self.state, self.save, "command", areas):
-            receipt = drag_command(self.tasker, self.slots, board, target)
+            receipt = drag_command(self.tasker, self.slots, board, target, band)
             self._shop_open = False
             self._paid_shop = None
             if receipt["submitted"] and areas:
