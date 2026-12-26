@@ -181,36 +181,46 @@ class TradeLedger:
         if result["sequence"] <= state.trade_sequence:
             return
         state.trade_sequence = result["sequence"]
-        if (result["round"] != state.round or result["uidBase"] != self.track._uid
-                or (observed is not None and result["stage"] and result["stage"] != observed["match"].get("stageId"))
-                or "uidBase" not in patch or state.reconnecting or state.dirty_areas):
+        if "shop" in result["observe"]:
+            self._paid_shop = None
+        stale = (result["round"] != state.round or result["uidBase"] != self.track._uid
+                 or (observed is not None and result["stage"] and result["stage"] != observed["match"].get("stageId"))
+                 or state.reconnecting or state.dirty_areas)
+        if stale or "uidBase" not in patch:
             self.invalidate_trade()
-            self.mark_holdings_dirty(*ROWS)
+            affected = set(result["observe"]).intersection(ROWS)
+            self.mark_holdings_dirty(*(ROWS if stale or not affected else affected))
             state.trade_counters = None
             self.log({"decision": "unresolved transaction", "action": result["action"],
                       "reason": result.get("reason", "stale ledger")})
             return
         areas = [area for area in ROWS if area in patch]
-        if observed is not None and observed["self"].get("funds") != patch["funds"]:
+        if (observed is not None and "funds" in patch and observed["self"].get("funds") is not None
+                and observed["self"]["funds"] != patch["funds"]):
             self.trade_difference(result, "funds", patch["funds"], observed["self"].get("funds"))
             self.mark_holdings_dirty(*set(areas).union(set(result["observe"]).intersection(ROWS)))
             state.trade_counters = None
             return
         apply_rows(self.track, patch, result.get("boardSlots", ()))
         state.trade_counters = {"round": state.round, "stats": patch["stats"]}
-        if observed is None:
-            pending = state.projected_trade or {}
-            state.projected_trade = dict(round=state.round, stage=result["stage"], funds=patch["funds"],
-                                         areas=sorted(set(areas).union(pending.get("areas", []))),
-                                         action=result["action"], sequence=result["sequence"],
-                                         rewards=patch["rewards"],
-                                         refreshBefore=pending.get("refreshBefore", state.tactic_free_refreshes))
+        pending = state.projected_trade or {}
+        state.projected_trade = dict(round=state.round, stage=result["stage"], funds=patch.get("funds"),
+                                     unknownFunds="funds" in result["observe"], covered=pending.get("covered", False),
+                                     areas=sorted(set(areas).union(pending.get("areas", []))),
+                                     action=result["action"], sequence=result["sequence"],
+                                     rewards=patch["rewards"],
+                                     refreshBefore=pending.get("refreshBefore", state.tactic_free_refreshes))
         state.tactic_free_refreshes = patch["freeRefreshes"]
         for area in result["observe"]:
             if area == "temp":
                 self.mark_rack_slots(result.get("rackSlots"))
             elif area in ROWS:
                 self.mark_holdings_dirty(area)
+
+        # settle_purchase runs after io_read has processed the previous projection.
+        # Reuse that very frame for this newly installed delta as well.
+        if observed is not None:
+            self.observe_trade(observed)
 
     def trade_difference(self, pending, field, expected, actual):
         self.log({"decision": "transaction mismatch", "round": pending["round"],
@@ -221,10 +231,12 @@ class TradeLedger:
         """Use the balance already attached to the next command's input frame."""
         pending = self.state.projected_trade
         if pending:
-            if funds != pending["funds"]:
+            if pending.get("covered") and funds is None:
+                return
+            if not pending.get("unknownFunds") and funds != pending["funds"]:
                 self.trade_difference(pending, "funds", pending["funds"], funds)
                 self.invalidate_trade()
-            else:
+            elif not pending.get("covered"):
                 self.state.projected_trade = None
 
     def carry_balance(self, receipt):
@@ -233,6 +245,7 @@ class TradeLedger:
         pending = self.state.projected_trade
         if pending:
             pending["funds"] = receipt["after"]["funds"]
+            pending.pop("unknownFunds", None)
 
     def invalidate_trade(self):
         pending = self.state.projected_trade
@@ -252,11 +265,12 @@ class TradeLedger:
         own = observation["self"]
         shop = own["shop"]
         reward = bool(shop.get("rewardOffer") or shop.get("rewardPending"))
+        covered = reward or shop.get("rewardPhase") is not False
+        compare_funds = not pending.get("unknownFunds") and not (covered and own.get("funds") is None)
         if (observation["match"]["round"] != pending["round"] or state.reconnecting
                 or pending.get("stage") and observation["match"].get("stageId") != pending["stage"]
-                or type(pending["funds"]) is not int
-                or own.get("funds") != pending["funds"]
-                or "action" not in pending and (reward or shop.get("rewardPhase") is not False)):
+                or compare_funds and (type(pending["funds"]) is not int or own.get("funds") != pending["funds"])
+                or "action" not in pending and covered):
             for key, actual in (("round", observation["match"]["round"]), ("stage", observation["match"].get("stageId")),
                                 ("funds", own.get("funds"))):
                 if pending.get(key) is not None and pending[key] != actual:
@@ -268,8 +282,11 @@ class TradeLedger:
             self.trade_difference(pending, "rewardOffer", "pending", "absent")
             self.invalidate_trade()
             return
-        if reward or shop.get("rewardPhase") is not False:
-            # An offer covers the roster. Keep the delta until a normal preparation frame.
+        if covered:
+            # A visible offer settles the queue prediction, but not the roster.
+            pending["covered"] = True
+            if reward:
+                pending.pop("rewards", None)
             return
         from ..screen.vision import roster_conflicts
 
