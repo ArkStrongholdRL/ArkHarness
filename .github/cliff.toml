@@ -10,7 +10,7 @@ body = """
 {%- set files = repo ~ "/releases/download/" ~ version ~ "/ArkHarness-" ~ version ~ "-" -%}
 ## 下载
 
-- **[Windows]({{ files }}windows-x64-portable.zip)**：含 AlphaArk 和 MCP。
+- **[Windows]({{ files }}windows-x64-portable.zip)**：含 AlphaArk、Siracusa V23、Solo20 和 MCP。
 - [macOS]({{ files }}macos-arm64.zip)（试验）：Apple Silicon，仅支持个人模拟单局，首次打开前请看包内「使用说明.md」。
 
 Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更高版本时，先在启动器内更新，提示需要完整包再下载。`update` 文件供启动器使用，无需手动下载。
@@ -31,7 +31,7 @@ Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更�
 {% endif %}
 ---
 
-遇到停机请到 [Issues]({{ repo }}/issues) 反馈，附上日志和截图，并遮掉 UID 和昵称。AlphaArk 权重仅供非商业使用，详见包内 NOTICE。
+遇到停机请到 [Issues]({{ repo }}/issues) 反馈，附上日志和截图，并遮掉 UID 和昵称。决策模型仅供非商业使用，详见包内 NOTICE。
 """
 trim = true
 

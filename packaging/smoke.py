@@ -14,7 +14,7 @@ from harness.config import settings
 from harness.decision import checkpoint_backend
 from harness.engine import SOLO, engine_for, squad
 from harness.adapters.alpha_layout import evaluate, layout, prepare
-from harness.adapters.profiles import installed_profiles
+from harness.adapters.profiles import AUTO_PROFILE, PROFILES, installed_profiles
 from harness.core.modes import MULTI_MODES
 from harness.live import Live
 from harness.screen.capture import session
@@ -87,7 +87,8 @@ prepare()
 assert find_spec("torch") is None
 assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)
-assert set(profiles) == {"AlphaArk", "AlphaArk 多指挥官"}, profiles
+assert profiles.pop(AUTO_PROFILE.label) == AUTO_PROFILE
+assert profiles == {p.label: p for p in PROFILES.values()}, profiles
 assert paths.fallback_policy.resolve() == root / profiles["AlphaArk"].path
 assert config["live"]["policy"] == profiles["AlphaArk"].path
 for profile in profiles.values():
@@ -100,7 +101,7 @@ for profile in profiles.values():
     backend.check_width()
     from harness.core.opening import opening_view
     own = opening_view(gd.for_mode(SOLO))
-    own.update(bandId="band_bonus", lp=25, funds=2, deployCount=1, deployCap=1,
+    own.update(bandId=next(iter(profile.choices)), lp=25, funds=2, deployCount=1, deployCap=1,
                board=[dict(kind="chess", uid=1, id="chess_char_1_05_a", row=9, col=6, dir="RIGHT", items=[])],
                deployTiles={f"{r},{c}": True for r in range(9, 13) for c in range(2, 11)})
     state = dict(config={"modeId": SOLO}, self=own,
@@ -109,7 +110,7 @@ for profile in profiles.values():
     # Name the enemies of one wave of this map as the enemy panel would.
     wave = engine.preview(1, ["enemy_1007_slime"], "boss_13", partial=True)
     own["nextEnemies"] = wave["preview"]
-    result = backend.policy.predict(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
+    result = backend.choose(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
     assert result["action"]["kind"]
     assert not backend.plan_end(state)["adapterLayout"]["fallback"]
     assert not layout(state, fill=True)["adapterLayout"]["fallback"]

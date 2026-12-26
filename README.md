@@ -20,7 +20,7 @@
 
 <img src="docs/images/start.svg" alt="01 快速启动" width="100%">
 
-1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。包内含 [AlphaArk](https://github.com/Archettto/alpha-ark) 和 MCP。AlphaArk 权重仅供非商业使用，见 [NOTICE](NOTICE)。
+1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。包内含 [AlphaArk](https://github.com/Archettto/alpha-ark)、Siracusa V23、Solo20 和 MCP。决策模型仅供非商业使用，见 [NOTICE](NOTICE)。
 2. **连接设备**　将模拟器分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。在「设备」页选择连接方式，点击「检查连接」。
 3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，点击「开始新局」。
 
@@ -47,12 +47,13 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。使用本机
 
 <img src="docs/images/policies.svg" alt="04 关于模型" width="100%">
 
-启动器支持 AlphaArk、Siracusa V23 和 MCP，也欢迎大家来PR自己的模型适配器！
+启动器支持 AlphaArk、Siracusa V23、Solo20 和 MCP，也欢迎大家来PR自己的模型适配器！
 
 | 模型 | 训练与设计 |
 | --- | --- |
 | [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由生成器按贪心策略选取，模型输入和合法动作由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 给出。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
-| [**Siracusa V23**](https://github.com/JayziLi/siracusa-ai) | JayziLi 训练的铃兰叙拉古模型。[单独安装](models/README.md#siracusa-v23)，支持铃兰主动指令，沿用 AlphaArk 站位。 |
+| [**Siracusa V23**](https://github.com/JayziLi/siracusa-ai) | JayziLi 训练的铃兰叙拉古模型。发行包内置，支持铃兰主动指令，沿用 AlphaArk 站位。[使用说明](models/README.md#siracusa-v23) |
+| [**Solo20**](models/README.md#solo20) | 发行包内置七份 ONNX 权重，按主盟约选择对应模型。 |
 
 <img src="docs/images/credits.svg" alt="05 特别感谢" width="100%">
 

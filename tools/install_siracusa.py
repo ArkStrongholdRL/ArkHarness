@@ -1,4 +1,4 @@
-"""Install the optional Siracusa V23 economy network from its pinned upstream commit."""
+"""Install the Siracusa V23 economy network from its pinned upstream commit."""
 import hashlib
 import sys
 from pathlib import Path

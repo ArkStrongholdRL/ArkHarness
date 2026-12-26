@@ -1,4 +1,4 @@
-"""Optional JayziLi/siracusa-ai V23 weights (CC BY-NC 4.0)."""
+"""JayziLi/siracusa-ai V23 weights (CC BY-NC 4.0)."""
 
 REVISION = "6986f281a7aa353094e86222c20dd75c385112a0"
 WEIGHT = "siracusa-v23.bin"
