@@ -56,8 +56,8 @@ wheels = [
 
 [[package]]
 name = "arkguardrl-core"
-version = "0.4.2"
-source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-macosx_11_0_universal2.whl" }
+version = "0.4.3"
+source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-macosx_11_0_universal2.whl" }
 resolution-markers = [
     "platform_machine == 'arm64' and sys_platform == 'darwin'",
 ]
@@ -65,7 +65,7 @@ dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-macosx_11_0_universal2.whl", hash = "sha256:7d6e5d6ff2acd433fbdf3beb72d59ef264fb482fb9a091331acf12759aa8d907" },
+    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-macosx_11_0_universal2.whl", hash = "sha256:6bddcf982dd78dde54e4d89e2d824642fc951d9f52e8b8a452bf535a8f929ff0" },
 ]
 
 [package.metadata]
@@ -73,8 +73,8 @@ requires-dist = [{ name = "numpy", specifier = ">=1.26" }]
 
 [[package]]
 name = "arkguardrl-core"
-version = "0.4.2"
-source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-win_amd64.whl" }
+version = "0.4.3"
+source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-win_amd64.whl" }
 resolution-markers = [
     "(platform_machine == 'AMD64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32')",
 ]
@@ -82,7 +82,7 @@ dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-win_amd64.whl", hash = "sha256:4598d32cb85f19abb61a3e7634b536bd8e9aae5f6788c43119480d6c0210177c" },
+    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-win_amd64.whl", hash = "sha256:963f761b5eb1ae91de8d808f57db26f3bb4f0b7c30f6d19e110a3cf0e2a79554" },
 ]
 
 [package.metadata]
@@ -93,8 +93,8 @@ name = "arkharness"
 version = "0.6.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "arkguardrl-core", version = "0.4.2", source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-macosx_11_0_universal2.whl" }, marker = "sys_platform != 'win32'" },
-    { name = "arkguardrl-core", version = "0.4.2", source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
+    { name = "arkguardrl-core", version = "0.4.3", source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-macosx_11_0_universal2.whl" }, marker = "sys_platform != 'win32'" },
+    { name = "arkguardrl-core", version = "0.4.3", source = { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
     { name = "maafw" },
     { name = "numpy" },
     { name = "onnxruntime" },
@@ -117,9 +117,9 @@ torch = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arkguardrl-core", marker = "sys_platform != 'darwin' and sys_platform != 'win32'", specifier = "==0.4.2" },
-    { name = "arkguardrl-core", marker = "sys_platform == 'darwin'", url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-macosx_11_0_universal2.whl" },
-    { name = "arkguardrl-core", marker = "sys_platform == 'win32'", url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-win_amd64.whl" },
+    { name = "arkguardrl-core", marker = "sys_platform != 'darwin' and sys_platform != 'win32'", specifier = "==0.4.3" },
+    { name = "arkguardrl-core", marker = "sys_platform == 'darwin'", url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-macosx_11_0_universal2.whl" },
+    { name = "arkguardrl-core", marker = "sys_platform == 'win32'", url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-win_amd64.whl" },
     { name = "maafw", specifier = "==6.1.0rc1" },
     { name = "numpy", specifier = "==2.5.5" },
     { name = "onnxruntime", specifier = ">=1.22,<2" },

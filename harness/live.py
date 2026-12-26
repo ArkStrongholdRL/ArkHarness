@@ -739,7 +739,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read(entry=entry)
-        self.observe_trade(s)
         # Screen.PrepObservation also opens a collapsed shop after a sale.
         if entry == "Screen.ReadPreparation":
             self._shop_open = True
@@ -751,7 +750,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
-        self.settle_purchase(s)
+        self.reconcile_trades(s)
         self.reconcile_reward_entry(s)
         # A multiplayer timer can advance while a layout gesture is unresolved.
         # Never apply an old gesture to the next round. Rebuild the roster first.

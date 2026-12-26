@@ -32,8 +32,12 @@ def equipment_recognizer():
 ICON_CONFIDENCE = 0.8
 
 
+RACK_OFFSETS = {"normal": 0, "bossLeft": 41, "bossRight": -229}
+
+
 def rack_shift(frame: Frame) -> int:
-    return -229 if frame.hit("Screen.BossRight") else 41 if frame.hit("Screen.BossLeft") else 0
+    field = "bossRight" if frame.hit("Screen.BossRight") else "bossLeft" if frame.hit("Screen.BossLeft") else "normal"
+    return RACK_OFFSETS[field]
 
 
 def scan_rack(image, centers) -> tuple[list[int], dict[int, set[str]], dict[int, bool]]:

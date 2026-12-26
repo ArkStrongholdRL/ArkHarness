@@ -6,7 +6,7 @@ readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "arkguardrl-core==0.4.2",
+    "arkguardrl-core==0.4.3",
     "maafw==6.1.0rc1",
     "pyzmq>=26,<28",
     "numpy==2.5.5",
@@ -33,8 +33,8 @@ environments = [
 
 [tool.uv.sources]
 arkguardrl-core = [
-    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
-    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.2/arkguardrl_core-0.4.2-cp310-abi3-macosx_11_0_universal2.whl", marker = "sys_platform == 'darwin'" },
+    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+    { url = "https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/download/v0.4.3/arkguardrl_core-0.4.3-cp310-abi3-macosx_11_0_universal2.whl", marker = "sys_platform == 'darwin'" },
 ]
 torch = { index = "pytorch-cpu" }
 
