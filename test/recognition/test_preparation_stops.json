@@ -10,6 +10,7 @@
         {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetailsVisible"]},
         {"image": "preparation/recruitment-after-merge-pr67.png", "hits": ["Scene.RackVisible", "InScene.RecruitmentReward"]},
         {"image": "preparation/shop-card-misread-pr68.png", "hits": ["Scene.RackVisible"]},
-        {"image": "preparation/hand-sale-empty-pr69.png", "hits": ["Scene.RackVisible"]}
+        {"image": "preparation/hand-sale-empty-pr69.png", "hits": ["Scene.RackVisible"]},
+        {"image": "preparation/board-inspect-touch-failed.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetailsVisible"]}
     ]
 }
