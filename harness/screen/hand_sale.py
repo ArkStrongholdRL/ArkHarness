@@ -176,5 +176,7 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     if any(node.name == "HandSale.Click" and node.action is not None
            and (node.action.success or any(node.action.box)) for node in nodes):
         raise RuntimeError(f"Sale input did not complete for hand slot {hand_slot} ({name})")
+    # An empty slot opens no details. Do not plan another sale against the same hand.
+    unopened = before is not None and not {"HandSale.Click", "HandSale.Dismiss"}.intersection(job.names)
     raise SaleNotSent(f"No sale click was sent for hand slot {hand_slot} ({name}): {recognition.reason}",
-                      stale_area="hand" if recognition.identity_mismatch else None)
+                      stale_area="hand" if unopened or recognition.identity_mismatch else None)

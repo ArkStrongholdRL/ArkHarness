@@ -61,7 +61,8 @@ fn devices() -> Result<Value, String> {
 
 /// Starts this program again as administrator. The PC client runs elevated, and Windows drops input sent to it otherwise.
 #[tauri::command(async)]
-fn elevate(app: AppHandle, shell: State<Shell>) -> Result<(), String> {
+fn elevate(app: AppHandle, shell: State<Shell>, flag: String, selection: Value) -> Result<(), String> {
+    python::query(&["remember", &flag], Some(selection))?; // The new window starts from it.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     *shell.lock.lock().unwrap() = None; // The new window takes over this folder.
     let status = python::hidden(std::process::Command::new("powershell.exe").args([
@@ -81,8 +82,8 @@ fn elevate(app: AppHandle, shell: State<Shell>) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn saved(model: String) -> Result<Value, String> {
-    python::query(&["saved", &model], None)
+fn saved(model: String, multi: bool) -> Result<Value, String> {
+    python::query(&["saved", &model, if multi { "multi" } else { "solo" }], None)
 }
 
 #[tauri::command(async)]

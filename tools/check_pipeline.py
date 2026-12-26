@@ -109,6 +109,8 @@ def valid_retry(nodes, parent, guard):
             and not any(n.get("next") or n.get("on_error") for n in (click, cancel)))
 
 
+# Panel.CloseMatchInfo has already sent the initial close.
+MATCH_INFO_RETRY = "Scene.RetryCloseMatchInfo"
 READY_RETRY = "Scene.RetryReady"
 BOUNTY_ENTRY = "Scene.EnterBountyConfirmation"
 BOUNTY_PICK = "__ScenePrivate.Bounty.SelectSlot"
@@ -244,7 +246,7 @@ def check_structure(nodes):
         if name in LIFECYCLE_INPUTS and "max_hit" not in node:
             errors.append(f"{name}: lifecycle input requires explicit max_hit")
         ceiling = 3 if name in LIFECYCLE_INPUTS or name == BOUNTY_ENTRY else 1
-        if name in RETRY_GUARDS or name == SHOP_REOPEN:
+        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY):
             ceiling = 2
         if type(limit) is not int or not 1 <= limit <= ceiling:
             errors.append(f"{name}: max_hit must be in 1..{ceiling}")
@@ -260,7 +262,18 @@ def check_structure(nodes):
                     if key != "next" or not index or not node.get("timeout") or not node.get("on_error"):
                         errors.append(f"{name}: JumpBack requires a prior target, timeout and on_error")
                     nav = nodes.get(target, {})
-                    if target == READY_RETRY:
+                    if target == MATCH_INFO_RETRY:
+                        close = nodes.get("Scene.CloseMatchInfo", {})
+                        if (name != "Command.Identify" or nav.get("enabled") is not False
+                                or nav.get("recognition") != "And" or nav.get("inverse")
+                                or nav.get("all_of") != ["Scene.CloseMatchInfo"] or nav.get("max_hit") != 2
+                                or nav.get("post_delay", 0) < 250 or nav.get("next") or nav.get("on_error")
+                                or close.get("recognition") != "And" or close.get("inverse")
+                                or nav.get("action") != "Click" or "target" in nav
+                                or close.get("all_of") != ["Screen.MatchInfoPanel", "Screen.MatchInfoCross"]
+                                or close.get("box_index") != 1):
+                            errors.append(f"{name}: unsafe match info retry")
+                    elif target == READY_RETRY:
                         if (choices != ["Battle.ReadySubmitted", "Battle.ConfirmReady", "[JumpBack]" + READY_RETRY,
                                         "[JumpBack]Battle.ReadyStalled"]
                                 or nav.get("enabled") is not False or nav.get("max_hit") != 1
@@ -325,6 +338,11 @@ def check_structure(nodes):
         visit(name)
     # A popup that can be dismissed mid-route must also be recognized on the first frame.
     if "Entry.HomeRoute" in nodes:
+        # The home button overlaps task cards during the terminal transition.
+        terminal = nodes.get("Entry.OpenTerminal", {})
+        if (terminal.get("max_hit") != 1 or terminal.get("next") != ["Entry.ProtocolCard"]
+                or terminal.get("on_error") != ["Observe.UnexpectedScreen"]):
+            errors.append("Entry.OpenTerminal: click once and wait for the terminal card before returning")
         home = nodes["Entry.HomeRoute"]
         routes = [f"[JumpBack]{name}" for name in home.get("any_of", [])]
         if not routes or home.get("next") != ["[Anchor]Entry.Access", "Entry.AnnouncementLoading", *routes]:

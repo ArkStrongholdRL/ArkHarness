@@ -751,6 +751,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
         self.reconcile_trades(s)
+        self.reconcile_reward_entry(s)
         # A multiplayer timer can advance while a layout gesture is unresolved.
         # Never apply an old gesture to the next round. Rebuild the roster first.
         layout = [part for part in (self.state.layout_step, self.state.layout_before) if part]
@@ -773,7 +774,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             layout=bool(self.state.layout_step or self.state.layout_before),
             mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
             untracked=self.state.holdings_round is None and not self._fresh_opening,
-            rewardDirty=(self.state.mode_id == "mode_single_20" and self.state.holdings_round == rnd
+            rewardDirty=(self.state.holdings_round == rnd
                          and not self.state.pending_equipment_reward
                          and bool({"hand", "board"}.intersection(self.state.dirty_areas))),
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
@@ -936,9 +937,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
 
     def command_band(self):
         from .screen.command import identify_commander
-        band = identify_commander(self.tasker)
+        band = identify_commander(self.tasker, navigate=True)
         if not band:
-            raise Stop("No commander portrait matched on the preparation HUD")
+            raise Stop("备战界面未识别到指挥官头像。请关闭遮挡头像的界面后重试，部分指挥官暂不支持识别")
         return band
 
     def owned(self, i):

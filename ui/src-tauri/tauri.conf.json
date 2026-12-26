@@ -14,10 +14,10 @@
         "label": "main",
         "title": "ArkHarness",
         "windowClassname": "ArkHarnessWindow",
-        "width": 1100,
-        "height": 660,
-        "minWidth": 960,
-        "minHeight": 600,
+        "width": 900,
+        "height": 600,
+        "minWidth": 860,
+        "minHeight": 520,
         "backgroundColor": "#0b1118",
         "visible": false
       }

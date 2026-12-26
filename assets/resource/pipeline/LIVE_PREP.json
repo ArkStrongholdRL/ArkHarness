@@ -108,7 +108,7 @@
   "Prep.EndDirty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"ending":true,"dirty":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.EndResume"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.StaleShop","Prep.EndResume"],"timeout":300
   },
   "Prep.EndResume": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"ending":true},
@@ -144,12 +144,16 @@
   },
   "Prep.Plan": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["plan"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Reopen","Prep.Decide"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.StaleShop","Prep.Reopen","Prep.Decide"],"timeout":300
   },
   "Prep.Dirty": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"dirty":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.RackUnresolved","Prep.Unresolved","Prep.Decide"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.RackUnresolved","Prep.Unresolved","Prep.StaleShop","Prep.Decide"],"timeout":300
+  },
+  "Prep.StaleShop": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"shopStale":true},
+    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
   },
   "Prep.RackUnresolved": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact",

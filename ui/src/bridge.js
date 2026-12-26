@@ -3,7 +3,7 @@ import tauri from './tauri.js'
 
 // The only file that knows which shell runs the page. In a plain browser the page plays recorded data.
 //
-// Calls:  init, listen(f), ready(error), devices (Windows), elevate (Windows), start(flag, selection), stop, saved(model), checkUpdate(token), open(what)
+// Calls:  init, listen(f), ready(error), devices, elevate(flag, selection) (Windows), start(flag, selection), stop, saved(model, multi), checkUpdate(token), open(what)
 // Events: { kind: 'state', running, probing, stopping, status, error }
 //         { kind: 'facts', round, funds, band, bond, enemies }   only the fields that changed
 //         { kind: 'line', time, text, tag }                       tag: '', 'accent', 'error', 'round'
