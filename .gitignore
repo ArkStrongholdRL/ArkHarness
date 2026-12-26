@@ -6,13 +6,6 @@
 !/assets/public/hero.png
 !/assets/public/hero-compact.png
 !/docs/images/*.png
-# Local pipeline templates supplement the shared static submodule.
-!assets/resource/image/board/hand-monstr-prosthesis.png
-!assets/resource/image/board/hand-sale*.png
-!assets/resource/image/deploy/leader-marker*.png
-!assets/resource/image/entry/activity-time.png
-!assets/resource/image/preparation/*-label.png
-!assets/resource/image/shop/*-label.png
 *.jpg
 __pycache__/
 .venv/

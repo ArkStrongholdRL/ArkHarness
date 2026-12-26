@@ -127,8 +127,8 @@ screen = session(
 assert screen.reader.face_keys
 for bundle in ("resource", "resource_pc"):
     assert (root / "static" / bundle / "image/shop/sold.png").is_file(), bundle
-assert (root / "resource/image/shop/sold-label.png").is_file()
-assert (root / "resource/image/board/hand-monstr-prosthesis.png").is_file()
+assert (root / "static/resource/image/shop/sold-label.png").is_file()
+assert (root / "static/resource/image/board/hand-monstr-prosthesis.png").is_file()
 assert not (root / "static/resource/image/portrait").exists()
 for bundle in ("resource", "resource_pc"):
     assert any((root / bundle / "image/commander-card").glob("*.png"))

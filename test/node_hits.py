@@ -49,11 +49,8 @@ def load(controller_name):
     resource, probe = Resource(), Probe()
     assert resource.post_ocr_model(OCR).wait().succeeded, OCR
     for name in ("resource", *OVERLAYS[controller_name]):
-        # Mirror load_ocr: the bundle contributes local templates before the static overlay.
-        for root in (ASSETS, STATIC):
-            images = root / name / "image"
-            if images.is_dir():
-                assert resource.post_image(images).wait().succeeded, images
+        if (images := STATIC / name / "image").is_dir():
+            assert resource.post_image(images).wait().succeeded, images
         assert resource.post_pipeline(ASSETS / name / "pipeline").wait().succeeded, name
     probe.recognizers = SessionRecognizers(resource)
     resource.register_custom_recognition("Probe", probe)
