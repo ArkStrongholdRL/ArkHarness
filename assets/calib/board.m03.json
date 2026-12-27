@@ -2,8 +2,23 @@
   "stageId": "act3autochess_m03",
   "groundGeometry": "board.json",
   "views": {
-    "normal": {"heightCorrection": []},
-    "shopExpanded": {"heightCorrection": []},
-    "drag": {"heightCorrection": []}
+    "normal": {"heightCorrection": [
+      {"row": 10, "col": 3, "dx": -1, "dy": -17},
+      {"row": 10, "col": 4, "dx": -1, "dy": -18},
+      {"row": 11, "col": 7, "dx": 5, "dy": -20},
+      {"row": 11, "col": 8, "dx": 5, "dy": -20}
+    ]},
+    "shopExpanded": {"heightCorrection": [
+      {"row": 10, "col": 3, "dx": -1, "dy": -15},
+      {"row": 10, "col": 4, "dx": -1, "dy": -16},
+      {"row": 11, "col": 7, "dx": 5, "dy": -18},
+      {"row": 11, "col": 8, "dx": 5, "dy": -18}
+    ]},
+    "drag": {"heightCorrection": [
+      {"row": 10, "col": 3, "dx": 0, "dy": -15},
+      {"row": 10, "col": 4, "dx": 0, "dy": -15},
+      {"row": 11, "col": 7, "dx": 0, "dy": -15},
+      {"row": 11, "col": 8, "dx": 0, "dy": -15}
+    ]}
   }
 }
