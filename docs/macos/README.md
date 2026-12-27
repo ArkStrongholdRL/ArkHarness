@@ -2,7 +2,7 @@
 
 适用于 Apple Silicon Mac 上的原生明日方舟客户端。
 
-普通用户请从 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases/latest) 下载 `macos-arm64` 包，按包内「使用说明.md」操作，无需安装以下环境。没有该附件的旧版本和源码开发请继续往下看。
+自 v0.8 开始暂停提供 macOS 预编译包。请按下文从源码运行。
 
 ## 准备环境
 
@@ -13,7 +13,7 @@ uv run tools/setup_workspace.py
 source .venv/bin/activate
 ```
 
-脚本会安装依赖，准备目录数据、识别模型和 AlphaArk，生成 Mac 用的 `config.yaml`，并构建启动器界面。仅在构建界面时使用 Node.js。可以重复运行，已有的模型和配置不会被覆盖。
+脚本会安装依赖，准备目录数据、识别模型、AlphaArk 和 Siracusa V23，生成 Mac 用的 `config.yaml`，并构建启动器界面。仅在构建界面时使用 Node.js。可以重复运行，已有的模型和配置不会被覆盖。
 
 如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于 assets/static/alpha-ark。
 
