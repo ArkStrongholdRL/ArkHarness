@@ -4,6 +4,7 @@ import argparse
 import http.client
 import json
 import os
+import subprocess
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
@@ -38,6 +39,17 @@ def put(url, path):
         connection.close()
 
 
+def make_latest(tag):
+    """Follow GitHub's Latest selection, regardless of the order in which releases finish uploading."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    latest = subprocess.check_output(
+        ["gh", "api", f"repos/{repo}/releases/latest", "--jq", ".tag_name"], text=True).strip()
+    if not latest:
+        raise RuntimeError("GitHub returned no latest release tag")
+    print(f"GitHub Latest: {latest}; mirroring {tag}", flush=True)
+    return "true" if tag == latest else "false"
+
+
 def mirror(tag, files, notes, token, api=API):
     base = f"{api}/{REPO}/-/releases"
     release = next((r for r in call("GET", base, token) or () if r["tag_name"] == tag), None)
@@ -55,7 +67,8 @@ def mirror(tag, files, notes, token, api=API):
     missing = [path.name for path in files if stored.get(path.name) != path.stat().st_size]
     if missing:
         raise RuntimeError(f"Missing or incomplete on CNB: {missing}")
-    call("PATCH", url, token, {"name": f"ArkHarness {tag}", "body": notes, "draft": False, "make_latest": "true"})
+    call("PATCH", url, token, {"name": f"ArkHarness {tag}", "body": notes, "draft": False,
+                               "make_latest": make_latest(tag)})
 
 
 def main():

@@ -279,7 +279,7 @@ uv sync --locked
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
-草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。失败后可手动重跑并填写标签。启动器先查 CNB，失败或没有新版时再查 GitHub。
+草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。附件校验通过后，只有 GitHub 当前标为 Latest 的版本才会在 CNB 设为最新版。补同步旧版时，在 Actions 的 Mirror to CNB 中选择 `main`，填写目标标签并手动运行。直接重跑历史任务会沿用旧工作流。启动器先查 CNB，失败或没有新版时再查 GitHub。
 
 识别模型、目录数据和头像都按固定版本下载。Python 环境按 uv.lock 重建，并在构建目录和中文空格路径下各跑一次离线冒烟测试。
 
