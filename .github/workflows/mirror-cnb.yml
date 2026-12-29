@@ -24,6 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Use the current mirror script even when copying a historical release.
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -51,5 +53,6 @@ jobs:
             push https://cnb.cool/harcochen/ArkHarness "refs/remotes/origin/main:refs/heads/main" "refs/tags/$TAG"
       - name: Upload to CNB
         env:
+          GH_TOKEN: ${{ github.token }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
         run: python tools/mirror_cnb.py "$TAG" "$RUNNER_TEMP/release" --notes "$RUNNER_TEMP/notes.md"
