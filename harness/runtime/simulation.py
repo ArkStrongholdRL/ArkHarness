@@ -19,19 +19,26 @@ def visible_shop(shop):
 
 
 def reward_signature(shop):
+    """Keep the screen's slot indices, including gaps omitted by the policy adapter."""
     offer = shop.get("rewardOffer") or {}
-    return [offer.get("taken"), [p["id"] for p in offer.get("slots") or () if p and p.get("id") and not p.get("sold")]]
+    choices = offer.get("slots") or ()
+    return {"level": shop.get("level"), "taken": offer.get("taken"),
+            "slots": [p.get("id") if p and p in choices else None for p in shop.get("slots") or ()]}
 
 
 def reward_changed(shop, previous):
-    if "rewardOffer" not in shop:
+    if not shop.get("rewardOffer"):
+        return any(visible_shop(shop).get("slots") or ())
+    if not isinstance(previous, dict):
+        # Older checkpoints recorded compact choices without slot positions.
         return False
-    if shop["rewardOffer"] is None:
-        return bool(shop.get("slots"))
-    taken, ids = reward_signature(shop)
-    # A partial read of the same offer can gain or lose visible cards.
-    old, current = set(previous[1]), set(ids)
-    return (taken or 0) > (previous[0] or 0) or bool((old - current) and (current - old))
+    current = reward_signature(shop)
+    if previous["taken"] is not None and current["taken"] is not None and current["taken"] > previous["taken"]:
+        return True
+    before, after = previous["slots"], current["slots"]
+    if not current["level"] or current["level"] != previous["level"] or len(before) != len(after):
+        return False
+    return any(a and b and a != b for a, b in zip(before, after))
 
 
 def observed_seat(state, own):
@@ -118,7 +125,7 @@ class Simulation:
             if rnd != pick["round"]:
                 self.mark_holdings_dirty(*pick["areas"])
                 state.reward_input = None
-            elif reward_changed(shop, pick["offer"]):
+            elif reward_changed(own["shop"], pick["offer"]):
                 self._issue(pick["action"], affected=pick["areas"])
                 state.reward_input = None
             else:
@@ -196,7 +203,7 @@ class Simulation:
             slot = next((i for i, p in enumerate(row) if p and p.get("uid") == action["uid"]), None)
             action = dict(action, slot=slot)
         if action["op"] == "reward":
-            state.reward_input = dict(round=state.round, offer=reward_signature(seat["shop"]),
+            state.reward_input = dict(round=state.round, offer=reward_signature(shop_read or model["self"]["shop"]),
                                       action=action, areas=list(reward_areas))
             return None
         return self._issue(action)

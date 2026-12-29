@@ -273,7 +273,8 @@ class LiveRewardMixin:
                         action["sourceItemUid"] = pending["item"]
                     if consume_target:
                         action["consumeUid"] = pending["target"]
-                    self.simulate(st, action, funds=receipt.get("fundsBefore"), reward_areas=areas)
+                    self.simulate(st, action, funds=receipt.get("fundsBefore"),
+                                  shop_read=self.observed["self"]["shop"], reward_areas=areas)
                 else:
                     self.mark_holdings_dirty(*areas)
                 self.state.pending_equipment_reward = None
