@@ -3,7 +3,7 @@
 from copy import copy
 
 from ..core.checkpoint import restore_track
-from ..planning.layout import as_tile, issue_move
+from ..planning.layout import as_tile, issue_move, tile_key
 from ..screen.board_read import inspect_board_positions
 from ..screen.holdings import HoldingsRead
 from ..screen.hand import read_hand
@@ -59,16 +59,22 @@ def previous_move_outcome(track, session, step, baseline):
     """A recorded move may have left its unit on the next step's destination."""
     if not baseline or not step["source"] or not step["target"]:
         return None
-    key = ",".join(map(str, step["target"]))
+    key = tile_key(step["target"])
     original = baseline["holdings"]["board"].get(key)
     if original is None or original["kind"] != "chess" or key in track.board:
         return None
     loc = track._loc_by_uid(original["uid"])
     if not loc or loc["area"] != "board" or loc["piece"].id != original["id"]:
         return None
+    # A missed move leaves the original tile and facing intact. This candidate
+    # is a correction, so an unknown facing is valid here.
+    preview = session.fork()
+    preview.observe({"self": {}}, board={
+        as_tile(loc["key"]): None,
+        tuple(step["target"]): {k: original[k] for k in ("kind", "id", "uid", "dir")},
+    })
     previous = copy(track)
-    row, col = step["target"]
-    issue_move(session.fork(), previous, original["uid"], dict(area="board", row=row, col=col), original["dir"])
+    previous.install_projection(preview.view())
     return original["uid"], previous
 
 
@@ -165,16 +171,26 @@ def reconcile_layout(tasker, reader, board, track, session, changed, screen, sco
     if candidate is possible:
         replay_step(track, session, pending)
     elif candidate is not track:
-        # Only the cells identified by the recovery read can correct prior moves.
-        def observed(piece):
-            return None if piece is None else dict(kind=piece.kind, id=piece.id, uid=piece.uid)
-
-        session.observe({"self": {}},
-                        hand={i: observed(candidate.hand[i]) for i in slots},
-                        rack={i: observed(candidate.temp[i]) for i in rack_slots},
-                        board={tile: observed(candidate.board.get(key)) for key, tile in zip(keys, tiles)})
-        track.install_projection(session.view())
+        correct_positions(track, session, candidate, observed_hand, observed_rack, observed_board)
     result = {"applied": applied, "handSlots": slots, "rackSlots": rack_slots, "tiles": tiles}
     if previous is not None and candidate is previous[1]:
         result["previousMoveReverted"] = previous[0]
     return result
+
+
+def correct_positions(track, session, candidate, hand, rack, board):
+    """Correct only the cells identified by the recovery read."""
+    def observed(piece, tile_read=None):
+        if piece is None:
+            return None
+        cell = dict(kind=piece.kind, id=piece.id, uid=piece.uid)
+        if tile_read is not None:
+            # Omitting dir would keep the missed move's predicted facing for this UID.
+            cell["dir"] = tile_read.get("facing", piece.dir)
+        return cell
+
+    session.observe({"self": {}},
+                    hand={i: observed(candidate.hand[i]) for i in hand},
+                    rack={i: observed(candidate.temp[i]) for i in rack},
+                    board={tile: observed(candidate.board.get(tile_key(tile)), row) for tile, row in board.items()})
+    track.install_projection(session.view())
