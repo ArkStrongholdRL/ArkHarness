@@ -28,13 +28,15 @@ def _torch_net(n):
 def _softmax(x): e=np.exp(x-x.max(1,keepdims=True)); return e/e.sum(1,keepdims=True)
 class FieldRecognizer:
     def __init__(self,model_path,geom_path,threshold=0.5,threads=None):
-        self.threshold=threshold
+        self.threshold=threshold; self._gold=None
         if model_path.endswith('.onnx'):
             import onnxruntime as ort
             meta=json.load(open(os.path.join(os.path.dirname(os.path.abspath(model_path)),'field_meta.json'),encoding='utf-8')); self.vocab=meta['vocab']; self.summons=set(meta.get('summons',[])); self.substitutes=meta.get('substitutes') or {}; self.dirs=meta['dirs']; self.validated=set(meta.get('validated_stages',[]))
             so=ort.SessionOptions()
             if threads: so.intra_op_num_threads=threads
             self._sess=ort.InferenceSession(model_path,so,providers=['CPUExecutionProvider']); self._fwd=self._fwd_onnx
+            gold=os.path.join(os.path.dirname(os.path.abspath(model_path)),'field_gold.onnx')   # 单独的金色模型；没有这个文件就用主模型自带的金色
+            self._gold=ort.InferenceSession(gold,so,providers=['CPUExecutionProvider']) if os.path.isfile(gold) else None
         else:
             import torch
             ck=torch.load(model_path,map_location='cpu',weights_only=False); self.vocab=ck['vocab']; self.summons=set(ck.get('summons',[])); self.substitutes={n:{} for n in ck.get('substitutes',[])}; self.dirs=ck['dirs']; self.validated=set(ck.get('validated_stages',[]))
@@ -50,6 +52,15 @@ class FieldRecognizer:
     def _logits(self,crops):
         X=np.ascontiguousarray(np.stack(crops).transpose(0,3,1,2),dtype=np.float32)/255.0
         c,d,t=self._fwd(X); return _softmax(c),_softmax(d),_softmax(t)
+    def _tiers(self,crops,pc,pt):
+        """每个裁片的 (阶级, 金色, 置信度)。置信度同时管阶级和金色，取两者里较低的。"""
+        k=pt.argmax(1); out=[(int(i)%6+1,bool(i//6),float(p[i])) for i,p in zip(k,pt)]
+        seen=np.nonzero(pc[:,0]<.5)[0]
+        if self._gold is None or not len(seen): return out
+        X=np.ascontiguousarray(np.stack([crops[i] for i in seen]).transpose(0,3,1,2),dtype=np.float32)/255.0
+        for i,g in zip(seen,_softmax(self._gold.run(None,{'x':X})[0])):
+            t=pt[i,:6]+pt[i,6:]; out[i]=(int(t.argmax())+1,bool(g[1]>g[0]),float(min(t.max(),g.max())))
+        return out
     @staticmethod
     def _stage(s): return s.split('_')[-1] if s.startswith('act3autochess_') else s
     def _proj(self,view,t):
@@ -87,7 +98,7 @@ class FieldRecognizer:
         if isinstance(image,Image.Image): image=np.asarray(image.convert('RGB').resize((1280,720)))
         elif image.shape[:2]!=(720,1280): image=np.asarray(Image.fromarray(image).resize((1280,720)))
         tiles=[tuple(t) for t in (cells or self.stages[st]['tiles']) if view!='normal' or tuple(t) in self.gc]
-        pc,pd,pt=self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in tiles]); seen=None
+        crops=[self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in tiles]; pc,pd,pt=self._logits(crops); tiers=self._tiers(crops,pc,pt); seen=None
         if self.summons and any(int(np.argmax(p))>0 and self.vocab[int(np.argmax(p))] in self.summons for p in pc):   # 认出召唤物才整盘找一遍主人
             al=[tuple(t) for t in self.stages[st]['tiles'] if view!='normal' or tuple(t) in self.gc] if st else tiles
             seen=self._owners_seen(tiles,pc) if set(al)<=set(tiles) else self._owners_seen(al,self._logits([self._crop(image,*self._anchor(st,t,view),self._scale(t,view)) for t in al])[0]); self.last_seen=seen
@@ -99,7 +110,7 @@ class FieldRecognizer:
             if occ:
                 p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]]
                 row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=top,
-                    dir=self.dirs[int(pd[i].argmax())],dir_confidence=round(float(pd[i].max()),4),tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6),tier_confidence=round(float(pt[i].max()),4))
+                    dir=self.dirs[int(pd[i].argmax())],dir_confidence=round(float(pd[i].max()),4),tier=tiers[i][0],gold=tiers[i][1],tier_confidence=round(tiers[i][2],4))
             out.append(self._check_substitute(self._check_owner(row,seen)))
         return out
     def recognize_bench(self,image,include_empty=False,view="normal"):
@@ -110,14 +121,14 @@ class FieldRecognizer:
         elif image.shape[:2]!=(720,1280): image=np.asarray(Image.fromarray(image).resize((1280,720)))
         centers=self.hand if view=="normal" else self.hand_views.get(view)
         if not centers or len(centers)!=len(self.hand): raise ValueError(f"Unsupported bench view: {view}")
-        pc,_,pt=self._logits([self._crop(image,int(x),int(y)+4) for x,y in centers])
+        crops=[self._crop(image,int(x),int(y)+4) for x,y in centers]; pc,_,pt=self._logits(crops); tiers=self._tiers(crops,pc,pt)
         out=[]
         for i in range(len(self.hand)):
             pe=float(pc[i,0]); occ=pe<0.5
             if not occ and not include_empty: continue
             row={'slot':i,'occupied':occ,'p_empty':round(pe,4)}
             if occ:
-                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=int(pt[i].argmax())%6+1,gold=bool(int(pt[i].argmax())//6),tier_confidence=round(float(pt[i].max()),4))
+                p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=tiers[i][0],gold=tiers[i][1],tier_confidence=round(tiers[i][2],4))
             out.append(self._check_substitute(row))
         return out
     def _check_substitute(self,row):
