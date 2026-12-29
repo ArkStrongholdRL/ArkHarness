@@ -81,7 +81,7 @@ class LiveEndTurnMixin:
                     piece.update(tier=chess.get("tier"), isGolden=chess.get("isGolden"))
         layout = {"stageId": receipt["stageId"], "board": holdings["board"], "hand": hand,
                   "equipment": self.equipment_labels(), "handSource": "track", "handUncertain": bool(
-                      "hand" in self.state.dirty_areas or self.track.guessed or self.track.unpredicted)}
+                      "hand" in self.state.dirty_areas)}
         row = {"screen": "preparation", "round": rnd, "decision": "deployment",
                "placement": receipt, "battleLayout": layout}
 

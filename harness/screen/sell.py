@@ -91,10 +91,7 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
     result = completed_data(job.nodes, terminal)
     if job.finished(terminal) and result is not None:
         if not inspect:
-            funds = result["before"]["funds"]
-            price = result["price"]
-            remaining = funds + price if funds is not None and price is not None else None
-            result["after"] = {**result["before"], "funds": remaining}
+            result["after"] = {**result["before"], "funds": None}
             result["estimated"] = True
         return {**target, **result}
     if "Board.ClickSell" in job.names:

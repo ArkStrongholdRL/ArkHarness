@@ -897,15 +897,12 @@ class Reader:
     def control_price(self, frame: Frame, action: str, level: int | None, round_no: int | None,
                       mode: dict | None = None) -> int | None:
         if action == "refresh":
-            if self.shop_state is not None:
-                free = self.shop_state.tactic_free_refreshes
-                if type(free) is int and free > 0:
-                    return 0
-                if free == 0 and type(self.refresh_base) is int and self.refresh_base >= 0:
-                    # Random free rolls are not part of the tracked grant count.
-                    # Keep the base price unless this frame shows a free roll.
-                    return 0 if shop_refresh_price(frame) == 0 else self.refresh_base
-            return shop_refresh_price(frame)
+            price = shop_refresh_price(frame)
+            if price is not None or self.shop_state is None:
+                return price
+            if self.shop_state.tactic_free_refreshes:
+                return 0
+            return self.refresh_base if type(self.refresh_base) is int and self.refresh_base >= 0 else None
         mode = mode or self.mode_records.get(self.mode_id_hint, {})
         price = known_upgrade_price(mode, self.shop_state, level, round_no)
         return price if price is not None else shop_upgrade_price(frame, level=level)

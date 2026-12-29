@@ -53,17 +53,13 @@ class GameState:
     click_uses: int = 0
     click_total: int = 0
     click_skipped_round: int | None = None  # A confirmed grey portrait may unlock after a purchase.
-    command_discount: int = 0
-    pending_purchase: dict | None = None  # clicked; the next shop observation says whether it landed
-    tactic_free_refreshes: int = 0
-    tactic_upgrades: dict[str, int] = field(default_factory=dict)
+    draft_effects: dict = field(default_factory=dict)  # New selection until the first shop observation.
+    reward_input: dict | None = None  # A free choice awaiting the next ordinary scene.
     shop_level: int | None = None
     shop_level_uncertain: bool = False
     pending_upgrade_round: int | None = None
     shop_level_round: int | None = None  # the round the current shop level was reached (shop_derive.upgrade_price)
     pending_action: PendingAction | None = None
-    # A local purchase can precede the next observed balance.
-    projected_trade: dict | None = None
     end_round: int | None = None
     layout_step: dict | None = None
     layout_before: dict | None = None
@@ -76,12 +72,25 @@ class GameState:
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
+    session = None  # Native handle, serialized separately from dataclass fields.
+
+    @property
+    def simulated_seat(self):
+        return self.session.view()["state"]["self"] if self.session else {}
+
+    @property
+    def tactic_free_refreshes(self):
+        shop = self.simulated_seat.get("shop", {})
+        return self.draft_effects.get("freeRefreshes", shop.get("freeRefreshes") or 0)
+
+    @property
+    def tactic_upgrades(self):
+        return self.draft_effects.get("tacticUpgrades", self.simulated_seat.get("tacticUpgrades") or {})
 
     def record_click(self, rnd):
         self.click_uses = (self.click_uses if self.click_round == rnd else 0) + 1
         self.click_total += 1
         self.click_round = rnd
-        self.command_discount = 0
 
     def resolve_doll(self, track):
         """Consume one receipt, or reconcile it against a recovered rack after interruption."""
@@ -218,6 +227,8 @@ def _restore_reviews(track, checkpoint):
 def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path | str) -> None:
     payload = {"state": asdict(state), "track": snapshot_holdings(track),
                "bounties": [[*key, card] for key, card in track._bounty_picks.items()], "policy": str(policy)}
+    if state.session is not None:
+        payload["liveSession"] = state.session.save()
     if reviews := _visual_reviews(track, state):
         payload["visualReviews"] = reviews
     pending = path.with_suffix(".tmp")

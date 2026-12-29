@@ -55,7 +55,12 @@ def click_offer(gd, own, state):
         if buff["key"] == "skill_cost_round_grow_reset_on_use":
             cost = max(0, cost - (rnd - (state.click_round or 1)) * buff["bb"]["delta"])
         elif buff["key"] == "skill_cost_reduce_on_buy_bond":
-            cost = max(0, cost - state.command_discount)
+            current = (own.get("command") or {}).get("currentCost")
+            if current is None and state.session:
+                current = state.session.command_cost(skill["effectId"])
+            # During a takeover without command history, reserve the full cost.
+            if current is not None:
+                cost = current
     if type(own.get("funds")) is int and own["funds"] >= cost:
         return {"bandId": band, "currentCost": cost}
     return None

@@ -170,11 +170,10 @@ def sell_hand(tasker: Tasker, slots: dict, hand_slot: int, name: str, *,
     before = completed_data(nodes, "HandSale.Open")
     if job.finished(terminal) and before is not None and result is not None and (not inspect or result["price"] is not None):
         price = result["price"]
-        funds = before["funds"]
         expanded = before.pop("expanded", False)  # the game returns to the view the sale started from
         after = before.copy()
         if not inspect:
-            after["funds"] = funds + price if funds is not None and price is not None else None
+            after["funds"] = None
         return {"handSlot": hand_slot, "name": name, "price": price, "estimated": not inspect,
                 "expanded": expanded, "before": before, "after": after}
     # A click with no target box fails before any input is sent.
