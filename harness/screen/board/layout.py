@@ -40,7 +40,7 @@ class Motion:
 
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
-        issue_move(self.session, self.track, self.uid, self.to, self.direction)
+        issue_move(self.session, self.track, self.uid, self.to, self.direction, submitted_from=self.loc["area"])
         if on_placement is not None:
             on_placement({**self.receipt, "op": self.op}, screen_tasks=self.tasker)
 
