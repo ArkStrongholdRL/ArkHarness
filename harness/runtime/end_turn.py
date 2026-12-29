@@ -358,8 +358,8 @@ class LiveEndTurnMixin:
             self.save()
             receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
                              *tile, target["dir"], expected_round=e.rnd, summon=True)
-            issue_move(self.state.session, self.track, summon.uid,
-                       dict(area="board", row=tile[0], col=tile[1]), receipt["facing"] or target["dir"])
+            issue_move(self.state.session, self.track, summon.uid, dict(area="board", row=tile[0], col=tile[1]),
+                       receipt["facing"] or target["dir"], submitted_from="hand")
             self.state.layout_step = None
             self._shop_open = False
         self.log_placement({**receipt, "op": "deploy"})

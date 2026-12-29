@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from .errors import CardNotConfirmed
+from .errors import CardNotConfirmed, SubmittedMoveRejected
 from .actions import ACT, action_name
 
 if TYPE_CHECKING:
@@ -185,6 +185,10 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     except Exception as error:
         if doll and isinstance(error, EquipmentDragCancelled):
             state.pending_doll = None
+        if isinstance(error, SubmittedMoveRejected):
+            # Persist the read request in place of a step that recovery would issue again.
+            intent["areas"] = error.areas
+            state.layout_step = state.layout_before = state.deferred_field = None
         recover_action(state)
         save()
         raise

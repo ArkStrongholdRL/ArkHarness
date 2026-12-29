@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from ..core.board import board_tiles
+from ..core.errors import SubmittedMoveRejected
 from ..core.track import Track
 
 
@@ -241,11 +242,14 @@ def validate_ops(ops: list, profiles: dict, targets: dict) -> None:
             raise ValueError(f"Layout operations omit a changed position or facing for UID {uid}")
 
 
-def issue_move(session, track, uid, to, direction):
-    """Apply one drag or withdrawal to the supplied session, then read the actual destinations."""
+def issue_move(session, track, uid, to, direction, *, submitted_from=None):
+    """Only a completed device input can leave the screen ahead of Core."""
     result = session.issue(dict(op="move", uid=uid, to=to, dir=direction))
     if not result["applied"]:
-        raise RuntimeError(f"Core rejected move for UID {uid}: {result['reason']}")
+        message = f"Core rejected move for UID {uid}: {result['reason']}"
+        if submitted_from is not None:
+            raise SubmittedMoveRejected(message, submitted_from, to["area"])
+        raise RuntimeError(message)
     track.install_projection(session.view())
 
 

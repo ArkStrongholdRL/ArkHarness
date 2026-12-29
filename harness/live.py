@@ -34,7 +34,7 @@ from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
-from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
+from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
@@ -1404,6 +1404,20 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     self.facts.update(previous=None, collected=False)
                     self.log({"screen": "preparation", "round": state.round,
                               "decision": "equipment drag cancelled", "error": str(error)})
+                except SubmittedMoveRejected as error:
+                    # Skip BoardNext and any queued end-of-turn inputs. The next
+                    # preparation entry reads the affected areas before replanning.
+                    key = (self.state.game, self.state.round)
+                    attempts = layout_recoveries.get(key, 0)
+                    if attempts >= 2:
+                        raise Stop(str(error)) from error
+                    layout_recoveries[key] = attempts + 1
+                    self._paid_shop = None
+                    self.reader.preparation_frame = (None, None)
+                    self.tasker.screen_recognizers.pending_facing = None
+                    self.facts.update(previous=None, collected=False)
+                    self.log({"screen": "preparation", "round": self.state.round, "decision": "reobserve move",
+                              "error": str(error), "result": {"areas": error.areas, "attempt": attempts + 1}})
                 except LayoutUnverified as error:
                     # Never replay a gesture. Return to the scene dispatcher with
                     # the interrupted step intact so Recovery can reconcile it.
