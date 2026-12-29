@@ -7,8 +7,12 @@ from functools import lru_cache
 
 import numpy as np
 
+from ...catalog import GAME_DATA
+from ...core.board import board_tiles
 from ...core.track import DetailReview
-from ..read import ROOT, clean
+from ...paths import ASSETS, ROOT
+from ..device.hud import load_slots
+from ..read import clean, read_json
 from .fusion import FieldFusion
 
 
@@ -110,17 +114,45 @@ def outdated_model():
     return vocabulary.is_file() and "summons" not in json.loads(vocabulary.read_text(encoding="utf8"))
 
 
+def field_geometry():
+    """Build the model's normal-field geometry once from the catalog and deployment calibrations."""
+    from ..deploy import read_board
+
+    calib = ASSETS / "calib"
+    cameras = read_board(calib / "board.json")["views"]
+    hand = load_slots()["hand"]["centersByView"]
+    views = {name: {"H": cameras[name]["homography"]} for name in CAMERA_VIEWS}
+    views["shopExpanded"]["handCenters"] = hand["shopExpanded"]
+    centers = {f"{r},{c}": [x, y] for r, c, x, y in cameras["normal"]["groundCenters"]}
+    stages = {}
+    for stage_id, stage in read_json(GAME_DATA / "stages.json").items():
+        code = stage_id.rsplit("_", 1)[-1]
+        path = calib / f"board.{code}.json"
+        if not path.is_file():
+            continue
+        board = read_board(path)
+        if board["stageId"] != stage_id:
+            raise ValueError(f"Wrong board calibration for {stage_id} at {path}")
+        offsets = {}
+        for name in CAMERA_VIEWS:
+            corrections = board["views"][name]["heightCorrection"]
+            offsets[name] = {f"{p['row']},{p['col']}": [p["dx"], p["dy"]] for p in corrections}
+        tiles = sorted(tile for tile, _ in board_tiles(stage, "normal"))
+        stages[code] = dict(tiles=tiles, hc=offsets["normal"], hcView={"shopExpanded": offsets["shopExpanded"]})
+    return dict(views=views, handCenters=hand["normal"], groundCenters=centers, stages=stages)
+
+
 @lru_cache(maxsize=1)
 def recognizer():
     folder = ROOT / "integrations" / "field-recognition"
-    names = ("field_infer.py", "field_model.onnx", "field_geom.json", "field_meta.json")
-    source, weights, geometry, vocabulary = (folder / name for name in names)
-    if not all(path.is_file() for path in (source, weights, geometry, vocabulary)):
+    names = ("field_infer.py", "field_model.onnx", "field_meta.json")
+    source, weights, vocabulary = (folder / name for name in names)
+    if not all(path.is_file() for path in (source, weights, vocabulary)):
         return None
     spec = importlib.util.spec_from_file_location("field_infer", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.FieldRecognizer(str(weights), str(geometry))
+    return module.FieldRecognizer(str(weights), field_geometry())
 
 
 def token_identity(reader, row, key):

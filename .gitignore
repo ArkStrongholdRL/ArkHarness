@@ -95,7 +95,6 @@ config.yaml
 /assets/resource/model/ocr/
 /integrations/field-recognition/*
 !/integrations/field-recognition/field_infer.py
-!/integrations/field-recognition/field_geom.json
 /config/github_token
 
 # Desktop app

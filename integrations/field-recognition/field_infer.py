@@ -1,8 +1,9 @@
 """卫戍协议休整期「场上小人」识别：整帧截图 + 地图 id -> 每个有人格子的 干员/朝向/阶级/金棋/置信度。纯 CPU 可用（单帧约 40 ms）。
-依赖: numpy, pillow，加 onnxruntime（.onnx 模型，推荐，免装 torch）或 torch（.pt 模型）。模型与几何文件由 export_model.py / export_onnx.py 生成，不进仓库（来自游戏素材训练）。
+依赖: numpy, pillow，加 onnxruntime（.onnx 模型，推荐，免装 torch）或 torch（.pt 模型）。几何参数可传入 Harness 标定字典或独立导出的 JSON 路径。
 用法:
     from field_infer import FieldRecognizer
-    rec = FieldRecognizer('field_model.onnx', 'field_geom.json', threshold=0.5)   # .onnx 同目录需要 field_meta.json
+    from harness.screen.board.field import field_geometry
+    rec = FieldRecognizer('field_model.onnx', field_geometry(), threshold=0.5)   # .onnx 同目录需要 field_meta.json
     cells = rec.recognize('screenshot.png', 'm05')      # 或 'act3autochess_m05'
     # [{'row':9,'col':4,'occupied':True,'operator':'赫拉格','confidence':0.99,'dir':'RIGHT','tier':4,'gold':False,'top':[('赫拉格',0.99),...]}, ...]
 operator 为 None 表示「有人但认不出」（最高概率低于 threshold，或不在词表内的新干员）。召唤物另给 summon 与 summon_id，替补干员另给 substitute 与 candidates，这两种情况 operator 也是 None。
@@ -39,7 +40,8 @@ class FieldRecognizer:
             ck=torch.load(model_path,map_location='cpu',weights_only=False); self.vocab=ck['vocab']; self.summons=set(ck.get('summons',[])); self.substitutes={n:{} for n in ck.get('substitutes',[])}; self.dirs=ck['dirs']; self.validated=set(ck.get('validated_stages',[]))
             self._net=_torch_net(len(self.vocab)); self._net.load_state_dict(ck['state']); self._net.eval(); self._fwd=self._fwd_torch
             if threads: torch.set_num_threads(threads)
-        g=json.load(open(geom_path,encoding='utf-8')); self.hand=g.get('handCenters'); self.gc={tuple(map(int,k.split(','))):v for k,v in g['groundCenters'].items()}; self.stages=g['stages']; self.H={k:np.array(v['H']) for k,v in g.get('views',{}).items()}
+        g=geom_path if isinstance(geom_path,dict) else json.load(open(geom_path,encoding='utf-8'))
+        self.hand=g.get('handCenters'); self.gc={tuple(map(int,k.split(','))):v for k,v in g['groundCenters'].items()}; self.stages=g['stages']; self.H={k:np.array(v['H']) for k,v in g.get('views',{}).items()}
         self.hand_views={name:v["handCenters"] for name,v in g.get("views",{}).items() if "handCenters" in v}
     def _fwd_onnx(self,X): c,d,t=self._sess.run(None,{'x':X}); return c,d,t
     def _fwd_torch(self,X):
@@ -101,8 +103,8 @@ class FieldRecognizer:
             out.append(self._check_substitute(self._check_owner(row,seen)))
         return out
     def recognize_bench(self,image,include_empty=False,view="normal"):
-        """整备区 10 个槽位（从左到右，槽位 i 对应日志里的 hand[i]）。需要 field_geom.json 里有 handCenters。"""
-        if self.hand is None: raise ValueError('field_geom.json 里没有整备区坐标，请用新版 export_model.py 重新导出')
+        """整备区 10 个槽位（从左到右，槽位 i 对应日志里的 hand[i]）。"""
+        if self.hand is None: raise ValueError('标定缺少整备区坐标 handCenters')
         if isinstance(image,(str,bytes)) or hasattr(image,'__fspath__'): image=Image.open(image)
         if isinstance(image,Image.Image): image=np.asarray(image.convert('RGB').resize((1280,720)))
         elif image.shape[:2]!=(720,1280): image=np.asarray(Image.fromarray(image).resize((1280,720)))

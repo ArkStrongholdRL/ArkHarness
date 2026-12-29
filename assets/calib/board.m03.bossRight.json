@@ -2,18 +2,5 @@
   "stageId": "act3autochess_m03",
   "deployField": "bossRight",
   "groundGeometry": "board.m02.bossRight.json",
-  "views": {
-    "normal": {
-      "status": "shared",
-      "heightCorrection": []
-    },
-    "drag": {
-      "status": "shared",
-      "heightCorrection": []
-    },
-    "shopExpanded": {
-      "status": "shared",
-      "heightCorrection": []
-    }
-  }
+  "mirrorHeightsFrom": "board.m03.json"
 }
