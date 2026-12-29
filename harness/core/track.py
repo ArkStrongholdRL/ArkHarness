@@ -187,7 +187,7 @@ class Track:
                      for i, key in zip(row.get("itemUids", ()), row.get("items", ()), strict=True)]
             count, owner = row.get("count") or 1, row.get("ownerUid")
             if (old and old.id == row["id"] and old.items == items and old.count == count
-                    and old.owner == owner and (not row.get("dir") or row["dir"] == old.dir)):
+                    and old.owner == owner and ("row" not in row or row["dir"] == old.dir)):
                 return old
             return Piece(uid, row["kind"], row["id"], items=items, owner=owner, count=count,
                          dir=row.get("dir"), bought=row.get("boughtRound") or 0)
