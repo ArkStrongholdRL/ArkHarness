@@ -6,7 +6,7 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
-from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
+from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, issue_move, plan_layout
 from ...core.errors import Unsupported
 from ...core.track import Track
 from ..deploy import FACING_OFFSETS, deploy
@@ -19,8 +19,8 @@ from ..withdraw import WithdrawNotSent, withdraw_board
 class Motion:
     """Translate the selected pipeline operation to a calibrated device command."""
 
-    def __init__(self, tasker, reader, board, track, uid, to, direction, rnd,
-                 *, name=None, hand_swap=True, chained=False):
+    def __init__(self, tasker, reader, board, track, session, uid, to, direction, rnd,
+                 *, name=None, chained=False):
         self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
         self.uid, self.to, self.direction = uid, to, direction
         self.loc = track._loc_by_uid(uid)
@@ -29,8 +29,7 @@ class Motion:
         self.name = name or self.display_name(self.loc["piece"])
         self.options = dict(expected_round=rnd,
                             summon=self.loc["piece"].kind == "token", chained=chained)
-        self.hand_swap = hand_swap
-        self.placed = False
+        self.session = session
         if to["area"] == "hand":
             occupant = track.hand[to["idx"]]
         else:
@@ -41,7 +40,8 @@ class Motion:
 
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
-        if self.placed and on_placement is not None:
+        issue_move(self.session, self.track, self.uid, self.to, self.direction)
+        if on_placement is not None:
             on_placement({**self.receipt, "op": self.op}, screen_tasks=self.tasker)
 
     def display_name(self, piece):
@@ -60,16 +60,16 @@ class Motion:
         self.facts.update(source="hand", destination="board")
 
     def io_withdraw(self):
+        slot = self.track.withdraw_slot(self.uid)
         self.receipt = withdraw_board(self.tasker, self.reader.slots, self.board, self.name,
-                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid))
-        self.placed = self.track.bench(self.uid)
+                                      *as_tile(self.loc["key"]), slot)
+        self.to = dict(area="hand", idx=slot)
         self.op = "bench"
 
     def io_deploy(self):
         tile = self.to["row"], self.to["col"]
         self.receipt = deploy(self.tasker, self.reader.slots, self.board, self.reader.stages,
                               self.loc["idx"], self.name, *tile, self.direction, **self.options)
-        self.placed = self.track.move(self.uid, tile, self.direction, hand_swap=self.hand_swap)
         self.op = "deploy"
 
     def io_shift(self, release=None):
@@ -87,15 +87,14 @@ class Motion:
         self.receipt.update(fromRow=row, fromCol=col)
         if swap and self.receipt["facing"] is None:
             self.direction = previous
-        self.placed = self.track.move(self.uid, tile, self.direction)
         self.op = "move"
 
     def io_invalid(self):
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 
-def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None, chained=False):
-    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd,
+def execute_model_move(tasker, reader, board, track, session, action, rnd, *, on_placement=None, chained=False):
+    motion = Motion(tasker, reader, board, track, session, action["uid"], action["to"], action.get("dir"), rnd,
                     chained=chained)
     motion.send(on_placement)
     return motion.receipt
@@ -108,7 +107,7 @@ class LayoutUnverified(RuntimeError):
         self.areas = areas
 
 
-def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Track,
+def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Track, session,
                    screen: dict, state: dict, result: dict, *,
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
@@ -131,7 +130,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         raise ValueError("The normal round requires normal field calibration")
     if not all(calibration["views"].get(view) for view in ("normal", "drag")):
         raise ValueError("Layout requires both preparation and drag calibration")
-    steps = plan_layout(track, state, result, calibrated_layout_tiles(calibration))
+    steps = plan_layout(track, session, state, result, calibrated_layout_tiles(calibration))
     names = {}
     for step in steps:
         piece = track._loc_by_uid(step.uid)["piece"]
@@ -161,8 +160,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
             before_step(step)
         to = (dict(area="hand", idx=step.hand_slot) if step.target is None else
               dict(area="board", row=step.target[0], col=step.target[1]))
-        motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
-                        name=name, hand_swap=False, chained=bool(receipts))
+        motion = Motion(screen_tasks, reader, calibration, track, session, step.uid, to, step.direction, current_round,
+                        name=name, chained=bool(receipts))
         try:
             motion.send(on_placement)
         except WithdrawNotSent:

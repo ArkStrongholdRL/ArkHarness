@@ -778,6 +778,7 @@ class Reader:
             if right and key is not None:
                 self.right_field_at = key
             field = "bossRight" if right or (key is not None and self.right_field_at == key) else "bossLeft"
+        own["deployField"] = field
         own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
         if own["deployCount"] is None:
             remaining = remaining_deployments(frame, expanded=expanded)

@@ -72,7 +72,7 @@ class LiveOpeningMixin:
             "band": band, "name": name, "passive": passive, "weights": bw,
             "addonDisabled": b["disabledAddonBonds"], "bossId": b.get("bossId"), "modeId": self.gd.mode_id,
         })
-        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
+        self.track = Track(self.gd)
         self.save()
         self.facts.update(group=group, preview=b.get("previewSelected"), noMode=False, jointOpening=False)
 
@@ -213,7 +213,7 @@ class LiveOpeningMixin:
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
                                incomplete_bonds=briefing["incompleteBonds"])
-        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
+        self.track = Track(self.gd)
         self.state.pending_opening = {"modeId": self.gd.mode_id}
         self.save()
 
@@ -224,7 +224,7 @@ class LiveOpeningMixin:
         self.state = GameState(game=game)
         self.route_opening(None)
         self.reader.bind_stand_ins(self.state.stand_ins)
-        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
+        self.track = Track(self.gd)
 
     def io_joint_commander(self):
         from ..screen.commander import select
@@ -279,8 +279,6 @@ class LiveOpeningMixin:
 
     def io_attach_finish(self):
         rnd = self.state.round
-        if self.state.band_id in ("band_closeout", "band_kazimier"):
-            self.state.click_round = rnd  # No known discount history before takeover.
         self.route_opening(self.state.incomplete_bonds, self.state.band_id)
         if self.facts["screen"] == "preparation":
             self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
@@ -397,7 +395,6 @@ class LiveOpeningMixin:
         if self.state.mode_id is None and s["config"].get("modeId") is not None:
             self.use_mode(s["config"]["modeId"])
         s["match"]["round"] = self.draft_round(s["match"], kind)
-        self.apply_round_promotions(s["match"]["round"])
         s["match"]["stageId"] = self.state.stage_id
         st = self.screen_state(s)
         cards = (st["match"].get("sp") or {}).get("cards") or []
@@ -423,31 +420,14 @@ class LiveOpeningMixin:
     def io_draft_submit(self, kind, entry, pending):
         st, row, card = self.model_state, self.row, self.offer
         tactic = kind == "tactic"
-        buffs = self.gd.raw.get("effects", {}).get(card["id"], {}).get("buffs", []) if tactic else []
-        keys = {buff["key"] for buff in buffs}
-        areas = ()
-        if "single_special_choice_gain_bond_chess" in keys:
-            areas = ("hand", "board", "temp")
-        elif "global_special_choice_gain_equip" in keys:
-            areas = ("temp",)
+        areas = ("hand", "board", "temp") if tactic else ()
         with device_action(self.state, self.save, kind, areas):
             rec = self.flow(f"select-{kind}", slot=card["idx"], expected_id=card["id"], expected_round=st["match"]["round"],
                             draft_entry=entry, draft_card=card, inspection_reader=self.reader)
             if tactic:
-                bond = self.single_tactic_grant_bond(buffs)
-                if (bond and "board" not in self.state.dirty_areas
-                        and self.state.holdings_round == rec["round"] - 1
-                        and not self.grant_can_merge_on_board(bond)):
-                    areas = ("hand", "temp")
-                self.mark_holdings_dirty(*areas)
-                for buff in buffs:
-                    count = buff.get("bb", {}).get("count", 1)
-                    if buff["key"] == "global_special_choice_refresh_free":
-                        self.state.draft_effects["freeRefreshes"] = self.state.tactic_free_refreshes + count
-                    elif buff["key"] == "single_special_choice_gloden_char_chess":
-                        self.state.draft_effects["tacticUpgrades"] = {**self.state.tactic_upgrades, "chess": count}
-                    elif buff["key"] == "single_special_choice_gloden_equip_chess":
-                        self.state.draft_effects["tacticUpgrades"] = {**self.state.tactic_upgrades, "item": count}
+                if self.state.session is None:
+                    self.start_simulation(st)
+                self._issue(dict(op="choice", card=dict(kind="tactic", id=card["id"])))
             else:
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]
@@ -473,7 +453,6 @@ class LiveOpeningMixin:
         if not offers:
             raise Retry("No equipment offer could be identified")
         rnd = self.draft_round(s["match"], "supply")
-        self.apply_round_promotions(rnd)
         decision = {"screen": "equipmentSelection", "round": rnd, "decision": "supply draft"}
         if self.backend.capabilities.supply == "model":
             s["match"]["round"] = rnd
@@ -499,11 +478,10 @@ class LiveOpeningMixin:
             receipt = self.flow("select-equipment", slot=offer["idx"], expected_id=offer["id"], expected_round=rnd,
                                 draft_entry=entry, draft_card=offer, inspection_reader=self.reader)
             self.state.round = receipt["round"]
-            clean = not self.state.dirty_areas
-            self.mark_holdings_dirty("temp")
-            if (clean and receipt.get("submitted") is True and receipt.get("cardId") == offer["id"]
-                    and receipt.get("slot") == offer["idx"] and receipt["round"] == rnd):
-                # A restart loses this hint but retains the dirty rack checkpoint.
-                self._supply_hint = (self.state.game, rnd, offer["id"])
+            if self.state.session is not None:
+                self._issue(dict(op="gain", source="choice", grants=[dict(kind="item", id=receipt["cardId"])]),
+                            affected=("temp",))
+            else:
+                self.mark_holdings_dirty("temp")
         self._draft_binding = (pending, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})
