@@ -2,39 +2,5 @@
   "stageId": "act3autochess_m11",
   "deployField": "bossRight",
   "groundGeometry": "board.m02.bossRight.json",
-  "views": {
-    "normal": {
-      "status": "shared",
-      "heightCorrection": [
-        {
-          "row": 10,
-          "col": 4,
-          "dx": -3,
-          "dy": -13
-        }
-      ]
-    },
-    "drag": {
-      "status": "shared",
-      "heightCorrection": [
-        {
-          "row": 10,
-          "col": 4,
-          "dx": -3,
-          "dy": -13
-        }
-      ]
-    },
-    "shopExpanded": {
-      "status": "shared",
-      "heightCorrection": [
-        {
-          "row": 10,
-          "col": 4,
-          "dx": -3,
-          "dy": -12
-        }
-      ]
-    }
-  }
+  "mirrorHeightsFrom": "board.m11.json"
 }

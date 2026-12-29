@@ -9,6 +9,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 import numpy as np
 
+from ..core.board import board_tiles
 from .native import Frame
 from .hand import expanded_hand_center
 from .read import clean, read_json
@@ -104,7 +105,19 @@ def _read_board(path: Path, parents: frozenset[Path]) -> dict:
     if "groundGeometry" not in board:
         return board
 
-    geometry = _read_board((path.parent / board["groundGeometry"]).resolve(), parents | {path})
+    parents = parents | {path}
+    geometry = _read_board((path.parent / board["groundGeometry"]).resolve(), parents)
+    if "mirrorHeightsFrom" in board:
+        # Tile keys are already player-relative. Only the horizontal pixel offset changes sign.
+        source = _read_board((path.parent / board["mirrorHeightsFrom"]).resolve(), parents)
+        if source["stageId"] != board["stageId"]:
+            raise ValueError(f"Mirrored terrain must belong to the same stage at {path}")
+        board["views"] = {
+            name: {"status": "shared", "heightCorrection": [
+                {**item, "dx": -item["dx"]} for item in view["heightCorrection"]
+            ]}
+            for name, view in source["views"].items() if view
+        }
     views = {}
     for name, terrain in board["views"].items():
         if terrain is None:
@@ -137,13 +150,7 @@ def tile_point(board: dict, row: int, col: int, *, view_name: str = "drag") -> t
 
 
 def deployment_tiles(stage: dict, field: str, *, include_changed: bool = True) -> set[tuple[int, int]]:
-    groups = stage["deployTiles"][field]
-    tiles = {tuple(tile) for kind, group in groups.items() for tile in group
-             if include_changed or kind in {"melee", "rangedOnly"}}
-    if field == "normal":
-        return tiles
-    # Track keeps the engine's own-board coordinates on both leader fields.
-    return {(row + 7, 20 - col if field == "bossRight" else col) for row, col in tiles if 2 <= row <= 5}
+    return {tile for tile, _ in board_tiles(stage, field, include_changed=include_changed)}
 
 
 class DirectionPickerMissing(RuntimeError):

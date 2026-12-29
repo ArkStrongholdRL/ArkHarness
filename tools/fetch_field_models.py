@@ -1,7 +1,7 @@
 """Download the board, hand and equipment models from pinned ModelScope commits. Files already in place are kept,
 except the versions this script installed earlier.
 
-field_infer.py and field_geom.json belong to this repository and are not downloaded.
+field_infer.py ships with the repository. Harness supplies geometry from the stage catalog and camera calibrations.
 To switch models, change the commit and the digests together, and move the old digests to SUPERSEDED. The digests are in SHA256SUMS of the model repository.
 """
 

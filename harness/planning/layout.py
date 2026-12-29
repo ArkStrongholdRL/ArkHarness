@@ -3,6 +3,7 @@
 from copy import copy, deepcopy
 from dataclasses import dataclass
 
+from ..core.board import board_tiles
 from ..core.track import Track
 
 
@@ -20,12 +21,8 @@ def calibrated_layout_tiles(board: dict) -> set[tuple[int, int]]:
 
 
 def layout_tiles(stage: dict, view: str) -> dict[str, str]:
-    tiles = stage["deployTiles"][view]
-    classes = (("melee", "melee"), ("rangedOnly", "ranged"))
-    if view == "normal":
-        return {tile_key(tuple(tile)): kind for source, kind in classes for tile in tiles[source]}
-    return {tile_key((row + 7, 20 - col if view == "bossRight" else col)): kind
-            for source, kind in classes for row, col in tiles[source] if 2 <= row <= 5}
+    return {tile_key(tile): "ranged" if kind == "rangedOnly" else kind
+            for tile, kind in board_tiles(stage, view)}
 
 
 def piece_features(record: dict) -> dict:
