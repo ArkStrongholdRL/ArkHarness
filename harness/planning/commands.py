@@ -7,30 +7,13 @@ CLICK_BANDS = ("band_price", "band_fund", "band_support", "band_high", "band_equ
 DRAG_BANDS = ("band_gain", "band_mess", "band_yan2")
 
 
-def click_offer(gd, own, state):
-    """Reserve enough hand space and compute the cost. The HUD supplies actual readiness."""
+def click_offer(gd, own, state, command):
+    """Check the physical space needed to send the command offered by Core."""
     band, shop, rnd = state.band_id, own["shop"], state.round
     if (state.active_command_round == rnd or state.click_skipped_round == rnd or state.shop_level_uncertain
             or shop.get("rewardOffer") or shop.get("rewardPending")
             or shop.get("rewardPhase") is not False or shop.get("levelPreview")
             or (own.get("command") or {}).get("swapped")):
-        return None
-    skill = next((s for s in gd.band(band)["skills"]
-                  if s["type"] == "ACTIVE" and s.get("targetType") == "NO_TARGET"), None)
-    if not skill:
-        return None
-    limit = skill["availCount"]
-    if skill["availType"] == "ROUND_RESET":
-        if state.click_round == rnd and state.click_uses >= limit:
-            return None
-    elif skill["availType"] == "COOLDOWN":
-        # At least one round. The HUD determines when the random cooldown ends.
-        if state.click_round == rnd:
-            return None
-    elif skill["availType"] == "ALL_LIMIT":
-        if state.click_total >= limit:
-            return None
-    elif skill["availType"] != "DEFAULT" or limit != 0:
         return None
     free = own["hand"][:HAND].count(None)
     if band in ("band_closeout", "band_rich"):
@@ -50,17 +33,4 @@ def click_offer(gd, own, state):
             return None
     if band in ("band_kazimier", "band_ursus") and not free:
         return None
-    cost = skill["cost"]
-    for buff in skill["buffs"]:
-        if buff["key"] == "skill_cost_round_grow_reset_on_use":
-            cost = max(0, cost - (rnd - (state.click_round or 1)) * buff["bb"]["delta"])
-        elif buff["key"] == "skill_cost_reduce_on_buy_bond":
-            current = (own.get("command") or {}).get("currentCost")
-            if current is None and state.session:
-                current = state.session.command_cost(skill["effectId"])
-            # During a takeover without command history, reserve the full cost.
-            if current is not None:
-                cost = current
-    if type(own.get("funds")) is int and own["funds"] >= cost:
-        return {"bandId": band, "currentCost": cost}
-    return None
+    return {"bandId": band, "currentCost": int(command["currentCost"])}
