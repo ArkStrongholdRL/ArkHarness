@@ -4,7 +4,7 @@ import time
 from ..catalog import load
 from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
-from ..engine import enemy_scale, engine_for, engine_view, mode_of
+from ..engine import engine_for, engine_view, mode_of
 from .alpha_layout import layout
 from .contract import DecisionBackend, Prediction
 
@@ -54,7 +54,6 @@ def full_hand_reward(own):
 
 
 def predict(net, st, phase, *, extend=None, **options):
-    scale = enemy_scale(st)
     engine = engine_for(mode_of(st))
     view = engine_view(engine_state(st))
     excluded = list(EXCLUDED)
@@ -75,7 +74,7 @@ def predict(net, st, phase, *, extend=None, **options):
                 beacons[piece["uid"]] = piece["id"]
 
     def decide():
-        inputs, actions = engine.inputs(view, phase, enemyScale=scale, exclude=excluded, **options)
+        inputs, actions = engine.inputs(view, phase, exclude=excluded, **options)
         if extend is not None:
             inputs, actions = extend(inputs, actions)
         best, probability, value = net.choose(inputs)

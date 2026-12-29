@@ -11,12 +11,6 @@ from .core.errors import Stop
 
 SOLO = "mode_single_20"
 SOURCE = alpha_source(ROOT)
-# Enemy HP, move speed, attack and attack speed bonus in rounds 1 to 15 of solo regulation 20, measured in live matches.
-ENEMY_SCALE = (
-    (1.2, 1.0, 1.1, 10), (1.44, 1.0, 1.21, 15), (1.44, 1.3, 1.21, 15), (1.73, 1.3, 1.33, 15), (2.25, 1.3, 1.33, 15),
-    (2.7, 1.3, 1.46, 15), (3.23, 1.3, 1.61, 15), (3.88, 1.3, 1.77, 15), (4.85, 1.3, 1.77, 15), (6.31, 1.3, 1.77, 15),
-    (7.57, 1.3, 1.95, 25), (9.84, 1.3, 1.95, 25), (10.23, 1.3, 1.95, 30), (12.28, 1.3, 2.14, 30), (15.96, 1.3, 2.14, 30),
-)
 
 
 def check_files():
@@ -41,11 +35,6 @@ def check_files():
 
 def mode_of(state):
     return (state.get("config") or {}).get("modeId") or SOLO
-
-
-def enemy_scale(state):
-    rnd = state["match"]["round"]
-    return ENEMY_SCALE[rnd - 1] if mode_of(state) == SOLO and 1 <= rnd <= len(ENEMY_SCALE) else None
 
 
 # The data of every mode loaded stays in memory (about 100 MB), so ask only for the mode being played.
@@ -80,11 +69,9 @@ class MatchSession:
         return self._worker.submit(lambda: _native.match.invest_repeat(layers)).result()
 
     def command_cost(self, effect):
-        # Core 0.4.5 exports the selected effect in view(), but the current
-        # discounted cost lives in the schema-3 command record until a rebind.
-        command = (self.save().get("engine") or {}).get("command") or {}
-        if command.get("current_effect_id") == effect:
-            return next((int(r["current_cost"]) for r in command["records"] if r["effect_id"] == effect), None)
+        command = self.view().get("command")
+        if command and command["effectId"] == effect and command.get("currentCost") is not None:
+            return int(command["currentCost"])
         return None
 
     def _update(self, method, *args, **kwargs):

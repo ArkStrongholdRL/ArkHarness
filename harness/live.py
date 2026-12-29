@@ -320,12 +320,10 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if holdings.get("unpredicted"):
             self.mark_holdings_dirty("hand", "board", "temp")
         checkpoint = doc.get("liveSession")
-        if (checkpoint and checkpoint.get("schema") == 3 and self.state.mode_id
-                and checkpoint.get("mode") == self.state.mode_id
-                and checkpoint.get("version") == self.gd.raw["config"]["version"]["id"]):
+        if checkpoint is not None:
             self.state.session = MatchSession(engine_for(self.state.mode_id).restore_session, checkpoint)
         else:
-            if checkpoint or self.state.reward_input:
+            if self.state.reward_input:
                 self.state.reward_input = None
                 self.mark_holdings_dirty("hand", "board", "temp")
             if upgrades:

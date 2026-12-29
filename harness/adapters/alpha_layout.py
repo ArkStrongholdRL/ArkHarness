@@ -3,7 +3,7 @@ import json
 from functools import lru_cache
 
 from ..config import settings
-from ..engine import SOURCE, check_files, enemy_scale, engine_for, engine_view, mode_of
+from ..engine import SOURCE, check_files, engine_for, engine_view, mode_of
 from .alpha_assets import DIGESTS, PLACEMENT
 from .networks import PlacementNet, read_weight
 
@@ -29,7 +29,7 @@ def prepare():
 
 
 def evaluate(state, actions=()):
-    return engine_for(mode_of(state)).evaluate(engine_view(state), placement(), actions, enemyScale=enemy_scale(state))
+    return engine_for(mode_of(state)).evaluate(engine_view(state), placement(), actions)
 
 
 def layout(state, *, fill=False):
