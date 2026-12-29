@@ -132,16 +132,15 @@ class EconomyBackend(DecisionBackend):
         self.policy = policy
         self.turn = None
 
-    def plan_end(self, st):
+    def plan_end(self, st, *, seconds=1.0):
         state = engine_state(st)
-        plan = layout(state)
         own = state["self"]
-        # Core only returns summons with fill=True, which can also change
-        # the policy's roster, positions and equipment. Keep only its summons.
-        if any(p and p["kind"] == "token" for p in (*own["hand"], *own["board"])):
-            filled = layout(state, fill=True)
-            plan["board"].extend(p for p in filled["board"] if p["kind"] == "token")
-        return plan
+        # Core's fill places summons, but the policy already chose its roster and equipment.
+        # Only offer summons so all placements come from the same candidate.
+        reserves = {key: [p if p and p["kind"] == "token" else None for p in own.get(key, ())]
+                    for key in ("hand", "temp")}
+        state = {**state, "self": {**own, **reserves}}
+        return layout(state, fill=True, factory=self.placement, seconds=seconds)
 
     def reward_deployment(self, st):
         """Use the placement model's extra operator, leaving existing units in place."""
@@ -152,7 +151,7 @@ class EconomyBackend(DecisionBackend):
         occupied = {(p["row"], p["col"]) for p in own["board"]}
         tiles = own.get("deployTiles") or {}
         hand = {p["uid"] for p in own["hand"] if p}
-        for p in layout(st, fill=True)["board"]:
+        for p in layout(st, fill=True, factory=self.placement)["board"]:
             if p.get("uid") not in hand:
                 continue
             record = self.gd.chess(p["id"])

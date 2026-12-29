@@ -12,6 +12,9 @@ from ..core.errors import Unsupported
 from ..engine import engine_for, mode_of
 
 
+DEPLOY_RESERVE_SECONDS = 25
+
+
 class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
 
@@ -198,7 +201,9 @@ class LiveEndTurnMixin:
         if cmd and "effectId" in cmd:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
-        e.plan = self.backend.plan_end(e.st)
+        left = self.state.prep_seconds_left()
+        seconds = 1.0 if left is None else min(1.0, max(0.0, left - DEPLOY_RESERVE_SECONDS))
+        e.plan = self.backend.plan_end(e.st, seconds=seconds)
 
     def end_pending(self):
         state = self.state

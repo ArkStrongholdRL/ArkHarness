@@ -60,25 +60,3 @@ class DecisionNet(Net):
             raise RuntimeError("The decision network's output is not finite")
         best = int(logits.argmax())
         return best, float(1 / np.exp(logits.astype(np.float64) - logits[best]).sum()), float(value)
-
-
-class PlacementNet(Net):
-    def __init__(self, bundle):
-        """`bundle`: a .genrs file: 8 bytes of magic, the header's size, the JSON header, the weights."""
-        size = int.from_bytes(bundle[8:16], "little")
-        header = json.loads(bundle[16:16 + size])
-        super().__init__("placement.onnx", header["cfg"], header["tensors"], memoryview(bundle)[16 + size:])
-        self.vocabulary = header["tab"]
-
-    def decode(self, inputs):
-        """Place the operators one by one, each time the best of every piece, tile and facing: (tile, facing) of every slot."""
-        inputs = dict(inputs)
-        tiles, facings = inputs["cur_t"], inputs["cur_d"]
-        for _ in inputs["fsl"]:
-            scores, = self(inputs)
-            piece, place = np.unravel_index(scores.argmax(), scores.shape)
-            if not np.isfinite(scores[piece, place]):
-                break
-            slot = inputs["fsl"][piece]
-            tiles[slot], facings[slot] = divmod(place, 4)
-        return tiles.tolist(), facings.tolist()

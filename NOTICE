@@ -19,7 +19,7 @@ ArkHarness 随附的第三方资源声明
 
 4. AlphaArk v0.3.2
    - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2
-   - 经济权重和站位生成器均为上游发布的原文件。
+   - 经济权重为上游发布的原文件。
      alpha-ark/ 中的 ONNX 计算图由上游网络源码导出，不含权重。
    - 权重许可 CC BY-NC 4.0，仅供非商业使用。https://creativecommons.org/licenses/by-nc/4.0/
    - 上游源码 GPL-3.0-or-later，版本 7fe74d65d6de1d714be5e34b2bdf54d84c04758b。
@@ -38,3 +38,7 @@ ArkHarness 随附的第三方资源声明
    - models/solo20/ 下的七份 ONNX 权重仅供非商业使用。
    - 叙拉古权重由上述 JayziLi/siracusa-ai V23 蒸馏而来，适用 CC BY-NC 4.0。
      https://creativecommons.org/licenses/by-nc/4.0/
+
+8. Formation V2
+   - models/alpha-ark/formation-v2.genrs 由 ArkGuardRL-Core 原生加载。
+   - https://modelscope.cn/models/HarcoChen/ark-field/resolve/961bea573522fc1b8fb1c103faec6213d8454a23/placement/v3_1_2/formation-v2.genrs

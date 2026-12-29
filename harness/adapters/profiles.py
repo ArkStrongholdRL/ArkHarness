@@ -2,6 +2,7 @@
 
 Keep discovery independent of torch, MaaFramework and the worker's config.
 """
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 from ..planning.commands import CLICK_BANDS
 from . import siracusa_assets as siracusa
 from .solo20_assets import SOLO20
-from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, MULTI_PATH, PLACEMENT, alpha_source
+from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, FORMATION, MULTI_PATH, alpha_source
 
 BAND = "band_bonus"
 ALPHA_NAMES = (ALPHA_WEIGHT, ALPHA_MULTI)
@@ -34,6 +35,8 @@ class Profile:
     log_dir: str
     # None means the adapter accepts the catalog's passive commanders.
     choices: dict[str, tuple[str, ...]] | None
+    # Optional factory for a Core Placement or Formation, loaded only by the worker.
+    placement: Callable[[], object] | None = None
 
     def openings(self, gd):
         choices = self.choices
@@ -64,12 +67,12 @@ def checkpoint_name(path):
 
 
 def installed_profiles(root):
-    # All local policies share the engine and placement generator.
-    if not (find_spec("arkguardrl_core") and (alpha_source(root) / "engine/diy_v3_1_2_all.json").is_file()
-            and (root / "models/alpha-ark" / PLACEMENT).is_file()):
+    if not (find_spec("arkguardrl_core") and (alpha_source(root) / "engine/diy_v3_1_2_all.json").is_file()):
         return {}
     installed = {}
     for name, profile in PROFILES.items():
+        if profile.placement is None and not (root / "models/alpha-ark" / FORMATION).is_file():
+            continue
         path = Path(profile.path)
         if name == ALPHA_WEIGHT and not (root / path.with_name(name + ".json")).is_file():
             continue

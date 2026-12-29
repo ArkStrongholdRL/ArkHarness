@@ -37,7 +37,7 @@ from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
-from .runtime.end_turn import LiveEndTurnMixin
+from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, LiveEndTurnMixin
 from .runtime.ledger import LiveLedgerMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
@@ -50,8 +50,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
 TIMEOUT_MS = 180_000
 LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
-# Match the placement budget in bridge/leader_rule_layout.mjs.
-DEPLOY_RESERVE_SECONDS = 25
 
 
 class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
@@ -129,7 +127,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if a.start == "attach":
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
-        prepare()
+        prepare(self.backend.placement)
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
         self.configure_squad(load(), saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
@@ -496,6 +494,7 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         backend = self.router.choose(self.gd, disabled, band)
         if backend is not self.backend:
             self.backend = backend
+            prepare(backend.placement)
             self.configure_squad(load().for_mode(self.gd.mode_id))
             self.reader.bind_squad(self.catalog_dir, self.squad_records)
             self.track.gd = self.gd
