@@ -15,11 +15,14 @@ URL = "https://modelscope.cn/models/HarcoChen/ark-field/resolve/"
 TARGET = Path(__file__).resolve().parents[1] / "integrations/field-recognition"
 # Board and hand v11, with summons and substitute operators. The vocabulary must come from the same commit as the weights.
 BOARD = "9d4d15ed503bc5cc8e0c577675665e3e37d56707"
+# Golden operators on the board and in hand.
+GOLD = "7e00602e28dd19d02aaf8900b7a001d5aa98786a"
 # equip11 with the golden model.
 EQUIPMENT = "9d4d15ed503bc5cc8e0c577675665e3e37d56707"
 FILES = {
     "field_model.onnx": (BOARD, "7e8817871855a6fbe22205fe9cfb9626a357d8c13578f46390662d25075c0223"),
     "field_meta.json": (BOARD, "08e1fb2b3bbeafe1ff32fa19b3e06063ad503ba530cfb582aab6db9d91b1985f"),
+    "field_gold.onnx": (GOLD, "52fb17709dea7aa134816923e3af48af67649a498685f843462e7c2a0d7553d1"),
     "equip_infer.py": (EQUIPMENT, "360cc846816a0af010690b760d7de16cb3d8cdf0b2c6b9559ae15edb550b34f4"),
     "item_model.onnx": (EQUIPMENT, "9d1673f2db0cc171f7e9e4ae4d848631ec489a1c4a68e261ab49350bd0c2fae0"),
     "item_meta.json": (EQUIPMENT, "26b1f23fe87df90b0eb6e112c426319f3cae8d0f94e118355a73669b0b4f94d5"),

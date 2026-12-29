@@ -116,7 +116,7 @@ def assemble(out):
     for path in (*OCR_FILES, "resource/model/ocr/digits/keys.txt", "resource/model/ocr/digits/rec.onnx"):
         copy(ASSETS / path, out / path)
     field = Path("integrations/field-recognition")
-    for name in ("field_infer.py", "field_meta.json", "field_model.onnx",
+    for name in ("field_infer.py", "field_meta.json", "field_model.onnx", "field_gold.onnx",
                  "equip_infer.py", "item_meta.json", "item_model.onnx"):
         copy(ROOT / field / name, out / field / name)
     # Without the golden model the harness settles golden copies from the ledger and the detail panel.
