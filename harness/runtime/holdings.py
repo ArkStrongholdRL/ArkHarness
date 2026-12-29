@@ -326,6 +326,17 @@ class LiveHoldingsMixin(Simulation, EquipmentGrants):
                 fixed = scheduled_gain(self.track, self.state.band_id, rnd, "temp")
                 if fixed is not None:
                     rack_slots = [fixed[1]]
+            # Cached identities cannot settle unknown cells. An invalidated
+            # whole row requires a complete observation.
+            needs = self.state.session.view()["needs"] if self.state.session else {}
+            for area in plan:
+                path = f"/self/{area}"
+                if path in needs or any(k.startswith(path + "/") for k in needs):
+                    reuse.pop(area, None)
+                    if area == "hand":
+                        hand_slots = round_slots = None
+                    elif area == "temp" and path in needs:
+                        rack_slots = None
             if (force and self.track.reviews and board and self.state.stage_id == board["stageId"]
                     and previous == self.state.holdings_round and previous in (rnd - 1, rnd)
                     and self.state.pending_action is None and not self.state.layout_step and not self.state.layout_before):
@@ -387,12 +398,19 @@ class LiveHoldingsMixin(Simulation, EquipmentGrants):
             if (shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")
                     and ("board" in plan or "hand" in plan)):
                 before = Counter(p.id for p in self.track._all_chess())
+            if self.state.session and self.track.layout_changed:
+                self.sync_holdings()
             rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
             self.facts["holdingsApplied"] = rec["applied"]
             # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
             track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "reusedIdentityAt", "kept", "droppedItems") if rec.get(key)}
             self.publish_disagreements(rec.get("kept"))
             if not rec["applied"]:
+                unknown = {p["screenSlot"]: {"occupied": True} for p in scan["hand"] or ()
+                           if p["status"] == "occupied" and not p.get("id")
+                           and f"hand:{p['screenSlot']}" not in rec["reusedIdentityAt"]}
+                if self.state.session and unknown:
+                    self.state.session.observe({"self": {}}, hand=unknown)
                 # Reconciliation is atomic. Even a scheduled read must remain pending
                 # if its observations were not committed to the ledger.
                 self.mark_holdings_dirty(*plan)
@@ -400,10 +418,6 @@ class LiveHoldingsMixin(Simulation, EquipmentGrants):
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
-            if scan["temp"] is not None:
-                self.state.resolve_doll(self.track)
-                resolve_command_merge(self.track, self.state.pending_command_merge)
-                self.state.pending_command_merge = None
             if before is not None and self.shop_may_have_changed(before):
                 self.facts["shopStale"] = True
                 if self._paid_shop is not None and not self._paid_shop.frozen:
@@ -424,8 +438,16 @@ class LiveHoldingsMixin(Simulation, EquipmentGrants):
         self.state.holdings_round = rnd
         if self.state.session is None:
             self.start_simulation(self.screen_state(s))
-        elif plan or self.track.layout_changed:
-            self.sync_holdings(plan)
+        elif plan:
+            self.observe_holdings(scan, rec["newPiecesAt"])
+        elif self.track.layout_changed:
+            self.sync_holdings()
+        if plan and scan["temp"] is not None:
+            self.state.resolve_doll(self.track)
+            resolve_command_merge(self.track, self.state.pending_command_merge)
+            self.state.pending_command_merge = None
+        if self.state.dirty_areas:
+            self.facts["holdingsApplied"] = False
         self._fresh_opening = False
         return {"scanMs": scan_ms, "boardSource": scan["boardSource"] if plan else "track",
                 **({"fieldIdentities": scan.get("fieldIdentities", 0)} if plan and scan["facingSource"] == "field" else {}),

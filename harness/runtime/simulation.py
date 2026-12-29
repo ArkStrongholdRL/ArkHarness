@@ -1,140 +1,187 @@
-"""Translate device observations and committed inputs to the in-process Core session."""
+"""Forward physical observations and inputs to the match owned by Core."""
 
-from ..engine import engine_for
-
-ROWS = ("hand", "temp", "board")
+from ..core.track import AREAS, TEMP
+from ..engine import MatchSession, engine_for
 
 
 def visible_shop(shop):
-    """A reward dialog obscures paid goods. Its choices already have model indices."""
+    """A reward dialog obscures the paid shelf."""
     result = {k: shop[k] for k in ("level", "upgradePrice", "refreshPrice", "freeRefreshes",
                                    "rewardPhase", "rewardPending") if shop.get(k) is not None}
     if shop.get("rewardOffer"):
         result["rewardOffer"] = shop["rewardOffer"]
     elif shop.get("rewardPhase") is False and not shop.get("rewardPending"):
-        result["rewardOffer"] = None
-        result["rewardPending"] = False
+        result.update(rewardOffer=None, rewardPending=False)
         for k in ("slots", "frozen"):
             if shop.get(k) is not None:
                 result[k] = shop[k]
     return result
 
 
+def reward_signature(shop):
+    offer = shop.get("rewardOffer") or {}
+    return [offer.get("taken"), [p["id"] for p in offer.get("slots") or () if p and p.get("id") and not p.get("sold")]]
+
+
+def reward_changed(shop, previous):
+    if "rewardOffer" not in shop:
+        return False
+    if shop["rewardOffer"] is None:
+        return bool(shop.get("slots"))
+    taken, ids = reward_signature(shop)
+    # A partial read of the same offer can gain or lose visible cards.
+    old, current = set(previous[1]), set(ids)
+    return (taken or 0) > (previous[0] or 0) or bool((old - current) and (current - old))
+
+
+def observed_seat(state, own):
+    seat = {"shop": visible_shop(own["shop"])}
+    for key in ("funds", "bandId", "lp", "deployCap", "command", "commandMarks", "deployField", "bonds", "diy"):
+        if own.get(key) is not None:
+            seat[key] = own[key]
+    if "tacticUpgrades" in state.draft_effects:
+        seat["tacticUpgrades"] = state.tactic_upgrades
+    price = seat["shop"].get("refreshPrice")
+    if (price == 0 and state.tactic_free_refreshes) or (price is None and "freeRefreshes" in state.draft_effects):
+        seat["shop"].setdefault("freeRefreshes", state.tactic_free_refreshes)
+    return seat
+
+
+def observed_cells(track, scan, created):
+    """A complete rack observation covers only its visible prefix. Core retains the queue."""
+    rows = track.to_screen(identities=True)["self"]
+    # A new visual match has no measured UID. Let Core bind an overflow copy to
+    # its destination, unless another observed entity already references this UID.
+    owners = {p["ownerUid"] for row in rows.values() for p in row if p and "ownerUid" in p}
+    queued = {p.id for p in track.temp[TEMP:] if p}
+    board = {(p["row"], p["col"]): p for p in rows["board"]}
+    for key in created:
+        area, index = key.split(":")
+        p = board[tuple(map(int, index.split(",")))] if area == "board" else rows[area][int(index)]
+        if p["id"] in queued and p["uid"] not in owners:
+            del p["uid"]
+            # No attachments were read on a newly identified card.
+            if not p["items"]:
+                del p["items"], p["itemUids"]
+    seat = {"uidBase": track._uid}
+    cells = {}
+    for area, selection in (("hand", "handSlots"), ("temp", "rackSlots"), ("board", "boardTiles")):
+        if scan[area] is None:
+            continue
+        indices = scan.get(selection)
+        if indices is None:
+            seat[area] = rows[area]
+        elif area == "board":
+            cells["board"] = {tuple(tile): board.get(tuple(tile)) for tile in indices}
+        else:
+            cells["rack" if area == "temp" else area] = {i: rows[area][i] for i in indices}
+    return {"self": seat}, cells
+
+
 class Simulation:
-    """One session per GameState. Track is the device-facing projection and visual identity cache."""
+    """Track keeps the device-facing identities. Only Core advances the simulated game."""
+
+    _projected_areas = frozenset()
 
     def invalidate_trade(self):
-        session = self.state.session
-        if session and (pending := session.view())["pending"]:
-            self.mark_holdings_dirty(*pending["pendingAreas"])
-            self._paid_shop = None
+        if self._projected_areas:
+            self.mark_holdings_dirty(*self._projected_areas)
+            self._projected_areas = frozenset()
+        self._paid_shop = None
+
+    def _require_reads(self, needs):
+        for path in needs:
+            if path in ("/self/shop/slots", "/self/shop/frozen"):
+                self._paid_shop = None
+            area, _, slot = path.removeprefix("/self/").partition("/")
+            if area == "temp" and slot.isdecimal():
+                self.mark_rack_slots([int(slot)])
+            elif area in AREAS:
+                self.mark_holdings_dirty(area)
 
     def observe_trade(self, observation):
-        session = self.state.session
+        state = self.state
+        session = state.session
         if not session:
             return
-        before = session.view()
-        own = observation["self"]
         rnd = observation["match"].get("round")
-        if not rnd or rnd < before["state"]["match"]["round"]:
+        previous = session.view()["state"]["match"]["round"]
+        if not rnd or rnd < previous:
             return
-        seat = {"shop": visible_shop(own["shop"])}
-        for key in ("bandId", "lp", "deployCap", "command", "commandMarks", "deployField", "bonds"):
-            if own.get(key) is not None:
-                seat[key] = own[key]
-        if type(own.get("funds")) is int:
-            seat["funds"] = own["funds"]
-        covered = bool(own["shop"].get("rewardOffer") or own["shop"].get("rewardPending")
-                       or own["shop"].get("rewardPhase") is not False)
-        same = rnd == before["state"]["match"]["round"]
-        areas = before["pendingAreas"]
-        if same and areas and not covered and not self.state.reconnecting:
+        own = observation["self"]
+        seat = observed_seat(state, own)
+        shop = seat["shop"]
+        if state.reward_input:
+            # A free click gives no balance evidence. Use the next ordinary
+            # scene, never a second confirmation or a post-click screen read.
+            pick = state.reward_input
+            if rnd != pick["round"]:
+                self.mark_holdings_dirty(*pick["areas"])
+                state.reward_input = None
+            elif reward_changed(shop, pick["offer"]):
+                self._issue(pick["action"], affected=pick["areas"])
+                state.reward_input = None
+            else:
+                # Preserve the selected model slot, but keep independent observations.
+                shop.pop("rewardOffer", None)
+
+        if rnd == previous and self._projected_areas and not state.reconnecting and shop.get("slots"):
             from ..screen.vision import roster_conflicts
-            if conflicts := roster_conflicts(self.reader, observation, self.track, areas):
+            conflicts = roster_conflicts(self.reader, observation, self.track, self._projected_areas,
+                                         field=own.get("deployField") or "normal")
+            funds = state.simulated_seat.get("funds")
+            if type(funds) is int and "funds" in seat and seat["funds"] != funds:
+                conflicts.update(self._projected_areas)
+            if conflicts:
                 self.mark_holdings_dirty(*conflicts)
-        # Do not acknowledge an input from an obscured frame with no evidence.
-        confirm = same and ("funds" in seat or not covered or bool(seat["shop"].get("rewardOffer")))
-        if not same and not before["pending"]:
-            seat["tacticUpgrades"] = self.state.tactic_upgrades
-            if self.state.tactic_free_refreshes and seat["shop"].get("refreshPrice") == 0:
-                seat["shop"]["freeRefreshes"] = self.state.tactic_free_refreshes
+                self._paid_shop = None
+            self._projected_areas = frozenset()
+        if rnd != previous:
+            self._projected_areas = frozenset()
         match = {k: v for k, v in observation["match"].items() if v is not None}
         delta = {"match": match, "self": seat, "unread": observation.get("unread", [])}
-        # The active-command UI still lives in Harness. Only confirmed buys
-        # can unlock a skipped click or reduce its displayed cost.
-        commands = ()
-        if (confirm and before["pending"]
-                and (self.state.band_id == "band_ursus" or self.state.click_skipped_round is not None)):
-            commands = session.save()["pending"]
-        report = session.observe(before["frame"] + 1, delta,
-                                 confirm=confirm, round_start=not same and not self.state.reconnecting)
-        self._consume_report(report, before)
-        for entry in commands:
-            action = entry["action"]
-            if entry["seq"] in report["rolledBack"] or action["op"] != "buy":
-                continue
-            self.state.click_skipped_round = None
-            if (self.state.band_id == "band_ursus"
-                    and "ursusShip" in ((self.gd.chess(action["id"]) or {}).get("bonds") or [])):
-                self.state.command_discount += 1
-
-    def _consume_report(self, report, before):
-        unknown = report.get("unconfirmed")
-        difference = report.get("divergence")
-        if not (difference or unknown):
-            return
-        self._paid_shop = None
-        self.mark_holdings_dirty(*before["pendingAreas"])
-        restored = self.state.session.view()["state"]["self"]
-        self.state.tactic_upgrades = restored.get("tacticUpgrades", {})
-        self.state.tactic_free_refreshes = restored["shop"].get("freeRefreshes", 0)
-        if unknown:
-            self.log({"decision": "unconfirmed inputs at round change", "sequences": unknown})
-        else:
-            self.log({"decision": "session divergence", **difference, "rolledBack": report["rolledBack"]})
+        session.observe(delta, round_start=rnd == previous + 1 and not state.reconnecting)
+        state.draft_effects.clear()
+        self._require_reads(session.view()["needs"])
 
     def inject_grants(self, observation, grants, *, source="prep"):
         return self.simulate(self.screen_state(observation), dict(op="gain", grants=grants, source=source))
 
     def start_simulation(self, model):
         state, track = self.state, self.track
-        own = model["self"]
         seat = track.to_screen(include_overflow=True, identities=True)["self"]
-        seat.update(shop=visible_shop(own["shop"]), uidBase=track._uid, tacticUpgrades=state.tactic_upgrades)
-        for k in ("funds", "bandId", "lp", "bonds", "deployCap", "command", "commandMarks", "diy", "deployField"):
-            if own.get(k) is not None:
-                seat[k] = own[k]
+        seat.update(observed_seat(state, model["self"]), uidBase=track._uid, tacticUpgrades=state.tactic_upgrades)
         snapshot = {"match": model["match"], "self": seat, "config": model.get("config", {}),
                     "unread": model.get("unread", [])}
         opening = bool(self._fresh_opening and state.round == 1 and not state.actions)
-        state.session = engine_for(state.mode_id).session(
-            snapshot, version=track.gd.raw["config"]["version"]["id"], opening=opening)
+        state.session = MatchSession(engine_for(state.mode_id).session, snapshot,
+                                     version=track.gd.raw["config"]["version"]["id"], opening=opening)
+        state.draft_effects.clear()
+        self._projected_areas = frozenset()
         track.layout_changed = False
 
-    def sync_holdings(self, scanned=()):
-        """Publish scans and the results of layout operations outside Core."""
-        session, track = self.state.session, self.track
-        before = session.view()
+    def sync_holdings(self):
+        """Layout alone cannot resolve an unread slot."""
+        track = self.track
         rows = track.to_screen(include_overflow=True, identities=True)["self"]
-        areas = ROWS if track.layout_changed else scanned
-        seat = {k: rows[k] for k in areas if k in rows}
-        seat["uidBase"] = track._uid
-        if track.layout_changed:
-            report = session.sync_layout(before["frame"] + 1, **seat)
-        else:
-            report = session.observe(before["frame"] + 1, {"self": seat})
+        self.state.session.sync_layout(uidBase=track._uid, **rows)
         track.layout_changed = False
-        self._consume_report(report, before)
 
-    def simulate(self, model, action, *, funds=None, shop_read=None):
-        """Only the click receipt and newly visible choices update the pre-action state."""
-        state, track = self.state, self.track
+    def observe_holdings(self, scan, created):
+        session = self.state.session
+        delta, cells = observed_cells(self.track, scan, created)
+        session.observe(delta, **cells)
+        self.track.install_projection(session.view())
+        self._projected_areas = self._projected_areas.difference(delta["self"])
+        self._require_reads(session.view()["needs"])
+
+    def simulate(self, model, action, *, funds=None, shop_read=None, reward_areas=()):
+        state = self.state
         if state.session is None:
             self.start_simulation(model)
-        elif track.layout_changed:
+        elif self.track.layout_changed:
             self.sync_holdings()
         session = state.session
-        before = session.view()
         seat = {}
         if type(funds) is int:
             seat["funds"] = funds
@@ -143,36 +190,38 @@ class Simulation:
         elif shop_read:
             seat["shop"] = shop_read
         if seat:
-            report = session.observe(before["frame"] + 1, {"self": seat})
-            self._consume_report(report, before)
+            session.observe({"self": seat})
         if action["op"] == "sell":
-            row = session.view()["state"]["self"].get(action["area"]) or []
-            slot = next((i for i, p in enumerate(row) if p and p["uid"] == action["uid"]), None)
+            row = state.simulated_seat.get(action["area"]) or []
+            slot = next((i for i, p in enumerate(row) if p and p.get("uid") == action["uid"]), None)
             action = dict(action, slot=slot)
-        seq = before["seq"] + 1
+        if action["op"] == "reward":
+            state.reward_input = dict(round=state.round, offer=reward_signature(seat["shop"]),
+                                      action=action, areas=list(reward_areas))
+            return None
+        return self._issue(action)
+
+    def _issue(self, action, *, affected=AREAS):
+        state = self.state
+        before = state.simulated_seat
         if state.reconnecting or (action["op"] != "gain" and
                                   (state.dirty_areas or state.holdings_round != state.round)):
             result = {"reason": "unresolved holdings"}
         else:
-            result = state.session.issue(seq, action)
+            result = state.session.issue(action)
         if not result.get("applied"):
             self._paid_shop = None
             if action["op"] in ("buy", "sell", "reward"):
-                self.mark_holdings_dirty(*ROWS)
+                self.mark_holdings_dirty(*affected)
             self.log({"decision": "unresolved simulation", "action": action, "reason": result["reason"],
                       "observe": result.get("observe")})
             return None
-        patch = result["patch"]
-        track.install_projection(patch, result.get("boardSlots", ()), result.get("allocatedThrough", 0))
-        if "tacticUpgrades" in patch:
-            state.tactic_upgrades = patch["tacticUpgrades"]
-        if "freeRefreshes" in patch:
-            state.tactic_free_refreshes = patch["freeRefreshes"]
-        for key in result["observe"]:
-            if key == "temp":
-                self.mark_rack_slots(result.get("rackSlots"))
-            elif key in ROWS:
-                self.mark_holdings_dirty(key)
-            elif key in ("shop", "slots"):
-                self._paid_shop = None
+        view = state.session.view()
+        self.track.install_projection(view)
+        if action["op"] == "buy":
+            # This only permits the next command's existing portrait readiness check.
+            state.click_skipped_round = None
+        self._projected_areas = self._projected_areas.union(
+            k for k in AREAS if before.get(k) != state.simulated_seat.get(k))
+        self._require_reads(view["needs"])
         return result

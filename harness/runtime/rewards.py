@@ -210,6 +210,9 @@ class LiveRewardMixin:
         self.observed = wait_shop_reward(self.tasker, self.reader, self.observed, self.gd.mode, kind)
         if self.observed is None:
             raise Stop(f"No {kind} reward entry")
+        if self.state.reward_input:
+            self.observe_trade(self.observed)
+            self.facts["rewardDirty"] = self.reward_holdings_dirty()
 
     def io_reward_holdings(self):
         # A previous pick could not be projected. Resolve its changes before
@@ -225,6 +228,8 @@ class LiveRewardMixin:
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 
+        if self.state.reward_input:
+            raise Stop("免费奖励与上次提交的选项无法区分，已暂停以免重复提交")
         st = self.model_state = self.screen_state(self.observed)
         shop = st["self"]["shop"]
         kind = self.facts["rewardKind"] or "chess"
@@ -256,7 +261,6 @@ class LiveRewardMixin:
         row, st = self.row, self.model_state
         slot, offer = self.reward_slot, self.offer
         gain_areas = self.chess_gain_areas(offer["id"]) if reward_kind == "chess" else ("temp",)
-        result = None
         areas = ("board", "hand", "temp") if consume_target else (*gain_areas, "temp") if pending else gain_areas
         with device_action(self.state, self.save, decision, areas):
             receipt = pick_reward(self.tasker, self.reader, slot, expected_id=offer["id"], expected_round=rnd,
@@ -269,7 +273,7 @@ class LiveRewardMixin:
                         action["sourceItemUid"] = pending["item"]
                     if consume_target:
                         action["consumeUid"] = pending["target"]
-                    result = self.simulate(st, action, funds=receipt.get("fundsBefore"))
+                    self.simulate(st, action, funds=receipt.get("fundsBefore"), reward_areas=areas)
                 else:
                     self.mark_holdings_dirty(*areas)
                 self.state.pending_equipment_reward = None
@@ -279,7 +283,7 @@ class LiveRewardMixin:
         if missed and self._reward_missed == choice:
             raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")
         self._reward_missed = choice if missed else None
-        self.facts["purchaseAnimation"] = not missed and (not result or any(result["patch"].get("merges", {}).values()))
+        self.facts["purchaseAnimation"] = not missed
         return receipt
 
     def io_closed_reward(self, consume_target):

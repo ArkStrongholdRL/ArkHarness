@@ -115,7 +115,7 @@ def can_carry_roster(state, track, observation, board, previous, view, *, force)
             and board.get("deployField", "normal") == "normal"
             and bool(track.gd.band(state.band_id))
             and not (state.reconnecting or state.pending_action or state.layout_step or state.layout_before
-                     or state.pending_inputs or state.pending_mimic_recruit or state.pending_equipment_reward
+                     or state.reward_input or state.pending_mimic_recruit or state.pending_equipment_reward
                      or any(track.temp[TEMP:]))
             and view is not None and view["expanded"] and shop.get("rewardPhase") is False
             and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("levelPreview"))

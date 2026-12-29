@@ -383,8 +383,9 @@ class Track:
         locs = self._item_locs(rec["fuseWith"])
         return locs[0] if locs else None
 
-    def install_projection(self, patch, consumed_tiles, allocated):
-        """Copy Core rows without reacquiring pieces or re-running their effects."""
+    def install_projection(self, view):
+        """Refresh the visual cache from Core, including any UIDs moved out of overflow."""
+        own = view["state"]["self"]
         pieces = [p for p in (*self.hand, *self.temp, *self.board.values()) if p]
         known = {p.uid: p for p in pieces + [item for p in pieces for item in p.items]}
 
@@ -394,22 +395,25 @@ class Track:
             uid = row["uid"]
             old = known.get(uid)
             items = [known.get(i) or Piece(i, "item", key)
-                     for i, key in zip(row["itemUids"], row["items"], strict=True)]
-            if (old and old.id == row["id"] and old.items == items and old.count == (row["count"] or 1)
-                    and old.owner == row["ownerUid"] and (not row["dir"] or row["dir"] == old.dir)):
+                     for i, key in zip(row.get("itemUids", ()), row.get("items", ()), strict=True)]
+            count, owner = row.get("count") or 1, row.get("ownerUid")
+            if (old and old.id == row["id"] and old.items == items and old.count == count
+                    and old.owner == owner and (not row.get("dir") or row["dir"] == old.dir)):
                 return old
-            return Piece(uid, row["kind"], row["id"], items=items, owner=row["ownerUid"],
-                         count=row["count"] or 1, dir=row["dir"], bought=row["boughtRound"])
+            return Piece(uid, row["kind"], row["id"], items=items, owner=owner, count=count,
+                         dir=row.get("dir"), bought=row.get("boughtRound") or 0)
 
-        hand = [decode(p) for p in patch["hand"]] if "hand" in patch else self.hand
-        temp = [decode(p) for p in patch["temp"]] if "temp" in patch else self.temp
-        board = ({f"{p['row']},{p['col']}": decode(p) for p in patch["board"]}
-                 if "board" in patch else self.board.copy())
-        for r, c in consumed_tiles:
-            board.pop(f"{r},{c}", None)
-        self.hand, self.temp, self.board = hand, temp, board
-        self._uid = max(self._uid, allocated, patch.get("uidBase", 0))
-        retained = set(hand + temp + list(board.values()))
+        # An unidentified occupant is a reason to read the area, never an empty slot.
+        for area in AREAS:
+            rows = own.get(area)
+            if rows is None or any(p and "uid" not in p for p in rows):
+                continue
+            if area == "board":
+                self.board = {f"{p['row']},{p['col']}": decode(p) for p in rows}
+            else:
+                setattr(self, area, [decode(p) for p in rows])
+        self._uid = max(self._uid, view["highWater"])
+        retained = set(self.hand + self.temp + list(self.board.values()))
         self.reviews = {p: review for p, review in self.reviews.items() if p in retained}
 
     # ---------- layout operations (engine plans; UNVERIFIED: the teacher prep does not run them) ----------

@@ -68,7 +68,7 @@ class EquipmentGrants:
                 or type(count) is not int or count not in (1, 2)):
             return None
         if (state.round != state.holdings_round or state.round != state.prep_round
-                or not state.stage_id or state.dirty_areas or state.pending_inputs or state.reconnecting
+                or not state.stage_id or state.dirty_areas or state.reward_input or state.reconnecting
                 or state.command_price_unknown or state.shop_level_uncertain or state.tactic_upgrades.get("chess")
                 or state.pending_mimic_recruit or state.pending_equipment_reward
                 or any(self.track.temp[TEMP:])):

@@ -199,7 +199,7 @@ class ShopCommands:
 
     def _refresh(self, action, st):
         from ..screen.shop import submit_shop_control
-        receipt = submit_shop_control(self.tasker, "refresh", st, projected_trade=self.state.pending_inputs)
+        receipt = submit_shop_control(self.tasker, "refresh", st, projected_trade=self.facts.get("purchaseLocal", False))
         if not receipt["clicked"]:
             return receipt
         self._paid_shop = None

@@ -44,7 +44,7 @@ from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .core.track import Track
 from .core.wave import resolve_leader_names
-from .engine import SOLO, engine_for, squad
+from .engine import MatchSession, SOLO, engine_for, squad
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
@@ -275,6 +275,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         saved = dict(doc["state"])
         saved.pop("trade_sequence", None)
         saved.pop("trade_counters", None)
+        saved.pop("command_discount", None)
+        upgrades = saved.pop("tactic_upgrades", None)
+        refreshes = saved.pop("tactic_free_refreshes", None)
         projected = saved.pop("projected_trade", None)
         if saved.pop("pending_purchase", None) or projected:
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
@@ -316,8 +319,19 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             self.mark_holdings_dirty("temp")
         if holdings.get("unpredicted"):
             self.mark_holdings_dirty("hand", "board", "temp")
-        if "liveSession" in doc:
-            self.state.session = engine_for(self.state.mode_id).restore_session(doc["liveSession"])
+        checkpoint = doc.get("liveSession")
+        if (checkpoint and checkpoint.get("schema") == 3 and self.state.mode_id
+                and checkpoint.get("mode") == self.state.mode_id
+                and checkpoint.get("version") == self.gd.raw["config"]["version"]["id"]):
+            self.state.session = MatchSession(engine_for(self.state.mode_id).restore_session, checkpoint)
+        else:
+            if checkpoint or self.state.reward_input:
+                self.state.reward_input = None
+                self.mark_holdings_dirty("hand", "board", "temp")
+            if upgrades:
+                self.state.draft_effects.setdefault("tacticUpgrades", upgrades)
+            if refreshes:
+                self.state.draft_effects.setdefault("freeRefreshes", refreshes)
         # A resumed material drop can displace older cards. Resolve the entire hand.
         if self.state.pending_mimic_recruit and not self.state.pending_mimic_recruit.get("id"):
             self.state.pending_mimic_recruit = None
@@ -900,7 +914,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         state, own, rnd = self.state, st["self"], st["match"]["round"]
         if (own.get("bandId") != state.band_id or rnd != state.round
                 or state.active_command_round == rnd or state.dirty_areas or state.pending_action
-                or state.pending_inputs or state.pending_equipment_reward or state.pending_mimic_recruit
+                or state.reward_input or state.pending_equipment_reward or state.pending_mimic_recruit
                 or state.reconnecting):
             return None
         if state.band_id in CLICK_BANDS and "clickCommand" in self.backend.capabilities.commands:

@@ -1,6 +1,8 @@
 """The in-process ArkGuardRL-Core engine: previews, rules and the squad's records."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from threading import local
 
 from .adapters.alpha_assets import alpha_source
 from .catalog import GAME_DATA
@@ -51,6 +53,58 @@ def enemy_scale(state):
 def engine_for(mode):
     from arkguardrl_core.live import LiveEngine
     return LiveEngine(SOURCE, GAME_DATA, mode)
+
+
+_native = local()
+
+
+class MatchSession:
+    """Keep Core's unsendable Game on one thread across MaaFW callbacks and checkpoint saves."""
+
+    def __init__(self, create, *args, **options):
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-core")
+
+        def open_match():
+            _native.match = create(*args, **options)
+            return _native.match.view()
+
+        self._view = self._worker.submit(open_match).result()
+
+    def view(self):
+        return self._view
+
+    def save(self):
+        return self._worker.submit(lambda: _native.match.save()).result()
+
+    def invest_repeat(self, layers):
+        return self._worker.submit(lambda: _native.match.invest_repeat(layers)).result()
+
+    def command_cost(self, effect):
+        # Core 0.4.5 exports the selected effect in view(), but the current
+        # discounted cost lives in the schema-3 command record until a rebind.
+        command = (self.save().get("engine") or {}).get("command") or {}
+        if command.get("current_effect_id") == effect:
+            return next((int(r["current_cost"]) for r in command["records"] if r["effect_id"] == effect), None)
+        return None
+
+    def _update(self, method, *args, **kwargs):
+        def apply():
+            match = _native.match
+            counter = "seq" if method == "issue" else "frame"
+            result = getattr(match, method)(self._view[counter] + 1, *args, **kwargs)
+            self._view = match.view()
+            return result
+
+        return self._worker.submit(apply).result()
+
+    def observe(self, delta, **cells):
+        return self._update("observe", delta, **cells)
+
+    def sync_layout(self, **rows):
+        return self._update("sync_layout", **rows)
+
+    def issue(self, action):
+        return self._update("issue", action)
 
 
 def engine_view(state):
