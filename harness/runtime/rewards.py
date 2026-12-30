@@ -6,6 +6,7 @@ from ..core.actions import TEMP
 from ..core.execution import (EQUIPMENT_MUTATIONS, PROJECTION_IMMEDIATE, PROJECTIONS,
                               device_action, equipment_execution)
 from ..core.errors import Stop, Unsupported
+from ..core.track import position
 
 
 class LiveRewardMixin:
@@ -29,11 +30,13 @@ class LiveRewardMixin:
         reward_kind, gain_range, consumes = execution.reward, execution.gain_range, execution.consumes
         if kind.startswith("consume_on_equip") and not execution.supported:
             raise Unsupported(f"equipment effect for {name}")
+        action = {"op": "equip", "from": position(source), "target": position(target)}
         replace = None
-        if not consumes and operation.get("replace") is not None:
-            requested = operation.get("replace")
-            replace = next((it for it in carrier.items if it.uid == requested), None)
-            if replace is None or sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
+        if not consumes and operation.get("replaceSlot") is not None:
+            slot = operation["replaceSlot"]
+            replace = carrier.items[slot]
+            action["replaceSlot"] = slot
+            if sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
                 raise Unsupported("The equipment to replace is not uniquely identified")
         elif not consumes and len(carrier.items) >= self.gd.equip_slots(carrier.id):
             # A consumable leaves no attachment. Only a persistent item needs a free slot.
@@ -50,7 +53,7 @@ class LiveRewardMixin:
             self._equipment = SimpleNamespace(
                 tasker=self.tasker if screen_tasks is None else screen_tasks,
                 target=target, slot=source["idx"], board=board, name=name, carrier=self.name(carrier.id),
-                replace=replace, piece=carrier, item=item_uid, rnd=rnd, execution=execution,
+                replace=replace, action=action, rnd=rnd, execution=execution,
                 areas=areas,
                 options=dict(expected_round=rnd, funds=funds, opens_choice=opens_dialog,
                              expected_gain=expected_gain, gain_range=gain_range))
@@ -63,8 +66,8 @@ class LiveRewardMixin:
 
     def io_equip_reward(self, command):
         e = self._equipment
-        pending = {"item": e.item, "target": e.piece.uid, "kind": e.execution.reward,
-                   "effect": e.execution.effect, "rackSlot": e.slot}
+        pending = {"sourceItem": e.action["from"], "target": e.action["target"],
+                   "kind": e.execution.reward, "effect": e.execution.effect}
         if command:
             self.state.command_price_unknown = True
             pending["observation"] = self.observed
@@ -73,10 +76,7 @@ class LiveRewardMixin:
 
     def issue_equipment(self):
         e = self._equipment
-        action = dict(op="equip", itemUid=e.item, targetUid=e.piece.uid)
-        if e.replace:
-            action["replaceUid"] = e.replace.uid
-        return self._issue(action, affected=e.areas)
+        return self._issue(e.action, affected=e.areas)
 
     def io_equip_consume(self):
         e = self._equipment
@@ -86,9 +86,9 @@ class LiveRewardMixin:
 
     def io_equip_promote(self):
         e = self._equipment
-        target = self.track._loc_by_uid(e.piece.uid)
+        target = self.track.at(e.action["target"])
         if target:
-            e.receipt["promotedTo"] = target["piece"].id
+            e.receipt["promotedTo"] = target.id
 
     def io_equip_deploy(self):
         cap = self.state.simulated_seat.get("deployCap")
@@ -140,7 +140,7 @@ class LiveRewardMixin:
         with device_action(self.state, self.save, "command reward", ("temp",)):
             receipt = choose_equipment_dialog(self.tasker, COMMAND_HEADINGS,
                                               {self.offer["title"]: self.offer["effectId"]}, self.state.round)
-            self._issue(dict(op="equip", itemUid=pending["item"], targetUid=pending["target"]), affected=("temp",))
+            self._issue({"op": "equip", "from": pending["sourceItem"], "target": pending["target"]}, affected=("temp",))
             self.state.session.observe({"self": {"command": {"effectId": receipt["id"]}}})
             self.state.pending_equipment_reward = None
         self.log({**self.row, "result": receipt})
@@ -178,15 +178,10 @@ class LiveRewardMixin:
                                       reward_phase=bool(shop.get("rewardPending")))
         if not choices:
             raise Stop(f"No readable {kind} reward slots")
-        # The reward screen consumes the source item's space. Keep its UID in
-        # the checkpoint until submission, but expose the free slot to the policy.
+        # The dialog has already freed this slot on screen. Core consumes it with the reward.
         pending = self.state.pending_equipment_reward
         if kind == "item" and pending:
-            rack = st["self"]["temp"]
-            slot = pending.get("rackSlot")
-            if (type(slot) is int and 0 <= slot < len(rack) and rack[slot]
-                    and rack[slot]["uid"] == pending["item"]):
-                rack[slot] = None
+            st["self"]["temp"][pending["sourceItem"]["slot"]] = None
         phase, only, screen_slots = self.backend.reward_view(st, choices)
         self.action, self.row = self.decide(st, phase, only=only)
         index = self.command["slot"]
@@ -210,9 +205,9 @@ class LiveRewardMixin:
                 if receipt.get("submitted") and receipt.get("id") == offer["id"]:
                     action = dict(op="reward", slot=self.command["slot"], id=offer["id"], price=0)
                     if pending:
-                        action["sourceItemUid"] = pending["item"]
+                        action["sourceItem"] = pending["sourceItem"]
                     if consume_target:
-                        action["consumeUid"] = pending["target"]
+                        action["consume"] = pending["target"]
                     self.simulate(st, action, funds=receipt.get("fundsBefore"),
                                   shop_read=self.observed["self"]["shop"], reward_areas=areas)
                 else:
@@ -230,7 +225,7 @@ class LiveRewardMixin:
     def io_closed_reward(self, consume_target):
         pending, s = self.state.pending_equipment_reward, self.observed
         rnd, funds = s["match"]["round"], s["self"]["funds"]
-        receipt = {"itemSlot": pending.get("rackSlot"), "itemUid": pending["item"],
+        receipt = {"itemSlot": pending["sourceItem"]["slot"],
                    "after": {"round": rnd, "funds": funds}}
         areas = ("temp",) if not consume_target and pending["kind"] == "item" else ("board", "hand", "temp")
         self.mark_holdings_dirty(*areas)

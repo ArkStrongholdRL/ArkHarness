@@ -30,7 +30,6 @@ class Ctx:
     actions: int = 0
     freezes: int = 0
     lp0: float = 0
-    new_uids: set = field(default_factory=set)
     sold_bases: set = field(default_factory=set)
     strict_preview: bool = False
     visible_only: bool = False
@@ -38,7 +37,7 @@ class Ctx:
     @classmethod
     def of(cls, d: dict) -> "Ctx":
         return cls(kind=d.get("kind", "prep"), actions=d.get("actions", 0) or 0, freezes=d.get("freezes", 0) or 0,
-                   lp0=d.get("lp0", 0) or 0, new_uids=set(d.get("newUids") or []), sold_bases=set(d.get("soldBases") or []),
+                   lp0=d.get("lp0", 0) or 0, sold_bases=set(d.get("soldBases") or []),
                    strict_preview=bool(d.get("strictPreview")), visible_only=bool(d.get("visibleOnly")))
 
 

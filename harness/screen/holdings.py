@@ -1,4 +1,4 @@
-"""Scan all visible holdings at the preparation anchor and reconcile bookkeeping."""
+"""Read visible holdings at the preparation anchor for Core."""
 
 from dataclasses import replace
 from time import perf_counter
@@ -189,7 +189,7 @@ def review_hints(track, rnd, stage, unchanged, *, force=False, reused=()):
         # A resume scan may use the sample, never an old ID to settle ambiguous OCR.
         track.reviews.clear()
     # Expire old IDs before reconciliation. An ambiguous panel cannot confirm a previous round's guess.
-    carried = {piece: replace(review, requires_match=True) for piece, review in track.reviews.items()
+    carried = {key: replace(review, requires_match=True) for key, review in track.reviews.items()
                if review.key.partition(":")[0] in reused and previous.get(review.key) is review and review.appearance}
     hints = ReviewHints(track.reviewed_slots(rnd), previous)
     track.reviews.update(carried)
@@ -256,28 +256,8 @@ def scan_holdings(tasker: Tasker, reader: Reader, board: dict, *,
             "totalMs": round((perf_counter() - start) * 1000)}
 
 
-def ledger_identity(track: Track, prior, row: dict, read: str) -> str:
-    """Allow a refilled slot to change grade on a clear icon or corroborated detail read."""
-    if (prior is None or read == prior.id or not track.same_but_golden(prior.id, read)
-            or prior.kind == "item" and row.get("source") in ("details+icon", "rack_icon")
-            or not track.gd.is_golden(prior.id) and row.get("source", "").startswith("details")):
-        return read
-    return prior.id
-
-
-def hand_level_agrees(track: Track, prior, row: dict) -> bool:
-    """The panel and ledger must agree on the operator, slot and unique level."""
-    level = row.get("levelHint")
-    if (row.get("source") != "details" or type(level) is not int or not row.get("name")
-            or row.get("baseId") != track.gd.base_id_of(prior.id)):
-        return False
-    matches = {cid for cid in row["candidateIds"]
-               if (track.gd.chess(cid) or {}).get("status", {}).get("level") == level}
-    return matches == {prior.id}
-
-
-def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: ReviewHints | None = None) -> dict:
-    """Replace only the observed areas after their identities reconcile."""
+def observed_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: ReviewHints) -> dict:
+    """Validate the scan and encode only the physical cells it covered."""
     if scan["board"] is not None and (type(deploy_cap) is not int or deploy_cap < 0):
         raise ValueError("A verified deployment capacity is required")
     old = {**{f"hand:{i}": piece for i, piece in enumerate(track.hand) if piece is not None},
@@ -285,7 +265,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
            **{f"board:{key}": piece for key, piece in track.board.items()}}
     issues = []
     rows = {}
-    partial = {}
     for area, capacity in (("hand", HAND), ("temp", TEMP)):
         slots = scan[area]
         if slots is None:
@@ -297,8 +276,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
               or len(set(indices)) != len(indices)):
             issues.append(f"{area}: invalid slot selection")
             continue
-        else:
-            partial[area] = {f"{area}:{i}" for i in indices}
         if sorted(slot["screenSlot"] for slot in slots) != sorted(indices):
             issues.append(f"{area}: incomplete slot scan")
         for slot in slots:
@@ -313,7 +290,6 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
     retained_count = 0
     if scan["board"] is not None and scan.get("boardTiles") is not None:
         keys = {f"board:{r},{c}" for r, c in scan["boardTiles"]}
-        partial["board"] = keys
         if len(keys) != len(scan["boardTiles"]) or any(
                 f"board:{p['row']},{p['col']}" not in keys for p in scan["board"]):
             issues.append("board: invalid tile selection")
@@ -327,121 +303,60 @@ def reconcile_holdings(track: Track, scan: dict, *, deploy_cap: int, hints: Revi
             issues.append(f"{key}: position or facing could not be verified")
         rows[key] = (piece.get("kind", "chess"), piece)
 
-    identities = {}
-    for key, piece in old.items():
-        area = key.partition(":")[0]
-        if scan[area] is None or area in partial and key not in partial[area]:
-            identities[key] = (piece.kind, piece.id, None)
-    inferred = []
-    kept = []
-    rnd = scan.get("round")
-    reviewed = track.reviewed_slots(rnd) if rnd is not None else {}
+    reads, disagreements = {}, []
+    reviews = track.valid_reviews()
     for key, (kind, row) in rows.items():
-        candidates = set(row["candidateIds"])
         exact = row["id"]
-        if (exact is None and key in old and old[key].kind == "token" and kind == "chess" and not candidates
-                and not row.get("name")):
-            # The detail panel of an occupied slot gave no readable name, and the tracker has a summoned unit in
-            # that slot: keep it rather than leave the whole refresh, and every decision after it, unresolved.
-            kind, exact = "token", old[key].id
-            inferred.append(key)
-        elif (exact is None and key in old and old[key].kind == kind and old[key].id in candidates
-                and (kind != "chess" or reviewed.get(key) == old[key].id
-                     or key.startswith("hand:") and hand_level_agrees(track, old[key], row))):
-            exact = old[key].id
-            inferred.append(key)
+        if not exact and kind == "chess" and row.get("source") == "details" and type(row.get("levelHint")) is int:
+            matches = {cid for cid in row["candidateIds"]
+                       if (track.gd.chess(cid) or {}).get("status", {}).get("level") == row["levelHint"]}
+            if len(matches) == 1:
+                exact, = matches
+        if not exact:
+            # The slot is occupied. Core can retain the other observations and request this cell again.
+            reads[key] = {"occupied": True}
+            reviews.pop(key, None)
+            continue
         lookup = {"chess": track.gd.chess, "item": track.gd.item, "token": track.gd.token}[kind]
-        if exact is None or not lookup(exact):
-            issues.append(f"{key}: exact identity unresolved")
+        if not lookup(exact):
+            issues.append(f"{key}: unknown {kind} {exact}")
             continue
-        if kind != "token" and (held := ledger_identity(track, old.get(key), row, exact)) != exact:
-            kept.append({"slot": key, "ledger": held, "read": exact, "source": row.get("source")})
-            exact = held
-        identities[key] = (kind, exact, row.get("facing"))
+        reads[key] = {"kind": kind, "id": exact}
+        if key.startswith("board:"):
+            reads[key]["dir"] = row["facing"]
+        prior = old.get(key)
+        if (prior and prior.kind == kind and kind != "token" and prior.id != exact
+                and track.same_but_golden(prior.id, exact)):
+            disagreements.append({"slot": key, "ledger": prior.id, "read": exact, "source": row.get("source")})
+        if kind != "chess":
+            continue
+        if row.get("source") == "details":
+            reviews[key] = DetailReview(key, exact, row.get("name"), scan["stageId"], hints.samples.get(key))
+        elif row.get("source") == "previousReview":
+            reviews[key] = replace(hints.previous[key], requires_match=False)
+
     if issues:
-        return {"applied": False, "issues": issues, "reusedIdentityAt": inferred}
+        return {"applied": False, "issues": issues}
 
-    assigned = {key: old[key] for key, (kind, exact, _) in identities.items()
-                if key in old and (old[key].kind, old[key].id) == (kind, exact)}
-    unmatched = [piece for key, piece in old.items() if key not in assigned]
-    for key, (kind, exact, _) in identities.items():
-        if key in assigned:
-            continue
-        matching = [piece for piece in unmatched if (piece.kind, piece.id) == (kind, exact)]
-        destinations = [other for other, identity in identities.items()
-                        if other not in assigned and identity[:2] == (kind, exact)]
-        if len(matching) == len(destinations) == 1:
-            assigned[key] = matching[0]
-            unmatched.remove(matching[0])
-    # Match equipment returned to the rack by its observed ID. A new golden
-    # operator never inherits items just because a normal copy disappeared.
-    returned = [item for piece in unmatched if piece.kind == "chess" for item in piece.items]
-    for key, (kind, exact, _) in identities.items():
-        if kind == "item" and key not in assigned:
-            matches = [item for item in returned if item.id == exact]
-            if len(matches) == 1 and not any(p.kind == "item" and p.id == exact for p in unmatched):
-                assigned[key] = matches[0]
-                returned.remove(matches[0])
+    # Only a matching appearance can reuse a detail sample in an unscanned position.
+    for key, review in hints.previous.items():
+        if key not in rows and key not in reviews and review.appearance:
+            reviews[key] = replace(review, requires_match=True)
+    track.reviews = reviews
 
-    # Equipment that leaves the ledger here was neither sold, merged nor seen back in the rack.
-    dropped = [{"id": piece.id, "items": [item.id for item in piece.items if item in returned]}
-               for piece in unmatched if piece.kind == "chess" and any(item in returned for item in piece.items)]
-
-    token_owners = {}
-    for key, (kind, exact, _) in identities.items():
-        if kind != "token":
+    areas, cells = {}, {}
+    for area, selection, capacity in (("hand", "handSlots", HAND), ("temp", "rackSlots", TEMP)):
+        if scan[area] is None:
             continue
-        owner_ids = (track.gd.token(exact) or {}).get("owners") or []
-        owners = [owner for owner, (other_kind, other_id, _) in identities.items()
-                  if other_kind == "chess" and other_id in owner_ids]
-        if key in assigned and any(owner in assigned and assigned[owner].uid == assigned[key].owner
-                                   for owner in owners):
-            continue
-        if len(owners) != 1:
-            return {"applied": False, "issues": [f"{key}: summoned unit owner unresolved"],
-                    "reusedIdentityAt": inferred}
-        token_owners[key] = owners[0]
-    created = []
-    for key, (kind, exact, _) in identities.items():
-        if key not in assigned and kind != "token":
-            assigned[key] = track._new(kind, exact)
-            created.append(key)
-    for key, owner in token_owners.items():
-        if key in assigned:
-            assigned[key].owner = assigned[owner].uid
+        indices = scan.get(selection)
+        if indices is None:
+            areas[area] = [reads.get(f"{area}:{i}") for i in range(capacity)]
         else:
-            assigned[key] = track._new("token", identities[key][1], owner=assigned[owner].uid)
-            created.append(key)
-    for key, (_, _, facing) in identities.items():
-        # An observed unknown must clear the old direction so layout cannot skip that tile.
-        if key.startswith("board:") and key in rows:
-            assigned[key].dir = facing
-    if rnd is not None:
-        # A partial read (for example equipment only) must not drop pending moves elsewhere.
-        valid = track.valid_reviews()
-        retained = {piece: valid[key] for key, piece in assigned.items()
-                    if key in valid and old.get(key) is piece}
-        if hints:
-            # Carry the original sample through a skipped slot. It still needs
-            # a fresh appearance match before it can resolve an ambiguous ID.
-            for key, review in hints.previous.items():
-                if (key not in rows and key not in valid and key in assigned
-                        and old.get(key) is assigned[key] and review.appearance):
-                    retained[assigned[key]] = replace(review, requires_match=True)
-        for key, (kind, row) in rows.items():
-            if kind != "chess" or not row.get("id"):
-                continue
-            if row.get("source") == "details":
-                sample = hints.samples.get(key) if hints else None
-                retained[assigned[key]] = DetailReview(key, row["id"], row.get("name"), scan.get("stageId"), sample)
-            elif row.get("source") == "previousReview" and hints:
-                # Always compare with the original detail frame, never a drifting sequence of guesses.
-                retained[assigned[key]] = replace(hints.previous[key], requires_match=False)
-                inferred.append(key)
-        track.reviews = retained
-    track.hand = [assigned.get(f"hand:{i}") for i in range(HAND)]
-    track.temp = [assigned.get(f"temp:{i}") for i in range(TEMP)] + track.temp[TEMP:]
+            cells["rack" if area == "temp" else area] = {i: reads.get(f"{area}:{i}") for i in indices}
     if scan["board"] is not None:
-        track.board = {key.split(":", 1)[1]: assigned[key] for key in identities if key.startswith("board:")}
-    return {"applied": True, "issues": [], "reusedIdentityAt": inferred, "newPiecesAt": created,
-            "missing": [f"{piece.kind}:{piece.id}" for piece in unmatched], "kept": kept, "droppedItems": dropped}
+        tiles = {(p["row"], p["col"]): reads[f"board:{p['row']},{p['col']}"] for p in scan["board"]}
+        if scan.get("boardTiles") is None:
+            areas["board"] = [dict(p, row=r, col=c) for (r, c), p in tiles.items()]
+        else:
+            cells["board"] = {tuple(tile): tiles.get(tuple(tile)) for tile in scan["boardTiles"]}
+    return {"applied": True, "areas": areas, "cells": cells, "disagreements": disagreements}

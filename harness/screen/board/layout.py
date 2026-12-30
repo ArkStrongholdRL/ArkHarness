@@ -8,7 +8,7 @@ from maa.tasker import Tasker
 
 from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, issue_move, plan_layout
 from ...core.errors import Unsupported
-from ...core.track import Track
+from ...core.track import Track, position
 from ..deploy import FACING_OFFSETS, deploy
 from ..read import Reader
 from ..live_bridge import dispatch
@@ -19,7 +19,7 @@ from ..withdraw import WithdrawNotSent, withdraw_board
 class Motion:
     """Translate the selected pipeline operation to a calibrated device command."""
 
-    def __init__(self, tasker, reader, board, track, session, uid, to, direction, rnd,
+    def __init__(self, tasker, reader, board, track, uid, to, direction, rnd,
                  *, name=None, chained=False):
         self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
         self.uid, self.to, self.direction = uid, to, direction
@@ -29,7 +29,6 @@ class Motion:
         self.name = name or self.display_name(self.loc["piece"])
         self.options = dict(expected_round=rnd,
                             summon=self.loc["piece"].kind == "token", chained=chained)
-        self.session = session
         if to["area"] == "hand":
             occupant = track.hand[to["idx"]]
         else:
@@ -40,7 +39,7 @@ class Motion:
 
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
-        issue_move(self.session, self.track, self.uid, self.to, self.direction, submitted_from=self.loc["area"])
+        issue_move(self.track, position(self.loc), self.to, self.direction, submitted=True)
         if on_placement is not None:
             on_placement({**self.receipt, "op": self.op}, screen_tasks=self.tasker)
 
@@ -93,8 +92,8 @@ class Motion:
         raise Unsupported(f"Unsupported movement for UID {self.uid}: {self.facts}")
 
 
-def execute_model_move(tasker, reader, board, track, session, action, rnd, *, on_placement=None, chained=False):
-    motion = Motion(tasker, reader, board, track, session, action["uid"], action["to"], action.get("dir"), rnd,
+def execute_model_move(tasker, reader, board, track, action, rnd, *, on_placement=None, chained=False):
+    motion = Motion(tasker, reader, board, track, action["uid"], action["to"], action.get("dir"), rnd,
                     chained=chained)
     motion.send(on_placement)
     return motion.receipt
@@ -107,13 +106,13 @@ class LayoutUnverified(RuntimeError):
         self.areas = areas
 
 
-def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Track, session,
+def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Track,
                    screen: dict, state: dict, result: dict, *,
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
                    on_step: Callable[[], None] | None = None,
                    on_placement: Callable[..., None] | None = None) -> dict:
-    """Dispatch the planned moves and update the tracker from the input receipts."""
+    """Dispatch each planned move and issue it to Core in order."""
     start = perf_counter()
     match = screen["match"]
     current_round = match.get("round")
@@ -130,7 +129,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         raise ValueError("The normal round requires normal field calibration")
     if not all(calibration["views"].get(view) for view in ("normal", "drag")):
         raise ValueError("Layout requires both preparation and drag calibration")
-    steps = plan_layout(track, session, state, result, calibrated_layout_tiles(calibration))
+    steps = plan_layout(track, state, result, calibrated_layout_tiles(calibration))
     names = {}
     for step in steps:
         piece = track._loc_by_uid(step.uid)["piece"]
@@ -160,7 +159,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
             before_step(step)
         to = (dict(area="hand", idx=step.hand_slot) if step.target is None else
               dict(area="board", row=step.target[0], col=step.target[1]))
-        motion = Motion(screen_tasks, reader, calibration, track, session, step.uid, to, step.direction, current_round,
+        motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
                         name=name, chained=bool(receipts))
         try:
             motion.send(on_placement)
