@@ -137,16 +137,20 @@ def layout_view(state):
             board.append(p)
             continue
         # Legacy Placement pins a fielded summon's owner. Fold it back into the owner's stack.
-        index = next((i for i, q in enumerate(hand) if q and q["id"] == p["id"]
-                      and q.get("ownerUid") == p["ownerUid"]), None)
-        if index is not None:
-            hand[index] = dict(hand[index], count=hand[index].get("count", 1) + p.get("count", 1))
+        full = len(hand) >= HAND and None not in hand
+        rows = (hand, reserves["temp"]) if full else (hand,)
+        match = next(((row, i) for row in rows for i, q in enumerate(row)
+                      if q and q["id"] == p["id"] and q.get("ownerUid") == p["ownerUid"]), None)
+        if match:
+            row, i = match
+            row[i] = dict(row[i], count=row[i].get("count", 1) + p.get("count", 1))
+            continue
+        stack = {k: v for k, v in p.items() if k not in ("row", "col", "dir")}
+        row = reserves["temp"] if full else hand
+        if None in row:
+            row[row.index(None)] = stack
         else:
-            stack = {k: v for k, v in p.items() if k not in ("row", "col", "dir")}
-            if None in hand:
-                hand[hand.index(None)] = stack
-            else:
-                hand.append(stack)
+            row.append(stack)
     return {**state, "self": {**own, **reserves, "board": board}}
 
 
@@ -158,13 +162,9 @@ class EconomyBackend(DecisionBackend):
         self.policy = policy
         self.turn = None
 
-    def plan_end(self, st, *, session=None):
-        from .positional import adjust
-
+    def plan_end(self, st):
         state = layout_view(engine_state(st))
-        plan = layout(state, fill=True)
-        adjust(self.gd, st, plan, session)
-        return plan
+        return layout(state, fill=True)
 
     def reward_deployment(self, st):
         """Use the placement model's extra operator, leaving existing units in place."""

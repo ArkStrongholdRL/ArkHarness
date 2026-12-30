@@ -91,7 +91,7 @@ class DecisionBackend:
     def decorate_screen_state(self, st, state):
         pass
 
-    def plan_end(self, st, *, session=None):
+    def plan_end(self, st):
         """Fill the free places from the hand, hand out the passive equipment and place everyone."""
         return layout(st, fill=True)
 

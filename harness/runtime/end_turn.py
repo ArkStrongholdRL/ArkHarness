@@ -198,7 +198,7 @@ class LiveEndTurnMixin:
         if cmd and "effectId" in cmd:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
-        e.plan = self.backend.plan_end(e.st, session=self.state.session)
+        e.plan = self.backend.plan_end(e.st)
 
     def end_pending(self):
         state = self.state

@@ -9,7 +9,8 @@ from .networks import PlacementNet, read_weight
 
 
 @lru_cache(maxsize=1)
-def placement_net():
+def placement():
+    from arkguardrl_core.live import Placement
     net = PlacementNet(read_weight(settings("paths").models / "alpha-ark" / PLACEMENT, DIGESTS[PLACEMENT]))
     # The pinned v0.2.0 export predates V3_1_2. Its placement tables are identical
     # across these two releases. Keep the learned index order and reject any other table.
@@ -18,19 +19,7 @@ def placement_net():
         read_weight(SOURCE / "engine/tables_v3_1_2.json",
                     "036d2e2ea17a72a6e736a7f4c5fb995cdf5d7d3d569fb053c0174c588ac5abcf")
         tab["version"] = "act3autochess@V3_1_2"
-    return net
-
-
-@lru_cache(maxsize=2)
-def placement(fixed=False):
-    from arkguardrl_core.live import Placement
-
-    # evaluate normally runs Placement again. Keep the exact candidate under comparison.
-    def current(inputs):
-        return inputs["cur_t"].tolist(), inputs["cur_d"].tolist()
-
-    net = placement_net()
-    return Placement(json.dumps(net.vocabulary), current if fixed else net.decode)
+    return Placement(json.dumps(tab), net.decode)
 
 
 def prepare():
@@ -39,9 +28,8 @@ def prepare():
     placement()
 
 
-def evaluate(state, actions=(), *, fixed=False):
-    planner = placement(fixed=True) if fixed else placement()
-    return engine_for(mode_of(state)).evaluate(engine_view(state), planner, actions)
+def evaluate(state, actions=()):
+    return engine_for(mode_of(state)).evaluate(engine_view(state), placement(), actions)
 
 
 def layout(state, *, fill=False):
