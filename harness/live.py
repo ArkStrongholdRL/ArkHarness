@@ -240,8 +240,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                      start=self.a.start, **snapshot)
 
     def log(self, row: dict):
-        row = {"t": time.time(), "mode": self.mode, **row}
-        if row.get("state") and row.get("action"):
+        row = {"t": time.time(), "mode": self.mode, "round": self.state.round, **row}
+        if row.get("state"):
             row["gameData"] = self.gd.raw["config"]["version"]["id"]
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
@@ -568,6 +568,13 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         return result
 
     # ---------- state assembly ----------
+    def ledger_view(self):
+        """Read-only evidence at the decision boundary, before sending any input."""
+        view = self.state.session.view() if self.state.session else None
+        return dict(needs=view["needs"] if view else None, dirty=sorted(self.state.dirty_areas),
+                    stats=dict(view["stats"], steps=self.state.actions) if view else {},
+                    ledgerRound=view["state"]["match"]["round"] if view else None)
+
     def screen_state(self, s: dict, *, include_overflow: bool = False, preparation: bool = False,
                      holdings_changed: bool = False) -> dict:
         """The ScreenState the policy sees: the screen read + bookkeeping (holdings, band, group) + rebuilt preview."""
@@ -752,6 +759,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if self.command["name"] == "end":
             self.model_state = view
         row["commandId"] = command_id
+        if kind == "prep":
+            row["ledger"] = self.ledger_view()
         caps = self.backend.capabilities
         if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions"):
             original = action
@@ -787,12 +796,26 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read(entry=entry)
+        rnd = s["match"]["round"]
+        own = s["self"]
+        view = self.state.session.view()["state"] if self.state.session else None
+        read = {"decision": "screen read", "round": rnd, "lp": own.get("lp"), "funds": own.get("funds"),
+                "projectedFunds": view["self"].get("funds") if view and view["match"]["round"] == rnd else None}
+        if self.state.prep_round != rnd:
+            read["bonds"] = own.get("bonds")
+        if self.events.wants("prep_frame") and rnd and self.state.prep_round != rnd:
+            observation, image = self.reader.preparation_frame
+            if observation is s and image is not None:
+                from base64 import b64encode
+                read["frameId"] = uuid4().hex
+                self.events.emit("prep_frame", self.state.game, rnd, read["frameId"],
+                                 shape=image.shape, bgr=b64encode(image.tobytes()).decode("ascii"))
+        self.log(read)
         self.observe_trade(s)
         # Screen.PrepObservation also opens a collapsed shop after a sale.
         if entry == "Screen.ReadPreparation":
             self._shop_open = True
             self.facts["movedSinceRead"] = False
-        rnd = s["match"]["round"]
         if self.state.deferred_field and self.state.deferred_field["round"] != rnd:
             self.state.deferred_field = None
         self.state.round = rnd

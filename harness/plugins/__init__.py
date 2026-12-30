@@ -12,6 +12,9 @@ LOG = logging.getLogger(__name__)
 
 def attach(events, log_dir, primary_routes=(), *, recognition_overlay=False, hooks=None):
     doctor = settings("doctor")
+    if getattr(settings("live"), "bench_frames", False):
+        from .ledger_samples import PrepFrames
+        events.subscribe(PrepFrames(log_dir), "prep_frame", capacity=4, shutdown_timeout=8)
     if doctor.enabled:
         from .doctor import Doctor
         events.subscribe(Doctor(log_dir, doctor), "incident", shutdown_timeout=8)
