@@ -1,35 +1,17 @@
 # 单帧识别与离线回放
 
-## 实机问题包分诊
-
-在源码目录中使用已配置好 OCR、Static 和识别模型的 Harness 环境。另备包含 StrongholdBench 和 Restart Pool 工具的 Core 源码、对应编译扩展及带 Formation V3 的训练数据目录。可以用 `--core-python` 指定装有该扩展的解释器。处理本地文件，全程不连接设备。
+## 实机问题包排障
 
 ```sh
-python -m tools.problem_report report.zip logs/review-1 --core ../ArkGuardRL-Core --data ../bundle
-python -m tools.problem_report report.zip logs/review-2 --core ../ArkGuardRL-Core --data ../bundle --review labels.json --library logs/bench
+python -m tools.problem_report inspect report.zip
+python -m tools.problem_report inspect report.zip --round 12 --battles 16 --vision --export-start start.json
 ```
 
-每次使用新输出目录。`triage.json` 列出每局的原日志名、局 ID、波次、各步骤结果及去向。存在需人工处理的回合时返回 1。ZIP 展开总量上限 256 MiB，不运行包内脚本，不接受同名文件。输出目录含私有原始证据，不要整体上传。
+默认检查 ZIP 中按日志路径排序的最后一局。用 `--game 1` 指定第一局。只读取决策日志及可选的准备期配对截图，临时文件随命令退出清理。不会连接设备或自动入库。需要支持多次战斗的 Core 源码和对应扩展，默认使用相邻的 ArkGuardRL-Core 与本仓库 assets/static，可用 `--core`、`--core-python`、`--data` 指定位置。
 
-1. 视觉回放使用 `live.bench_frames: true` 留下的同帧读数和截图，输出 `vision.json`。不一致转 `vision`，补点耗尽或中断转 `execution`。无配对的停机图只作观察。首次回放相符仍是 `unverified`，需要独立核对后才能放行。
-2. Core 调用 live_replay 审计整局。查 `audit/rejects.jsonl` 的行号和待补读项。无效版本、账本冲突、缺少完整开战状态的回合不进入策略判断。
-3. `combat/results.jsonl` 的 B 类记录按原阵对拍。若净损血取自下一回合的 LP，下一帧也要独立核实，否则转 `review`。误差超限转 `realfix`，优先检查波次、倍率、装备和叠层。没有实测伤害、漏怪或首领胜负时转 `missing-truth`。
-4. 前三步通过且有失败证据才标记 `strategy`。这是待检查的策略样本。合格样本写入 `stronghold.jsonl`，训练分区的重启快照在 `restart/pool.jsonl`。留出局不会进入训练池。可用 `--library` 追加到本机共用的 `cases.jsonl` 和 `pool.jsonl`，重复记录跳过，有冲突时报错。共用目录请单进程写入。
+Core 一次完成账本审计和原阵多种子对拍。标准输出给出异常行、实测值和模拟区间。普通回合死亡可由结算的通过回合数核实。缺少战果仍可导出完整盘面。出现 realfix 表示建议复查规则差异。可选的 `--truth` 补录格式见 Core 的 docs/stronghold-bench.md。
 
-复核时按原始 ZIP 内日志路径分组，把截图文件名中的 frameId 和人工读数写入独立的 `labels.json`。以下为格式示例，不能直接套用。只核实已看到的值，补录战果时 `truth.game` 必须与首轮报告中的局 ID 一致。指标和阈值见 Core 的 `docs/stronghold-bench.md`。
-
-```json
-{
-  "logs/live/local/game01/decisions.jsonl": {
-    "frames": {
-      "0123456789abcdef0123456789abcdef": {"round": 12, "lp": 18, "funds": 9}
-    },
-    "truth": {"game": "替换为报告中的局 ID", "rounds": {"12": {"loss": 2, "leaked": true}}}
-  }
-}
-```
-
-识别冲突会输出 `review-prep-*.png`，默认只保留商店区域，移除元数据。可在对应 frameId 下指定 `"keep": [左, 上, 右, 下]`，最多保留半帧。确认保留区域已经脱敏后添加 `"approved": true`，并传入例如 `--testset Win32 Official_CN preparation`，才会写入已初始化的本地私有测试集目录。不会自动推送。原始停机帧仍按仓库的现场记录流程处理。
+`--vision` 用已有的配对截图运行 replay_vision，输出到标准错误。未启用 `live.bench_frames` 或缺帧时跳过。识别不一致或 Core 报警返回非零。导出供复现时要指定回合，文件可能含私人观测，分享前请自行检查。
 
 ## 单帧回放
 
