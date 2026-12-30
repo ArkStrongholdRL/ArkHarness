@@ -99,12 +99,15 @@ def vision(bundle, member, rows, folder, labels, testset):
                 "--compare", "--roster"], folder, "vision")
     if code not in (0, 1) or not report.exists():
         return {r: "error" for r, *_ in refs}
-    for (r, path, verified), record in zip(refs, json.loads(report.read_bytes())["cases"]):
+    results = json.loads(report.read_bytes())["cases"]
+    if len(results) != len(manifest):
+        raise ValueError("incomplete vision replay")
+    for (r, path, verified), record in zip(refs, results):
         if record["errors"] or verdict.get(r) == "mismatch":
             verdict[r] = "mismatch"
             private_candidate(path, folder / ("review-" + path.name), verified or {}, testset)
-        elif not verified:
-            verdict.setdefault(r, "unverified")
+        elif not verified and verdict.get(r) in (None, "pass"):
+            verdict[r] = "unverified"
         else:
             verdict.setdefault(r, "pass")
     return verdict
@@ -162,12 +165,14 @@ def diagnose(args, bundle, member, folder, review):
         issues = record.get("issues", [])
         seen = verified.get(r, "missing")
         match = parity.get(r, {})
+        measured = review.get("truth", {}).get("rounds", {}).get(str(r), {})
+        needs_next = "loss" in match.get("truth", {}) and "loss" not in measured
         route = next((i["route"] for i in issues if i["route"] in ("vision", "execution", "ledger")), None)
         if seen == "mismatch" or route == "vision":
             route = "vision"
         elif not route and issues:
             route = issues[0]["route"]
-        elif not route and seen != "pass":
+        elif not route and (seen != "pass" or needs_next and verified.get(r+1) != "pass"):
             route = "review"
         elif not route and match.get("status") != "pass":
             route = "realfix" if match.get("status") == "alert" else "missing-truth"
@@ -178,6 +183,7 @@ def diagnose(args, bundle, member, folder, review):
             eligible.add(r)
         stages.append(dict(round=r, game=record.get("game"), vision=seen, frames=[
                                e["frameId"] for e in rows if e.get("round") == r and e.get("frameId")],
+                           nextLpVision=verified.get(r+1, "missing") if needs_next else None,
                            ledger="blocked" if issues else "pass", issues=issues,
                            parity=match.get("status", "missing"), deviations=match.get("flags", []),
                            wave=record.get("wave"), route=route))

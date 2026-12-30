@@ -2,7 +2,7 @@
 
 ## 实机问题包分诊
 
-在源码目录中使用已配置好 OCR、Static 和识别模型的 Harness 环境。另备包含 StrongholdBench 和 Restart Pool 工具的 Core 源码、对应编译扩展及带 Formation V2 的训练数据目录。可以用 `--core-python` 指定装有该扩展的解释器。处理本地文件，全程不连接设备。
+在源码目录中使用已配置好 OCR、Static 和识别模型的 Harness 环境。另备包含 StrongholdBench 和 Restart Pool 工具的 Core 源码、对应编译扩展及带 Formation V3 的训练数据目录。可以用 `--core-python` 指定装有该扩展的解释器。处理本地文件，全程不连接设备。
 
 ```sh
 python -m tools.problem_report report.zip logs/review-1 --core ../ArkGuardRL-Core --data ../bundle
@@ -13,7 +13,7 @@ python -m tools.problem_report report.zip logs/review-2 --core ../ArkGuardRL-Cor
 
 1. 视觉回放使用 `live.bench_frames: true` 留下的同帧读数和截图，输出 `vision.json`。不一致转 `vision`，补点耗尽或中断转 `execution`。无配对的停机图只作观察。首次回放相符仍是 `unverified`，需要独立核对后才能放行。
 2. Core 调用 live_replay 审计整局。查 `audit/rejects.jsonl` 的行号和待补读项。无效版本、账本冲突、缺少完整开战状态的回合不进入策略判断。
-3. `combat/results.jsonl` 的 B 类记录按原阵对拍，误差超限转 `realfix`。优先检查波次、倍率、装备和叠层。没有实测伤害、漏怪或首领胜负时转 `missing-truth`。
+3. `combat/results.jsonl` 的 B 类记录按原阵对拍。若净损血取自下一回合的 LP，下一帧也要独立核实，否则转 `review`。误差超限转 `realfix`，优先检查波次、倍率、装备和叠层。没有实测伤害、漏怪或首领胜负时转 `missing-truth`。
 4. 前三步通过且有失败证据才标记 `strategy`。这是待检查的策略样本。合格样本写入 `stronghold.jsonl`，训练分区的重启快照在 `restart/pool.jsonl`。留出局不会进入训练池。可用 `--library` 追加到本机共用的 `cases.jsonl` 和 `pool.jsonl`，重复记录跳过，有冲突时报错。共用目录请单进程写入。
 
 复核时按原始 ZIP 内日志路径分组，把截图文件名中的 frameId 和人工读数写入独立的 `labels.json`。以下为格式示例，不能直接套用。只核实已看到的值，补录战果时 `truth.game` 必须与首轮报告中的局 ID 一致。指标和阈值见 Core 的 `docs/stronghold-bench.md`。
