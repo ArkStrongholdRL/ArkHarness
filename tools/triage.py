@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(bundle, member, log, rnd):
+def replay(bundle, names, member, log, rnd):
     manifest = log.with_name("frames.jsonl")
     with manifest.open("w", encoding="utf-8") as stream:
         for line in log.read_text(encoding="utf-8-sig").splitlines():
@@ -24,7 +24,7 @@ def replay(bundle, member, log, rnd):
                 continue
             name = f"prep-{key}.png"
             src = member.rsplit("/", 1)[0] + "/" + name
-            if src not in bundle.namelist():
+            if src not in names:
                 continue
             log.with_name(name).write_bytes(bundle.read(src))
             fields = {k: row[k] for k in ("lp", "funds") if row.get(k) is not None}
@@ -54,22 +54,23 @@ def main():
     p.add_argument("--export-start", type=Path)
     args = p.parse_args()
     with zipfile.ZipFile(args.zip) as bundle, TemporaryDirectory() as tmp:
-        if len(set(bundle.namelist())) != len(bundle.infolist()):
+        names = set(bundle.namelist())
+        if len(names) != len(bundle.infolist()):
             p.error("duplicate ZIP member")
         if sum(member.file_size for member in bundle.infolist()) > 256 * 1024**2:
             p.error("uncompressed report exceeds 256 MiB")
-        logs = sorted(n for n in bundle.namelist() if re.fullmatch(r"logs/live/[^/]+/game\d+/decisions\.jsonl", n))
+        logs = sorted(n for n in names if re.fullmatch(r"logs/live/[^/]+/game\d+/decisions\.jsonl", n))
         if not logs or not (args.game == -1 or 1 <= args.game <= len(logs)):
             p.error(f"found {len(logs)} game logs")
         member = logs[args.game-1 if args.game > 0 else -1]
         print(member, file=sys.stderr)
         log = Path(tmp) / "decisions.jsonl"
         log.write_bytes(bundle.read(member))
-        vision = replay(bundle, member, log, args.round) if args.vision else 0
+        vision = replay(bundle, names, member, log, args.round) if args.vision else 0
         core = args.core.resolve()
         env = os.environ.copy()
         if any((core / "src/arkguardrl_core").glob("_act3.*")):
-            env["PYTHONPATH"] = str(core / "src")
+            env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(core / "src"), env.get("PYTHONPATH"))))
         cmd = [args.core_python, core / "tools/stronghold_bench.py", args.data.resolve(), log,
                "--battles", str(args.battles)]
         if args.round is not None:
