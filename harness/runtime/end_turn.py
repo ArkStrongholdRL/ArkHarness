@@ -198,7 +198,7 @@ class LiveEndTurnMixin:
         if cmd and "effectId" in cmd:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
-        e.plan = self.backend.plan_end(e.st)
+        e.plan = self.backend.plan_end(e.st, session=self.state.session)
 
     def end_pending(self):
         state = self.state
@@ -211,12 +211,16 @@ class LiveEndTurnMixin:
         e.st = self.after_preparation_actions(e.st, receipts, include_overflow=overflow)
 
     def io_end_roster(self):
+        from ..planning.layout import MONSTR_PROSTHESIS
+
         e = self.end
         plan = e.plan
         ops = self.end_operations(plan["ops"])
         e.receipts["plan"] = {"ops": ops}
         e.final = [p for p in plan["board"] if p["kind"] == "chess"]
-        e.tokens = deque(p for p in plan["board"] if p["kind"] == "token")
+        # Fixed prostheses stay on the field. Only fresh summon requests need a hand stack.
+        e.tokens = deque(p for p in plan["board"] if p["kind"] == "token"
+                         and not (p["id"] == MONSTR_PROSTHESIS and "uid" in p))
         e.equipment = deque(op for op in ops if op["op"] == "equip")
         self.facts.update(autoEquip=self.mode == "auto")
 

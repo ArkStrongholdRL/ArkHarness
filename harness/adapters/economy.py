@@ -123,6 +123,33 @@ def command_choice(offer, target, source):
             "decisionSource": source, "probability": None}
 
 
+def layout_view(state):
+    """Show Placement the same withdrawals as plan_layout, without offering recruits or equipment."""
+    from ..planning.layout import MONSTR_PROSTHESIS
+
+    own = state["self"]
+    reserves = {key: [p if p and p["kind"] == "token" else None for p in own.get(key, ())]
+                for key in ("hand", "temp")}
+    owners = {p["uid"] for p in own["board"] if p["kind"] == "chess"}
+    board, hand = [], reserves["hand"]
+    for p in own["board"]:
+        if p["kind"] != "token" or p["id"] == MONSTR_PROSTHESIS or p.get("ownerUid") not in owners:
+            board.append(p)
+            continue
+        # Legacy Placement pins a fielded summon's owner. Fold it back into the owner's stack.
+        index = next((i for i, q in enumerate(hand) if q and q["id"] == p["id"]
+                      and q.get("ownerUid") == p["ownerUid"]), None)
+        if index is not None:
+            hand[index] = dict(hand[index], count=hand[index].get("count", 1) + p.get("count", 1))
+        else:
+            stack = {k: v for k, v in p.items() if k not in ("row", "col", "dir")}
+            if None in hand:
+                hand[hand.index(None)] = stack
+            else:
+                hand.append(stack)
+    return {**state, "self": {**own, **reserves, "board": board}}
+
+
 class EconomyBackend(DecisionBackend):
     """Keep turn statistics and decode the selected candidate, independently of the policy."""
     result_key = "economy"
@@ -131,15 +158,12 @@ class EconomyBackend(DecisionBackend):
         self.policy = policy
         self.turn = None
 
-    def plan_end(self, st):
-        state = engine_state(st)
-        plan = layout(state)
-        own = state["self"]
-        # Core only returns summons with fill=True, which can also change
-        # the policy's roster, positions and equipment. Keep only its summons.
-        if any(p and p["kind"] == "token" for p in (*own["hand"], *own["board"])):
-            filled = layout(state, fill=True)
-            plan["board"].extend(p for p in filled["board"] if p["kind"] == "token")
+    def plan_end(self, st, *, session=None):
+        from .positional import adjust
+
+        state = layout_view(engine_state(st))
+        plan = layout(state, fill=True)
+        adjust(self.gd, st, plan, session)
         return plan
 
     def reward_deployment(self, st):
