@@ -1,5 +1,38 @@
 # 单帧识别与离线回放
 
+## 实机问题包分诊
+
+在源码目录中使用已配置好 OCR、Static 和识别模型的 Harness 环境。另备包含 StrongholdBench 和 Restart Pool 工具的 Core 源码、对应编译扩展及带 Formation V2 的训练数据目录。可以用 `--core-python` 指定装有该扩展的解释器。处理本地文件，全程不连接设备。
+
+```sh
+python -m tools.problem_report report.zip logs/review-1 --core ../ArkGuardRL-Core --data ../bundle
+python -m tools.problem_report report.zip logs/review-2 --core ../ArkGuardRL-Core --data ../bundle --review labels.json --library logs/bench
+```
+
+每次使用新输出目录。`triage.json` 列出每局的原日志名、局 ID、波次、各步骤结果及去向。存在需人工处理的回合时返回 1。ZIP 展开总量上限 256 MiB，不运行包内脚本，不接受同名文件。输出目录含私有原始证据，不要整体上传。
+
+1. 视觉回放使用 `live.bench_frames: true` 留下的同帧读数和截图，输出 `vision.json`。不一致转 `vision`，补点耗尽或中断转 `execution`。无配对的停机图只作观察。首次回放相符仍是 `unverified`，需要独立核对后才能放行。
+2. Core 调用 live_replay 审计整局。查 `audit/rejects.jsonl` 的行号和待补读项。无效版本、账本冲突、缺少完整开战状态的回合不进入策略判断。
+3. `combat/results.jsonl` 的 B 类记录按原阵对拍，误差超限转 `realfix`。优先检查波次、倍率、装备和叠层。没有实测伤害、漏怪或首领胜负时转 `missing-truth`。
+4. 前三步通过且有失败证据才标记 `strategy`。这是待检查的策略样本。合格样本写入 `stronghold.jsonl`，训练分区的重启快照在 `restart/pool.jsonl`。留出局不会进入训练池。可用 `--library` 追加到本机共用的 `cases.jsonl` 和 `pool.jsonl`，重复记录跳过，有冲突时报错。共用目录请单进程写入。
+
+复核时按原始 ZIP 内日志路径分组，把截图文件名中的 frameId 和人工读数写入独立的 `labels.json`。以下为格式示例，不能直接套用。只核实已看到的值，补录战果时 `truth.game` 必须与首轮报告中的局 ID 一致。指标和阈值见 Core 的 `docs/stronghold-bench.md`。
+
+```json
+{
+  "logs/live/local/game01/decisions.jsonl": {
+    "frames": {
+      "0123456789abcdef0123456789abcdef": {"round": 12, "lp": 18, "funds": 9}
+    },
+    "truth": {"game": "替换为报告中的局 ID", "rounds": {"12": {"loss": 2, "leaked": true}}}
+  }
+}
+```
+
+识别冲突会输出 `review-prep-*.png`，默认只保留商店区域，移除元数据。可在对应 frameId 下指定 `"keep": [左, 上, 右, 下]`，最多保留半帧。确认保留区域已经脱敏后添加 `"approved": true`，并传入例如 `--testset Win32 Official_CN preparation`，才会写入已初始化的本地私有测试集目录。不会自动推送。原始停机帧仍按仓库的现场记录流程处理。
+
+## 单帧回放
+
 [识别入口](../../harness/screen/vision.py) 接收 Reader 和一张 1280×720 BGR 的 Frame。返回值包含识别路径、ScreenState、商店证据和可选的棋盘、手牌、装备预测。准备阶段、刷新和奖励共用这个入口。需要等待时只返回原因，是否继续由 MaaFramework 的原任务决定。刷新条件失效时在同一张图上完整读取。
 
 ## 快速运行
