@@ -78,10 +78,10 @@ class MatchSession:
     def observe(self, delta, **cells):
         return self._update("observe", delta, **cells)
 
-    def fork(self):
+    def fork(self, checkpoint=None):
         """Isolate layout planning from the sequence of device inputs."""
         engine = engine_for(mode_of(self.view()["state"]))
-        return MatchSession(engine.restore_session, self.save())
+        return MatchSession(engine.restore_session, self.save() if checkpoint is None else checkpoint)
 
     def issue(self, action):
         return self._update("issue", action)

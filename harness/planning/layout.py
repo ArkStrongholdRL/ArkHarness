@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ..core.board import board_tiles
 from ..core.errors import SubmittedMoveRejected
-from ..core.track import Track
+from ..core.track import Track, position
 
 
 DIRECTIONS = {"UP", "RIGHT", "DOWN", "LEFT"}
@@ -95,7 +95,7 @@ class LayoutStep:
     swap: bool = False
 
 
-def plan_layout(track: Track, session, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
+def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
     """Preflight the entire board before any MFW movement, including temporary moves."""
     profiles = {piece["uid"]: piece for piece in state["pieces"]}
     targets = {row["uid"]: (tuple(row["to"]), row["dir"]) for row in result["board"]}
@@ -124,9 +124,7 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
     if "ops" in result:
         validate_ops(result["ops"], profiles, targets)
 
-    preview = session.fork()
-    shadow = Track(track.gd)
-    shadow.install_projection(preview.view())
+    shadow = Track(track.gd, track.session.fork())
     steps = []
     staged = set()
     profile_order = list(targets)
@@ -143,7 +141,7 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
             return steps
         withdrawable = next((uid for uid in excess if shadow.withdraw_slot(uid) >= 0), None)
         if withdrawable is not None:
-            simulate(preview, shadow, steps, withdrawable, None, None)
+            simulate(shadow, steps, withdrawable, None, None)
             continue
         # Only the dragged operator gets a direction picker. If just one partner
         # needs to turn, drag that one so the swap completes both placements.
@@ -154,14 +152,14 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
             if (partner is not None and shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
                     and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
                 uid = partner
-            simulate(preview, shadow, steps, uid, *targets[uid], swap=partner is not None)
+            simulate(shadow, steps, uid, *targets[uid], swap=partner is not None)
             continue
         for uid in pending:
             target, direction = targets[uid]
             loc = shadow._loc_by_uid(uid)
             if tile_key(target) not in shadow.board and (loc["area"] == "board"
                     or shadow.deployed_chess_count() < state["deployCap"]):
-                simulate(preview, shadow, steps, uid, target, direction)
+                simulate(shadow, steps, uid, target, direction)
                 break
         else:
             for uid in pending:
@@ -170,7 +168,7 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
                     continue
                 free_hand = shadow.withdraw_slot(uid) >= 0
                 if free_hand and loc["key"] == tile_key(targets[uid][0]):
-                    simulate(preview, shadow, steps, uid, None, None)
+                    simulate(shadow, steps, uid, None, None)
                     staged.add(uid)
                     break
                 free = calibrated - target_tiles - {as_tile(key) for key in shadow.board}
@@ -182,11 +180,11 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
                             key=lambda tile: (abs(tile[0] - origin[0]), abs(tile[1] - center), tile),
                             default=None)
                 if spare is not None:
-                    simulate(preview, shadow, steps, uid, spare, targets[uid][1])
+                    simulate(shadow, steps, uid, spare, targets[uid][1])
                     staged.add(uid)
                     break
                 if free_hand:
-                    simulate(preview, shadow, steps, uid, None, None)
+                    simulate(shadow, steps, uid, None, None)
                     staged.add(uid)
                     break
             else:
@@ -242,23 +240,24 @@ def validate_ops(ops: list, profiles: dict, targets: dict) -> None:
             raise ValueError(f"Layout operations omit a changed position or facing for UID {uid}")
 
 
-def issue_move(session, track, uid, to, direction, *, submitted_from=None):
-    """Only a completed device input can leave the screen ahead of Core."""
-    result = session.issue(dict(op="move", uid=uid, to=to, dir=direction))
+def issue_move(track, source, to, direction, *, submitted=False):
+    """Issue the same physical movement in a preview or after a device drag."""
+    before = track.session.view()["state"]["self"]
+    result = track.session.issue({"op": "move", "from": source, "to": to, "dir": direction})
     if not result["applied"]:
-        message = f"Core rejected move for UID {uid}: {result['reason']}"
-        if submitted_from is not None:
-            raise SubmittedMoveRejected(message, submitted_from, to["area"])
+        message = f"Core rejected move from {source}: {result['reason']}"
+        if submitted:
+            raise SubmittedMoveRejected(message, source.get("area", "board"), to["area"])
         raise RuntimeError(message)
-    track.install_projection(session.view())
+    track.follow_reviews(before)
 
 
-def simulate(session, shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None,
+def simulate(shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None,
              swap: bool = False) -> None:
     loc = shadow._loc_by_uid(uid)
     source = as_tile(loc["key"]) if loc["area"] == "board" else None
     hand_slot = loc.get("idx") if source is None else (shadow.withdraw_slot(uid) if target is None else None)
     to = (dict(area="hand", idx=hand_slot) if target is None else
           dict(area="board", row=target[0], col=target[1]))
-    issue_move(session, shadow, uid, to, direction)
+    issue_move(shadow, position(loc), to, direction)
     steps.append(LayoutStep(uid, source, target, hand_slot, direction, swap))

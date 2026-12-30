@@ -69,7 +69,7 @@ def stable_hand_gold(track, piece, predicted):
         return False
     base = track.gd.base_id_of(piece.id)
     return predicted == base and not any(
-        other and other is not piece and other.kind == "chess" and track.gd.base_id_of(other.id) == base
+        other and other.uid != piece.uid and other.kind == "chess" and track.gd.base_id_of(other.id) == base
         for other in (*track.hand, *track.board.values()))
 
 

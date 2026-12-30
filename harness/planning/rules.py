@@ -652,7 +652,6 @@ class Rules:
 
     def _item_room(self, sim, ops: list) -> bool:
         """planItemRoomFor: destroys a cheap junk item from the hand (price <= 2, not kept by the plan); else False."""
-        s = sim.state()
         cand = [q for q in sim.hand if q and q.get("kind") == "item" and self.effect_key(q["id"]) != MUTATION_CELL
                 and (self.gd.item(q["id"]) or {}).get("price", math.inf) <= 2]
         if not cand:
@@ -830,8 +829,8 @@ class _Sim:
     def sell(self, uid) -> None:
         p = self._remove(uid)
         if p:
-            for it in p.get("items") or []:
-                self.temp.append({"uid": -1, "kind": "item", "id": it, "items": []})
+            for it, item_uid in zip(p["items"], p.get("itemUids", ()), strict=True):
+                self.temp.append({"uid": item_uid, "kind": "item", "id": it, "items": []})
         self.fill()
 
     def destroy(self, uid) -> None:
