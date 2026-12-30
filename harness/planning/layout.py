@@ -129,7 +129,7 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
     shadow.install_projection(preview.view())
     steps = []
     staged = set()
-    profile_order = list(targets)
+    remaining = list(targets)
     while True:
         leaving_owners = {piece.uid for piece in shadow.board.values()
                           if piece.kind == "chess" and piece.uid not in targets}
@@ -138,7 +138,7 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
         excess = [piece.uid for piece in sorted(shadow.board.values(), key=lambda p: p.kind != "chess")
                   if piece.uid not in targets and piece.id != MONSTR_PROSTHESIS
                   and (piece.kind != "token" or piece.owner not in leaving_owners)]
-        pending = [uid for uid in profile_order if not at_destination(shadow._loc_by_uid(uid), targets[uid])]
+        pending = [uid for uid in remaining if not at_destination(shadow._loc_by_uid(uid), targets[uid])]
         if not pending and not excess:
             return steps
         withdrawable = next((uid for uid in excess if shadow.withdraw_slot(uid) >= 0), None)
@@ -155,6 +155,10 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
                     and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
                 uid = partner
             simulate(preview, shadow, steps, uid, *targets[uid], swap=partner is not None)
+            if partner is None:
+                # The turn is queued on its final tile. Core can accept it and still
+                # report an unknown facing, so don't schedule the same gesture again.
+                remaining.remove(uid)
             continue
         for uid in pending:
             target, direction = targets[uid]
