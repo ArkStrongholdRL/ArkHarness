@@ -33,7 +33,7 @@ SCHEMA = {
         mcp_command=str | None, mcp_url=str | None, mcp_tool=str | None,
         endpoint_format=("openai", "anthropic", "gemini"),
         endpoint_url=str | None, endpoint_model=str | None, endpoint_key_env=str | None,
-        games=int, policy=Path | None, overrides=bool, lenient=bool,
+        games=int, policy=Path | None, overrides=bool, lenient=bool, bench_frames=bool,
         save_battle_layout=bool, field_check=bool, recognition_overlay=bool, observe_record=bool, ledger_samples=bool, use_mumu=bool, multi=bool, search=bool, loop=bool, restart=bool,
         commander=str | None, bond=str | None, room=("manual", "create", "join"),
     ),
@@ -117,6 +117,7 @@ def settings(section):
                   "endpoint_key_env": None,
                   "save_battle_layout": False, "recognition_overlay": False, "observe_record": False, "multi": False, "loop": False,
                   "restart": False, "commander": None, "bond": None, "field_check": False, "ledger_samples": False,
+                  "bench_frames": False,
                   "room": "manual", "search": False, "lenient": False, **values}
     elif section == "hud" and isinstance(values, dict):
         values = {"danmaku_room": None, "danmaku_control": False, "danmaku_primary": False,
