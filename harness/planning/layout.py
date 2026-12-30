@@ -151,14 +151,13 @@ def plan_layout(track: Track, session, state: dict, result: dict, calibrated: se
                       if partner is not None or in_place(shadow, targets, uid)), None)
         if local is not None:
             uid, partner = local
-            if (partner is not None and shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
-                    and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
+            if partner is None:
+                # Schedule one turn on the final tile even if Core leaves its facing unknown.
+                remaining.remove(uid)
+            elif (shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
+                  and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
                 uid = partner
             simulate(preview, shadow, steps, uid, *targets[uid], swap=partner is not None)
-            if partner is None:
-                # The turn is queued on its final tile. Core can accept it and still
-                # report an unknown facing, so don't schedule the same gesture again.
-                remaining.remove(uid)
             continue
         for uid in pending:
             target, direction = targets[uid]
