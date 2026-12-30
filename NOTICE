@@ -39,6 +39,6 @@ ArkHarness 随附的第三方资源声明
    - 叙拉古权重由上述 JayziLi/siracusa-ai V23 蒸馏而来，适用 CC BY-NC 4.0。
      https://creativecommons.org/licenses/by-nc/4.0/
 
-8. Formation V2
-   - models/alpha-ark/formation-v2.genrs 由 ArkGuardRL-Core 原生加载。
-   - https://modelscope.cn/models/HarcoChen/ark-field/resolve/961bea573522fc1b8fb1c103faec6213d8454a23/placement/v3_1_2/formation-v2.genrs
+8. Formation V3
+   - models/alpha-ark/formation-v3.genrs 由 ArkGuardRL-Core 原生加载。
+   - https://modelscope.cn/models/HarcoChen/ark-field/resolve/d331c965cda172627dac0396209c4c3c4def14b2/placement/v3_1_2/formation-v3.genrs

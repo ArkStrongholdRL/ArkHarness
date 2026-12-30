@@ -33,7 +33,7 @@ def layout(state, *, fill=False, factory=None, seconds=0):
     result = engine_for(mode_of(state)).layout(engine_view(state), planner, fill=fill, **options)
     if "source" in result:
         result["candidateSource"] = result.pop("source")
-    result["source"] = "formation-v2" if factory is None else type(planner).__name__
+    result["source"] = FORMATION.removesuffix(".genrs") if factory is None else type(planner).__name__
     own = state["self"]
     pieces = {p["uid"]: p for p in (*own["board"], *own["hand"]) if p}
     board = []

@@ -132,14 +132,8 @@ class EconomyBackend(DecisionBackend):
         self.turn = None
 
     def plan_end(self, st, *, seconds=1.0):
-        state = engine_state(st)
-        own = state["self"]
-        # Core's fill places summons, but the policy already chose its roster and equipment.
-        # Only offer summons so all placements come from the same candidate.
-        reserves = {key: [p if p and p["kind"] == "token" else None for p in own.get(key, ())]
-                    for key in ("hand", "temp")}
-        state = {**state, "self": {**own, **reserves}}
-        return layout(state, fill=True, factory=self.placement, seconds=seconds)
+        # Keep reserves in rehearsal. Core places summons without changing the policy's roster or gear.
+        return layout(engine_state(st), fill=False, factory=self.placement, seconds=seconds)
 
     def reward_deployment(self, st):
         """Use the placement model's extra operator, leaving existing units in place."""

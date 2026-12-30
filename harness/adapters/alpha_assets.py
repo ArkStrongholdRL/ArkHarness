@@ -7,7 +7,7 @@ ALPHA_MULTI = "alpha-multi.zip"
 MULTI_PATH = f"models/adapter/{ALPHA_MULTI}"
 MULTI_SHA256 = "42f7fae50f1253305689c295d2b2287660ab0b8c1e8bdeec5194dc8477cfa8f1"
 REVISION = "7fe74d65d6de1d714be5e34b2bdf54d84c04758b"
-FORMATION = "formation-v2.genrs"
+FORMATION = "formation-v3.genrs"
 DIGESTS = {
     ALPHA_WEIGHT: "2e51dfd217980aad5158dc97c5221c68218aa0aa0d561cb1267a8db8915aa41c",
     ALPHA_WEIGHT + ".json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
