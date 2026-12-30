@@ -429,8 +429,7 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict, *, projected_t
         return {"action": action, "before": before, "clicked": False, "reason": "reward"}
     if not job.finished("Shop.Submitted"):
         raise RuntimeError(f"Shop {action} input did not complete")
-    after = _control_after(before, action, price)
-    return {"action": action, "before": before, "after": after, "clicked": True}
+    return {"action": action, "before": before, "price": price, "clicked": True}
 
 
 def change_shop(tasker: Tasker, reader: Reader, action: str, *, frozen: bool | None = None,

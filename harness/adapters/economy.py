@@ -4,7 +4,7 @@ import time
 from ..catalog import load
 from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
-from ..engine import enemy_scale, engine_for, engine_view, mode_of
+from ..engine import engine_for, engine_view, mode_of
 from .alpha_layout import layout
 from .contract import DecisionBackend, Prediction
 
@@ -54,7 +54,6 @@ def full_hand_reward(own):
 
 
 def predict(net, st, phase, *, extend=None, **options):
-    scale = enemy_scale(st)
     engine = engine_for(mode_of(st))
     view = engine_view(engine_state(st))
     excluded = list(EXCLUDED)
@@ -75,7 +74,7 @@ def predict(net, st, phase, *, extend=None, **options):
                 beacons[piece["uid"]] = piece["id"]
 
     def decide():
-        inputs, actions = engine.inputs(view, phase, enemyScale=scale, exclude=excluded, **options)
+        inputs, actions = engine.inputs(view, phase, exclude=excluded, **options)
         if extend is not None:
             inputs, actions = extend(inputs, actions)
         best, probability, value = net.choose(inputs)
@@ -170,10 +169,6 @@ class EconomyBackend(DecisionBackend):
     def action_name(self, action):
         return {MOVE: "move", EQUIP: "equip", COMMAND: "command"}.get(action) or action_name(action)
 
-    def purchase_failed(self, game, rnd):
-        if self.turn == (game, rnd) and self.counts["buys"]:
-            self.counts["buys"] -= 1
-
     def choose(self, st, phase, **options):
         raise NotImplementedError
 
@@ -182,18 +177,17 @@ class EconomyBackend(DecisionBackend):
         rnd, own = st["match"]["round"], st["self"]
         if self.turn != (state.game, rnd):
             self.turn = state.game, rnd
-            self.counts = dict(buys=0, sells=0, refreshes=0)
             self.fielded, self.benched = set(), set()
         phase = {"prep": "econ", "card": "card", "reward": "offer"}[kind]
-        result = self.choose(st, phase, stats=dict(self.counts, steps=ctx.actions), frozen=bool(ctx.freezes),
+        view = state.session.view() if state.session else None
+        stats = view["stats"] if view and view["state"]["match"]["round"] == rnd else {}
+        result = self.choose(st, phase, stats=dict(stats, steps=ctx.actions), frozen=bool(ctx.freezes),
                              fielded=sorted(self.fielded), benched=sorted(self.benched))
         choice = result["action"]
         action, command = decode(choice, own)
         op = choice["kind"]
         if op in ("field", "bench"):
             (self.fielded if op == "field" else self.benched).add(choice["uid"])
-        elif op in ("buy", "sell", "refresh"):
-            self.counts[{"buy": "buys", "sell": "sells", "refresh": "refreshes"}[op]] += 1
         if telemetry is not None and result["probability"] is not None:
             telemetry["selectedProbability"] = result["probability"]
         row = {"screen": kind, "round": rnd, "decision": kind, "actionId": action, "action": self.action_name(action),

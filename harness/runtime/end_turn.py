@@ -84,7 +84,7 @@ class LiveEndTurnMixin:
                     piece.update(tier=chess.get("tier"), isGolden=chess.get("isGolden"))
         layout = {"stageId": receipt["stageId"], "board": holdings["board"], "hand": hand,
                   "equipment": self.equipment_labels(), "handSource": "track", "handUncertain": bool(
-                      "hand" in self.state.dirty_areas or self.track.guessed or self.track.unpredicted)}
+                      "hand" in self.state.dirty_areas)}
         row = {"screen": "preparation", "round": rnd, "decision": "deployment",
                "placement": receipt, "battleLayout": layout}
 
@@ -159,7 +159,14 @@ class LiveEndTurnMixin:
         with device_action(self.state, self.save, "ready"):
             rnd = self.state.round
             timing = self.boss_clock(rnd)
-            row = {"screen": "preparation", "round": rnd, "decision": "starting battle"}
+            state = self.screen_state(replay_state, include_overflow=True, holdings_changed=True)
+            if self.state.session:
+                projected = self.state.session.view()["state"]["self"]
+                for key in ("funds", "command", "tacticUpgrades"):
+                    if key in projected:
+                        state["self"][key] = projected[key]
+            row = {"screen": "preparation", "round": rnd, "decision": "starting battle",
+                   "state": state, "ledger": self.ledger_view()}
             if self._prep_timer is not None and self._prep_timer[0] == (self.state.game, rnd):
                 row["result"] = {"activePrepMs": round((time.perf_counter() - self._prep_timer[1]) * 1000)}
             if self.a.save_battle_layout:
@@ -178,7 +185,6 @@ class LiveEndTurnMixin:
             self.state.prep_round = None
         self.publish("phase", phase="battle")
         if timing is not None:
-            state = self.screen_state(replay_state, include_overflow=True)
             self.log({"screen": "battle", "round": rnd, "decision": "boss replay input", "state": state})
         return receipt
 

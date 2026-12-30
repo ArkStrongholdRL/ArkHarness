@@ -113,6 +113,7 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
         raise RuntimeError(f"No saved layout outcome matches the live deployment count ({count})")
     if (require_count and possible is not None and len(outcomes) == 1 and outcomes[0][1] is possible
             and count == track.deployed_chess_count() + 1):
+        track.layout_changed = True
         track.hand, track.temp, track.board, track._uid = possible.hand, possible.temp, possible.board, possible._uid
         return {"applied": True, "source": "deployment-count", "handSlots": [], "rackSlots": [], "tiles": []}
     slots = sorted({i for candidate in alternatives for i, (before, after) in enumerate(zip(track.hand, candidate.hand))
@@ -159,6 +160,7 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
                            f"observed tiles: {observed}")
     applied, candidate = verified[0]
     if candidate is not track:
+        track.layout_changed = True
         track.hand, track.temp, track.board, track._uid = candidate.hand, candidate.temp, candidate.board, candidate._uid
     result = {"applied": applied, "handSlots": slots, "rackSlots": rack_slots, "tiles": tiles}
     if previous is not None and candidate is previous[1]:

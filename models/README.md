@@ -33,7 +33,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## 默认布阵器
 
-未声明专用布阵器的模型使用 [ArkGuardRL-Core v0.5.0](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/releases/tag/v0.5.0) 的原生 Formation V2。源码安装和发行包都从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 获取 `models/alpha-ark/formation-v2.genrs`。已有源码环境运行 `uv sync --locked` 和 `uv run tools/install_alpha_ark.py` 即可更新。
+未声明专用布阵器的模型使用 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的原生 Formation V2。源码安装和发行包都从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 获取 `models/alpha-ark/formation-v2.genrs`。已有源码环境运行 `uv sync --locked` 和 `uv run tools/install_alpha_ark.py` 即可更新。
 
 需要专用布阵器时，在 [Profile](../harness/adapters/profiles.py) 上设置 `placement=load_placement`。这个无参函数返回 Core 的 `Placement` 或 `Formation` 实例。自动路由跟随选中的策略，实例按加载函数复用。
 

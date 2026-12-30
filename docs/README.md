@@ -136,7 +136,9 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | AlphaArk | `logs/live/alpha-ark/game*/` |
 | MCP | `logs/live/mcp/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。设置 `live.save_battle_layout: true` 后，所有地图的 `deployment` 都会记录每次部署、移位或撤回后的棋盘、手牌和装备栏，并保存截图和同名 JSON。`starting battle` 记录最终布局。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录本次读屏的生命、余额及覆盖前同回合的 Core 余额。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
+
+问题包保留完整的本局决策日志。可选的 `live.bench_frames: true` 将准备期入口已有的原帧保存为同目录下的 `prep-<frameId>.png`，随问题包一起导出。默认关闭，不会额外截图或点击。分享前检查画面和日志是否含个人信息。找不到对应帧时不能用停机图代替。
 
 训练 field 装备栏识别时，使用部署截图和同名 JSON 的 `equipment` 字段。五格从左到右排列，空位为 `null`，非空格记录 `screenSlot`、`kind`、`id`、`name`、`tier` 和 `isGolden`。标签来自记账，只包含独立装备栏，排除已穿戴装备和隐藏队列。裁剪时使用与截图视图对应的坐标。
 

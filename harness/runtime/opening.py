@@ -443,11 +443,11 @@ class LiveOpeningMixin:
                 for buff in buffs:
                     count = buff.get("bb", {}).get("count", 1)
                     if buff["key"] == "global_special_choice_refresh_free":
-                        self.state.tactic_free_refreshes += count
+                        self.state.draft_effects["freeRefreshes"] = self.state.tactic_free_refreshes + count
                     elif buff["key"] == "single_special_choice_gloden_char_chess":
-                        self.state.tactic_upgrades["chess"] = count
+                        self.state.draft_effects["tacticUpgrades"] = {**self.state.tactic_upgrades, "chess": count}
                     elif buff["key"] == "single_special_choice_gloden_equip_chess":
-                        self.state.tactic_upgrades["item"] = count
+                        self.state.draft_effects["tacticUpgrades"] = {**self.state.tactic_upgrades, "item": count}
             else:
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]

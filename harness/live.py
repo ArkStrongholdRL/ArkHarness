@@ -38,13 +38,13 @@ from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, LiveEndTurnMixin
-from .runtime.ledger import LiveLedgerMixin
+from .runtime.holdings import LiveHoldingsMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
 from .planning.rules import Rules
 from .core.track import Track
 from .core.wave import resolve_leader_names
-from .engine import SOLO, engine_for, squad
+from .engine import MatchSession, SOLO, engine_for, squad
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
@@ -52,7 +52,7 @@ TIMEOUT_MS = 180_000
 LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
 
 
-class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
+class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
 
     SEED = 0
     _fresh_opening = False
@@ -238,7 +238,9 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                      start=self.a.start, **snapshot)
 
     def log(self, row: dict):
-        row = {"t": time.time(), "mode": self.mode, **row}
+        row = {"t": time.time(), "mode": self.mode, "round": self.state.round, **row}
+        if row.get("state"):
+            row["gameData"] = self.gd.raw["config"]["version"]["id"]
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
         if "commandId" in row and "result" in row:
@@ -250,6 +252,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
                          ensure_ascii=False, default=str), flush=True)
 
     def save(self):
+        if self.state.session and self.track.layout_changed:
+            self.sync_holdings()
         save_checkpoint(self.game_dir() / "state.json", self.state, self.track, self.backend.checkpoint_ref())
 
     def read_checkpoint(self):
@@ -269,10 +273,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         saved = dict(doc["state"])
         saved.pop("trade_sequence", None)
         saved.pop("trade_counters", None)
-        if ("sequence" in (saved.get("projected_trade") or {})
-                or "transaction" in (saved.get("pending_purchase") or {})):
-            saved.pop("projected_trade", None)
-            saved.pop("pending_purchase", None)
+        saved.pop("command_discount", None)
+        upgrades = saved.pop("tactic_upgrades", None)
+        refreshes = saved.pop("tactic_free_refreshes", None)
+        projected = saved.pop("projected_trade", None)
+        if saved.pop("pending_purchase", None) or projected:
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
         # A previous agent's end command is not authorization for a new MCP session.
         # Preserve the interrupted layout for reconciliation before the next decision.
@@ -312,9 +317,17 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             self.mark_holdings_dirty("temp")
         if holdings.get("unpredicted"):
             self.mark_holdings_dirty("hand", "board", "temp")
-        # The UI could have advanced during an interruption, including between
-        # two free picks. Keep the projected pieces as hints until calibration.
-        self.invalidate_trade()
+        checkpoint = doc.get("liveSession")
+        if checkpoint is not None:
+            self.state.session = MatchSession(engine_for(self.state.mode_id).restore_session, checkpoint)
+        else:
+            if self.state.reward_input:
+                self.state.reward_input = None
+                self.mark_holdings_dirty("hand", "board", "temp")
+            if upgrades:
+                self.state.draft_effects.setdefault("tacticUpgrades", upgrades)
+            if refreshes:
+                self.state.draft_effects.setdefault("freeRefreshes", refreshes)
         # A resumed material drop can displace older cards. Resolve the entire hand.
         if self.state.pending_mimic_recruit and not self.state.pending_mimic_recruit.get("id"):
             self.state.pending_mimic_recruit = None
@@ -554,6 +567,13 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         return result
 
     # ---------- state assembly ----------
+    def ledger_view(self):
+        """Read-only evidence at the decision boundary, before sending any input."""
+        view = self.state.session.view() if self.state.session else None
+        return dict(needs=view["needs"] if view else None, dirty=sorted(self.state.dirty_areas),
+                    stats=dict(view["stats"], steps=self.state.actions) if view else {},
+                    ledgerRound=view["state"]["match"]["round"] if view else None)
+
     def screen_state(self, s: dict, *, include_overflow: bool = False, preparation: bool = False,
                      holdings_changed: bool = False) -> dict:
         """The ScreenState the policy sees: the screen read + bookkeeping (holdings, band, group) + rebuilt preview."""
@@ -738,6 +758,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         if self.command["name"] == "end":
             self.model_state = view
         row["commandId"] = command_id
+        if kind == "prep":
+            row["ledger"] = self.ledger_view()
         caps = self.backend.capabilities
         if self.choice_source and "cardVote" in caps.controls and telemetry.get("voteActions"):
             original = action
@@ -773,12 +795,26 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.facts["screen"] = "preparation"
         self._prep_start = time.perf_counter()
         self.observed = s = self.read(entry=entry)
+        rnd = s["match"]["round"]
+        own = s["self"]
+        view = self.state.session.view()["state"] if self.state.session else None
+        read = {"decision": "screen read", "round": rnd, "lp": own.get("lp"), "funds": own.get("funds"),
+                "projectedFunds": view["self"].get("funds") if view and view["match"]["round"] == rnd else None}
+        if self.state.prep_round != rnd:
+            read["bonds"] = own.get("bonds")
+        if self.events.wants("prep_frame") and rnd and self.state.prep_round != rnd:
+            observation, image = self.reader.preparation_frame
+            if observation is s and image is not None:
+                from base64 import b64encode
+                read["frameId"] = uuid4().hex
+                self.events.emit("prep_frame", self.state.game, rnd, read["frameId"],
+                                 shape=image.shape, bgr=b64encode(image.tobytes()).decode("ascii"))
+        self.log(read)
         self.observe_trade(s)
         # Screen.PrepObservation also opens a collapsed shop after a sale.
         if entry == "Screen.ReadPreparation":
             self._shop_open = True
             self.facts["movedSinceRead"] = False
-        rnd = s["match"]["round"]
         if self.state.deferred_field and self.state.deferred_field["round"] != rnd:
             self.state.deferred_field = None
         self.state.round = rnd
@@ -787,7 +823,6 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.apply_round_promotions(rnd)
-        self.settle_purchase(s)
         self.reconcile_reward_entry(s)
         # A multiplayer timer can advance while a layout gesture is unresolved.
         # Never apply an old gesture to the next round. Rebuild the roster first.
@@ -899,11 +934,11 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
         state, own, rnd = self.state, st["self"], st["match"]["round"]
         if (own.get("bandId") != state.band_id or rnd != state.round
                 or state.active_command_round == rnd or state.dirty_areas or state.pending_action
-                or state.pending_purchase or state.pending_equipment_reward or state.pending_mimic_recruit
+                or state.reward_input or state.pending_equipment_reward or state.pending_mimic_recruit
                 or state.reconnecting):
             return None
         if state.band_id in CLICK_BANDS and "clickCommand" in self.backend.capabilities.commands:
-            return None if state.projected_trade else click_offer(self.gd, own, state)
+            return click_offer(self.gd, own, state)
         if state.band_id not in DRAG_BANDS:
             return None
         command = self.rules.sync_command(st, None)
@@ -1037,7 +1072,8 @@ class Live(LiveLedgerMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin,
             gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
             if not gains:
                 raise Stop("指令目标没有获得时特质")
-            areas = ("temp",) if command_grants_equipment(self.track, piece, gains, self.model_state) else ()
+            grants_equipment = command_grants_equipment(self.track, piece, gains, self.model_state, self.state.session)
+            areas = ("temp",) if grants_equipment else ()
             merge = command_merge_candidate(self.track, gains)
         else:
             areas = ("hand", "board", "temp")

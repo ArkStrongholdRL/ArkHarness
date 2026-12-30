@@ -5,7 +5,6 @@ import platform
 import re
 import time
 import zipfile
-from pathlib import Path
 
 GROUP = "1087240380"
 GROUP_URL = "https://qm.qq.com/q/UStKTtlhGa"
@@ -47,15 +46,23 @@ def build(root, *, version, settings, console, since, secrets=()):
         "live": {key: settings.get("live", {}).get(key) for key in LIVE_KEYS},
     }
     texts = {"info.json": json.dumps(info, ensure_ascii=False, indent=1, default=str), "launcher.log": console}
-    for pattern in ("**/maafw.log", "live/*/game*/decisions.jsonl"):
-        for path in recent(root, pattern, since):
-            texts[path.relative_to(root).as_posix()] = tail(path)
+    for path in recent(root, "**/maafw.log", since):
+        texts[path.relative_to(root).as_posix()] = tail(path)
     folder = root / "logs/reports"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"ArkHarness-report-{time.strftime('%Y%m%d-%H%M%S')}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
         for name, text in texts.items():
             bundle.writestr(name, scrub(text, secrets))
+        for path in recent(root, "live/*/game*/decisions.jsonl", since):
+            # A byte tail can begin inside a decision or drop a failed input from the same round.
+            with path.open(encoding="utf-8") as src, bundle.open(path.relative_to(root).as_posix(), "w") as dst:
+                for line in src:
+                    dst.write(scrub(line, secrets).encode("utf-8"))
+            if settings.get("live", {}).get("bench_frames"):
+                for frame in path.parent.glob("prep-*.png"):
+                    if frame.is_file() and frame.stat().st_mtime >= since:
+                        bundle.write(frame, frame.relative_to(root).as_posix())
         shots = recent(root, "**/on_error/*.png", since)
         # MaaFramework leaves tiny placeholders for nodes that captured nothing.
         shots = [p for p in shots if p.stat().st_size > 1024]

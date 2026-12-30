@@ -2,7 +2,7 @@
 from functools import cache
 
 from ..config import settings
-from ..engine import check_files, enemy_scale, engine_for, engine_view, mode_of
+from ..engine import check_files, engine_for, engine_view, mode_of
 from .alpha_assets import FORMATION
 
 
@@ -21,14 +21,14 @@ def prepare(factory=None):
 
 def evaluate(state, actions=(), *, factory=None):
     engine = engine_for(mode_of(state))
-    return engine.evaluate(engine_view(state), placement(factory), actions, enemyScale=enemy_scale(state))
+    return engine.evaluate(engine_view(state), placement(factory), actions)
 
 
 def layout(state, *, fill=False, factory=None, seconds=0):
     """Only the default end-turn planner spends time comparing candidate formations."""
     options = {}
     if factory is None and seconds > 0:
-        options.update(rehearse=(16, 6), seconds=seconds, enemyScale=enemy_scale(state))
+        options.update(rehearse=(16, 6), seconds=seconds)
     planner = placement(factory)
     result = engine_for(mode_of(state)).layout(engine_view(state), planner, fill=fill, **options)
     if "source" in result:
