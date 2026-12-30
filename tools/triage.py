@@ -54,6 +54,10 @@ def main():
     p.add_argument("--export-start", type=Path)
     args = p.parse_args()
     with zipfile.ZipFile(args.zip) as bundle, TemporaryDirectory() as tmp:
+        if len(set(bundle.namelist())) != len(bundle.infolist()):
+            p.error("duplicate ZIP member")
+        if sum(member.file_size for member in bundle.infolist()) > 256 * 1024**2:
+            p.error("uncompressed report exceeds 256 MiB")
         logs = sorted(n for n in bundle.namelist() if re.fullmatch(r"logs/live/[^/]+/game\d+/decisions\.jsonl", n))
         if not logs or not (args.game == -1 or 1 <= args.game <= len(logs)):
             p.error(f"found {len(logs)} game logs")

@@ -456,6 +456,7 @@ def unread_fields(value: Any, path: str = "") -> set[str]:
 
 
 class Reader:
+    lp_carried: bool = False
     save_board_samples = True
     shop_report = None
     shop_log_dir = None
