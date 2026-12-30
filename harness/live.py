@@ -798,9 +798,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.observed = s = self.read(entry=entry)
         rnd = s["match"]["round"]
         own = s["self"]
-        view = self.state.session.view()["state"] if self.state.session else None
         read = {"decision": "screen read", "round": rnd, "lp": own.get("lp"), "funds": own.get("funds"),
-                "projectedFunds": view["self"].get("funds") if view and view["match"]["round"] == rnd else None}
+                "lpCarried": self.reader.lp_carried}
         if self.state.prep_round != rnd:
             read["bonds"] = own.get("bonds")
         if self.events.wants("prep_frame") and rnd and self.state.prep_round != rnd:
