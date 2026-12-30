@@ -1,5 +1,20 @@
 # 单帧识别与离线回放
 
+## 实机问题包排障
+
+```sh
+python -m tools.problem_report inspect report.zip
+python -m tools.problem_report inspect report.zip --round 12 --battles 16 --vision --export-start start.json
+```
+
+默认检查 ZIP 中按日志路径排序的最后一局。用 `--game 1` 指定第一局。只读取决策日志及可选的准备期配对截图，临时文件随命令退出清理。不会连接设备或自动入库。需要支持多次战斗的 Core 源码和对应扩展，默认使用相邻的 ArkGuardRL-Core 与本仓库 assets/static，可用 `--core`、`--core-python`、`--data` 指定位置。
+
+Core 一次完成账本审计和原阵多种子对拍。标准输出给出异常行、实测值和模拟区间。普通回合死亡可由结算的通过回合数核实。缺少战果仍可导出完整盘面。出现 realfix 表示建议复查规则差异。可选的 `--truth` 补录格式见 Core 的 docs/stronghold-bench.md。
+
+`--vision` 用已有的配对截图运行 replay_vision，输出到标准错误。未启用 `live.bench_frames` 或缺帧时跳过。识别不一致或 Core 报警返回非零。导出供复现时要指定回合，文件可能含私人观测，分享前请自行检查。
+
+## 单帧回放
+
 [识别入口](../../harness/screen/vision.py) 接收 Reader 和一张 1280×720 BGR 的 Frame。返回值包含识别路径、ScreenState、商店证据和可选的棋盘、手牌、装备预测。准备阶段、刷新和奖励共用这个入口。需要等待时只返回原因，是否继续由 MaaFramework 的原任务决定。刷新条件失效时在同一张图上完整读取。
 
 ## 快速运行
