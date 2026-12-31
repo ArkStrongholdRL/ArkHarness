@@ -12,8 +12,7 @@ from ..core.errors import CardNotConfirmed, Stop
 from ..core.wave import match_preview
 from .navigation.bounty import draft_slots, slot_taken
 from .navigation.boss_timing import BossTiming
-from .navigation.briefing import (choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster,
-                                  read_multi_bonds)
+from .navigation.briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, read_roster_panel
 from .commander import select as select_commander
 from .live_bridge import dispatch
 from .native import MIN_NAME_SCORE, Frame, recognition_data
@@ -103,17 +102,10 @@ class NavigationRecognition(CustomRecognition):
         x, y = self.buttons[name]["center"]
         return x, y, 1, 1
 
-    def panel_result(self, frame: Frame, action: str, target: tuple):
+    def panel_result(self, frame: Frame, action: str, target: tuple, *, read=None):
         if self.action == action and self.reader is not None:
             try:
-                if action == "inspect-info" and is_multi_roster(frame, overlay=True):
-                    roster = read_multi_bonds(frame, self.reader, overlay=True,
-                                              mode_id=getattr(self.reader, "mode_id_hint", None))
-                    if roster is None:
-                        raise RuntimeError("The cooperative bond roster was incomplete or unreadable")
-                    inspection = {"match": {"bossId": roster["bossId"], "bondRoster": roster}}
-                else:
-                    inspection = self.reader.read(frame)
+                inspection = read(frame, self.reader) if read else self.reader.read(frame)
                 return self.AnalyzeResult(target, {"inspection": inspection})
             except (OSError, RuntimeError, ValueError) as error:
                 return self.AnalyzeResult(target, {"inspectionError": str(error)})
@@ -219,9 +211,9 @@ class NavigationRecognition(CustomRecognition):
             return self.point(kind) if frame.hit("Screen.MatchInfoButton") else None
         if kind == "enemyPreviewButton":
             return self.point("enemyPreview") if frame.hit("Screen.EnemyPreviewButton") else None
+        if kind == "closeRoster":
+            return self.panel_result(frame, "inspect-info", self.point("closeMatchInfo"), read=read_roster_panel)
         if kind == "closeMatchInfo":
-            if not frame.hit("Screen.MatchInfoCross"):
-                return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
         if kind == "sameReadyRound":
             if not self.expected_round or self.ready_round != self.expected_round:

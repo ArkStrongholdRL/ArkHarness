@@ -31,6 +31,21 @@
     "custom_recognition_param": "matchInfo"
   },
   "Panel.MatchInfoCross": {
+    "recognition": "And", "all_of": ["Screen.MatchInfoCross", "Panel.InfoPayload"], "box_index": 1
+  },
+  "Panel.InfoPayload": {
+    "recognition": "Or", "any_of": ["Panel.RosterInfo", "Panel.ReadInfo"]
+  },
+  "Panel.RosterInfo": {
+    "recognition": "And", "all_of": ["Panel.RosterHeader", "Panel.ReadRoster"], "box_index": 1
+  },
+  "Panel.RosterHeader": {
+    "recognition": "OCR", "roi": [185, 122, 315, 42], "expected": "阵容不完整"
+  },
+  "Panel.ReadRoster": {
+    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "closeRoster"
+  },
+  "Panel.ReadInfo": {
     "recognition": "Custom",
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "closeMatchInfo"

@@ -1,4 +1,5 @@
 {
+  "Panel.RosterHeader": {"roi": [230, 109, 284, 38]},
   "Panel.MatchInfoTitle": {"roi": [1016, 283, 86, 38], "attach": {"bossRegion": [892, 268, 388, 117]}},
   "Screen.MatchInfoButton": {"roi": [344, 16, 51, 27], "count": 19},
   "Screen.MatchInfoCross": {"all_of": [{"recognition": "ColorMatch", "roi": [1204, 35, 11, 11], "method": 40, "lower": [0, 0, 190], "upper": [179, 50, 255], "count": 30}, {"recognition": "ColorMatch", "roi": [1196, 25, 10, 10], "method": 40, "lower": [0, 0, 190], "upper": [179, 50, 255], "count": 20}, {"recognition": "ColorMatch", "roi": [1216, 45, 10, 10], "method": 40, "lower": [0, 0, 190], "upper": [179, 50, 255], "count": 20}]},
