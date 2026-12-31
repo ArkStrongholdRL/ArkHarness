@@ -64,12 +64,21 @@ class _TaskAction(CustomAction):
         return action.run(context, argv) if action is not None else False
 
 
+def _alliance_key() -> str | None:
+    key = os.environ.get(ALLIANCE_KEY_ENV, "")
+    return key if re.fullmatch(ALLIANCE_KEY_PATTERN, key) else None
+
+
+def alliance_key_available() -> bool:
+    return _alliance_key() is not None
+
+
 class _AllianceKey(CustomAction):
     """Type the alliance key from the environment, so it never enters a pipeline override or a log."""
 
     def run(self, context, argv):
-        key = os.environ.get(ALLIANCE_KEY_ENV, "")
-        if not re.fullmatch(ALLIANCE_KEY_PATTERN, key):
+        key = _alliance_key()
+        if key is None:
             return False
         return context.tasker.controller.post_input_text(key).wait().succeeded
 

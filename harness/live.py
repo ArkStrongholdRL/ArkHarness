@@ -1,8 +1,6 @@
 """MaaFW live session, observation encoding and model instruction adapters."""
 
 import json
-import os
-import re
 import sys
 import time
 import traceback
@@ -31,7 +29,7 @@ from .adapters.mcp import McpDecisionBackend
 from .decision import OpeningRouter, checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
-from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
+from .config import CONFIG, settings
 from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
 from .core.events import Events
@@ -139,11 +137,13 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         from .screen.device.hud import load_slots
         from .screen.live_bridge import dispatch
         from .screen.read import Reader, read_json
+        from .screen.session import alliance_key_available
         self.catalog_dir = GAME_DATA
         screen = live_session(self.log_dir / "maa", use_mumu=self.a.use_mumu, read_only=self.mode == "observe")
         self.controller, self.tasker = screen.controller, screen.tasker
         self.facts = dict(start=self.a.start, multi=self.a.multi, room=self.a.room, search=self.a.search,
-                          controller=settings("device").controller, hasCheckpoint=self.resume_doc is not None)
+                          hasAllianceKey=alliance_key_available(), controller=settings("device").controller,
+                          hasCheckpoint=self.resume_doc is not None)
         dispatch(self, "Session.Configure", self.facts)
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
         self.configure_squad(load(), saved_mode or self._mode_hint)
@@ -1415,8 +1415,6 @@ def main(live_type=None, *, launch=None, stop_event=None):
     from .screen.board.field import outdated_model
     if outdated_model():
         raise SystemExit("场上识别模型是旧版，与当前程序不匹配。源码运行请执行 uv run tools/setup_workspace.py 更新。")
-    if a.room == "join" and not re.fullmatch(ALLIANCE_KEY_PATTERN, os.environ.get(ALLIANCE_KEY_ENV, "")):
-        raise SystemExit(f"加入同盟需要有效密钥：通过环境变量 {ALLIANCE_KEY_ENV} 传入")
     if launch.start == "observe" or (a.mode == "observe" and launch.start != "probe"):
         # A person plays; the harness only reads the screen. Nothing below (engine, policy, live loop) runs.
         require_online(settings("device"))

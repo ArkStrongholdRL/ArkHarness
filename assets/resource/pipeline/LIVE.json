@@ -444,7 +444,12 @@
     "pre_delay":0,"post_delay":0
   },
   "Joint.Room": {
-    "pre_delay":0,"post_delay":0,"next":["Joint.Create","Joint.Join","Joint.Manual"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Joint.Create","Joint.MissingKey","Joint.Join","Joint.Manual"],"timeout":300
+  },
+  "Joint.MissingKey": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"room":"join","hasAllianceKey":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","加入同盟需要通过环境变量 ARK_ALLIANCE_KEY 传入有效密钥"],
+    "pre_delay":0,"post_delay":0
   },
   "Joint.Create": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"room":"create"},
