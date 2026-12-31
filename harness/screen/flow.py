@@ -53,11 +53,13 @@ ENTRANCE_ERRORS = {
 }
 
 
-def navigate_event_entrance(tasker: Tasker, entry: str, *, multiplayer: bool) -> None:
-    terminal = "Lifecycle.MultiEntrance" if multiplayer else "Lifecycle.Entrance"
-    job = run_task(tasker, entry)
-    if not job.finished(terminal):
-        raise Stop(ENTRANCE_ERRORS.get(job.last, f"Event entrance navigation stopped at {job.last or entry}"))
+def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool) -> None:
+    def enter(entry, terminal):
+        job = run_task(tasker, entry)
+        if not job.finished(terminal):
+            raise Stop(ENTRANCE_ERRORS.get(job.last, f"Event entrance navigation stopped at {job.last or entry}"))
+
+    dispatch(SimpleNamespace(tasker=tasker, io_enter=enter), "Session.Entrance", {"multi": multiplayer})
 
 
 ERRORS = {
@@ -248,8 +250,6 @@ class NavigationRecognition(CustomRecognition):
             stage = None
             if snapshot["screen"] == "preparation":
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
-                if self.action == "observe":
-                    snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
             return hit if frame.hit("Rest.Text") and frame.in_preparation() else None

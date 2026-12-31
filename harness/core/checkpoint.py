@@ -113,7 +113,7 @@ class GameState:
             self.doll_due_round = doll["round"]
             self.doll_due += doll["amount"]
 
-    def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
+    def arm_prep_clock(self, rnd, entered_at, seconds):
         if not seconds or seconds <= 0:
             self._deadline = None
             return
@@ -123,10 +123,6 @@ class GameState:
             self.prep_expires_at = time.time() + (self._deadline - time.perf_counter())
         elif self._deadline is None:
             self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
-        # Joining mid-round can only shorten the table or saved deadline.
-        if observed_end is not None and observed_end < self._deadline:
-            self._deadline = observed_end
-            self.prep_expires_at = time.time() + (observed_end - time.perf_counter())
 
     def prep_seconds_left(self) -> float | None:
         if self._deadline is None:

@@ -77,9 +77,9 @@ class LiveHoldingsMixin(Simulation):
         """Return the areas we can carry and any vacancies still needing a read."""
         from ..screen.vision import roster_conflicts
 
-        # A teammate's beacon can fill any empty slot without a local command.
+        # A grant can fill an empty slot without a local command.
         probes = set()
-        if "hand" in unchanged and self.gd.mode.get("type") == "MULTI":
+        if "hand" in unchanged:
             probes = {i for i, piece in enumerate(self.track.hand) if piece is None}
         conflicts = roster_conflicts(self.reader, observation, self.track, unchanged, round_start=True,
                                      hand_probes=probes)
@@ -87,7 +87,7 @@ class LiveHoldingsMixin(Simulation):
             plan[area] = "visible conflict with projected holdings"
         # A displaced tracked card still requires the normal hand read.
         if probes and "hand" not in conflicts:
-            plan["hand"] = "possible teammate transfer"
+            plan["hand"] = "unresolved hand vacancy"
             return unchanged.difference(plan), sorted(probes)
         return unchanged.difference(plan), None
 

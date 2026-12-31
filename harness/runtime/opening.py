@@ -3,7 +3,7 @@
 import re
 from functools import lru_cache
 
-from ..core.bond_derive import disabled_bonds_from_choice
+from ..core.bond_derive import disabled_bonds_from_choice, merge_disabled_bonds
 from ..core.checkpoint import GameState
 from ..core.execution import device_action
 from ..core.errors import CommanderMissing, Retry, Stop
@@ -141,13 +141,43 @@ class LiveOpeningMixin:
             advice = "当前模型没有其他可选的指挥官，请先解锁，或换用支持其他指挥官的模型"
         return f"策略列表中未找到指挥官{listed}，{reason}。{advice}。对局仍在进行，请到游戏中手动处理。"
 
-    def io_squad(self):
+    def io_solo_profile(self, mode_hint):
+        self._mode_hint, self._clock_field = mode_hint, None
+        self._discount_bonds = lambda: self.state.addon_disabled_bonds
+        self._match_bonds = self._choice_bonds
+
+    def io_joint_profile(self, mode_hint, clock_field):
+        self._mode_hint, self._clock_field = mode_hint, clock_field
+        self._discount_bonds = lambda: self.state.incomplete_bonds
+        self._match_bonds = self._roster_bonds
+
+    def _choice_bonds(self, match):
+        if self.state.incomplete_bonds is not None:
+            match["disabledBonds"] = self.state.incomplete_bonds
+        if self.state.bond_choice:
+            match["bondChoice"] = self.state.bond_choice
+        derived = disabled_bonds_from_choice(match.get("bondChoice"))
+        if derived is not None and not match.get("disabledBonds"):
+            match["disabledBonds"] = derived
+        if self.state.addon_disabled_bonds:
+            match["disabledBonds"] = merge_disabled_bonds(match.get("disabledBonds"), self.state.addon_disabled_bonds)
+
+    def _roster_bonds(self, match):
+        static = self.gd.mode_inactive_bonds
+        incomplete = self.state.incomplete_bonds
+        drawn = sorted(set(incomplete) - static) if incomplete is not None else None
+        match.update(bondChoice=None, drawnDisabledBonds=drawn, disabledBonds=sorted(static.union(drawn or ())))
+
+    def io_joint_squad(self):
+        self._squad_disabled = self.gd.mode_inactive_bonds.union(self.state.incomplete_bonds or ())
+        self.facts["squadKnown"] = self.state.incomplete_bonds is not None
+
+    def io_solo_squad(self):
         # The final roster is recorded only after the squad screen.
         pending = self.state.pending_opening or {}
         choice = ({"groups": pending["groups"], "picked": pending["group"]}
                   if "groups" in pending else self.state.bond_choice)
-        drawn = (self.state.incomplete_bonds if self.facts["jointOpening"]
-                 else disabled_bonds_from_choice(choice))
+        drawn = disabled_bonds_from_choice(choice)
         addon = pending.get("addonDisabled", self.state.addon_disabled_bonds)
         self._squad_disabled = self.gd.mode_inactive_bonds.union(drawn or (), addon or ())
         self.facts.update(soloDraft=self.backend.capabilities.solo_draft,
@@ -281,7 +311,7 @@ class LiveOpeningMixin:
         rnd = self.state.round
         self.route_opening(self.state.incomplete_bonds, self.state.band_id)
         if self.facts["screen"] == "preparation":
-            self.start_prep_timer(rnd, self._snapshot_at, self._observation.get("prepSeconds"))
+            self.start_prep_timer(rnd, self._snapshot_at)
         self._fresh_opening = self._match_start_owed = False
         self.facts.update(start="current", noMode=False, noBand=False)
         self.log({"screen": "preparation", "round": rnd, "decision": "match attached",

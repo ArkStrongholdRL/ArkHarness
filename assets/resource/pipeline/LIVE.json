@@ -154,6 +154,14 @@
     "pre_delay":0,"post_delay":0,"next":["Live.Begin"],"timeout":300
   },
   "Live.Begin": {
+    "pre_delay":0,"post_delay":0,"next":["Live.SavedOnly","Live.StartMatch"],"timeout":300
+  },
+  "Live.SavedOnly": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","controller":"macos"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","游戏入口没有可恢复的对局。若要开始新局，请使用 --new。"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Live.StartMatch": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["begin"],
     "pre_delay":0,"post_delay":0,"next":["Live.BeginMulti","Solo.AtBriefing","Live.LaunchBriefing","Live.EnterBriefing"],"timeout":300
   },
@@ -575,7 +583,16 @@
     "pre_delay":0,"post_delay":0,"next":["Opening.Squad"],"timeout":300
   },
   "Opening.Squad": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["squad"],
+    "pre_delay":0,"post_delay":0,"next":["Joint.SquadRoster","Solo.SquadRoster"],"timeout":300
+  },
+  "Joint.SquadRoster": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"jointOpening":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["joint_squad"],
+    "pre_delay":0,"post_delay":0,"next":["Opening.FixedSquad"],"timeout":300
+  },
+  "Solo.SquadRoster": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"jointOpening":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["solo_squad"],
     "pre_delay":0,"post_delay":0,"next":["Opening.DraftSquad","Opening.FixedSquad"],"timeout":300
   },
   "Opening.DraftSquad": {
