@@ -1,0 +1,12 @@
+{
+  "Emote.Send": {
+    "anchor": {"Emote.Submit": "Emote.Pick0", "Emote.PickSlot": "Emote.Pick0"},
+    "next": ["Scene.OpenEmotes"], "pre_delay": 0, "post_delay": 0
+  },
+  "Emote.Pick0": {"action": "Click", "target": [70, 488], "pre_delay": 0, "post_delay": 0},
+  "Emote.Pick1": {"action": "Click", "target": [160, 488], "pre_delay": 0, "post_delay": 0},
+  "Emote.Pick2": {"action": "Click", "target": [250, 488], "pre_delay": 0, "post_delay": 0},
+  "Emote.Pick3": {"action": "Click", "target": [70, 578], "pre_delay": 0, "post_delay": 0},
+  "Emote.Pick4": {"action": "Click", "target": [160, 578], "pre_delay": 0, "post_delay": 0},
+  "Emote.Pick5": {"action": "Click", "target": [250, 578], "pre_delay": 0, "post_delay": 0}
+}

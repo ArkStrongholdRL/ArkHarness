@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 
 
-def parse_launch(*, live=False):
-    parser = argparse.ArgumentParser(allow_abbrev=False)
+def parse_launch(*, live=False, parser=None):
+    if parser is None:
+        parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--config", type=Path, metavar="FILE",
                         help="YAML file relative to the working directory (default: ARK_HARNESS_CONFIG or config.yaml)")
     if live:

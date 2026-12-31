@@ -12,6 +12,135 @@
       "Lifecycle.Strategy", "Lifecycle.Squad", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Entry.Landing"]
   },
+  "InScene.CommunicationButton": {
+    "recognition": "OCR", "roi": [98, 647, 81, 42], "expected": "^交流$"
+  },
+  "InScene.EmotePanel": {
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "roi": [114, 613, 80, 24], "method": 4,
+       "lower": [200, 200, 200], "upper": [255, 255, 255], "count": 22},
+      {"recognition": "ColorMatch", "roi": [32, 620, 240, 11], "method": 4,
+       "lower": [0, 0, 0], "upper": [55, 55, 55], "count": 2050},
+      {"recognition": "ColorMatch", "roi": [32, 527, 240, 12], "method": 4,
+       "lower": [0, 0, 0], "upper": [55, 55, 55], "count": 2000},
+      "InScene.CommunicationButton"
+    ]
+  },
+  "Scene.OpenEmotes": {
+    "next": ["__ScenePrivate.Emotes.Panel", "__ScenePrivate.Emotes.Open"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 0, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Open": {
+    "recognition": "And", "all_of": ["InScene.CommunicationButton"],
+    "action": "Click", "pre_delay": 0, "post_delay": 300,
+    "next": ["__ScenePrivate.Emotes.Panel"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Panel": {
+    "recognition": "And", "all_of": ["InScene.EmotePanel"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Emote.Submit"]
+  },
+  "InScene.EmotePage0": {
+    "recognition": "And", "all_of": [
+      {"recognition": "TemplateMatch", "template": "emote/page0.png", "roi": [100, 610, 110, 30], "threshold": 0.95},
+      "InScene.EmotePanel"
+    ]
+  },
+  "InScene.EmotePage1": {
+    "recognition": "And", "all_of": [
+      {"recognition": "TemplateMatch", "template": "emote/page1.png", "roi": [100, 610, 110, 30], "threshold": 0.95},
+      "InScene.EmotePanel"
+    ]
+  },
+  "InScene.EmotePage2": {
+    "recognition": "And", "all_of": [
+      {"recognition": "TemplateMatch", "template": "emote/page2.png", "roi": [100, 610, 110, 30], "threshold": 0.95},
+      "InScene.EmotePanel"
+    ]
+  },
+  "InScene.EmotePage3": {
+    "recognition": "And", "all_of": [
+      {"recognition": "TemplateMatch", "template": "emote/page3.png", "roi": [100, 610, 110, 30], "threshold": 0.95},
+      "InScene.EmotePanel"
+    ]
+  },
+  "Scene.EmotePage0": {
+    "anchor": {
+      "Emote.At0": "__ScenePrivate.Emotes.Target0", "Emote.At1": "__ScenePrivate.Emotes.Back1",
+      "Emote.At2": "__ScenePrivate.Emotes.Back2", "Emote.At3": "__ScenePrivate.Emotes.Back3"
+    },
+    "next": ["[Anchor]Emote.At0", "[Anchor]Emote.At1", "[Anchor]Emote.At2", "[Anchor]Emote.At3"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 300, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.EmotePage1": {
+    "anchor": {
+      "Emote.At0": "__ScenePrivate.Emotes.Forward0", "Emote.At1": "__ScenePrivate.Emotes.Target1",
+      "Emote.At2": "__ScenePrivate.Emotes.Back2", "Emote.At3": "__ScenePrivate.Emotes.Back3"
+    },
+    "next": ["[Anchor]Emote.At1", "[Anchor]Emote.At0", "[Anchor]Emote.At2", "[Anchor]Emote.At3"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 300, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.EmotePage2": {
+    "anchor": {
+      "Emote.At0": "__ScenePrivate.Emotes.Forward0", "Emote.At1": "__ScenePrivate.Emotes.Forward1",
+      "Emote.At2": "__ScenePrivate.Emotes.Target2", "Emote.At3": "__ScenePrivate.Emotes.Back3"
+    },
+    "next": ["[Anchor]Emote.At2", "[Anchor]Emote.At0", "[Anchor]Emote.At1", "[Anchor]Emote.At3"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 300, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Scene.EmotePage3": {
+    "anchor": {
+      "Emote.At0": "__ScenePrivate.Emotes.Forward0", "Emote.At1": "__ScenePrivate.Emotes.Forward1",
+      "Emote.At2": "__ScenePrivate.Emotes.Forward2", "Emote.At3": "__ScenePrivate.Emotes.Target3"
+    },
+    "next": ["[Anchor]Emote.At3", "[Anchor]Emote.At0", "[Anchor]Emote.At1", "[Anchor]Emote.At2"],
+    "pre_delay": 0, "post_delay": 0, "timeout": 300, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Target0": {
+    "recognition": "And", "all_of": ["InScene.EmotePage0"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Emote.PickSlot"]
+  },
+  "__ScenePrivate.Emotes.Target1": {
+    "recognition": "And", "all_of": ["InScene.EmotePage1"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Emote.PickSlot"]
+  },
+  "__ScenePrivate.Emotes.Target2": {
+    "recognition": "And", "all_of": ["InScene.EmotePage2"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Emote.PickSlot"]
+  },
+  "__ScenePrivate.Emotes.Target3": {
+    "recognition": "And", "all_of": ["InScene.EmotePage3"],
+    "pre_delay": 0, "post_delay": 0, "next": ["[Anchor]Emote.PickSlot"]
+  },
+  "__ScenePrivate.Emotes.Forward0": {
+    "recognition": "And", "all_of": ["InScene.EmotePage0"],
+    "action": "Swipe", "begin": [270, 500], "end": [52, 500], "duration": 290, "pre_delay": 0, "post_delay": 400,
+    "next": ["[Anchor]Emote.At1"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Forward1": {
+    "recognition": "And", "all_of": ["InScene.EmotePage1"],
+    "action": "Swipe", "begin": [270, 500], "end": [52, 500], "duration": 290, "pre_delay": 0, "post_delay": 400,
+    "next": ["[Anchor]Emote.At2"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Forward2": {
+    "recognition": "And", "all_of": ["InScene.EmotePage2"],
+    "action": "Swipe", "begin": [270, 500], "end": [52, 500], "duration": 290, "pre_delay": 0, "post_delay": 400,
+    "next": ["[Anchor]Emote.At3"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Back1": {
+    "recognition": "And", "all_of": ["InScene.EmotePage1"],
+    "action": "Swipe", "begin": [52, 500], "end": [270, 500], "duration": 290, "pre_delay": 0, "post_delay": 400,
+    "next": ["[Anchor]Emote.At0"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Back2": {
+    "recognition": "And", "all_of": ["InScene.EmotePage2"],
+    "action": "Swipe", "begin": [52, 500], "end": [270, 500], "duration": 290, "pre_delay": 0, "post_delay": 400,
+    "next": ["[Anchor]Emote.At1"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "__ScenePrivate.Emotes.Back3": {
+    "recognition": "And", "all_of": ["InScene.EmotePage3"],
+    "action": "Swipe", "begin": [52, 500], "end": [270, 500], "duration": 290, "pre_delay": 0, "post_delay": 400,
+    "next": ["[Anchor]Emote.At2"], "timeout": 2000, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "InScene.AllianceButton": {
     "recognition": "OCR", "roi": [820, 640, 160, 70], "expected": "^同盟模拟$"
   },
