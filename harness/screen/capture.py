@@ -99,6 +99,12 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
     return ScreenSession(controller, tasker, reader)
 
 
+def live_session(log_dir: Path, *, use_mumu: bool, read_only: bool = False) -> ScreenSession:
+    """Use the same controller binding for match entry and live play."""
+    return session(input_methods=MaaAdbInputMethodEnum.Maatouch, mumu=MUMU_PATH if use_mumu else None,
+                   read_only=read_only, log_dir=log_dir, save_on_error=True)
+
+
 def mumu_instance(address: str) -> int | None:
     """The index of the MuMu instance serving address, or None. EmulatorExtras captures that instance."""
     for device in Toolkit.find_adb_devices():

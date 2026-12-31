@@ -135,16 +135,12 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
 
     # ---------- device ----------
     def _connect(self):
-        from maa.define import MaaAdbInputMethodEnum
-
-        from .screen.capture import ADB_ADDRESS, ADB_PATH, MUMU_PATH, session
+        from .screen.capture import live_session
         from .screen.device.hud import load_slots
         from .screen.live_bridge import dispatch
         from .screen.read import Reader, read_json
         self.catalog_dir = GAME_DATA
-        screen = session(ADB_PATH, ADB_ADDRESS, read_only=self.mode == "observe",
-                         input_methods=MaaAdbInputMethodEnum.Maatouch,
-                         mumu=MUMU_PATH if self.a.use_mumu else None, log_dir=self.log_dir / "maa", save_on_error=True)
+        screen = live_session(self.log_dir / "maa", use_mumu=self.a.use_mumu, read_only=self.mode == "observe")
         self.controller, self.tasker = screen.controller, screen.tasker
         self.facts = dict(start=self.a.start, multi=self.a.multi, room=self.a.room, search=self.a.search,
                           controller=settings("device").controller, hasCheckpoint=self.resume_doc is not None)
@@ -1390,6 +1386,8 @@ def validate_live_settings(options):
 
 
 def main(live_type=None, *, launch=None, stop_event=None):
+    from .screen.device import prepare_device
+
     if launch is None:
         from .launch import parse_launch
         launch = parse_launch(live=True)
@@ -1404,11 +1402,7 @@ def main(live_type=None, *, launch=None, stop_event=None):
         if getattr(launch, key, None):
             setattr(a, key, getattr(launch, key))
     device = settings("device")
-    if device.controller == "macos":
-        if sys.platform != "darwin":
-            raise SystemExit("macos 控制器需要 Apple Silicon Mac。")
-        from .screen.device.macos import prepare_launch
-        prepare_launch(launch, a, recording=settings("recording").enabled)
+    prepare_device(device, launch, a, recording=settings("recording").enabled)
     a.start = "restart" if launch.start == "new" and a.restart else launch.start
     if launch.start == "probe":
         a.mode, a.loop, a.start = "observe", False, "current"
@@ -1440,14 +1434,11 @@ def _run_session(device, a, live_type, launch, stop_event):
     if a.start != "resume":
         require_online(device)
     if launch.start == "entrance":
-        from maa.define import MaaAdbInputMethodEnum
-
-        from .screen.capture import MUMU_PATH, session
+        from .screen.capture import live_session
         from .screen.flow import navigate_event_entrance
 
         try:
-            screen = session(input_methods=MaaAdbInputMethodEnum.Maatouch,
-                             mumu=MUMU_PATH if a.use_mumu else None, log_dir=LOGS / "maa", save_on_error=True)
+            screen = live_session(LOGS / "maa", use_mumu=a.use_mumu)
             navigate_event_entrance(screen.tasker, multiplayer=a.multi)
         except (OSError, RuntimeError, ValueError) as error:
             print(f"STOP: {error}", file=sys.stderr)
@@ -1488,8 +1479,8 @@ def _run_session(device, a, live_type, launch, stop_event):
         if live.events.wants("recognition"):
             live.reader.report_recognition = live.publish  # Raw reads go out only while someone listens.
         live.publish("capabilities", manifest=live.backend.capabilities.describe())
-        controls = live.controller.live_controls(stop_event) if device.controller == "macos" else nullcontext(stop_event)
-        with controls as stop_event:
+        controls = getattr(live.controller, "live_controls", nullcontext)
+        with controls(stop_event) as stop_event:
             code = live.run(None if a.loop else a.games, stop_event=stop_event)
         if code == 2 and babysitting and not (stop_event and stop_event.is_set()):
             pending = (None,)
