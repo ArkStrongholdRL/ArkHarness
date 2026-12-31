@@ -63,6 +63,7 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。
 - **sganggs**　开发了 Protocol 模拟器。
 - **Stardust-minus**　提出了将决策分为上下两层的分层强化学习（HRL）思路。
 - **hyouv**　提出了结合端到端训练与知识蒸馏的方法。
+- **Archettto**　训练了默认模型 [AlphaArk](https://github.com/Archettto/alpha-ark)。
 - **JayziLi**　训练了铃兰叙拉古模型 [Siracusa V23](https://github.com/JayziLi/siracusa-ai)。
 - 以及...所有参与本项目的贡献者！
 
