@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 from ..core.actions import ACT, TEMP
+from ..core.track import position
 from ..core.execution import device_action
 from ..core.errors import Stop, Unsupported
 
@@ -51,9 +52,9 @@ class ShopCommands:
         r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd,
                                  expected_item=self.gd.item(r.piece.id))
         if r.receipt["destroyed"]:
-            self.track.destroy(r.piece.uid)
+            self._issue({"op": "destroy", "from": position(r.loc)}, affected=(r.loc["area"],))
         else:
-            self.mark_rack_slots(None)
+            self.mark_holdings_dirty("temp")
 
     def io_sell_hand(self):
         from ..screen.hand_sale import sell_hand
@@ -74,8 +75,8 @@ class ShopCommands:
     def io_sold(self):
         r = self._removal
         model = self.model_state if r.project else self.end.st
-        sale = dict(op="sell", area=r.loc["area"], uid=r.piece.uid, id=r.piece.id,
-                    price=r.receipt.get("price"), estimated=r.receipt.get("estimated", False))
+        sale = {"op": "sell", "from": position(r.loc), "id": r.piece.id,
+                "price": r.receipt.get("price"), "estimated": r.receipt.get("estimated", False)}
         result = self.simulate(model, sale, funds=r.receipt["before"].get("funds"))
         if result:
             r.receipt["after"]["funds"] = result["patch"].get("funds")

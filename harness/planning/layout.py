@@ -1,10 +1,10 @@
 """Build the layout model input and plan executable moves from its output."""
 
-from copy import copy, deepcopy
 from dataclasses import dataclass
 
 from ..core.board import board_tiles
-from ..core.track import Track
+from ..core.errors import SubmittedMoveRejected
+from ..core.track import Track, position
 
 
 DIRECTIONS = {"UP", "RIGHT", "DOWN", "LEFT"}
@@ -124,8 +124,7 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
     if "ops" in result:
         validate_ops(result["ops"], profiles, targets)
 
-    shadow = copy(track)
-    shadow.hand, shadow.temp, shadow.board = deepcopy((track.hand, track.temp, track.board))
+    shadow = Track(track.gd, track.session.fork())
     steps = []
     staged = set()
     profile_order = list(targets)
@@ -241,13 +240,24 @@ def validate_ops(ops: list, profiles: dict, targets: dict) -> None:
             raise ValueError(f"Layout operations omit a changed position or facing for UID {uid}")
 
 
+def issue_move(track, source, to, direction, *, submitted=False):
+    """Issue the same physical movement in a preview or after a device drag."""
+    before = track.session.view()["state"]["self"]
+    result = track.session.issue({"op": "move", "from": source, "to": to, "dir": direction})
+    if not result["applied"]:
+        message = f"Core rejected move from {source}: {result['reason']}"
+        if submitted:
+            raise SubmittedMoveRejected(message, source.get("area", "board"), to["area"])
+        raise RuntimeError(message)
+    track.follow_reviews(before)
+
+
 def simulate(shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None,
              swap: bool = False) -> None:
     loc = shadow._loc_by_uid(uid)
     source = as_tile(loc["key"]) if loc["area"] == "board" else None
     hand_slot = loc.get("idx") if source is None else (shadow.withdraw_slot(uid) if target is None else None)
-    if target is None:
-        shadow.bench(uid)
-    else:
-        shadow.move(uid, target, direction)
+    to = (dict(area="hand", idx=hand_slot) if target is None else
+          dict(area="board", row=target[0], col=target[1]))
+    issue_move(shadow, position(loc), to, direction)
     steps.append(LayoutStep(uid, source, target, hand_slot, direction, swap))

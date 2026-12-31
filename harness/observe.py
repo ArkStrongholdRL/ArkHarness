@@ -16,7 +16,6 @@ import base64
 import io
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, SimpleQueue
 
@@ -534,7 +533,7 @@ class Observer:
 
     def evaluate(self):
         from .core.bond_derive import derive_bonds
-        from .core.track import Track
+        from .core.actions import TEMP
         config = {"modeId": self.gd.mode_id}
         try:
             if self.preview is None or self.preview[0] != self.enemies:
@@ -543,15 +542,16 @@ class Observer:
                     return ["扣血预测失败：没有与画面相符的敌情"]
                 self.preview = self.enemies, [{key: enemy[key] for key in ("enemyKey", "count", "fly", "elite", "boss", "gate")}
                                               for enemy in found["preview"]]
-            track = Track(self.gd, legacy_equip_snapshot=False)
-            track.calibrate({"self": {"hand": self.hand_slots, "temp": [], "board": self.board_pieces}})
-            held = track.to_screen()["self"]
+            match = {"round": self.round, "stageId": self.stage, "bossId": None, "disabledBonds": []}
+            roster = {"hand": self.hand_slots, "temp": [None] * TEMP, "board": self.board_pieces, "shop": {}}
+            session = engine.engine_for(self.gd.mode_id).session(
+                {"config": config, "match": match, "self": roster}, version=self.gd.raw["config"]["version"]["id"])
+            held = session.view()["state"]["self"]
             own = {"lp": self.own.get("lp"), "funds": 0, "bandId": self.band, "deployCap": self.own.get("deployCap"),
                    "shop": {"level": (self.own.get("shop") or {}).get("level"), "slots": []}, "bounties": [],
                    "hand": held["hand"], "temp": held["temp"], "board": held["board"], "nextEnemies": self.preview[1],
                    "bonds": derive_bonds(held["board"], self.gd, held["hand"])}
-            state = {"config": config, "self": own,
-                     "match": {"round": self.round, "stageId": self.stage, "bossId": None, "disabledBonds": []}}
+            state = {"config": config, "self": own, "match": match}
             row = alpha_layout.evaluate(state)
         except RuntimeError as error:
             return [f"扣血预测失败：{error}"]

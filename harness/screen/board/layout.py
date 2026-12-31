@@ -6,9 +6,9 @@ from time import perf_counter
 
 from maa.tasker import Tasker
 
-from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, plan_layout
+from ...planning.layout import LayoutStep, as_tile, calibrated_layout_tiles, issue_move, plan_layout
 from ...core.errors import Unsupported
-from ...core.track import Track
+from ...core.track import Track, position
 from ..deploy import FACING_OFFSETS, deploy
 from ..read import Reader
 from ..live_bridge import dispatch
@@ -20,7 +20,7 @@ class Motion:
     """Translate the selected pipeline operation to a calibrated device command."""
 
     def __init__(self, tasker, reader, board, track, uid, to, direction, rnd,
-                 *, name=None, hand_swap=True, chained=False):
+                 *, name=None, chained=False):
         self.tasker, self.reader, self.board, self.track = tasker, reader, board, track
         self.uid, self.to, self.direction = uid, to, direction
         self.loc = track._loc_by_uid(uid)
@@ -29,8 +29,6 @@ class Motion:
         self.name = name or self.display_name(self.loc["piece"])
         self.options = dict(expected_round=rnd,
                             summon=self.loc["piece"].kind == "token", chained=chained)
-        self.hand_swap = hand_swap
-        self.placed = False
         if to["area"] == "hand":
             occupant = track.hand[to["idx"]]
         else:
@@ -41,7 +39,8 @@ class Motion:
 
     def send(self, on_placement):
         dispatch(self, "Motion.Send", self.facts)
-        if self.placed and on_placement is not None:
+        issue_move(self.track, position(self.loc), self.to, self.direction, submitted=True)
+        if on_placement is not None:
             on_placement({**self.receipt, "op": self.op}, screen_tasks=self.tasker)
 
     def display_name(self, piece):
@@ -60,16 +59,16 @@ class Motion:
         self.facts.update(source="hand", destination="board")
 
     def io_withdraw(self):
+        slot = self.track.withdraw_slot(self.uid)
         self.receipt = withdraw_board(self.tasker, self.reader.slots, self.board, self.name,
-                                      *as_tile(self.loc["key"]), self.track.withdraw_slot(self.uid))
-        self.placed = self.track.bench(self.uid)
+                                      *as_tile(self.loc["key"]), slot)
+        self.to = dict(area="hand", idx=slot)
         self.op = "bench"
 
     def io_deploy(self):
         tile = self.to["row"], self.to["col"]
         self.receipt = deploy(self.tasker, self.reader.slots, self.board, self.reader.stages,
                               self.loc["idx"], self.name, *tile, self.direction, **self.options)
-        self.placed = self.track.move(self.uid, tile, self.direction, hand_swap=self.hand_swap)
         self.op = "deploy"
 
     def io_shift(self, release=None):
@@ -87,7 +86,6 @@ class Motion:
         self.receipt.update(fromRow=row, fromCol=col)
         if swap and self.receipt["facing"] is None:
             self.direction = previous
-        self.placed = self.track.move(self.uid, tile, self.direction)
         self.op = "move"
 
     def io_invalid(self):
@@ -114,7 +112,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                    before_step: Callable[[LayoutStep], None] | None = None,
                    on_step: Callable[[], None] | None = None,
                    on_placement: Callable[..., None] | None = None) -> dict:
-    """Dispatch the planned moves and update the tracker from the input receipts."""
+    """Dispatch each planned move and issue it to Core in order."""
     start = perf_counter()
     match = screen["match"]
     current_round = match.get("round")
@@ -162,7 +160,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         to = (dict(area="hand", idx=step.hand_slot) if step.target is None else
               dict(area="board", row=step.target[0], col=step.target[1]))
         motion = Motion(screen_tasks, reader, calibration, track, step.uid, to, step.direction, current_round,
-                        name=name, hand_swap=False, chained=bool(receipts))
+                        name=name, chained=bool(receipts))
         try:
             motion.send(on_placement)
         except WithdrawNotSent:

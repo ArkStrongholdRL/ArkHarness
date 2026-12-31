@@ -31,35 +31,12 @@
     "pre_delay":0,"post_delay":0,"next":["Recovery.ResumeScan","Recovery.DirtyBatch","Recovery.CountBatch","Recovery.Step","Recovery.Clear"],"timeout":300
   },
   "Prep.Pending": {
-    "pre_delay":0,"post_delay":0,"next":["Prep.MimicExpired","Prep.MimicKnown","Prep.MimicHand","Reward.Visible","Reward.ClosedBeacon","Reward.Closed","Reward.Pending","Reward.Equipment","Prep.ResumeScan","Prep.State"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Reward.Visible","Reward.ClosedBeacon","Reward.Closed","Reward.Pending","Reward.Equipment","Prep.ResumeScan","Prep.State"],"timeout":300
   },
   "Prep.ResumeScan": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","fullScan":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",true],
     "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.State"],"timeout":300
-  },
-  "Prep.MimicExpired": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"mimic":true,"mimicCurrent":false},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_expired"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Exit"],"timeout":300
-  },
-  "Prep.MimicKnown": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"mimic":true,"mimicKnown":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_gain"],
-    "pre_delay":0,"post_delay":0,"next":["Reward.Visible","Reward.Pending","Prep.ShopNext"],"timeout":300
-  },
-  "Prep.MimicHand": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"mimic":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["shop",false],
-    "pre_delay":0,"post_delay":0,"next":["Prep.MimicRead"],"timeout":300
-  },
-  "Prep.MimicRead": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_read"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Prep.MimicApply"],"timeout":300
-  },
-  "Prep.MimicApply": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["mimic_gain"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
   },
   "Reward.Visible": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardVisible":true},
@@ -139,7 +116,7 @@
   },
   "Prep.Round": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["lp"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.ReadPlan","Prep.Dirty","Prep.Decide"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Holdings","Prep.Dirty","Prep.Decide"],"timeout":300
   },
   "Prep.Holdings": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":false},
@@ -376,16 +353,5 @@
   "Holding.Sold": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["sold"],
     "pre_delay":0,"post_delay":0
-  },
-  "Prep.ReadPlan": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":false},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["read_plan"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.CarryInterval","Prep.Holdings"],"timeout":300
-  },
-  "Prep.CarryInterval": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact",
-    "custom_recognition_param":{"multi":true,"roundGap":true,"deployKnown":true,"deployDelta":false,"boardDirty":false,"bandKnown":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["interval_plan"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Holdings"],"timeout":300
   }
 }

@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .execution import PendingAction, PrepCutoff
-from .track import DetailReview, Piece, Track, _slot_key
+from .track import AREAS, DetailReview, Track, _slot_key
 
 
 @dataclass
@@ -33,7 +33,6 @@ class GameState:
     deferred_field: dict | None = None  # policy-only positions of operators still in hand
     freezes: int = 0
     sold_bases: list = field(default_factory=list)
-    start_uids: list = field(default_factory=list)
     policy_plan: dict | None = None
     preview: list | None = None
     preview_round: int | None = None
@@ -46,14 +45,8 @@ class GameState:
     doll_income: int = 0
     doll_due: int = 0
     doll_due_round: int | None = None  # Round in which the next-round payment is still pending.
-    pending_mimic_recruit: dict | None = None
-    pending_command_merge: dict | None = None
     active_command_round: int | None = None  # Reserve before sending a once-per-round command.
-    click_round: int | None = None
-    click_uses: int = 0
-    click_total: int = 0
     click_skipped_round: int | None = None  # A confirmed grey portrait may unlock after a purchase.
-    draft_effects: dict = field(default_factory=dict)  # New selection until the first shop observation.
     reward_input: dict | None = None  # A free choice awaiting the next ordinary scene.
     shop_level: int | None = None
     shop_level_uncertain: bool = False
@@ -64,8 +57,8 @@ class GameState:
     layout_step: dict | None = None
     layout_before: dict | None = None
     holdings_round: int | None = None
-    dirty_areas: list[str] = field(default_factory=list)
-    dirty_rack_slots: list[int] | None = None
+    # Device interruptions and visual conflicts have no corresponding accepted Core input.
+    device_recovery: list[str] = field(default_factory=list)
     reconnecting: bool = False
     pending_opening: dict | None = None
     stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match
@@ -75,22 +68,34 @@ class GameState:
     session = None  # Native handle, serialized separately from dataclass fields.
 
     @property
+    def needs(self):
+        return self.session.view()["needs"] if self.session else {}
+
+    @property
+    def holding_needs(self):
+        """Group Core paths by area. An empty suffix requests the complete row."""
+        rows = {}
+        for path in self.needs:
+            area, _, slot = path.removeprefix("/self/").partition("/")
+            if area in AREAS:
+                rows.setdefault(area, []).append(slot)
+        return rows
+
+    @property
+    def dirty_areas(self):
+        return set(self.device_recovery).union(self.holding_needs)
+
+    def recover_positions(self, *areas):
+        self.device_recovery = sorted(set(self.device_recovery).union(areas))
+
+    @property
     def simulated_seat(self):
         return self.session.view()["state"]["self"] if self.session else {}
 
     @property
     def tactic_free_refreshes(self):
         shop = self.simulated_seat.get("shop", {})
-        return self.draft_effects.get("freeRefreshes", shop.get("freeRefreshes") or 0)
-
-    @property
-    def tactic_upgrades(self):
-        return self.draft_effects.get("tacticUpgrades", self.simulated_seat.get("tacticUpgrades") or {})
-
-    def record_click(self, rnd):
-        self.click_uses = (self.click_uses if self.click_round == rnd else 0) + 1
-        self.click_total += 1
-        self.click_round = rnd
+        return shop.get("freeRefreshes") or 0
 
     def resolve_doll(self, track):
         """Consume one receipt, or reconcile it against a recovered rack after interruption."""
@@ -98,7 +103,7 @@ class GameState:
         if not doll:
             return
         self.pending_doll = None
-        if len(track._item_locs(doll["id"])) >= doll["copies"]:
+        if track.item_count(doll["id"]) >= doll["copies"]:
             return
         if doll["recurring"]:
             self.doll_income += doll["amount"]
@@ -162,18 +167,6 @@ def match_ended(game_dir: Path) -> bool:
         return False
 
 
-def snapshot_holdings(track: Track) -> dict:
-    def piece(p):
-        return asdict(p) if p else None
-
-    return {
-        "nextUidBase": track._uid,
-        "hand": [piece(p) for p in track.hand],
-        "temp": [piece(p) for p in track.temp],
-        "board": {key: piece(p) for key, p in track.board.items()},
-    }
-
-
 # Version 1 stores a 20 x 12 BGR sample from the normal camera only.
 # Keep these out of snapshots used by policy, incident logs and layout recovery.
 _SAMPLE_BYTES = 20 * 12 * 3
@@ -188,7 +181,7 @@ def _visual_reviews(track, state):
         if (loc["area"] == "temp" or not review or not review.name or review.stage != state.stage_id
                 or len(review.appearance or b"") != _SAMPLE_BYTES):
             continue
-        slots[review.key] = dict(uid=loc["piece"].uid, id=review.id, name=review.name,
+        slots[review.key] = dict(id=review.id, name=review.name,
                                  relocated=review.relocated,
                                  sample=base64.b64encode(review.appearance).decode("ascii"))
     if slots:
@@ -208,7 +201,7 @@ def _restore_reviews(track, checkpoint):
         piece = loc["piece"]
         key = _slot_key(loc)
         row = cache["slots"].get(key)
-        if (loc["area"] == "temp" or not isinstance(row, dict) or row.get("uid") != piece.uid or row.get("id") != piece.id
+        if (loc["area"] == "temp" or not isinstance(row, dict) or row.get("id") != piece.id
                 or not isinstance(row.get("name"), str) or not row["name"]
                 or not isinstance(row.get("sample"), str) or len(row["sample"]) != 4 * _SAMPLE_BYTES // 3
                 or type(row.get("relocated")) is not bool):
@@ -218,14 +211,14 @@ def _restore_reviews(track, checkpoint):
         except ValueError:
             continue
         if len(sample) == _SAMPLE_BYTES:
-            track.reviews[piece] = DetailReview(key, piece.id, row["name"], cache["stage"], sample,
-                                                relocated=row["relocated"], requires_match=True)
+            track.reviews[key] = DetailReview(key, piece.id, row["name"], cache["stage"], sample,
+                                              relocated=row["relocated"], requires_match=True)
     if track.reviews:
         track.review_round = cache["round"]
 
 
 def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path | str) -> None:
-    payload = {"state": asdict(state), "track": snapshot_holdings(track),
+    payload = {"state": asdict(state),
                "bounties": [[*key, card] for key, card in track._bounty_picks.items()], "policy": str(policy)}
     if state.session is not None:
         payload["liveSession"] = state.session.save()
@@ -236,18 +229,7 @@ def save_checkpoint(path: Path, state: GameState, track: Track, policy: Path | s
     pending.replace(path)
 
 
-def restore_track(track: Track, checkpoint: dict) -> bool:
-    def piece(p):
-        return Piece(**{**p, "items": [piece(item) for item in p["items"]]}) if p else None
-
+def restore_device(track: Track, checkpoint: dict) -> None:
     for rnd, selection, card in checkpoint.get("bounties", []):
         track._bounty_picks[(rnd, selection)] = card
-    if "track" not in checkpoint:
-        return False
-    holdings = checkpoint["track"]
-    track._uid = holdings["nextUidBase"]
-    track.hand = [piece(p) for p in holdings["hand"]]
-    track.temp = [piece(p) for p in holdings["temp"]]
-    track.board = {key: piece(p) for key, p in holdings["board"].items()}
     _restore_reviews(track, checkpoint)
-    return True

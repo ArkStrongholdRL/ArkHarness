@@ -65,15 +65,6 @@ class MatchSession:
     def save(self):
         return self._worker.submit(lambda: _native.match.save()).result()
 
-    def invest_repeat(self, layers):
-        return self._worker.submit(lambda: _native.match.invest_repeat(layers)).result()
-
-    def command_cost(self, effect):
-        command = self.view().get("command")
-        if command and command["effectId"] == effect and command.get("currentCost") is not None:
-            return int(command["currentCost"])
-        return None
-
     def _update(self, method, *args, **kwargs):
         def apply():
             match = _native.match
@@ -87,8 +78,10 @@ class MatchSession:
     def observe(self, delta, **cells):
         return self._update("observe", delta, **cells)
 
-    def sync_layout(self, **rows):
-        return self._update("sync_layout", **rows)
+    def fork(self, checkpoint=None):
+        """Isolate layout planning from the sequence of device inputs."""
+        engine = engine_for(mode_of(self.view()["state"]))
+        return MatchSession(engine.restore_session, self.save() if checkpoint is None else checkpoint)
 
     def issue(self, action):
         return self._update("issue", action)
