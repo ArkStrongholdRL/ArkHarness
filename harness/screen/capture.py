@@ -68,7 +68,7 @@ class ScreenSession:
 
 
 def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, *,
-            controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None, read_only=True,
+            controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None, read_only=True, window_input=None,
             catalog=None, slots=None, squad_records=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
     """Build a live or offline screen session with the caller's existing device and logging options."""
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
@@ -92,7 +92,7 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
             from .device.ipc import connect_game
             controller = connect_game(_device.win32_input)
         else:
-            controller = connect_window(_device.win32_input)
+            controller = connect_window(window_input or _device.win32_input)
     if controller is None:
         controller = connect(adb_path, address, input_methods=input_methods, mumu=mumu)
     tasker = load_ocr(controller, resource_path) if resource_path is not None else None
