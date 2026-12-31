@@ -1,9 +1,9 @@
 """Reconcile interrupted layout operations using only their affected positions."""
 
-from copy import copy, deepcopy
+from copy import copy
 
 from ..core.checkpoint import restore_track
-from ..planning.layout import as_tile
+from ..planning.layout import as_tile, issue_move, tile_key
 from ..screen.board_read import inspect_board_positions
 from ..screen.holdings import HoldingsRead
 from ..screen.hand import read_hand
@@ -11,7 +11,14 @@ from ..screen.live_bridge import dispatch
 from ..core.track import TEMP
 
 
-def layout_outcomes(track, step):
+def replay_step(track, session, step):
+    tile = step["target"]
+    to = (dict(area="board", row=tile[0], col=tile[1]) if tile is not None
+          else dict(area="hand", idx=step["handSlot"]))
+    issue_move(session, track, step["uid"], to, step["direction"])
+
+
+def layout_outcomes(track, session, step):
     loc = track._loc_by_uid(step["uid"])
     source, target = step["source"], step["target"]
     if not loc or loc["piece"].id != step["id"]:
@@ -25,15 +32,10 @@ def layout_outcomes(track, step):
         # A turn cannot move the unit. Keep the last recorded facing for
         # replanning, without adding a duplicate outcome to batch recovery.
         return None
+    if target is None and track.withdraw_slot(step["uid"]) != step["handSlot"]:
+        raise ValueError("Interrupted withdrawal no longer matches its destination slot")
     changed = copy(track)
-    changed.hand, changed.temp, changed.board = deepcopy((track.hand, track.temp, track.board))
-    if target is None:
-        if track.withdraw_slot(step["uid"]) != step["handSlot"] or not changed.bench(step["uid"]):
-            raise ValueError("Interrupted withdrawal no longer matches its destination slot")
-    else:
-        key = f"{target[0]},{target[1]}"
-        if key in track.board or not changed.move(step["uid"], target, step.get("verifiedFacing")):
-            raise ValueError("Interrupted placement no longer matches its destination tile")
+    replay_step(changed, session.fork(), step)
     return changed
 
 
@@ -44,39 +46,45 @@ def matches_piece(observed, expected):
                                      or observed.get("id") is None and expected.id in observed.get("candidateIds", ()))
 
 
-def recover_layout_step(tasker, reader, board, track, step, screen, baseline=None):
-    changed = layout_outcomes(track, step)
+def recover_layout_step(tasker, reader, board, track, session, step, screen, baseline=None):
+    changed = layout_outcomes(track, session, step)
     piece = track._loc_by_uid(step["uid"])["piece"]
     summon_slot = step["handSlot"] if piece.kind == "token" else None
-    previous = previous_move_outcome(track, step, baseline)
-    return reconcile_layout(tasker, reader, board, track, changed if changed is not None else track, screen, step,
-                            summon_slot=summon_slot, previous=previous)
+    previous = previous_move_outcome(track, session, step, baseline)
+    return reconcile_layout(tasker, reader, board, track, session, track, screen, step,
+                            pending=step, possible=changed, summon_slot=summon_slot, previous=previous)
 
 
-def previous_move_outcome(track, step, baseline):
+def previous_move_outcome(track, session, step, baseline):
     """A recorded move may have left its unit on the next step's destination."""
     if not baseline or not step["source"] or not step["target"]:
         return None
-    key = ",".join(map(str, step["target"]))
+    key = tile_key(step["target"])
     original = baseline["holdings"]["board"].get(key)
     if original is None or original["kind"] != "chess" or key in track.board:
         return None
     loc = track._loc_by_uid(original["uid"])
     if not loc or loc["area"] != "board" or loc["piece"].id != original["id"]:
         return None
+    # A missed move leaves the original tile and facing intact. This candidate
+    # is a correction, so an unknown facing is valid here.
+    preview = session.fork()
+    preview.observe({"self": {}}, board={
+        as_tile(loc["key"]): None,
+        tuple(step["target"]): {k: original[k] for k in ("kind", "id", "uid", "dir")},
+    })
     previous = copy(track)
-    previous.hand, previous.temp, previous.board = deepcopy((track.hand, track.temp, track.board))
-    previous.move(original["uid"], step["target"], original["dir"])
+    previous.install_projection(preview.view())
     return original["uid"], previous
 
 
-def recover_layout_batch(tasker, reader, board, track, baseline, screen, pending=None):
+def recover_layout_batch(tasker, reader, board, track, session, baseline, screen, pending=None):
     before = copy(track)
     before._bounty_picks = {}
     restore_track(before, {"track": baseline["holdings"]})
-    possible = layout_outcomes(track, pending) if pending else None
-    return reconcile_layout(tasker, reader, board, track, before, screen, baseline,
-                            possible=possible, require_count=True)
+    possible = layout_outcomes(track, session, pending) if pending else None
+    return reconcile_layout(tasker, reader, board, track, session, before, screen, baseline,
+                            pending=pending, possible=possible, require_count=True)
 
 
 class InterruptedRead(HoldingsRead):
@@ -89,7 +97,7 @@ class InterruptedRead(HoldingsRead):
         self.field = inspect_board_positions(self.tasker, self.reader, self.board, self.tiles, self.hud)
 
 
-def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
+def reconcile_layout(tasker, reader, board, track, session, changed, screen, scope, *, pending,
                      summon_slot=None, possible=None, require_count=False, previous=None):
     rnd, own = screen["match"]["round"], screen["self"]
     if scope["round"] != rnd or scope["stageId"] != board["stageId"]:
@@ -100,7 +108,9 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
     def signature(piece):
         return (piece.kind, piece.uid, piece.id, piece.count) if piece else None
 
-    outcomes = [(False, track), (True, changed)]
+    outcomes = [(False, track)]
+    if changed is not track:
+        outcomes.append((True, changed))
     if possible is not None:
         outcomes.append((True, possible))
     if previous is not None:
@@ -113,8 +123,7 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
         raise RuntimeError(f"No saved layout outcome matches the live deployment count ({count})")
     if (require_count and possible is not None and len(outcomes) == 1 and outcomes[0][1] is possible
             and count == track.deployed_chess_count() + 1):
-        track.layout_changed = True
-        track.hand, track.temp, track.board, track._uid = possible.hand, possible.temp, possible.board, possible._uid
+        replay_step(track, session, pending)
         return {"applied": True, "source": "deployment-count", "handSlots": [], "rackSlots": [], "tiles": []}
     slots = sorted({i for candidate in alternatives for i, (before, after) in enumerate(zip(track.hand, candidate.hand))
                     if signature(before) != signature(after)} | ({summon_slot} if summon_slot is not None else set()))
@@ -159,10 +168,29 @@ def reconcile_layout(tasker, reader, board, track, changed, screen, scope, *,
         raise RuntimeError(f"Could not determine the interrupted layout outcome for hand slots {slots}; "
                            f"observed tiles: {observed}")
     applied, candidate = verified[0]
-    if candidate is not track:
-        track.layout_changed = True
-        track.hand, track.temp, track.board, track._uid = candidate.hand, candidate.temp, candidate.board, candidate._uid
+    if candidate is possible:
+        replay_step(track, session, pending)
+    elif candidate is not track:
+        correct_positions(track, session, candidate, observed_hand, observed_rack, observed_board)
     result = {"applied": applied, "handSlots": slots, "rackSlots": rack_slots, "tiles": tiles}
     if previous is not None and candidate is previous[1]:
         result["previousMoveReverted"] = previous[0]
     return result
+
+
+def correct_positions(track, session, candidate, hand, rack, board):
+    """Correct only the cells identified by the recovery read."""
+    def observed(piece, tile_read=None):
+        if piece is None:
+            return None
+        cell = dict(kind=piece.kind, id=piece.id, uid=piece.uid)
+        if tile_read is not None:
+            # Omitting dir would keep the missed move's predicted facing for this UID.
+            cell["dir"] = tile_read.get("facing", piece.dir)
+        return cell
+
+    session.observe({"self": {}},
+                    hand={i: observed(candidate.hand[i]) for i in hand},
+                    rack={i: observed(candidate.temp[i]) for i in rack},
+                    board={tile: observed(candidate.board.get(tile_key(tile)), row) for tile, row in board.items()})
+    track.install_projection(session.view())

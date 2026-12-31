@@ -18,7 +18,7 @@
     "pre_delay":0,"post_delay":0,"next":["LiveEquip.Record"],"timeout":300
   },
   "LiveEquip.Record": {
-    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Command","LiveEquip.Reward","LiveEquip.Consume","LiveEquip.ProjectNext","LiveEquip.Attach"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Command","LiveEquip.Reward","LiveEquip.Consume","LiveEquip.Attach"],"timeout":300
   },
   "LiveEquip.Command": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"reward":"command"},
@@ -33,26 +33,16 @@
   "LiveEquip.Consume": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"consumes":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_consume"],
-    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Promote","LiveEquip.Mimic","LiveEquip.Deploy","LiveEquip.GrantAnimation","LiveEquip.Sent"],"timeout":300
-  },
-  "LiveEquip.ProjectNext": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"effect":"equip_round_start_upgrade_char"},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_attach",1],
-    "pre_delay":0,"post_delay":0
+    "pre_delay":0,"post_delay":0,"next":["LiveEquip.Promote","LiveEquip.Deploy","LiveEquip.GrantAnimation","LiveEquip.Sent"],"timeout":300
   },
   "LiveEquip.Attach": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"consumes":false},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_attach",0],
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_attach"],
     "pre_delay":0,"post_delay":0
   },
   "LiveEquip.Promote": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"consumed":true,"effect":"use_equip_upgrade_char"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_promote"],
-    "pre_delay":0,"post_delay":0
-  },
-  "LiveEquip.Mimic": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"consumed":true,"effect":"use_equip_reward_same_tier"},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["equip_mimic"],
     "pre_delay":0,"post_delay":0
   },
   "LiveEquip.Deploy": {

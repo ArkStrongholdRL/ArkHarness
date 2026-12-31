@@ -51,7 +51,7 @@ class ShopCommands:
         r.receipt = destroy_item(r.tasker, self.reader, r.loc["idx"], r.name, expected_round=r.rnd,
                                  expected_item=self.gd.item(r.piece.id))
         if r.receipt["destroyed"]:
-            self.track.destroy(r.piece.uid)
+            self._issue(dict(op="destroy", uid=r.piece.uid), affected=(r.loc["area"],))
         else:
             self.mark_rack_slots(None)
 

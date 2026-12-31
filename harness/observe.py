@@ -16,7 +16,6 @@ import base64
 import io
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, SimpleQueue
 
@@ -543,7 +542,7 @@ class Observer:
                     return ["扣血预测失败：没有与画面相符的敌情"]
                 self.preview = self.enemies, [{key: enemy[key] for key in ("enemyKey", "count", "fly", "elite", "boss", "gate")}
                                               for enemy in found["preview"]]
-            track = Track(self.gd, legacy_equip_snapshot=False)
+            track = Track(self.gd)
             track.calibrate({"self": {"hand": self.hand_slots, "temp": [], "board": self.board_pieces}})
             held = track.to_screen()["self"]
             own = {"lp": self.own.get("lp"), "funds": 0, "bandId": self.band, "deployCap": self.own.get("deployCap"),

@@ -1,8 +1,4 @@
-"""Physical positions, visual identities and layout operations.
-
-Core projects gains, merges, equipment returns and shop transactions. Track
-keeps the corresponding device UIDs and the detail reviews that still apply.
-"""
+"""Device-facing positions, identities and visual reviews of the Core projection."""
 
 from dataclasses import dataclass, field, replace
 
@@ -10,7 +6,6 @@ from ..catalog import GameData
 from .actions import HAND, TEMP
 
 AREAS = ("hand", "temp", "board")
-TOKEN_MAX = 9
 
 
 @dataclass(frozen=True)
@@ -38,11 +33,6 @@ class Piece:
     count: int = 1  # token stack size (not on the ScreenState)
     dir: str | None = "RIGHT"
     bought: int = 0  # the round we got it (legacy's keepFresh guard reads boughtRound); 0 = unknown / earlier
-    promotion_round: int | None = None  # an equipped normal Doctor Projection is due at this round start
-
-
-def _pos(v, d):
-    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else d
 
 
 def rightmost_free(arr) -> int:
@@ -53,29 +43,18 @@ def rightmost_free(arr) -> int:
     return -1
 
 
-def _consumed_on_gain(rec) -> bool:
-    """Approximation for legacy snapshots taken after the bot could equip a purchase."""
-    return rec.get("kind") == "consume_on_equip" and rec.get("mergeable") is True
-
-
 class Track:
-    def __init__(self, gd: GameData, *, legacy_equip_snapshot: bool = True, stand_ins: dict[str, str] | None = None):
+    def __init__(self, gd: GameData):
         self.gd = gd
-        self.legacy_equip_snapshot = legacy_equip_snapshot
-        # The reader discovers stand-ins throughout the match. Keep its live mapping.
-        self.stand_ins = stand_ins if stand_ins is not None else {}
         self.hand = [None] * HAND
         self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
         self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
         self._uid = 0
-        self.layout_changed = False
         # Exact identities read from details are valid only for this piece at this
         # location and round. Restored samples must match the live sprite first.
         self.review_round = None
         self.reviews = {}
         self._bounty_picks: dict[tuple[int, str], dict] = {}
-        eco = (gd.raw.get("config") or {}).get("economy") or {}
-        self.item_merge_count = _pos(eco.get("itemMergeCount"), 2)
 
     def record_bounty(self, receipt: dict, *, selection_id: str = "bounty-draft") -> None:
         """Record a confirmed pick. Personal choices should supply their own selection ID."""
@@ -191,214 +170,24 @@ class Track:
                     out.append({"area": "equipped", "holder": h, "piece": it})
         return out
 
-    def _detach(self, loc):
-        review = self._review_at(loc)
-        self.reviews.pop(loc["piece"], None)
-        a = loc["area"]
-        if a == "hand":
-            self.hand[loc["idx"]] = None
-        elif a == "temp":
-            self.temp[loc["idx"]] = None
-        elif a == "board":
-            self.board.pop(loc["key"], None)
-        elif a == "equipped":
-            hs = loc["holder"].items
-            for i, x in enumerate(hs):
-                if x is loc["piece"]:
-                    del hs[i]
-                    break
-        return review
-
-    def _handslot(self, kind) -> int:
-        """equipHand: items fill the visible temp row, chess and summons the hand (both rightmost-free)."""
-        if kind == "item":
-            return rightmost_free(self.temp[:TEMP])
-        return rightmost_free(self.hand)
-
-    def _stow(self, p):
-        """engine _stowSplit with allowTemp: the row's free slot, else the hidden queue (appended)."""
-        p.promotion_round = None  # A loose projection has no scheduled effect.
-        i = self._handslot(p.kind)
-        if i >= 0:
-            if p.kind == "item":
-                self.temp[i] = p
-            else:
-                self.hand[i] = p
-            return
-        self.temp.append(p)  # max(TEMP, len(temp)) == len(temp) here
-
-    def _recompute(self):
-        """engine recompute -> _fillSplitHand: hidden pieces move into free slots of their row, in arrival order."""
-        self.layout_changed = True
-        for j in range(TEMP, len(self.temp)):
-            p = self.temp[j]
-            if p is None:
-                continue
-            i = self._handslot(p.kind)
-            if i < 0:
-                continue
-            self.temp[j] = None
-            if p.kind == "item":
-                self.temp[i] = p
-            else:
-                self.hand[i] = p
-        self.temp = self.temp[:TEMP] + [x for x in self.temp[TEMP:] if x is not None]
-
-    # ---------- summons ----------
-    def _placeable_tokens(self, cid):
-        """Match grantTokensFor: a stand-in does not inherit the original summons."""
-        if self.stand_ins and self.gd.base_id_of(cid) in self.stand_ins:
-            return []
-        c = self.gd.chess(cid)
-        if not c or not isinstance(c.get("tokens"), list):
-            return []
-        out = []
-        for tid in c["tokens"]:
-            t = self.gd.token(tid)
-            if not t or t.get("kind") != "summon" or t.get("placeable") is not True:
-                continue
-            vs = t.get("variants") if isinstance(t.get("variants"), dict) else {}
-            alt = cid[:-2] + "_a" if cid.endswith("_b") else cid
-            v = vs.get(cid) or vs.get(alt) or None
-            if v:
-                src = v.get("sources") if isinstance(v.get("sources"), list) else []
-                if "talent" not in src and "skill" not in src:
-                    continue
-            dl = ((v or {}).get("stats") or {}).get("deployLimit")
-            count = _pos(dl, _pos(t.get("deployLimit"), 1))
-            out.append((tid, min(count, TOKEN_MAX)))
-        return out
-
-    def _token_count(self, owner_uid, tid) -> int:
-        n = 0
-        for p in list(self.board.values()) + self.hand + self.temp:
-            if p is not None and p.kind == "token" and p.owner == owner_uid and p.id == tid:
-                n += p.count
-        return n
-
-    def _remove_tokens_of(self, uid):
-        for k in [k for k, p in self.board.items() if p.kind == "token" and p.owner == uid]:
-            del self.board[k]
-        for row in (self.hand, self.temp):
-            for i, p in enumerate(row):
-                if p is not None and p.kind == "token" and p.owner == uid:
-                    row[i] = None
-
-    def discard_stand_in_summons(self) -> bool:
-        """Discard phantom stacks projected by older checkpoints before reading the hand."""
-        owners = {p.uid for p in self.board.values()
-                  if p.kind == "chess" and self.gd.base_id_of(p.id) in self.stand_ins}
-        stale = {p.owner for p in (*self.hand, *self.temp, *self.board.values())
-                 if p and p.kind == "token" and p.owner in owners}
-        self.layout_changed |= bool(stale)
-        for uid in stale:
-            self._remove_tokens_of(uid)
-        return bool(stale)
-
-    def _grant_tokens_for(self, owner):
-        for tid, count in self._placeable_tokens(owner.id):
-            missing = count - self._token_count(owner.uid, tid)
-            if missing <= 0:
-                continue
-            stack = next((p for p in self.hand + self.temp if p is not None and p.kind == "token"
-                          and p.owner == owner.uid and p.id == tid), None)
-            if stack is not None:
-                stack.count += missing
-                continue
-            self._stow(self._new("token", tid, owner=owner.uid, count=missing))
-
-    def replenish_summons(self):
-        """Apply the engine's round-start top-up for currently deployed owners."""
-        for piece in self.board.values():
-            if piece.kind == "chess":
-                self._grant_tokens_for(piece)
-        self._recompute()
-
-    # ---------- chess gains and merges ----------
-    def _completes_chess_merge(self, cid) -> bool:
-        rec = self.gd.chess(cid)
-        if not rec or rec.get("isGolden"):
-            return False
-        need = self.gd.merge_count(cid)
-        if not (need > 1) or not self.gd.golden_id_of(cid):
-            return False
-        base = self.gd.base_id_of(cid)
-        copies = sum(1 for loc in self._chess_locs()
-                     if not self.gd.is_golden(loc["piece"].id) and self.gd.base_id_of(loc["piece"].id) == base)
-        return copies + 1 >= need
-
-    def merge_chess_sources(self, cid: str) -> list[dict]:
-        if not self._completes_chess_merge(cid):
-            return []
-        base = self.gd.base_id_of(cid)
-        copies = [loc for loc in self._chess_locs() if not self.gd.is_golden(loc["piece"].id)
-                  and self.gd.base_id_of(loc["piece"].id) == base]
-        return copies[:self.gd.merge_count(cid) - 1]
-
-    def _pool_gift_rack_slot(self, garrison):
-        slot = self._handslot("item")
-        if slot < 0 or any(self.temp[TEMP:]):
-            return None
-        pool_id = (garrison.get("bbStr") or {}).get("pool")
-        pool = (self.gd.raw.get("choices") or {}).get("pools", {}).get(pool_id) or {}
-        items = list(pool.get("items") or [])
-        items.extend(row[0] for row in pool.get("weighted") or [] if isinstance(row, list) and len(row) >= 2)
-        if not items or any(
-            not (item := self.gd.item(item_id))
-            or self.legacy_equip_snapshot and _consumed_on_gain(item)
-            or self._completes_item_merge(item_id)
-            or self._item_fusion_partner(item_id) is not None
-            for item_id in items
-        ):
-            return None
-        return slot
-
-    # ---------- items ----------
-    def _item_mergeable(self, pid) -> bool:
-        rec = self.gd.item(pid)
-        if not rec or rec.get("isGolden") or rec.get("itemType") != "EQUIP" or rec.get("mergeable") is not True:
-            return False
-        n = self._need_item(pid)
-        if not (1 < n < 100):
-            return False
-        gid = rec.get("upgradeChessId") or rec.get("goldenId")
-        return bool(gid and self.gd.item(gid))
-
-    def _need_item(self, pid) -> int:
-        rec = self.gd.item(pid) or {}
-        return rec["upgradeNum"] if isinstance(rec.get("upgradeNum"), int) else self.item_merge_count
-
-    def _completes_item_merge(self, pid) -> bool:
-        if not self._item_mergeable(pid):
-            return False
-        return len(self._item_locs(pid)) + 1 >= self._need_item(pid)
-
-    def _item_fusion_partner(self, pid):
-        rec = self.gd.item(pid) or {}
-        if rec.get("canFuse") is not True or not isinstance(rec.get("fuseWith"), str) or not isinstance(rec.get("fuseResult"), str):
-            return None
-        res = self.gd.item(rec["fuseResult"])
-        if not res or res.get("itemType") != "EQUIP":
-            return None
-        locs = self._item_locs(rec["fuseWith"])
-        return locs[0] if locs else None
-
     def install_projection(self, view):
         """Refresh the visual cache from Core, including any UIDs moved out of overflow."""
         own = view["state"]["self"]
         pieces = [p for p in (*self.hand, *self.temp, *self.board.values()) if p]
         known = {p.uid: p for p in pieces + [item for p in pieces for item in p.items]}
 
+        reviews = {p.uid: (p, r) for p, r in self.reviews.items() if p in pieces}
+
         def decode(row):
             if not row:
                 return None
             uid = row["uid"]
             old = known.get(uid)
-            items = [known.get(i) or Piece(i, "item", key)
+            items = [known[i] if i in known and known[i].id == key else Piece(i, "item", key)
                      for i, key in zip(row.get("itemUids", ()), row.get("items", ()), strict=True)]
             count, owner = row.get("count") or 1, row.get("ownerUid")
             if (old and old.id == row["id"] and old.items == items and old.count == count
-                    and old.owner == owner and (not row.get("dir") or row["dir"] == old.dir)):
+                    and old.owner == owner and ("row" not in row or row["dir"] == old.dir)):
                 return old
             return Piece(uid, row["kind"], row["id"], items=items, owner=owner, count=count,
                          dir=row.get("dir"), bought=row.get("boughtRound") or 0)
@@ -413,10 +202,17 @@ class Track:
             else:
                 setattr(self, area, [decode(p) for p in rows])
         self._uid = max(self._uid, view["highWater"])
-        retained = set(self.hand + self.temp + list(self.board.values()))
-        self.reviews = {p: review for p, review in self.reviews.items() if p in retained}
+        self.reviews = {}
+        for loc in self._chess_locs():
+            piece = loc["piece"]
+            if piece.uid in reviews:
+                old, review = reviews[piece.uid]
+                if piece.id == old.id and piece.dir == old.dir and review.key == _slot_key(loc):
+                    self.reviews[piece] = review
+                else:
+                    self._carry_review(piece, review)
 
-    # ---------- layout operations (engine plans; UNVERIFIED: the teacher prep does not run them) ----------
+    # ---------- device positions ----------
     def _loc_by_uid(self, uid):
         for area, row in (("hand", self.hand), ("temp", self.temp[:TEMP])):
             for i, p in enumerate(row):
@@ -438,49 +234,6 @@ class Track:
     def deployed_chess_count(self) -> int:
         return sum(piece.kind == "chess" for piece in self.board.values())
 
-    def move(self, uid, to, dir_="RIGHT", *, hand_swap=False) -> bool:
-        """`move {uid, to:[row,col], dir}`: a board tile (empty, or a swap with its occupant), from hand, temp or board."""
-        loc = self._loc_by_uid(uid)
-        if loc is None:
-            return False
-        key = f"{to[0]},{to[1]}"
-        p = loc["piece"]
-        occ = self.board.get(key)
-        if loc["area"] == "board" and loc["key"] == key:  # re-orientation on its own tile
-            if p.dir != dir_:
-                self._carry_review(p, self._review_at(loc))
-            p.dir = dir_
-            self.layout_changed = True
-            return True
-        if p.kind == "token":
-            owner = self._loc_by_uid(p.owner)
-            if occ is not None or not owner or owner["area"] != "board" or owner["piece"].kind != "chess":
-                return False
-            if loc["area"] != "board" and p.count > 1:
-                p.count -= 1
-                self.board[key] = self._new("token", p.id, owner=p.owner, dir=dir_)
-                self._recompute()
-                return True
-        review = self._detach(loc)
-        if occ is not None:
-            displaced = self._detach(dict(area="board", key=key, piece=occ))
-            if loc["area"] == "board":
-                self.board[loc["key"]] = occ
-            elif hand_swap and loc["area"] == "hand":
-                # A live swap returns the displaced operator to the exact drag source.
-                self.hand[loc["idx"]] = occ
-            else:
-                self._stow(occ)  # the occupant leaves the board into the row the piece came from (first free slot)
-        self.board[key] = p
-        p.dir = dir_
-        if loc["area"] != "board" and p.kind == "chess":
-            self._grant_tokens_for(p)
-        self._recompute()
-        self._carry_review(p, review)
-        if occ is not None:
-            self._carry_review(occ, displaced)
-        return True
-
     def withdraw_slot(self, uid: int) -> int:
         """The rightmost slot available once the withdrawn owner's summons leave."""
         loc = self._loc_by_uid(uid)
@@ -492,90 +245,9 @@ class Track:
         return next((i for i in range(len(self.hand) - 1, -1, -1)
                      if self.hand[i] is None or (self.hand[i].kind == "token" and self.hand[i].owner == uid)), -1)
 
-    def bench(self, uid) -> bool:
-        """`bench {uid}`: a board piece back to the hand."""
-        loc = self._loc_by_uid(uid)
-        if loc is None or loc["area"] != "board":
-            return False
-        piece = loc["piece"]
-        if piece.kind == "token":
-            slot = self.withdraw_slot(uid)
-            if slot < 0:
-                return False
-            self._detach(loc)
-            if self.hand[slot] is None:
-                piece.dir = None
-                self.hand[slot] = piece
-            else:
-                self.hand[slot].count += piece.count
-            self._recompute()
-            return True
-        review = self._detach(loc)
-        self._remove_tokens_of(uid)
-        self._stow(loc["piece"])
-        self._recompute()
-        self._carry_review(piece, review)
-        return True
-
-    def destroy(self, uid) -> bool:
-        """Remove a visible loose item after the device has verified destruction."""
-        loc = self._loc_by_uid(uid)
-        if loc is None or loc["area"] not in {"hand", "temp"} or loc["piece"].kind != "item":
-            return False
-        self._detach(loc)
-        self._recompute()
-        return True
-
-    def promote(self, holder: Piece) -> str | None:
-        """Promote in place, retaining the operator's UID, position and other equipment."""
-        if holder.kind != "chess" or self.gd.is_golden(holder.id):
-            return None
-        elite_id = self.gd.golden_id_of(holder.id)
-        if not elite_id:
-            return None
-        loc = self._loc_by_uid(holder.uid)
-        review = self._review_at(loc) if loc else None
-        self.reviews.pop(holder, None)
-        holder.id = elite_id
-        self._recompute()
-        self._carry_review(holder, review)
-        if holder in self.board.values():
-            self._grant_tokens_for(holder)
-        return elite_id
-
-    def apply_due_promotions(self, round_number: int) -> list[dict]:
-        results = []
-        for holder in self._all_chess():
-            for item in holder.items.copy():
-                if item.promotion_round is None or item.promotion_round > round_number:
-                    continue
-                holder.items.remove(item)
-                before = holder.id
-                self.promote(holder)
-                results.append({"item": item.uid, "target": holder.uid, "before": before, "after": holder.id})
-        return results
-
-    def equip(self, item_uid, target_uid, replace_uid=None, *, promotion_round: int | None = None) -> bool:
-        """`equip {item, target}`: a loose item onto a chess (a full carrier replaces replace_uid or the oldest)."""
-        loc = self._loc_by_uid(item_uid)
-        tgt = self._loc_by_uid(target_uid)
-        if loc is None or tgt is None or loc["piece"].kind != "item" or tgt["piece"].kind != "chess" or loc["area"] == "board":
-            return False
-        item = loc["piece"]
-        self._detach(loc)
-        holder = tgt["piece"]
-        if len(holder.items) >= self.gd.equip_slots(holder.id):
-            j = next((i for i, x in enumerate(holder.items) if x.uid == replace_uid), 0)
-            holder.items.pop(j)  # the replaced item is destroyed
-        item.promotion_round = promotion_round
-        holder.items.append(item)
-        self._recompute()
-        return True
-
     # ---------- calibration and views ----------
     def calibrate(self, screen: dict):
         """Reset from a read ScreenState (prep start, and after a card or reward pick the harness re-reads)."""
-        self.layout_changed = True
         S = screen["self"]
         self.reviews.clear()
         self.review_round = None

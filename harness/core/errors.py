@@ -17,6 +17,14 @@ class CommanderMissing(RuntimeError):
     """The commander grid ended without any accepted commander, so nothing was chosen."""
 
 
+class SubmittedMoveRejected(Exception):
+    """The device submitted a move that Core did not apply. Abandon the remaining inputs."""
+
+    def __init__(self, message: str, source: str, destination: str):
+        super().__init__(message)
+        self.areas = sorted({source, destination})
+
+
 class Retry(RuntimeError):
     """Resume dispatch from a fresh screen observation."""
 

@@ -41,16 +41,11 @@ def reward_changed(shop, previous):
     return any(a and b and a != b for a, b in zip(before, after))
 
 
-def observed_seat(state, own):
+def observed_seat(own):
     seat = {"shop": visible_shop(own["shop"])}
     for key in ("funds", "bandId", "lp", "deployCap", "command", "commandMarks", "deployField", "bonds", "diy"):
         if own.get(key) is not None:
             seat[key] = own[key]
-    if "tacticUpgrades" in state.draft_effects:
-        seat["tacticUpgrades"] = state.tactic_upgrades
-    price = seat["shop"].get("refreshPrice")
-    if (price == 0 and state.tactic_free_refreshes) or (price is None and "freeRefreshes" in state.draft_effects):
-        seat["shop"].setdefault("freeRefreshes", state.tactic_free_refreshes)
     return seat
 
 
@@ -116,7 +111,7 @@ class Simulation:
         if not rnd or rnd < previous:
             return
         own = observation["self"]
-        seat = observed_seat(state, own)
+        seat = observed_seat(own)
         shop = seat["shop"]
         if state.reward_input:
             # A free click gives no balance evidence. Use the next ordinary
@@ -148,31 +143,20 @@ class Simulation:
         match = {k: v for k, v in observation["match"].items() if v is not None}
         delta = {"match": match, "self": seat, "unread": observation.get("unread", [])}
         session.observe(delta, round_start=rnd == previous + 1 and not state.reconnecting)
-        state.draft_effects.clear()
-        self._require_reads(session.view()["needs"])
-
-    def inject_grants(self, observation, grants, *, source="prep"):
-        return self.simulate(self.screen_state(observation), dict(op="gain", grants=grants, source=source))
+        view = session.view()
+        self.track.install_projection(view)
+        self._require_reads(view["needs"])
 
     def start_simulation(self, model):
         state, track = self.state, self.track
         seat = track.to_screen(include_overflow=True, identities=True)["self"]
-        seat.update(observed_seat(state, model["self"]), uidBase=track._uid, tacticUpgrades=state.tactic_upgrades)
+        seat.update(observed_seat(model["self"]), uidBase=track._uid)
         snapshot = {"match": model["match"], "self": seat, "config": model.get("config", {}),
                     "unread": model.get("unread", [])}
         opening = bool(self._fresh_opening and state.round == 1 and not state.actions)
         state.session = MatchSession(engine_for(state.mode_id).session, snapshot,
                                      version=track.gd.raw["config"]["version"]["id"], opening=opening)
-        state.draft_effects.clear()
         self._projected_areas = frozenset()
-        track.layout_changed = False
-
-    def sync_holdings(self):
-        """Layout alone cannot resolve an unread slot."""
-        track = self.track
-        rows = track.to_screen(include_overflow=True, identities=True)["self"]
-        self.state.session.sync_layout(uidBase=track._uid, **rows)
-        track.layout_changed = False
 
     def observe_holdings(self, scan, created):
         session = self.state.session
@@ -186,8 +170,6 @@ class Simulation:
         state = self.state
         if state.session is None:
             self.start_simulation(model)
-        elif self.track.layout_changed:
-            self.sync_holdings()
         session = state.session
         seat = {}
         if type(funds) is int:
@@ -211,14 +193,14 @@ class Simulation:
     def _issue(self, action, *, affected=AREAS):
         state = self.state
         before = state.simulated_seat
-        if state.reconnecting or (action["op"] != "gain" and
-                                  (state.dirty_areas or state.holdings_round != state.round)):
+        if action["op"] in ("buy", "sell", "reward", "refresh", "freeze", "upgrade") and (
+                state.reconnecting or state.dirty_areas or state.holdings_round != state.round):
             result = {"reason": "unresolved holdings"}
         else:
             result = state.session.issue(action)
         if not result.get("applied"):
             self._paid_shop = None
-            if action["op"] in ("buy", "sell", "reward"):
+            if action["op"] not in ("refresh", "freeze", "upgrade"):
                 self.mark_holdings_dirty(*affected)
             self.log({"decision": "unresolved simulation", "action": action, "reason": result["reason"],
                       "observe": result.get("observe")})

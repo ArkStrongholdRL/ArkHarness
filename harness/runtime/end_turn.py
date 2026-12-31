@@ -208,8 +208,7 @@ class LiveEndTurnMixin:
 
     def end_pending(self):
         state = self.state
-        self.facts.update(endPending=bool(state.pending_equipment_reward or state.pending_mimic_recruit
-                                          or state.dirty_areas))
+        self.facts.update(endPending=bool(state.pending_equipment_reward or state.dirty_areas))
 
     def io_end_rebuild(self, key, overflow):
         e = self.end
@@ -245,12 +244,11 @@ class LiveEndTurnMixin:
 
     def choose_end_layout(self, st, plan, board, final):
         """The planned formation, checked against the calibrated board before any motion."""
-        from ..planning.layout import build_layout_state, calibrated_layout_tiles, plan_layout
+        from ..planning.layout import build_layout_state
 
         result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final]}
         state = build_layout_state(self.track, st, [p["uid"] for p in final],
                                    side="R" if board.get("deployField") == "bossRight" else None)
-        plan_layout(self.track, state, result, calibrated_layout_tiles(board))
         return state, result
 
     def execute_end_layout(self, st, board, final, state, layout, receipts):
@@ -263,7 +261,8 @@ class LiveEndTurnMixin:
             self.state.check_prep_time("layout step")
             self.state.layout_step = {"round": rnd, "stageId": board["stageId"], "uid": step.uid,
                                       "id": self.track._loc_by_uid(step.uid)["piece"].id,
-                                      "source": step.source, "target": step.target, "handSlot": step.hand_slot}
+                                      "source": step.source, "target": step.target, "handSlot": step.hand_slot,
+                                      "direction": step.direction}
             self.save()
 
         def commit_step():
@@ -274,7 +273,8 @@ class LiveEndTurnMixin:
             self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
                                         "holdings": snapshot_holdings(self.track)}
             try:
-                receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
+                receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, self.state.session,
+                                                    st, state, layout,
                                                     operator_names={p["uid"]: self.name(p["id"]) for p in final},
                                                     before_step=remember_step, on_step=commit_step,
                                                     on_placement=self.log_placement)
@@ -347,21 +347,22 @@ class LiveEndTurnMixin:
         e.receipts.setdefault("skippedSummons", []).append({**e.token[0], "reason": reason.format(device=e.device)})
 
     def io_end_drop(self):
+        from ..planning.layout import issue_move
         from ..screen.deploy import deploy
 
         e = self.end
         target, tile, (slot, summon) = e.token
         with device_action(self.state, self.save, "deploy summon"):
             self.state.layout_step = {"round": e.rnd, "stageId": e.stage, "uid": summon.uid, "id": summon.id,
-                                      "source": None, "target": tile, "handSlot": slot}
+                                      "source": None, "target": tile, "handSlot": slot, "direction": target["dir"]}
             self.save()
             receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
                              *tile, target["dir"], expected_round=e.rnd, summon=True)
-            placed = self.track.move(summon.uid, tile, receipt["facing"])
+            issue_move(self.state.session, self.track, summon.uid, dict(area="board", row=tile[0], col=tile[1]),
+                       receipt["facing"] or target["dir"], submitted_from="hand")
             self.state.layout_step = None
             self._shop_open = False
-        if placed:
-            self.log_placement({**receipt, "op": "deploy"})
+        self.log_placement({**receipt, "op": "deploy"})
         e.receipts.setdefault("summons", []).append({**receipt, "ownerUid": target.get("ownerUid")})
 
     def io_end_temp(self):

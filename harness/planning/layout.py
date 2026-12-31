@@ -1,9 +1,9 @@
 """Build the layout model input and plan executable moves from its output."""
 
-from copy import copy, deepcopy
 from dataclasses import dataclass
 
 from ..core.board import board_tiles
+from ..core.errors import SubmittedMoveRejected
 from ..core.track import Track
 
 
@@ -95,7 +95,7 @@ class LayoutStep:
     swap: bool = False
 
 
-def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
+def plan_layout(track: Track, session, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
     """Preflight the entire board before any MFW movement, including temporary moves."""
     profiles = {piece["uid"]: piece for piece in state["pieces"]}
     targets = {row["uid"]: (tuple(row["to"]), row["dir"]) for row in result["board"]}
@@ -124,11 +124,12 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
     if "ops" in result:
         validate_ops(result["ops"], profiles, targets)
 
-    shadow = copy(track)
-    shadow.hand, shadow.temp, shadow.board = deepcopy((track.hand, track.temp, track.board))
+    preview = session.fork()
+    shadow = Track(track.gd)
+    shadow.install_projection(preview.view())
     steps = []
     staged = set()
-    profile_order = list(targets)
+    remaining = list(targets)
     while True:
         leaving_owners = {piece.uid for piece in shadow.board.values()
                           if piece.kind == "chess" and piece.uid not in targets}
@@ -137,12 +138,12 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
         excess = [piece.uid for piece in sorted(shadow.board.values(), key=lambda p: p.kind != "chess")
                   if piece.uid not in targets and piece.id != MONSTR_PROSTHESIS
                   and (piece.kind != "token" or piece.owner not in leaving_owners)]
-        pending = [uid for uid in profile_order if not at_destination(shadow._loc_by_uid(uid), targets[uid])]
+        pending = [uid for uid in remaining if not at_destination(shadow._loc_by_uid(uid), targets[uid])]
         if not pending and not excess:
             return steps
         withdrawable = next((uid for uid in excess if shadow.withdraw_slot(uid) >= 0), None)
         if withdrawable is not None:
-            simulate(shadow, steps, withdrawable, None, None)
+            simulate(preview, shadow, steps, withdrawable, None, None)
             continue
         # Only the dragged operator gets a direction picker. If just one partner
         # needs to turn, drag that one so the swap completes both placements.
@@ -150,17 +151,20 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                       if partner is not None or in_place(shadow, targets, uid)), None)
         if local is not None:
             uid, partner = local
-            if (partner is not None and shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
-                    and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
+            if partner is None:
+                # Schedule one turn on the final tile even if Core leaves its facing unknown.
+                remaining.remove(uid)
+            elif (shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
+                  and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
                 uid = partner
-            simulate(shadow, steps, uid, *targets[uid], swap=partner is not None)
+            simulate(preview, shadow, steps, uid, *targets[uid], swap=partner is not None)
             continue
         for uid in pending:
             target, direction = targets[uid]
             loc = shadow._loc_by_uid(uid)
             if tile_key(target) not in shadow.board and (loc["area"] == "board"
                     or shadow.deployed_chess_count() < state["deployCap"]):
-                simulate(shadow, steps, uid, target, direction)
+                simulate(preview, shadow, steps, uid, target, direction)
                 break
         else:
             for uid in pending:
@@ -169,7 +173,7 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                     continue
                 free_hand = shadow.withdraw_slot(uid) >= 0
                 if free_hand and loc["key"] == tile_key(targets[uid][0]):
-                    simulate(shadow, steps, uid, None, None)
+                    simulate(preview, shadow, steps, uid, None, None)
                     staged.add(uid)
                     break
                 free = calibrated - target_tiles - {as_tile(key) for key in shadow.board}
@@ -181,11 +185,11 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                             key=lambda tile: (abs(tile[0] - origin[0]), abs(tile[1] - center), tile),
                             default=None)
                 if spare is not None:
-                    simulate(shadow, steps, uid, spare, targets[uid][1])
+                    simulate(preview, shadow, steps, uid, spare, targets[uid][1])
                     staged.add(uid)
                     break
                 if free_hand:
-                    simulate(shadow, steps, uid, None, None)
+                    simulate(preview, shadow, steps, uid, None, None)
                     staged.add(uid)
                     break
             else:
@@ -241,13 +245,23 @@ def validate_ops(ops: list, profiles: dict, targets: dict) -> None:
             raise ValueError(f"Layout operations omit a changed position or facing for UID {uid}")
 
 
-def simulate(shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None,
+def issue_move(session, track, uid, to, direction, *, submitted_from=None):
+    """Only a completed device input can leave the screen ahead of Core."""
+    result = session.issue(dict(op="move", uid=uid, to=to, dir=direction))
+    if not result["applied"]:
+        message = f"Core rejected move for UID {uid}: {result['reason']}"
+        if submitted_from is not None:
+            raise SubmittedMoveRejected(message, submitted_from, to["area"])
+        raise RuntimeError(message)
+    track.install_projection(session.view())
+
+
+def simulate(session, shadow: Track, steps: list[LayoutStep], uid: int, target: tuple | None, direction: str | None,
              swap: bool = False) -> None:
     loc = shadow._loc_by_uid(uid)
     source = as_tile(loc["key"]) if loc["area"] == "board" else None
     hand_slot = loc.get("idx") if source is None else (shadow.withdraw_slot(uid) if target is None else None)
-    if target is None:
-        shadow.bench(uid)
-    else:
-        shadow.move(uid, target, direction)
+    to = (dict(area="hand", idx=hand_slot) if target is None else
+          dict(area="board", row=target[0], col=target[1]))
+    issue_move(session, shadow, uid, to, direction)
     steps.append(LayoutStep(uid, source, target, hand_slot, direction, swap))

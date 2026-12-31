@@ -1,12 +1,11 @@
 """Persist the intent to mutate the device and reconcile interrupted receipts."""
 
 from collections.abc import Callable, Iterator
-from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from .errors import CardNotConfirmed
+from .errors import CardNotConfirmed, SubmittedMoveRejected
 from .actions import ACT, action_name
 
 if TYPE_CHECKING:
@@ -19,7 +18,6 @@ INCOME_DOLL_EFFECTS = {
 PROJECTION_NEXT_ROUND = "equip_round_start_upgrade_char"
 PROJECTION_IMMEDIATE = "use_equip_upgrade_char"
 PROJECTIONS = {PROJECTION_NEXT_ROUND, PROJECTION_IMMEDIATE}
-MIMIC_RECRUIT = "use_equip_reward_same_tier"
 EQUIPMENT_REWARDS = {
     "use_equip_spe_goods_first_bond": "chess",
     "use_equip_spe_goods_equip": "item",
@@ -30,7 +28,7 @@ EQUIPMENT_MUTATIONS = {
     "use_equip_bond_layer": (),
     "use_equip_take_shop": ("hand", "board", "temp"),
     "equip_destory_first_bond_char": ("hand", "board", "temp"),
-    MIMIC_RECRUIT: (),
+    "use_equip_reward_same_tier": ("hand", "board", "temp"),
     "equip_use_main_bond": (),
     "equip_use_deploy": (),
 }
@@ -71,23 +69,6 @@ def equipment_execution(item: dict) -> EquipmentExecution:
     attaches = (item.get("itemType") == "EQUIP" and not consumes
                 and not (item.get("kind") or "").startswith("consume_on_equip"))
     return EquipmentExecution(effect, reward, EQUIPMENT_MUTATIONS.get(effect, ()), gain_range, consumes, attaches)
-
-
-def mimic_recruitment(gd, owned_ids, carrier_id: str, hand_slot: int) -> dict | None:
-    """Plan a known duplicate or a random recruit confined to one free hand slot."""
-    base = gd.base_id_of(carrier_id)
-    copies = Counter(gd.base_id_of(cid) for cid in owned_ids if not gd.is_golden(cid))
-    if copies[base] >= 2:
-        if hand_slot >= 0 or copies[base] + 1 >= gd.merge_count(base) > 1:
-            return {"id": base}
-        return None
-    tier = gd.tier_of(carrier_id)
-    if hand_slot < 0 or not tier:
-        return None
-    if any(gd.tier_of(cid) == tier and count + 1 >= gd.merge_count(cid) > 1
-           for cid, count in copies.items()):
-        return None
-    return {"tier": tier, "handSlot": hand_slot}
 
 
 class PendingAction(TypedDict):
@@ -153,10 +134,7 @@ def recover_action(state: "GameState") -> PendingAction | None:
             state.shop_level_uncertain = True
             state.pending_upgrade_round = action["round"]
         elif action["action"] == "clickCommand":
-            # The input may have landed before the receipt was saved. Keep
-            # the same-round lock and restart pricing from the possible use.
             state.active_command_round = action["round"]
-            state.record_click(action["round"])
         state.pending_action = None
     return action
 
@@ -171,14 +149,11 @@ class SceneBoundary(PrepCutoff):
 
 @contextmanager
 def device_action(state: "GameState", save: Callable[[], None], action: str,
-                  areas: tuple[str, ...] = (), *, doll: dict | None = None,
-                  command_merge: dict | None = None) -> Iterator[PendingAction]:
+                  areas: tuple[str, ...] = (), *, doll: dict | None = None) -> Iterator[PendingAction]:
     """Save before input and after the receipt and its bookkeeping are applied."""
     if state.pending_action is not None:
         raise RuntimeError("An earlier device action still needs recovery")
     state.check_prep_time(action)
-    if command_merge:
-        state.pending_command_merge = command_merge
     if doll:
         if state.pending_doll:
             raise RuntimeError("An earlier doll still needs recovery")
@@ -189,8 +164,6 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     try:
         yield intent
     except PrepCutoff:
-        if command_merge:
-            state.pending_command_merge = None
         if doll:
             state.pending_doll = None
         # A layout batch can reach the deadline between committed steps.
@@ -212,6 +185,10 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     except Exception as error:
         if doll and isinstance(error, EquipmentDragCancelled):
             state.pending_doll = None
+        if isinstance(error, SubmittedMoveRejected):
+            # Persist the read request in place of a step that recovery would issue again.
+            intent["areas"] = error.areas
+            state.layout_step = state.layout_before = state.deferred_field = None
         recover_action(state)
         save()
         raise

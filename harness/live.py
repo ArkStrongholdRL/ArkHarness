@@ -34,7 +34,7 @@ from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import ALLIANCE_KEY_ENV, ALLIANCE_KEY_PATTERN, CONFIG, settings
 from .paths import ASSETS
-from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
+from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import LiveEndTurnMixin
@@ -133,7 +133,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
         self.configure_squad(load(), saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
-        self.track = Track(self.gd, legacy_equip_snapshot=False, stand_ins=self.state.stand_ins)
+        self.track = Track(self.gd)
         if hasattr(self.backend, "on_transcript"):
             self.backend.on_transcript = self.write_transcript
         print("正在连接设备并初始化识别…", file=sys.stderr, flush=True)
@@ -254,8 +254,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                          ensure_ascii=False, default=str), flush=True)
 
     def save(self):
-        if self.state.session and self.track.layout_changed:
-            self.sync_holdings()
         save_checkpoint(self.game_dir() / "state.json", self.state, self.track, self.backend.checkpoint_ref())
 
     def read_checkpoint(self):
@@ -271,13 +269,10 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         return None
 
     def resume(self, doc):
-        self._hand_grant = self._supply_hint = None
         saved = dict(doc["state"])
         saved.pop("trade_sequence", None)
         saved.pop("trade_counters", None)
         saved.pop("command_discount", None)
-        upgrades = saved.pop("tactic_upgrades", None)
-        refreshes = saved.pop("tactic_free_refreshes", None)
         projected = saved.pop("projected_trade", None)
         if saved.pop("pending_purchase", None) or projected:
             saved["dirty_areas"] = sorted(set(saved.get("dirty_areas", ())) | {"hand", "board", "temp"})
@@ -322,18 +317,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         checkpoint = doc.get("liveSession")
         if checkpoint is not None:
             self.state.session = MatchSession(engine_for(self.state.mode_id).restore_session, checkpoint)
-        else:
-            if self.state.reward_input:
-                self.state.reward_input = None
-                self.mark_holdings_dirty("hand", "board", "temp")
-            if upgrades:
-                self.state.draft_effects.setdefault("tacticUpgrades", upgrades)
-            if refreshes:
-                self.state.draft_effects.setdefault("freeRefreshes", refreshes)
-        # A resumed material drop can displace older cards. Resolve the entire hand.
-        if self.state.pending_mimic_recruit and not self.state.pending_mimic_recruit.get("id"):
-            self.state.pending_mimic_recruit = None
-            self.mark_holdings_dirty("hand")
+        elif self.state.reward_input:
+            self.state.reward_input = None
+            self.mark_holdings_dirty("hand", "board", "temp")
         self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.stage_hint = self.state.stage_id
         self.reader.deploy_cap_floor = self.state.deploy_cap_floor
@@ -341,12 +327,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.reader.reward_kind_hint = None if kind == "command" else kind
         if self.state.mode_id is not None:
             self.use_mode(self.state.mode_id)
-        self.track.stand_ins = self.state.stand_ins
         if not restore_track(self.track, doc):
             self.state.prep_round = None
             self.state.start_uids = []
-        elif self.track.discard_stand_in_summons():
-            self.mark_holdings_dirty("hand", "board", "temp")
         if action := recover_action(self.state):
             self.save()
             self.log({"screen": "resume", "round": self.state.round, "decision": "interrupted action", "result": action})
@@ -470,9 +453,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             state["match"]["stageId"] = self.state.stage_id
         own = state["self"]
         shop = own["shop"]
-        # A dialog may bypass holdings refresh and consume the next observation.
-        if shop.get("rewardPhase") is not False or shop.get("rewardOffer") or shop.get("rewardPending"):
-            self._hand_grant = self._supply_hint = None
         if (self.reader.shop_level_hint is None and not shop.get("levelPreview")
                 and shop.get("slots") and type(shop.get("level")) is int):
             level, rnd = shop["level"], state["match"]["round"]
@@ -822,7 +802,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             self.use_mode(s["config"].get("modeId"))
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
-        self.apply_round_promotions(rnd)
         self.reconcile_reward_entry(s)
         # A multiplayer timer can advance while a layout gesture is unresolved.
         # Never apply an old gesture to the next round. Rebuild the roster first.
@@ -838,13 +817,11 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             self.log({"screen": "preparation", "round": rnd, "decision": "discard expired layout",
                       "result": {"previousRound": layout[0]["round"]}})
         shop = s["self"]["shop"]
-        pending = self.state.pending_mimic_recruit or {}
         self._collapsed = None
         self.facts.update(
             expanded=self._shop_open, levelPreview=bool(shop.get("levelPreview")), upgradePending=self.state.shop_level_uncertain,
             upgradeCurrent=self.state.pending_upgrade_round is not None and self.state.pending_upgrade_round == rnd,
             layout=bool(self.state.layout_step or self.state.layout_before),
-            mimic=bool(pending), mimicKnown=bool(pending.get("id")), mimicCurrent=pending.get("round") == rnd,
             untracked=self.state.holdings_round is None and not self._fresh_opening,
             rewardDirty=self.reward_holdings_dirty(),
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
@@ -934,17 +911,16 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         state, own, rnd = self.state, st["self"], st["match"]["round"]
         if (own.get("bandId") != state.band_id or rnd != state.round
                 or state.active_command_round == rnd or state.dirty_areas or state.pending_action
-                or state.reward_input or state.pending_equipment_reward or state.pending_mimic_recruit
+                or state.reward_input or state.pending_equipment_reward
                 or state.reconnecting):
             return None
-        if state.band_id in CLICK_BANDS and "clickCommand" in self.backend.capabilities.commands:
-            return click_offer(self.gd, own, state)
-        if state.band_id not in DRAG_BANDS:
+        view = state.session.view().get("command") if state.session else None
+        if not view or not view["usable"]:
             return None
-        command = self.rules.sync_command(st, None)
-        view = self.rules.command_view({**st, "self": dict(own, command=command)})
-        if view and view["usable"] and view["targets"]:
-            return {"effectId": view["effectId"], "targets": view["targets"], "currentCost": view["currentCost"]}
+        if state.band_id in CLICK_BANDS and "clickCommand" in self.backend.capabilities.commands:
+            return click_offer(self.gd, own, state, view)
+        if state.band_id in DRAG_BANDS and view["targets"]:
+            return {key: view[key] for key in ("effectId", "targets", "currentCost")}
         return None
 
     def io_field_window(self):
@@ -1037,17 +1013,14 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             receipt = click_command(self.tasker, band)
             state.active_command_round = None
             if receipt["submitted"]:
-                state.record_click(state.round)
                 self._paid_shop = None
-                if areas:
-                    self.mark_holdings_dirty(*areas)
+                self._issue(dict(op="command", price=offer["currentCost"]), affected=areas)
             else:
                 state.click_skipped_round = state.round
         self._receipt(receipt)
 
     def io_use_command(self):
         from .planning.commands import DRAG_BANDS
-        from .runtime.prep_holdings import command_grants_equipment, command_merge_candidate
         from .screen.command import drag_command
         rnd, uid = self.state.round, self.command["targetUid"]
         band = self.state.band_id
@@ -1065,28 +1038,16 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if not target or target["area"] not in ("board", "hand") or target["piece"].kind != "chess":
             raise Stop("主动指令或目标已失效")
         piece = target["piece"]
-        merge = None
-        if band == "band_gain":
-            chess = self.gd.chess(piece.id) or {}
-            effects = (self.gd.garrison(key) or {} for key in chess.get("garrisonIds") or [])
-            gains = [e for e in effects if e.get("eventType") == "SERVER_GAIN"]
-            if not gains:
-                raise Stop("指令目标没有获得时特质")
-            grants_equipment = command_grants_equipment(self.track, piece, gains, self.model_state, self.state.session)
-            areas = ("temp",) if grants_equipment else ()
-            merge = command_merge_candidate(self.track, gains)
-        else:
-            areas = ("hand", "board", "temp")
+        areas = ("hand", "board", "temp")
         board = self.board_calibration(self.model_state["match"]["stageId"])
         self.state.active_command_round = rnd
-        with device_action(self.state, self.save, "command", areas, command_merge=merge):
+        with device_action(self.state, self.save, "command", areas):
             receipt = drag_command(self.tasker, self.slots, board, target, band)
             self._shop_open = False
             self._paid_shop = None
-            if receipt["submitted"] and areas:
-                self.mark_holdings_dirty(*areas)
-            else:
-                self.state.pending_command_merge = None
+            if receipt["submitted"]:
+                selected = next(t for t in offer["targets"] if t["uid"] == uid)
+                self._issue(dict(op="command", target=selected, effectId=offer["effectId"]))
         self._receipt(dict(receipt, targetUid=uid, operatorName=self.name(piece.id)))
 
     def io_equip(self):
@@ -1113,8 +1074,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         from .screen.board.layout import execute_model_move
         board = self.board_calibration(self.observed["match"]["stageId"])
         with device_action(self.state, self.save, "layout", ("hand", "board")):
-            receipt = execute_model_move(self.tasker, self.reader, board, self.track, command, self.state.round,
-                                         on_placement=self.log_placement)
+            receipt = execute_model_move(self.tasker, self.reader, board, self.track, self.state.session,
+                                         command, self.state.round, on_placement=self.log_placement)
             self._shop_open = self.facts["expanded"] = False
         return receipt
 
@@ -1150,12 +1111,18 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 return False
             del virtual[uid]
         elif to.get("area") == "board" and f"{to['row']},{to['col']}" not in self.track.board:
-            piece = loc["piece"]
-            if uid not in virtual and (
-                    self.low_prep_time(len(virtual))
-                    or self.track._placeable_tokens(piece.id)  # fielding a summoner puts its summons in the hand
-                    or not (self.gd.chess(piece.id) or {}).get("bonds")):
-                return False
+            if uid not in virtual:
+                if self.low_prep_time(len(virtual)) or not (self.gd.chess(loc["piece"].id) or {}).get("bonds"):
+                    return False
+                # A deferred drag must leave all other physical slots untouched.
+                preview = self.state.session.fork()
+                before = preview.view()["state"]["self"]
+                result = preview.issue(dict(op="move", uid=uid, to=to, dir=self.command.get("dir") or "RIGHT"))
+                after = preview.view()["state"]["self"]
+                if (not result["applied"] or before["temp"] != after["temp"]
+                        or any(p != (None if i == loc["idx"] else before["hand"][i])
+                               for i, p in enumerate(after["hand"]))):
+                    return False
             target = (to["row"], to["col"])
             holder = next((other for other, (row, col, _) in virtual.items()
                            if other != uid and (row, col) == target), None)
@@ -1437,6 +1404,20 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     self.facts.update(previous=None, collected=False)
                     self.log({"screen": "preparation", "round": state.round,
                               "decision": "equipment drag cancelled", "error": str(error)})
+                except SubmittedMoveRejected as error:
+                    # Skip BoardNext and any queued end-of-turn inputs. The next
+                    # preparation entry reads the affected areas before replanning.
+                    key = (self.state.game, self.state.round)
+                    attempts = layout_recoveries.get(key, 0)
+                    if attempts >= 2:
+                        raise Stop(str(error)) from error
+                    layout_recoveries[key] = attempts + 1
+                    self._paid_shop = None
+                    self.reader.preparation_frame = (None, None)
+                    self.tasker.screen_recognizers.pending_facing = None
+                    self.facts.update(previous=None, collected=False)
+                    self.log({"screen": "preparation", "round": self.state.round, "decision": "reobserve move",
+                              "error": str(error), "result": {"areas": error.areas, "attempt": attempts + 1}})
                 except LayoutUnverified as error:
                     # Never replay a gesture. Return to the scene dispatcher with
                     # the interrupted step intact so Recovery can reconcile it.

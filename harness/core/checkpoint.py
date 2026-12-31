@@ -46,14 +46,8 @@ class GameState:
     doll_income: int = 0
     doll_due: int = 0
     doll_due_round: int | None = None  # Round in which the next-round payment is still pending.
-    pending_mimic_recruit: dict | None = None
-    pending_command_merge: dict | None = None
     active_command_round: int | None = None  # Reserve before sending a once-per-round command.
-    click_round: int | None = None
-    click_uses: int = 0
-    click_total: int = 0
     click_skipped_round: int | None = None  # A confirmed grey portrait may unlock after a purchase.
-    draft_effects: dict = field(default_factory=dict)  # New selection until the first shop observation.
     reward_input: dict | None = None  # A free choice awaiting the next ordinary scene.
     shop_level: int | None = None
     shop_level_uncertain: bool = False
@@ -81,16 +75,7 @@ class GameState:
     @property
     def tactic_free_refreshes(self):
         shop = self.simulated_seat.get("shop", {})
-        return self.draft_effects.get("freeRefreshes", shop.get("freeRefreshes") or 0)
-
-    @property
-    def tactic_upgrades(self):
-        return self.draft_effects.get("tacticUpgrades", self.simulated_seat.get("tacticUpgrades") or {})
-
-    def record_click(self, rnd):
-        self.click_uses = (self.click_uses if self.click_round == rnd else 0) + 1
-        self.click_total += 1
-        self.click_round = rnd
+        return shop.get("freeRefreshes") or 0
 
     def resolve_doll(self, track):
         """Consume one receipt, or reconcile it against a recovered rack after interruption."""
