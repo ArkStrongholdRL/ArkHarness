@@ -265,8 +265,7 @@ class NavigationRecognition(CustomRecognition):
 
 
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int | None = None, *,
-                   entry: str | None = None, scroll_preview: bool = False, retry_ready: bool = False,
-                   solo: bool = False) -> None:
+                   entry: str | None = None, scroll_preview: bool = False, retry_ready: bool = False) -> None:
     entry = entry or ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "Panel.InspectEnemiesScrolled"
@@ -284,15 +283,6 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action == "wait-battle":
         if timeout_ms is not None:
             override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-        if solo:
-            # Scope these overrides to this wait. Unknown modes, spectators and
-            # match recovery still need the complete set of scene transitions.
-            for node in ("Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam"):
-                override[node] = {"enabled": False}
-            override["Result.EndPanel"] = {"any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted"]}
-            override["Result.HomeButton"] = {"any_of": ["Interrupt.HomeText"]}
-            if recognition.boss_timing is None:
-                override["Battle.Wave"] = {"rate_limit": 2500}
     if entry in MULTI_DRAFT_ENTRIES:
         override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
     if entry == "Bounty.Select":
@@ -413,12 +403,12 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, timeout_ms: int, *,
     return result
 
 
-def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing, *, solo=False):
+def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
     """Enter the native result wait with the round from the ready receipt or battle entry."""
     recognition = NavigationRecognition(buttons, "wait-battle", None, None)
     recognition.started_round = battle_round
     recognition.boss_timing = boss_timing
-    run_navigation(tasker, recognition, timeout_ms, solo=solo)
+    run_navigation(tasker, recognition, timeout_ms)
     if recognition.steps[-1:] == ["Live.StopRequested"]:
         return None
     if boss_timing is not None:

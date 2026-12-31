@@ -1169,7 +1169,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.facts.update(screen=screen, opening=bool(self.state.pending_opening), noBand=not self.state.band_id,
                           jointOpening=(self.state.pending_opening or {}).get("modeId") in MULTI_MODES,
                           noMode=self.state.mode_id is None, reconnecting=self.state.reconnecting,
-                          counted=self._match_start_owed, ownTurn=self._observation.get("ownTurn", False))
+                          counted=self._match_start_owed)
 
     def io_stop(self, reason):
         raise Stop(f"{reason} ({self.facts.get('screen')}, round {self.state.round})")
@@ -1196,10 +1196,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
 
     def io_phase_entry(self, entry, override=None):
         from .screen.session import run
-        if entry == "Multi.PrivateOpen" and self.a.room != "manual":
-            self.enter_room()
-        if entry == "Multi.PrivateOpen" and self.a.search:
-            entry = "Multi.PrivateSearch"
         result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
         if result.last == "Scene.MultiRestrictionNotice":
@@ -1209,15 +1205,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     and "Entry.OpenRequestedEvent" not in result.names):
                 raise Stop("从主页打开终端后未识别到「卫戍协议」入口或可处理的弹窗")
             raise Stop(f"Could not enter {entry}")
-
-    def enter_room(self):
-        """Create or join an alliance room. A room or briefing already on screen passes straight through."""
-        from .screen.session import run
-        branch = {"create": "Scene.CreateAlliance", "join": "Scene.JoinAlliance"}[self.a.room]
-        result = run(self.tasker, "Multi.RoomOpen", {branch: {"enabled": True}})
-        if not result.finished("Lifecycle.PrivateRoom", "Lifecycle.Briefing"):
-            action = "创建" if self.a.room == "create" else "加入"
-            raise Stop(f"{action}同盟后未进入房间（密钥无效、房间已满或界面异常），停在 {result.last or 'Multi.RoomOpen'}")
 
     def io_flow(self, command):
         self.flow(command)
@@ -1253,8 +1240,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         rnd = self.state.round
         self.log({"screen": self.facts["screen"], "round": rnd, "decision": "waiting for battle result"})
         from .screen.flow import wait_battle_result
-        receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd),
-                                     solo=self.state.mode_id in LIVE_MODES)
+        receipt = wait_battle_result(self.tasker, self.slots["buttons"], rnd, TIMEOUT_MS, self.boss_clock(rnd))
         if receipt is None:
             self.save()
             return
@@ -1314,10 +1300,10 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 self.primary_poll.start()
         self._games, self._completed = games, 0
         self.facts = dict(start=self.a.start, hasCheckpoint=self.resume_doc is not None,
-                          loop=self.a.loop, multi=self.a.multi,
+                          loop=self.a.loop, multi=self.a.multi, room=self.a.room, search=self.a.search,
                           confirm=self.mode == "confirm", auto=self.mode == "auto",
                           limit=False, previous=None, collected=False, fullScan=False,
-                          afterBattle=False, blind=False, ownTurn=False)
+                          afterBattle=False, lenient=self.a.lenient)
         try:
             while self.facts["previous"] != "Live.Done":
                 if stop_event is not None and stop_event.is_set():

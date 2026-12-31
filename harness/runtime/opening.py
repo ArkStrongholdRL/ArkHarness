@@ -366,19 +366,6 @@ class LiveOpeningMixin:
         return target, {name: target}, {**(weights or {}), "source": "config", "forced": target}
 
     # ---------- combat drafts ----------
-    def io_bounty_turn(self):
-        from ..screen.session import run
-        turn = run(self.tasker, "Multi.WaitBountyTurn")
-        if not turn.succeeded or turn.last == "Observe.UnexpectedScreen":
-            raise Stop("Joint bounty turn not recognized")
-        # The draft can change while a teammate is choosing. Only dispatch the phase we entered.
-        visible = {"specialSelection": "Multi.BountyVisible", "tacticSelection": "Multi.TacticVisible",
-                   "equipmentSelection": "Multi.SupplyVisible"}
-        self.facts["localTurn"] = turn.finished(visible[self.facts["screen"]])
-        if self.facts["screen"] == "equipmentSelection":
-            # The initial snapshot may still belong to a teammate.
-            self.facts["ownTurn"] = self.facts["localTurn"]
-
     def draft_round(self, match, kind):
         """The last prepared round stays put across a submitted draft and its resume."""
         if match.get("round") is not None:
@@ -398,23 +385,26 @@ class LiveOpeningMixin:
         s["match"]["stageId"] = self.state.stage_id
         st = self.screen_state(s)
         cards = (st["match"].get("sp") or {}).get("cards") or []
-        self.facts["blind"] = False
-        if not any(cards) and self.a.lenient and not self.facts.get("multi"):
-            self.blind_pick(kind)
-            return
-        if not any(cards) or (kind == "tactic" and not all(cards) and not self.a.lenient):
-            raise Retry(f"The {kind} cards could not be read")
-        self.action, self.row = self.decide(st, "card")
-        self.offer, self.model_state = cards[self.command["slot"]], st
+        self.model_state = st
+        self.facts.update(draftKind=kind, cardsVisible=any(cards), cardsComplete=bool(cards) and all(cards))
 
-    def blind_pick(self, kind):
+    def io_draft_unread(self):
+        raise Retry(f"The {self.facts['draftKind']} cards could not be read")
+
+    def io_draft_decide(self):
+        st = self.model_state
+        cards = st["match"]["sp"]["cards"]
+        self.action, self.row = self.decide(st, "card")
+        self.offer = cards[self.command["slot"]]
+
+    def io_blind_pick(self):
         """Take the middle card when none can be read. Its effect is unknown, so reread the holdings."""
         from ..screen.session import run
+        kind = self.facts["draftKind"]
         with device_action(self.state, self.save, kind, ("hand", "board", "temp")):
             if not run(self.tasker, "Draft.BlindPick").succeeded:
                 raise Stop(f"The {kind} cards could not be read and the middle card could not be confirmed")
         self.mark_holdings_dirty("hand", "board", "temp")
-        self.facts["blind"] = True
         self.log({"screen": "draft", "round": self.state.round, "decision": "blind pick", "result": {"kind": kind}})
 
     def io_draft_submit(self, kind, entry, pending):
