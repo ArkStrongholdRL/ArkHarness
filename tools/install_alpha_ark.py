@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
-from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION
+from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION, V040_DIGESTS
 
 REPO = "Archettto/alpha-ark"
 SOURCE = ROOT / ".local/alpha-ark"
@@ -57,8 +57,13 @@ def install():
     if revision != REVISION:
         raise SystemExit(f"Expected {REVISION} at {SOURCE}, found {revision}. Existing checkout preserved.")
     subprocess.run(["git", "-C", SOURCE, "diff", "--exit-code", REVISION], check=True)
+    install_weights(RELEASE, DIGESTS)
+    print(f"AlphaArk {RELEASE} verified: {WEIGHTS / ALPHA_WEIGHT}")
+
+
+def install_weights(release, digests):
     WEIGHTS.mkdir(parents=True, exist_ok=True)
-    for name, digest in DIGESTS.items():
+    for name, digest in digests.items():
         dest = WEIGHTS / name
         if dest.exists():
             if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
@@ -66,17 +71,22 @@ def install():
             continue
         with TemporaryDirectory(dir=WEIGHTS) as temp:
             path = Path(temp) / name
-            path.write_bytes(download(f"https://github.com/{REPO}/releases/download/{RELEASE}/{name}"))
+            path.write_bytes(download(f"https://github.com/{REPO}/releases/download/{release}/{name}"))
             if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 raise SystemExit(f"Invalid digest for {name}")
             path.rename(dest)
-    print(f"AlphaArk {RELEASE} verified: {WEIGHTS / ALPHA_WEIGHT}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--multi", action="store_true", help="Install only the private multi-commander archive")
-    if parser.parse_args().multi:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--multi", action="store_true", help="Install only the private multi-commander archive")
+    group.add_argument("--v040", action="store_true", help="Download v0.4.0 assets only (runtime support pending)")
+    args = parser.parse_args()
+    if args.multi:
         install_multi()
+    elif args.v040:
+        install_weights("v0.4.0", V040_DIGESTS)
+        print(f"AlphaArk v0.4.0 assets verified in {WEIGHTS}. Runtime support pending.")
     else:
         install()

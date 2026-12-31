@@ -33,6 +33,8 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## AlphaArk
 
+开发者可用 `python tools/install_alpha_ark.py --v040` 下载并校验 [v0.4.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.4.0) 的经济权重、模型说明、站位模型和两张叠层表。该命令只准备文件，保留现有模型。当前 Core 接口和 ONNX 图尚未适配，请保持原有的 `live.policy` 配置。
+
 发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。
 
 安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和站位生成器 `placement-v0.2.0.genrs` 并校验 SHA-256。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
