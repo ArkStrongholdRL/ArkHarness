@@ -24,7 +24,7 @@ from .catalog import GAME_DATA, load
 from .core.bond_derive import (can_derive_bonds, derive_bonds, disabled_bonds_from_choice,
                                fill_unread_bonds, merge_disabled_bonds)
 from .runtime.shop_commands import ShopCommands
-from .core.shop_derive import known_upgrade_price, refresh_price
+from .core.shop_derive import known_level_round, known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_device, save_checkpoint
 from .adapters.alpha_layout import prepare
 from .adapters.profiles import AUTO_PROFILE, LOG_DIRS
@@ -435,13 +435,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         shop = own["shop"]
         if (self.reader.shop_level_hint is None and not shop.get("levelPreview")
                 and shop.get("slots") and type(shop.get("level")) is int):
-            level, rnd = shop["level"], state["match"]["round"]
-            if self.state.shop_level_uncertain and self.state.shop_level is not None and level not in (
-                self.state.shop_level, self.state.shop_level + 1,
-            ):
-                raise RuntimeError(f"Unexpected shop level {level} after an interrupted upgrade from {self.state.shop_level}")
-            if self.state.shop_level_uncertain and self.state.shop_level is not None and self.state.shop_level != level:
-                self.state.shop_level_round = self.state.pending_upgrade_round or rnd
+            # Prep.Upgrade owns the dialog. A stale price estimate cannot veto the visible shelf.
+            level = shop["level"]
+            self.state.shop_level_round = known_level_round(self.state, level)
             self.state.shop_level = self.reader.shop_level_hint = level
             self.state.shop_level_uncertain = False
             self.state.pending_upgrade_round = None
