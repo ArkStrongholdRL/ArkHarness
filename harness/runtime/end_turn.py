@@ -275,23 +275,15 @@ class LiveEndTurnMixin:
             self.save()
 
         with device_action(self.state, self.save, "layout"):
-            self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
-                                        "liveSession": self.state.session.save()}
-            try:
-                receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
-                                                    operator_names={p["uid"]: self.name(p["id"]) for p in final},
-                                                    before_step=remember_step, on_step=commit_step,
-                                                    on_placement=self.log_placement)
-                # The first motion enters Scene.BoardAccess, which folds the shop.
-                # An empty plan sends no motion and leaves the current view unchanged.
-                if receipts["layout"]["actions"]:
-                    self._shop_open = False
-            except (RuntimeError, ValueError) as error:
-                if "Expected board operator" in str(error):
-                    self.state.layout_before = None
-                    self.state.layout_step = None
-                    self.mark_holdings_dirty("board")
-                raise
+            self.state.layout_before = {"round": rnd, "stageId": board["stageId"]}
+            receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
+                                                operator_names={p["uid"]: self.name(p["id"]) for p in final},
+                                                before_step=remember_step, on_step=commit_step,
+                                                on_placement=self.log_placement)
+            # The first motion enters Scene.BoardAccess, which folds the shop.
+            # An empty plan sends no motion and leaves the current view unchanged.
+            if receipts["layout"]["actions"]:
+                self._shop_open = False
             self.state.layout_before = None
             self.state.deferred_field = None
 

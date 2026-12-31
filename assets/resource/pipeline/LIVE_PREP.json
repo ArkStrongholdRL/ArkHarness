@@ -28,7 +28,8 @@
   "Prep.Layout": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layout":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout"],
-    "pre_delay":0,"post_delay":0,"next":["Recovery.ResumeScan","Recovery.DirtyBatch","Recovery.CountBatch","Recovery.Step","Recovery.Clear"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Recovery.Expired","Recovery.ResumeScan","Recovery.HandAndBoard","Recovery.Board"],"timeout":0,
+    "on_error":["Recovery.Unbound"]
   },
   "Prep.Pending": {
     "pre_delay":0,"post_delay":0,"next":["Reward.Visible","Reward.ClosedBeacon","Reward.Closed","Reward.Pending","Reward.Equipment","Prep.ResumeScan","Prep.State"],"timeout":300

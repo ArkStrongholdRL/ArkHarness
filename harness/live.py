@@ -795,19 +795,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.start_prep_timer(rnd, self._prep_start)
         self.state.check_prep_time("read")
         self.reconcile_reward_entry(s)
-        # A multiplayer timer can advance while a layout gesture is unresolved.
-        # Never apply an old gesture to the next round. Rebuild the roster first.
-        layout = [part for part in (self.state.layout_step, self.state.layout_before) if part]
-        if (self.a.multi and layout and not self.state.pending_action and type(rnd) is int
-                and s["match"].get("stageId") and all(
-                    part.get("stageId") == s["match"]["stageId"] and type(part.get("round")) is int
-                    and part["round"] < rnd for part in layout)):
-            self.mark_holdings_dirty("board", "hand", "temp")
-            self.state.layout_step = self.state.layout_before = None
-            self.state.prep_round = self.state.end_round = None
-            self.save()
-            self.log({"screen": "preparation", "round": rnd, "decision": "discard expired layout",
-                      "result": {"previousRound": layout[0]["round"]}})
         shop = s["self"]["shop"]
         self._collapsed = None
         self.facts.update(
@@ -860,8 +847,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                              "prepMs": round((time.perf_counter() - self._prep_start) * 1000)}})
         self.save()
 
-    def io_dirty(self, force=False):
-        self.refresh_dirty_holdings(self.observed, shop_view=self._collapsed, force=force)
+    def io_dirty(self, force=False, *areas):
+        self.refresh_dirty_holdings(self.observed, shop_view=self._collapsed, force=force, areas=areas)
         self.facts["expanded"] = self._shop_open
         self.facts["rackOnly"] = (
             set(self.state.dirty_areas) == {"temp"} and not self.state.pending_equipment_reward
@@ -1317,11 +1304,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         from .screen.board.layout import LayoutUnverified
         from .screen.deploy import DirectionPickerMissing
         from .screen.withdraw import WithdrawMismatch
-        from .screen.device.hud import MACOS
         from .screen.live_bridge import dispatch
-        layout_recoveries, sale_recoveries, card_recoveries = {}, {}, {}
+        motion_attempts, sale_recoveries, card_recoveries = {}, {}, {}
         last_funds_change = None
-        stale_board = cancelled_equip = None
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -1344,7 +1329,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     return 0
                 pending = self.state.pending_equipment_reward or {}
                 self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
-                self._step_started = time.time()
+                # Keep the device failure frame available during data-only recovery dispatch.
+                if self.facts["previous"] != "MotionInterrupted":
+                    self._step_started = time.time()
                 try:
                     self.facts["previous"] = dispatch(self, "Live.Step", self.facts)
                 except HoldingsFundsChanged as error:
@@ -1354,7 +1341,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     key = (state.game, state.round, state.actions)
                     if (last_funds_change == key or self.facts["screen"] != "preparation"
                             or state.pending_action or state.pending_equipment_reward
-                            or state.layout_step or state.layout_before or state.end_round == state.round):
+                            or state.layout_step or state.layout_before
+                            or (state.round is not None and state.end_round == state.round)):
                         raise
                     last_funds_change = key
                     self.invalidate_trade()
@@ -1363,77 +1351,23 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     self.facts.update(previous=None, collected=False, fullScan=False)
                     self.log({"screen": "preparation", "round": state.round, "decision": "discard holdings scan",
                               "error": str(error)})
-                except WithdrawMismatch as error:
-                    # The input was never issued. Abandon this decision and let
-                    # normal scene acquisition rebuild the roster before planning.
-                    key = (self.state.game, self.state.round)
-                    if (not self.a.multi or key == stale_board or self.state.pending_action
-                            or self.state.layout_step or self.state.end_round == self.state.round):
-                        raise
-                    stale_board = key
-                    self.invalidate_trade()
-                    self.mark_holdings_dirty("board", "hand")
-                    self._paid_shop = None
-                    self.reader.preparation_frame = (None, None)
-                    self.facts.update(previous=None, collected=False, fullScan=False)
-                    self.save()
-                    self.log({"screen": "preparation", "round": self.state.round,
-                              "decision": "discard stale withdrawal", "error": str(error)})
-                except EquipmentDragCancelled as error:
-                    # The failed action already invalidated the rack and its target.
-                    # Reacquire the scene and let the policy decide from a fresh scan.
-                    state = self.state
-                    key = state.game, state.round
-                    if (not self.a.multi or key == cancelled_equip or state.pending_action
-                            or state.pending_equipment_reward or "temp" not in state.dirty_areas
-                            or state.end_round == state.round or state.layout_step or state.layout_before):
-                        raise
-                    cancelled_equip = key
-                    self.invalidate_trade()
-                    self._paid_shop = None
-                    self.reader.preparation_frame = (None, None)
-                    self.facts.update(previous=None, collected=False)
-                    self.log({"screen": "preparation", "round": state.round,
-                              "decision": "equipment drag cancelled", "error": str(error)})
-                except SubmittedMoveRejected as error:
-                    # Skip BoardNext and any queued end-of-turn inputs. The next
-                    # preparation entry reads the affected areas before replanning.
-                    key = (self.state.game, self.state.round)
-                    attempts = layout_recoveries.get(key, 0)
-                    if attempts >= 2:
-                        raise Stop(str(error)) from error
-                    layout_recoveries[key] = attempts + 1
-                    self._paid_shop = None
-                    self.reader.preparation_frame = (None, None)
-                    self.tasker.screen_recognizers.pending_facing = None
-                    self.facts.update(previous=None, collected=False)
-                    self.log({"screen": "preparation", "round": self.state.round, "decision": "reobserve move",
-                              "error": str(error), "result": {"areas": error.areas, "attempt": attempts + 1}})
-                except LayoutUnverified as error:
-                    # Never replay a gesture. Return to the scene dispatcher with
-                    # the interrupted step intact so Recovery can reconcile it.
-                    step = self.state.layout_step
-                    key = (self.state.game, self.state.round)
-                    attempts = layout_recoveries.get(key, 0)
-                    turn = step and step["source"] == step["target"]
-                    # A released board move without a picker can be reconciled
-                    # against the saved source and target before replanning.
-                    released = (step and step["target"] is not None and self.state.end_round == self.state.round
-                                and isinstance(error.__cause__, DirectionPickerMissing))
-                    if self.a.multi:
-                        recoverable = (released and step["source"] is not None
-                                       and self.state.layout_before and self.state.pending_equipment_reward is None)
-                    else:
-                        recoverable = self.a.lenient or (released and not (MACOS and turn))
-                    if (not recoverable or not step
-                            or step["round"] != self.state.round or self.state.pending_action
-                            or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
-                        raise
-                    layout_recoveries[key] = attempts + 1
-                    self.log({"screen": "preparation", "round": self.state.round, "decision": "layout interrupted",
-                              "error": str(error), "result": {"attempt": attempts + 1, "source": step["source"],
-                                                              "target": step["target"]}})
-                    self.facts.update(previous=None, collected=False)
+                except (WithdrawMismatch, EquipmentDragCancelled, SubmittedMoveRejected,
+                        DirectionPickerMissing, LayoutUnverified) as error:
+                    # Report the interrupted input. The next Live.Step chooses its recovery route.
+                    state, step = self.state, self.state.layout_step
+                    cause = error.__cause__ if isinstance(error, LayoutUnverified) else error
+                    group = type(cause) if isinstance(cause, (WithdrawMismatch, EquipmentDragCancelled)) else "move"
+                    key = state.game, state.round, group
+                    motion_attempts[key] = motion_attempts.get(key, 0) + 1
+                    self.facts.update(
+                        previous="MotionInterrupted", motionError=str(error), motionAttempt=motion_attempts[key],
+                        motionType=type(error).__name__, motionCause=type(cause).__name__,
+                        pendingAction=bool(state.pending_action), equipmentReward=bool(state.pending_equipment_reward),
+                        layoutPending=bool(step),
+                        layoutCurrent=bool(step and state.round is not None and step["round"] == state.round),
+                        ending=state.round is not None and state.end_round == state.round,
+                        rackDirty="temp" in state.dirty_areas, lenient=self.a.lenient,
+                    )
                 except CardNotConfirmed as error:
                     # Nothing was chosen: read the cards again, or move on if the turn has ended.
                     key = (self.state.game, self.state.round)

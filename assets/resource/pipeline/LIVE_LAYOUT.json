@@ -1,26 +1,69 @@
 {
-  "Recovery.ResumeScan": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"resume","fullScan":false},
+  "Recovery.Motion": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"MotionInterrupted"},
+    "pre_delay":0,"post_delay":0,"next":["Recovery.MotionAvailable"],"timeout":0,"on_error":["Recovery.MotionFailed"]
+  },
+  "Recovery.MotionAvailable": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"pendingAction":false,"equipmentReward":false},
+    "pre_delay":0,"post_delay":0,
+    "next":["Recovery.WithdrawMismatch","Recovery.CancelledEquip","Recovery.DirectMove","Recovery.ReleasedLayout","Recovery.PendingLayout"],
+    "timeout":0,"on_error":["Recovery.MotionFailed"]
+  },
+  "Recovery.MotionFailed": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["motion_failed"],
+    "pre_delay":0,"post_delay":0
+  },
+  "Recovery.WithdrawMismatch": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"motionCause":"WithdrawMismatch","motionAttempt":1},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["motion_recover","discard stale withdrawal","board","hand"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"]
+  },
+  "Recovery.CancelledEquip": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"motionType":"EquipmentDragCancelled","motionAttempt":1,"rackDirty":true,"layoutPending":false,"ending":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["motion_recover","equipment drag cancelled"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"]
+  },
+  "Recovery.DirectMove": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"motionType":["SubmittedMoveRejected","DirectionPickerMissing"],"motionAttempt":[1,2],"layoutPending":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["motion_recover","reobserve move"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"]
+  },
+  "Recovery.ReleasedLayout": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"motionCause":"DirectionPickerMissing","motionAttempt":[1,2],"layoutCurrent":true,"ending":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["motion_recover","layout interrupted"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"]
+  },
+  "Recovery.PendingLayout": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"motionType":"LayoutUnverified","motionAttempt":[1,2],"layoutCurrent":true,"lenient":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["motion_recover","layout interrupted"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"]
+  },
+  "Recovery.Expired": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutExpired":true},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",true],
     "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Recovery.Clear"],"timeout":300
   },
-  "Recovery.DirtyBatch": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutBaseline":true,"layoutDirty":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_batch"],
-    "pre_delay":0,"post_delay":0,"next":["Recovery.Clear"],"timeout":300
+  "Recovery.ResumeScan": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutCurrent":true,"start":"resume","fullScan":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",true],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Recovery.Clear"],"timeout":300
   },
-  "Recovery.CountBatch": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutBaseline":true,"layoutDelta":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_batch"],
-    "pre_delay":0,"post_delay":0,"next":["Recovery.Clear"],"timeout":300
+  "Recovery.HandAndBoard": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutCurrent":true,"layoutHand":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",false,"hand","board"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Recovery.Clear"],"timeout":300
   },
-  "Recovery.Step": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutPending":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_step"],
-    "pre_delay":0,"post_delay":0,"next":["Recovery.Clear"],"timeout":300
+  "Recovery.Board": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"layoutCurrent":true,"layoutHand":false},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["dirty",false,"board"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Unresolved","Recovery.Clear"],"timeout":300
+  },
+  "Recovery.Unbound": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["stop","Interrupted layout belongs to another stage or a later round"],
+    "pre_delay":0,"post_delay":0
   },
   "Recovery.Clear": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["layout_clear"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Pending"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.StaleShop","Prep.Pending"],"timeout":300
   }
 }

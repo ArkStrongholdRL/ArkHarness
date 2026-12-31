@@ -102,7 +102,7 @@ class LiveHoldingsMixin(Simulation):
                     return True
         return False
 
-    def refresh_holdings(self, s, board, *, shop_view=None, force=False, lazy_view=False):
+    def refresh_holdings(self, s, board, *, shop_view=None, force=False, lazy_view=False, areas=()):
         """Submit the visible cells to Core before consuming its updated projection."""
         from ..screen.holdings import observed_holdings, review_hints, scan_holdings
 
@@ -115,8 +115,13 @@ class LiveHoldingsMixin(Simulation):
                 and (shop.get("slots") or shop.get("rewardPending"))):
             shop_view = {"round": rnd, "funds": funds, "expanded": True}
         previous, plan = self.holdings_plan(s, force=force or self.state.reconnecting)
+        # An interrupted motion can change identity and facing without changing the count.
+        interrupted = bool(self.state.layout_step or self.state.layout_before)
+        force = force or interrupted
         scan_ms = 0
         rack_slots = None
+        for area in areas:
+            plan[area] = "interrupted layout"
         for area in self.state.device_recovery:
             plan[area] = "device recovery"
         needs = self.state.holding_needs
@@ -210,7 +215,7 @@ class LiveHoldingsMixin(Simulation):
                                  saved_ids={tuple(map(int, k.split(","))): p.id for k, p in self.track.board.items()
                                             if p.kind == "chess" and not force and (previous == rnd or stable_board)},
                                  saved_facings={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
-                                                if p.kind == "chess" and p.dir},
+                                                if p.kind == "chess" and p.dir and not interrupted},
                                  board_summons={tuple(map(int, k.split(","))): p.dir for k, p in self.track.board.items()
                                                 if p.kind == "token"},
                                  known_summons=known_summons,
@@ -241,8 +246,6 @@ class LiveHoldingsMixin(Simulation):
                 s["self"]["deployCount"] = s["self"]["deployCap"] - scan["remaining"]
                 if "unread" in s:
                     s["unread"] = [key for key in s["unread"] if key != "self.deployCount"]
-            if "board" in plan:
-                self.state.layout_step = None
             scan_ms += scan["totalMs"]
         elif carried:
             review_hints(self.track, rnd, board["stageId"], unchanged, reused=carried)
@@ -268,37 +271,45 @@ class LiveHoldingsMixin(Simulation):
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
                 **({"disagreements": rec["disagreements"]} if plan and rec["disagreements"] else {})}
 
+    def io_motion_failed(self):
+        self.facts["screen"] = "preparation"
+        raise Stop(self.facts["motionError"])
+
+    def io_motion_recover(self, decision, *areas):
+        self.invalidate_trade()
+        self.reader.preparation_frame = (None, None)
+        self.tasker.screen_recognizers.pending_facing = None
+        self.state.deferred_field = None
+        if areas:
+            self.mark_holdings_dirty(*areas)
+        self.facts["collected"] = False
+        self.save()
+        result = {"attempt": self.facts["motionAttempt"], "cause": self.facts["motionCause"]}
+        if step := self.state.layout_step:
+            result.update(source=step["source"], target=step["target"], handSlot=step["handSlot"])
+        self.log({"screen": "preparation", "round": self.state.round, "decision": decision,
+                  "error": self.facts["motionError"], "result": result})
+
     def io_layout(self):
-        step, baseline = self.state.layout_step, self.state.layout_before
-        rnd, stage = self.observed["match"]["round"], self.observed["match"]["stageId"]
-        scope = step or baseline
-        if (scope.get("stageId"), scope.get("round")) != (stage, rnd):
-            raise Stop(f"Round {rnd}: interrupted layout belongs to round {scope.get('round')} on {scope.get('stageId')}")
-        self.facts.update(layoutBaseline=baseline is not None, layoutPending=step is not None,
-                          layoutDirty="board" in self.state.dirty_areas,
-                          layoutDelta=self.observed["self"].get("deployCount") != self.track.deployed_chess_count())
-
-    def io_layout_batch(self):
-        from .layout_recovery import recover_layout_batch
-        board = self.board_calibration(self.observed["match"]["stageId"])
-        result = recover_layout_batch(self.tasker, self.reader, board, self.track,
-                                      self.state.layout_before, self.observed, self.state.layout_step)
-        self.log({"screen": "preparation", "round": self.state.round, "decision": "layout recovery", "result": result})
-
-    def io_layout_step(self):
-        from .layout_recovery import recover_layout_step
-        board = self.board_calibration(self.observed["match"]["stageId"])
-        result = recover_layout_step(self.tasker, self.reader, board, self.track,
-                                     self.state.layout_step, self.observed, self.state.layout_before)
-        self.log({"screen": "preparation", "round": self.state.round, "decision": "layout step recovery", "result": result})
+        step = self.state.layout_step
+        scopes = [part for part in (step, self.state.layout_before) if part]
+        match = self.observed["match"]
+        stage, rnd = match["stageId"], match["round"]
+        same_stage = bool(stage and scopes) and type(rnd) is int and all(part["stageId"] == stage for part in scopes)
+        self.facts.update(
+            layoutCurrent=same_stage and all(part["round"] == rnd for part in scopes),
+            layoutExpired=same_stage and all(type(part["round"]) is int and part["round"] < rnd for part in scopes),
+            layoutHand=not step or step["handSlot"] is not None,
+        )
 
     def io_layout_clear(self):
-        self.state.layout_step = self.state.layout_before = None
+        self.state.layout_step = self.state.layout_before = self.state.deferred_field = None
+        self.facts.update(layout=False, untracked=False, rewardDirty=self.reward_holdings_dirty())
         self.save()
 
-    def refresh_dirty_holdings(self, s, *, shop_view=None, force=False, keep_open=False):
+    def refresh_dirty_holdings(self, s, *, shop_view=None, force=False, keep_open=False, areas=()):
         rnd = s["match"]["round"]
         holdings = self.refresh_holdings(s, self.board_calibration(s["match"]["stageId"]), shop_view=shop_view,
-                                         force=force, lazy_view=not (force or keep_open))
+                                         force=force, lazy_view=not (force or keep_open), areas=areas)
         self.log({"screen": "preparation", "round": rnd, "decision": "holdings refresh", "result": holdings})
         self.save()
