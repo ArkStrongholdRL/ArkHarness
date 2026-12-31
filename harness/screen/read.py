@@ -1251,19 +1251,19 @@ class Reader:
         # A weak match alone cannot select a card. Independent agreement with
         # the classifier can still avoid a redundant name read.
         agreed = artwork and key == artwork.key and score is not None and score >= .95
-        # A confident portrait needs no name read when the printed price, a much cheaper read, agrees with it.
-        # Bloom can still produce a confident wrong portrait.
-        trusted = bool(key and paid_mode and not reward_phase and score is not None and score >= .95
-                       and self.faces_tell_stand_ins(frame)
-                       and shop_card_price(frame, price_roi)
-                       == self.fixed_shop_price(self.offer_kinds[key], key, paid_mode))
         # A dim portrait can classify as a cheap item in a chess slot.
         # Upgrades can also shift real items, so resolve conflicts by name
         # on this frame. Reward rows have a different layout.
         if key and not (matched or agreed):
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
-            if conflict or (self.stand_in_slots and kind == "chess" and not trusted):
+            need_name = bool(self.stand_in_slots and kind == "chess")
+            if (need_name and not conflict and paid_mode and not reward_phase
+                    and score is not None and score >= .95 and self.faces_tell_stand_ins(frame)):
+                # Only a readable price matching a known quote can corroborate a portrait.
+                fixed = self.fixed_shop_price(kind, key, paid_mode)
+                need_name = fixed is None or shop_card_price(frame, price_roi) != fixed
+            if conflict or need_name:
                 rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
                 if rows and rows[0].score >= MIN_NAME_SCORE:
                     displayed = clean(rows[0].text)
