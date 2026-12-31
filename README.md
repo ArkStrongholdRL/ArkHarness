@@ -14,19 +14,19 @@
   &nbsp;<a href="https://github.com/ModAVD/ModAVD"><img src="docs/images/modavd.svg" alt="推荐使用 ModAVD" height="36" align="absmiddle"></a>
 </p>
 
-- **对局模式**　支持单人模拟和多人联合模拟。
-- **自动决策**　强化学习模型根据商店、手牌和棋盘状态决定下一步操作。也可以通过 MCP 让大模型接管对局。
-- **插件扩展**　用适配器接入自己训练的模型，或用插件实现直播互动、实时胜率统计等功能。
+- **轻松接入新模型**　模型开发者无需关心具体业务实现，只需要维护 adapter 即可。
+- **布阵器**　[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的 V3 布阵器，会看地图、敌人路线和干员技能配合来摆位。
+- **插件扩展**　用插件实现直播互动、实时胜率统计等功能。
 
 <img src="docs/images/start.svg" alt="01 快速启动" width="100%">
 
-1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-windows-x64-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。包内含 [AlphaArk](https://github.com/Archettto/alpha-ark)、Siracusa V23、Solo20 和 MCP。决策模型仅供非商业使用，见 [NOTICE](NOTICE)。
-2. **连接设备**　将模拟器分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。在「设备」页选择连接方式，点击「检查连接」。
-3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，点击「开始新局」。
+1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载以 `-portable.zip` 结尾的便携包，完整解压后双击 `ArkHarness.exe`。包内含 [AlphaArk](https://github.com/Archettto/alpha-ark)、Siracusa V23、Solo20 和 MCP 四种决策方式。
+2. **连接设备**　将模拟器或 PC 端分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。
+3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，然后点击开始！
 
-使用 PC 客户端可试用 [Win32 连接](packaging/README.md#win32-实验模式)。从源码运行请看[使用指南](docs/README.md#首次准备)。
+macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。
 
-macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。使用本机 Android Emulator 时，可选择「AVD Extras」或[配置 AVDExtras 截图和 MaaTouch 触控](docs/macos/README.md#android-emulator)。
+使用本机 AVD 时，可选择「AVD Extras」或手动[配置 AVDExtras 截图和 MaaTouch 触控](docs/macos/README.md#android-emulator)。
 
 <img src="docs/images/multi.svg" alt="02 联合模拟" width="100%">
 
@@ -51,18 +51,21 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。使用本机
 
 | 模型 | 训练与设计 |
 | --- | --- |
-| [**AlphaArk**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，发行包默认模型。经济决策使用注意力网络，站位由生成器按贪心策略选取，模型输入和合法动作由 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 给出。默认模型使用复奏，可在局中接管。权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
-| [**Siracusa V23**](https://github.com/JayziLi/siracusa-ai) | JayziLi 训练的铃兰叙拉古模型。发行包内置，支持铃兰主动指令，沿用 AlphaArk 站位。[使用说明](models/README.md#siracusa-v23) |
-| [**Solo20**](models/README.md#solo20) | 发行包内置七份 ONNX 权重，按主盟约选择对应模型。 |
+| [**AlphaArk v0.3.2**](https://github.com/Archettto/alpha-ark) | Archettto 训练的模型，我们续训后支持多指挥官，权重仅供非商业使用，见 [NOTICE](NOTICE)。 |
+| [**Siracusa V23**](https://github.com/JayziLi/siracusa-ai) | JayziLi 训练的铃兰叙拉古模型。支持铃兰主动指令，沿用 AlphaArk 站位。[使用说明](models/README.md#siracusa-v23) |
+| [**Solo20**](models/README.md#solo20) | 发行包内置，支持更多指挥官和盟约。 |
 
 <img src="docs/images/credits.svg" alt="05 特别感谢" width="100%">
 
 感谢以下项目和开发者对 ArkHarness 的帮助与启发。
 
 - **MaaFramework**　提供高效的自动化框架，负责界面识别和操作执行。
-- **sggangs**　开发了 Protocol 模拟器。
+- **sganggs**　开发了 Protocol 模拟器。
 - **Stardust-minus**　提出了将决策分为上下两层的分层强化学习（HRL）思路。
 - **hyouv**　提出了结合端到端训练与知识蒸馏的方法。
+- 以及...所有参与本项目的贡献者！
+
+<a href="https://github.com/ArkStrongholdRL/ArkHarness/graphs/contributors"><img src="https://contrib.rocks/image?repo=ArkStrongholdRL/ArkHarness" alt="ArkHarness 贡献者"></a>
 
 ---
 
