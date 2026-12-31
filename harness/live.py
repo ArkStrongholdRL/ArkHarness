@@ -365,6 +365,20 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.apply_observation(state)
         return state
 
+    def bond_baseline(self):
+        """Only an uninterrupted physical roster can supply this round's bond projection."""
+        state = self.state
+        if (not state.session or not state.stage_id or not state.round
+                or state.round != state.prep_round or state.round != state.holdings_round
+                or state.reconnecting or state.pending_action or state.layout_before or state.layout_step
+                or state.reward_input or state.pending_equipment_reward or state.dirty_areas):
+            return None
+        view = state.session.view()
+        if (view["state"]["match"]["round"] != state.round or view["state"]["self"].get("bonds") is None
+                or any(k == "/self/bonds" or k.startswith("/self/bonds/") for k in view["needs"])):
+            return None
+        return state.round, state.stage_id, self.track.deployed_chess_count()
+
     def read_observation(self, *, screen_tasks=None, entry="ReadScreen"):
         tasker = self.tasker if screen_tasks is None else screen_tasks
         from .screen.read import read_screen
@@ -388,20 +402,19 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     or row.game != self.state.game or row.mode != self.state.mode_id
                     or not row.frozen and (previous != "Prep.ShopNext" or self.state.pending_equipment_reward)):
             row = None
+        baseline = self.bond_baseline()
         update = None
         # A refresh actually sent to the client has already cleared the row.
         # If a reward intercepted the request, keep the frozen offers separate.
-        if previous == "Prep.RefreshNext" and row is None:
-            # Only the shop changes on a reroll. Moves can leave stale bonds
-            # even when the number of deployed units hasn't changed.
+        if previous == "Prep.RefreshNext" and row is None and baseline:
+            # A reroll can use the compact HUD path when the physical roster is settled.
             own = self.observed["self"]
             if (not self.facts.get("movedSinceRead") and not self.state.shop_level_uncertain
-                    and not self.state.dirty_areas and not self.state.pending_action
-                    and self.state.prep_round == self.state.round
-                    and own.get("deployCount") == self.track.deployed_chess_count()
+                    and own.get("deployCount") == baseline[2]
                     and own["shop"].get("rewardPhase") is False):
                 update = (self.observed, self.gd.mode)
-        state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row)
+        state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row,
+                            bond_baseline=baseline)
         shop = state["self"]["shop"]
         if shop.get("rewardPhase") is True:
             # Recruitment can interrupt the same purchase several times.
@@ -535,7 +548,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if holdings:
             t.update(holdings)
         S["hand"], S["temp"], S["board"] = t["hand"], t["temp"], t["board"]
-        if preparation and (virtual := self.deferred()):
+        virtual = self.deferred() if preparation else None
+        if virtual:
             for i, piece in enumerate(S["hand"]):
                 if piece and i in virtual:
                     row, col, direction = virtual[i]
@@ -599,9 +613,17 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             S["nextEnemies"] = [{k: e[k] for k in ("enemyKey", "count", "fly", "elite", "boss", "gate")} for e in self.state.preview]
         S["nextEnemies"] = S.get("nextEnemies") or []
         S["bounties"] = self.track.active_bounties(M["round"]) if M.get("round") else []
-        # Bond counts the screen did not read come from the board and hand (engine truth in bonds_truth.mjs). A DIY
-        # operator's bonds are hidden from the catalog and the screen, so the whole block then keeps the screen's reading.
-        if can_derive_bonds(S["board"], list(S["hand"]) + list(S["temp"]), self.gd):
+        # Virtual placements are policy-only. Core projects the actual occupied cells.
+        projection = self.state.session.view()["state"] if self.state.session else None
+        projected_bonds = None
+        if (projection and not holdings and projection["match"]["round"] == M.get("round")
+                and not self.state.dirty_areas):
+            projected_bonds = projection["self"].get("bonds")
+        if projected_bonds is not None and not virtual:
+            S["bonds"] = [dict(bond) for bond in projected_bonds]
+        elif can_derive_bonds(S["board"], list(S["hand"]) + list(S["temp"]), self.gd):
+            if virtual and S.get("bonds") is None:
+                S["bonds"] = projected_bonds
             if holdings_changed:
                 S["bonds"] = [
                     {"bondId": bond["bondId"], "layers": bond["layers"]}
