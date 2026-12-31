@@ -127,9 +127,7 @@ def recover_action(state: "GameState") -> PendingAction | None:
     """Transfer an unfinished receipt to the normal holdings recovery path."""
     action = state.pending_action
     if action is not None:
-        state.dirty_areas = sorted(set(state.dirty_areas).union(action["areas"]))
-        if "temp" in action["areas"]:
-            state.dirty_rack_slots = None
+        state.recover_positions(*action["areas"])
         if action["action"] == "level":
             state.shop_level_uncertain = True
             state.pending_upgrade_round = action["round"]
@@ -179,7 +177,7 @@ def device_action(state: "GameState", save: Callable[[], None], action: str,
     except SaleNotSent as error:
         state.pending_action = None
         if error.stale_area is not None:
-            state.dirty_areas = sorted(set(state.dirty_areas) | {error.stale_area})
+            state.recover_positions(error.stale_area)
         save()
         raise
     except Exception as error:

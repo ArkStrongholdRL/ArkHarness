@@ -277,6 +277,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             saved["stage_id"] = stage
         # An interruption may have refilled different slots. Reread the affected row.
         saved.pop("dirty_rack_slots", None)
+        if legacy := saved.pop("dirty_areas", None):
+            saved["device_recovery"] = legacy
         deferred = saved.pop("deferred_field", None)
         self.state = GameState(**saved)
         self.invalidate_shop_level()
@@ -813,7 +815,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
 
     def io_holdings(self):
         board = self.board_calibration(self.observed["match"]["stageId"])
-        self._holdings = self.refresh_holdings(self.observed, board, shop_view=self._collapsed, read_plan=self._read_plan)
+        self._holdings = self.refresh_holdings(self.observed, board, shop_view=self._collapsed)
         if not self.facts["holdingsApplied"]:
             return
         self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
