@@ -1144,6 +1144,11 @@ class Reader:
         key = candidates[0]
         return key if self.card_bonds(self.shop_catalog["chess"][key]) == labels else None
 
+    def faces_tell_stand_ins(self, frame: Frame) -> bool:
+        """Whether every active stand-in has its own portrait class."""
+        labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
+        return self.stand_in_slots.keys() <= {name for face, name in self.stand_in_faces.items() if face in labels}
+
     def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
         # One backup name can represent multiple operators, even within the same match.
         level = self.shop_badge(frame, position)
@@ -1246,13 +1251,19 @@ class Reader:
         # A weak match alone cannot select a card. Independent agreement with
         # the classifier can still avoid a redundant name read.
         agreed = artwork and key == artwork.key and score is not None and score >= .95
+        # A confident portrait needs no name read when the printed price, a much cheaper read, agrees with it.
+        # Bloom can still produce a confident wrong portrait.
+        trusted = bool(key and paid_mode and not reward_phase and score is not None and score >= .95
+                       and self.faces_tell_stand_ins(frame)
+                       and shop_card_price(frame, price_roi)
+                       == self.fixed_shop_price(self.offer_kinds[key], key, paid_mode))
         # A dim portrait can classify as a cheap item in a chess slot.
         # Upgrades can also shift real items, so resolve conflicts by name
         # on this frame. Reward rows have a different layout.
         if key and not (matched or agreed):
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
-            if conflict or (self.stand_in_slots and kind == "chess"):
+            if conflict or (self.stand_in_slots and kind == "chess" and not trusted):
                 rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
                 if rows and rows[0].score >= MIN_NAME_SCORE:
                     displayed = clean(rows[0].text)
