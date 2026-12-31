@@ -115,7 +115,7 @@ class LiveOpeningMixin:
         self.facts["noBand"] = False
         self.save()
 
-    def commander_missing(self, *names, joint=False):
+    def commander_missing(self, *names, note=""):
         """Explain why none of these commanders was found in the grid, and what can be picked instead."""
         from ..screen.commander import available_portraits
         unlock = {band["name"]: band.get("unlockDesc") for band in map(self.gd.band, self.gd.band_ids())}
@@ -127,8 +127,7 @@ class LiveOpeningMixin:
             reason = f"脚本缺少{unseen}的头像模板，无法在列表中识别"
         else:
             reason = "账号可能尚未解锁" if all(tried.values()) else "可能是头像未能识别"
-            if joint:
-                reason += "，或已被队友选走"
+            reason += note
         supported = [self.gd.band(key)["name"] for key in self.backend.capabilities.targets or ()]
         others = [name for name in supported if name not in tried]
         # Matching a portrait takes 0.3 s per page, time the player needs to pick by hand, so the account's own list
@@ -256,17 +255,16 @@ class LiveOpeningMixin:
         self.reader.bind_stand_ins(self.state.stand_ins)
         self.track = Track(self.gd)
 
-    def io_joint_commander(self):
+    def io_joint_commander(self, entry, resume=False):
         from ..screen.commander import select
         opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
                    "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
         band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
         name = self.gd.band(band)["name"]
         try:
-            choice = select(self.tasker, name, fallback_names=tuple(options),
-                            multiplayer=True, resume=self.facts["start"] in ("resume", "attach"))
+            choice = select(self.tasker, name, fallback_names=tuple(options), entry=entry, resume=resume)
         except CommanderMissing as error:
-            raise Stop(self.commander_missing(name, *options, joint=True)) from error
+            raise Stop(self.commander_missing(name, *options, note="，或已被队友选走")) from error
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None
