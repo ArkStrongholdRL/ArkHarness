@@ -1156,26 +1156,20 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.flow("interrupt-match", confirm_interrupt=True)
         self.facts["start"] = "new"
 
-    def io_multi_launch(self, entry):
-        from .screen.session import run
-        job = run(self.tasker, entry)
-        if job.finished("Lifecycle.Briefing"):
-            self.facts["screen"] = "briefing"
-            return
-        if not job.finished("Lifecycle.MultiEntrance"):
-            raise Stop(f"Multiplayer entrance stopped at {job.last or entry}")
-        self.facts["screen"] = "entrance"
+    def io_phase_screen(self, name):
+        self.facts["screen"] = name
 
     def io_begin(self):
         self._match_start_owed = True
         self.facts.update(start="current", loop=self.a.loop)
 
     def io_phase_entry(self, entry, override=None):
+        from .screen.flow import PHASE_ERRORS
         from .screen.session import run
         result = run(self.tasker, entry, override)
         self.facts["phaseNode"] = result.last
-        if result.last == "Scene.MultiRestrictionNotice":
-            raise Stop("游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知")
+        if message := PHASE_ERRORS.get(result.last):
+            raise Stop(message)
         if not result.succeeded or result.last == "Observe.UnexpectedScreen":
             if (result.last == "Observe.UnexpectedScreen" and "Entry.OpenTerminal" in result.names
                     and "Entry.OpenRequestedEvent" not in result.names):

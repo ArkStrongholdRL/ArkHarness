@@ -47,19 +47,31 @@ class LiveOpeningMixin:
         self.backend.capabilities.validate_opening(band, self.target_id("bond"))
         if band:
             s["self"]["bandId"] = band
+        self._opening_input = s, self.take_primary_vote(), max(
+            (index for index, _ in self.game_checkpoints()), default=-1) + 1
+        self.facts["soloDraft"] = self.backend.capabilities.solo_draft
+
+    def io_draft_opening(self):
+        s, _, _ = self._opening_input
+        self._record_opening(*self.draft_solo(s))
+
+    def io_plan_opening(self):
+        s, vote, game = self._opening_input
+        highlighted = self._briefing.get("previewSelected")
+        opening = (self.backend.opening_bond_choice(s, highlighted, self.rules, vote=vote)
+                   if vote else self.opening_bond_choice(s, highlighted))
+        opening = self.apply_target_bond(s, opening)
         groups = s["match"]["bondChoice"]["groups"]
-        vote = self.take_primary_vote()
-        game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
-        if self.backend.capabilities.solo_draft:
-            opening, commander = self.draft_solo(s)
-        else:
-            highlighted = b.get("previewSelected")
-            opening = (self.backend.opening_bond_choice(s, highlighted, self.rules, vote=vote)
-                       if vote else self.opening_bond_choice(s, highlighted))
-            opening = self.apply_target_bond(s, opening)
-            s["match"]["bondChoice"] = {"groups": groups, "picked": opening["group"]}
-            s["match"]["disabledBonds"] = opening["disabledBonds"]
-            commander = self.apply_target_commander(*self.opening_commander_options(s, game))
+        s["match"]["bondChoice"] = {"groups": groups, "picked": opening["group"]}
+        s["match"]["disabledBonds"] = opening["disabledBonds"]
+        commander = self.apply_target_commander(*self.opening_commander_options(s, game))
+        self._record_opening(opening, commander)
+
+    def _record_opening(self, opening, commander):
+        s, vote, game = self._opening_input
+        self._opening_input = None
+        groups = s["match"]["bondChoice"]["groups"]
+        b = self._briefing
         group = opening["group"]
         band, passive, bw = commander
         name = (self.gd.band(band) or {}).get("name")

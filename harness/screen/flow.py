@@ -46,9 +46,10 @@ ENTRIES = {
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
 
 
+PHASE_ERRORS = {"Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知"}
 ENTRANCE_ERRORS = {
+    **PHASE_ERRORS,
     "Entry.SavedMatch": "个人模拟尚未结束，联合模拟入口已锁定。请先重连继续或手动结束个人模拟。",
-    "Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知",
 }
 
 
