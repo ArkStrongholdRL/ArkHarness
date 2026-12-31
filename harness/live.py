@@ -1423,7 +1423,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                         recoverable = (released and step["source"] is not None
                                        and self.state.layout_before and self.state.pending_equipment_reward is None)
                     else:
-                        recoverable = self.a.lenient or (released and (not MACOS if turn else MACOS))
+                        recoverable = self.a.lenient or (released and not (MACOS and turn))
                     if (not recoverable or not step
                             or step["round"] != self.state.round or self.state.pending_action
                             or attempts >= 2 or (stop_event is not None and stop_event.is_set())):
