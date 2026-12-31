@@ -1,4 +1,5 @@
 {
+  "Board.Deploy": {"attach": {"facing": {"DOWN": [0, 235]}, "moveNudge": 6}},
   "Board.PickHand": {"post_delay": 120},
   "Board.PickHandOpen": {"post_delay": 120},
   "Board.LiftHand": {"post_delay": 80},

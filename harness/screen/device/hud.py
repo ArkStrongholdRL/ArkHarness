@@ -12,7 +12,6 @@ from ...config import settings
 from ...paths import ASSETS
 
 PC = settings("device").controller == "win32"
-MACOS = settings("device").controller == "macos"
 
 
 def merge(base: dict, override: dict) -> dict:
