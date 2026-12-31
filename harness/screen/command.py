@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-from ..config import settings
 from .read import clean, read_json
 from .session import run as run_task
 
@@ -13,10 +12,6 @@ def identify_commander(tasker, *, navigate=False):
     if navigate:
         override["Command.Identify"] = {"timeout": 2500}
         override["Scene.RetryCloseMatchInfo"] = {"enabled": True}
-    if settings("device").controller == "avd":
-        # The locked HUD overlays a padlock and desaturates the portrait.
-        override.update({node: {"threshold": 0.80} for node in tasker.resource.node_list
-                         if node.startswith("Command.Hud.")})
     job = run_task(tasker, "Command.Identify", override)
     return job.last.removeprefix("Command.Hud.") if job.succeeded and job.last.startswith("Command.Hud.") else None
 

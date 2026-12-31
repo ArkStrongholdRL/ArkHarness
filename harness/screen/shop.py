@@ -8,7 +8,6 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from ..config import settings
 from ..core.execution import ShopLevelNotSent
 from .native import Frame, completed_data
 from .recognition.shop_memory import PaidShop
@@ -306,11 +305,10 @@ def run_purchase(tasker: Tasker, reader: Reader, slot: int, *,
         "Shop.RewardAfterPurchase": {"enabled": not reward and (expected_price or 0) > 0},
         "Scene.ReopenPurchase": {"enabled": expected_id is not None and expected_price is not None},
     }
-    if paid_shop is not None and not reward and settings("device").controller == "avd":
-        # Keep the preview reopening guard and both positive recognition gates.
-        override["Shop.BuySlot"] = {"post_delay": 400}
-        # The next action can still see the old balance at 180 ms on AVD.
-        override["Shop.BuyPopup"] = {"post_delay": 310}
+    if paid_shop is not None and not reward:
+        delay = tasker.screen_recognizers.calibration("Shop.BuyPopup").get("paidDelay")
+        if delay is not None:
+            override["Shop.BuyPopup"] = {"post_delay": delay}
     with task_recognition(tasker, "ArkShopBuy", recognition):
         job = run_task(tasker, "Shop.Buy", override)
     if job.finished("Shop.SlotSold") and (sold := completed_data(job.nodes, "Shop.SlotSold")):
@@ -419,11 +417,11 @@ def submit_shop_control(tasker: Tasker, action: str, state: dict, *, projected_t
     else:
         entry = "Shop.RequestRefresh"
         price = shop.get("refreshPrice")
-    # An immediate paid refresh after a projected trade can expose the
-    # intermediate balance before the replacement offers appear on AVD.
     override = None
-    if action == "refresh" and projected_trade and price and settings("device").controller == "avd":
-        override = {"Shop.RefreshKnown": {"post_delay": 650}}
+    if action == "refresh" and projected_trade and price:
+        delay = tasker.screen_recognizers.calibration("Shop.RefreshKnown").get("afterTradeDelay")
+        if delay is not None:
+            override = {"Shop.RefreshKnown": {"post_delay": delay}}
     job = run_task(tasker, entry, override)
     if action == "refresh" and job.last == "Shop.RewardInstead":
         return {"action": action, "before": before, "clicked": False, "reason": "reward"}

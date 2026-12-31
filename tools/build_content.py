@@ -78,6 +78,7 @@ def assemble(out):
         "static/resource_pc/image/**/*.png",
         "resource_pc_keys/pipeline/*.json",
         "resource_macos/pipeline/*.json",
+        "resource_avd/pipeline/*.json",
         "static/data/catalog-newsim.json",
         "static/data/act3autochess-v3_1_2/*.json",
         "static/commander/*.png",

@@ -92,8 +92,8 @@ class ShopCommands:
     def io_buy(self):
         slot = self.command["slot"]
         local = self._paid_shop if self._shop_open else None
-        receipt = self._submit_shop(lambda action, st: self._buy(action, st, slot=slot, paid_shop=local,
-                                                                  observed_next=True))
+        receipt = self._submit_shop(lambda action, st: self._buy(action, st, slot=slot, paid_shop=local))
+        self.facts["purchaseNeedsFrame"] = bool(receipt.get("submitted") and not (local and self._local_purchase))
         self.facts["purchaseLocal"] = False
         if receipt.get("shopChanged") or not self._paid_shop or not self._paid_shop.purchased(receipt):
             self._paid_shop = None
@@ -142,10 +142,9 @@ class ShopCommands:
     def io_freeze(self):
         self._submit_shop(lambda action, st: self._freeze(action, st, frozen=self.command["frozen"]))
 
-    def _buy(self, a, st, *, slot=None, paid_shop=None, observed_next=False):
+    def _buy(self, a, st, *, slot=None, paid_shop=None):
         """Feed only submitted input to Core, including end-of-turn purchases."""
         from ..screen import shop
-        from ..screen.device.hud import AVD
         sh, rnd = st["self"]["shop"], st["match"]["round"]
         i = a - ACT["BUY"] if slot is None else slot
         slots = sh.get("slots") or []
@@ -173,8 +172,7 @@ class ShopCommands:
         patch = result["patch"] if result else {}
         self._local_purchase = bool(result and result["status"] == "exact" and "funds" in patch
                                     and not r.get("shopChanged") and not r.get("pendingConfirmation"))
-        self.facts["purchaseAnimation"] = bool(not result or any(patch.get("merges", {}).values())
-                                                or (AVD and observed_next and not (paid_shop and self._local_purchase)))
+        self.facts["purchaseAnimation"] = bool(not result or any(patch.get("merges", {}).values()))
         if "funds" in patch:
             r["fundsAfter"] = patch["funds"]
         return r

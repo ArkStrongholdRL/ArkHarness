@@ -39,6 +39,7 @@ PC_RESOURCE = ASSETS / "resource_pc"
 PC_KEYS_RESOURCE = ASSETS / "resource_pc_keys"
 # The iOS client keeps the mobile HUD and only overrides desktop drag timing and routing.
 MACOS_RESOURCE = ASSETS / "resource_macos"
+AVD_RESOURCE = ASSETS / "resource_avd"
 MUMU_PATH = _device.mumu
 
 
@@ -191,6 +192,8 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
             overlays = (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,)
         elif _device.controller == "macos":
             overlays = (MACOS_RESOURCE,)
+        elif _device.controller == "avd":
+            overlays = (AVD_RESOURCE,)
         for overlay in overlays:
             if not resource.post_bundle(overlay).wait().succeeded:
                 raise RuntimeError(f"Could not load {_device.controller} overrides from {overlay}")

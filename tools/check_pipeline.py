@@ -9,7 +9,7 @@ from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1] / "assets/resource/pipeline"
 # Each overlay inherits the base pipeline or an earlier device profile.
-OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
+OVERLAYS = {"resource_avd": "resource", "resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
 PC_CALIBRATION = {
     "roi", "roi_offset", "template", "threshold", "count", "color_filter", "expected", "replace",
     "only_rec", "recognition", "all_of", "any_of", "box_index", "attach",
@@ -424,7 +424,7 @@ def main() -> int:
                 continue
             for name, node in data.items():
                 overrides += 1
-                if profile in ("resource_pc", "resource_pc_keys"):
+                if profile in ("resource_pc", "resource_pc_keys", "resource_avd"):
                     extra = node.keys() - PC_CALIBRATION
                     if extra:
                         errors.append(f"{profile}: {name} cannot override {sorted(extra)}")

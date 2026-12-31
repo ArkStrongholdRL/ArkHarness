@@ -77,6 +77,7 @@ class _AllianceKey(CustomAction):
 class SessionRecognizers:
     def __init__(self, resource, normalize=None):
         self.resource = resource
+        self._calibration = {}
         self.router = None
         self.pending_facing = None
         self.live = _TaskAction()
@@ -95,6 +96,12 @@ class SessionRecognizers:
             raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")
         if not resource.register_custom_action("ArkAllianceKey", _AllianceKey()):
             raise RuntimeError("Could not register ArkAllianceKey")
+
+    def calibration(self, node):
+        """Read a device overlay's static parameters once per resource session."""
+        if node not in self._calibration:
+            self._calibration[node] = (self.resource.get_node_data(node) or {}).get("attach") or {}
+        return self._calibration[node]
 
     @contextmanager
     def bind(self, name, recognition):
