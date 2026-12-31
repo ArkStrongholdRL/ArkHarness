@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import shutil
 import sys
 from pathlib import Path
 from urllib.request import Request
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
+from install_alpha_ark import WEIGHTS, install_formation
 from harness.adapters import alpha_assets as alpha, siracusa_assets as siracusa
 from harness.adapters.solo20_assets import SOLO20
 
@@ -55,6 +57,7 @@ def fetch():
     verify(data)
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE.write_bytes(data)
+    install_formation()
 
 
 def unpack(out):
@@ -63,6 +66,7 @@ def unpack(out):
         with ZipFile(stream) as archive:
             for name in FILES:
                 archive.extract(name, out)
+    shutil.copyfile(WEIGHTS / alpha.FORMATION, out / "models/alpha-ark" / alpha.FORMATION)
 
 
 if __name__ == "__main__":

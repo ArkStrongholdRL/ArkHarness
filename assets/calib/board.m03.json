@@ -15,10 +15,10 @@
       {"row": 11, "col": 8, "dx": 5, "dy": -18}
     ]},
     "drag": {"heightCorrection": [
-      {"row": 10, "col": 3, "dx": 0, "dy": -15},
-      {"row": 10, "col": 4, "dx": 0, "dy": -15},
-      {"row": 11, "col": 7, "dx": 0, "dy": -15},
-      {"row": 11, "col": 8, "dx": 0, "dy": -15}
+      {"row": 10, "col": 3, "dx": 0, "dy": 0},
+      {"row": 10, "col": 4, "dx": 0, "dy": 0},
+      {"row": 11, "col": 7, "dx": 0, "dy": 0},
+      {"row": 11, "col": 8, "dx": 0, "dy": 0}
     ]}
   }
 }

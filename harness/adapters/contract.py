@@ -78,10 +78,19 @@ class DecisionBackend:
     log_subdir = ""
     capabilities: Capabilities
 
+    @property
+    def profile(self):
+        checkpoint = getattr(getattr(self, "policy", None), "checkpoint", None)
+        return PROFILES.get(checkpoint_name(checkpoint))
+
+    @property
+    def placement(self):
+        profile = self.profile
+        return profile.placement if profile else None
+
     def configure(self, gd):
         self.gd = gd
-        checkpoint = getattr(getattr(self, "policy", None), "checkpoint", None)
-        profile = PROFILES.get(checkpoint_name(checkpoint))
+        profile = self.profile
         if profile:
             self.capabilities = replace(self.capabilities, targets=profile.openings(gd))
 
@@ -91,9 +100,9 @@ class DecisionBackend:
     def decorate_screen_state(self, st, state):
         pass
 
-    def plan_end(self, st):
+    def plan_end(self, st, *, seconds=1.0):
         """Fill the free places from the hand, hand out the passive equipment and place everyone."""
-        return layout(st, fill=True)
+        return layout(st, fill=True, factory=self.placement, seconds=seconds)
 
     def action_name(self, action):
         return action_name(action)

@@ -37,7 +37,7 @@ from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
 from .core.events import Events
 from .core.modes import MULTI_MODES
-from .runtime.end_turn import LiveEndTurnMixin
+from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, REHEARSAL_SECONDS, LiveEndTurnMixin
 from .runtime.holdings import LiveHoldingsMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
@@ -50,8 +50,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "logs" / "live"
 TIMEOUT_MS = 180_000
 LIVE_MODES = {f"mode_single_{level}": level for level in range(1, 21)}
-# Match the placement budget in bridge/leader_rule_layout.mjs.
-DEPLOY_RESERVE_SECONDS = 25
 
 
 class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixin, ShopCommands):
@@ -129,7 +127,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if a.start == "attach":
             self.state.game = max((i for i, _ in self.game_checkpoints()), default=-1) + 1
         self._shop_open = False  # the expanded shop was verified and nothing since may have collapsed it
-        prepare()
+        prepare(self.backend.placement)
         # The screen names the mode later. A wrong guess here only leaves one more mode in memory.
         saved_mode = self.resume_doc and self.resume_doc["state"].get("mode_id")
         self.configure_squad(load(), saved_mode or ("mode_multi_abyss" if a.multi else SOLO))
@@ -277,6 +275,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             saved["stage_id"] = stage
         # An interruption may have refilled different slots. Reread the affected row.
         saved.pop("dirty_rack_slots", None)
+        if legacy := saved.pop("dirty_areas", None):
+            saved["device_recovery"] = legacy
         deferred = saved.pop("deferred_field", None)
         self.state = GameState(**saved)
         self.invalidate_shop_level()
@@ -363,6 +363,20 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.apply_observation(state)
         return state
 
+    def bond_baseline(self):
+        """Only an uninterrupted physical roster can supply this round's bond projection."""
+        state = self.state
+        if (not state.session or not state.stage_id or not state.round
+                or state.round != state.prep_round or state.round != state.holdings_round
+                or state.reconnecting or state.pending_action or state.layout_before or state.layout_step
+                or state.reward_input or state.pending_equipment_reward or state.dirty_areas):
+            return None
+        view = state.session.view()
+        if (view["state"]["match"]["round"] != state.round or view["state"]["self"].get("bonds") is None
+                or any(k == "/self/bonds" or k.startswith("/self/bonds/") for k in view["needs"])):
+            return None
+        return state.round, state.stage_id, self.track.deployed_chess_count()
+
     def read_observation(self, *, screen_tasks=None, entry="ReadScreen"):
         tasker = self.tasker if screen_tasks is None else screen_tasks
         from .screen.read import read_screen
@@ -386,20 +400,19 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     or row.game != self.state.game or row.mode != self.state.mode_id
                     or not row.frozen and (previous != "Prep.ShopNext" or self.state.pending_equipment_reward)):
             row = None
+        baseline = self.bond_baseline()
         update = None
         # A refresh actually sent to the client has already cleared the row.
         # If a reward intercepted the request, keep the frozen offers separate.
-        if previous == "Prep.RefreshNext" and row is None:
-            # Only the shop changes on a reroll. Moves can leave stale bonds
-            # even when the number of deployed units hasn't changed.
+        if previous == "Prep.RefreshNext" and row is None and baseline:
+            # A reroll can use the compact HUD path when the physical roster is settled.
             own = self.observed["self"]
             if (not self.facts.get("movedSinceRead") and not self.state.shop_level_uncertain
-                    and not self.state.dirty_areas and not self.state.pending_action
-                    and self.state.prep_round == self.state.round
-                    and own.get("deployCount") == self.track.deployed_chess_count()
+                    and own.get("deployCount") == baseline[2]
                     and own["shop"].get("rewardPhase") is False):
                 update = (self.observed, self.gd.mode)
-        state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row)
+        state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row,
+                            bond_baseline=baseline)
         shop = state["self"]["shop"]
         if shop.get("rewardPhase") is True:
             # Recruitment can interrupt the same purchase several times.
@@ -456,6 +469,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         backend = self.router.choose(self.gd, disabled, band)
         if backend is not self.backend:
             self.backend = backend
+            prepare(backend.placement)
             self.configure_squad(load().for_mode(self.gd.mode_id))
             self.reader.bind_squad(self.catalog_dir, self.squad_records)
             self.track.gd = self.gd
@@ -533,7 +547,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if holdings:
             t.update(holdings)
         S["hand"], S["temp"], S["board"] = t["hand"], t["temp"], t["board"]
-        if preparation and (virtual := self.deferred()):
+        virtual = self.deferred() if preparation else None
+        if virtual:
             for i, piece in enumerate(S["hand"]):
                 if piece and i in virtual:
                     row, col, direction = virtual[i]
@@ -591,15 +606,23 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     slot["frozen"] = shop["frozen"]
         if preparation and S.get("canReady") is None and M.get("round") is not None:
             S["canReady"] = True  # the preparation phase: the engine's canReady, when the screen did not read it
-        if S["shop"].get("refreshPrice") == 0 and self.state.tactic_free_refreshes:
-            S["shop"]["freeRefreshes"] = self.state.tactic_free_refreshes
+        if shop.get("refreshPrice") == 0 and shop.get("freeRefreshes") is None and self.state.tactic_free_refreshes:
+            shop["freeRefreshes"] = self.state.tactic_free_refreshes
         if self.state.preview is not None and self.state.preview_round == M.get("round"):
             S["nextEnemies"] = [{k: e[k] for k in ("enemyKey", "count", "fly", "elite", "boss", "gate")} for e in self.state.preview]
         S["nextEnemies"] = S.get("nextEnemies") or []
         S["bounties"] = self.track.active_bounties(M["round"]) if M.get("round") else []
-        # Bond counts the screen did not read come from the board and hand (engine truth in bonds_truth.mjs). A DIY
-        # operator's bonds are hidden from the catalog and the screen, so the whole block then keeps the screen's reading.
-        if can_derive_bonds(S["board"], list(S["hand"]) + list(S["temp"]), self.gd):
+        # Virtual placements are policy-only. Core projects the actual occupied cells.
+        projection = self.state.session.view()["state"] if self.state.session else None
+        projected_bonds = None
+        if (projection and not holdings and projection["match"]["round"] == M.get("round")
+                and not self.state.dirty_areas):
+            projected_bonds = projection["self"].get("bonds")
+        if projected_bonds is not None and not virtual:
+            S["bonds"] = [dict(bond) for bond in projected_bonds]
+        elif can_derive_bonds(S["board"], list(S["hand"]) + list(S["temp"]), self.gd):
+            if virtual and S.get("bonds") is None:
+                S["bonds"] = projected_bonds
             if holdings_changed:
                 S["bonds"] = [
                     {"bondId": bond["bondId"], "layers": bond["layers"]}
@@ -693,7 +716,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze", "clickCommand"}):
             remaining = self.state.prep_seconds_left()
             shop = st["self"]["shop"]
-            if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS
+            # A leader fight decides the match, so trading stops early enough to compare its formations.
+            leader = rnd in (self.gd.boss_round, self.gd.hidden_round)
+            if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS + leader * REHEARSAL_SECONDS
                     and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("rewardPhase"))):
                 # Use the normal end plan so deployment and equipment still run.
                 self.command = {"name": "end"}
@@ -743,8 +768,10 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.observed = s = self.read(entry=entry)
         rnd = s["match"]["round"]
         own = s["self"]
+        view = self.state.session.view()["state"] if self.state.session else None
         read = {"decision": "screen read", "round": rnd, "lp": own.get("lp"), "funds": own.get("funds"),
-                "lpCarried": self.reader.lp_carried}
+                "lpCarried": self.reader.lp_carried,
+                "projectedFunds": view["self"].get("funds") if view and view["match"]["round"] == rnd else None}
         if self.state.prep_round != rnd:
             read["bonds"] = own.get("bonds")
         if self.events.wants("prep_frame") and rnd and self.state.prep_round != rnd:
@@ -813,7 +840,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
 
     def io_holdings(self):
         board = self.board_calibration(self.observed["match"]["stageId"])
-        self._holdings = self.refresh_holdings(self.observed, board, shop_view=self._collapsed, read_plan=self._read_plan)
+        self._holdings = self.refresh_holdings(self.observed, board, shop_view=self._collapsed)
         if not self.facts["holdingsApplied"]:
             return
         self.state.actions, self.state.freezes, self.state.sold_bases = 0, 0, []
@@ -1396,7 +1423,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                         recoverable = (released and step["source"] is not None
                                        and self.state.layout_before and self.state.pending_equipment_reward is None)
                     else:
-                        recoverable = self.a.lenient or (released and (not MACOS if turn else MACOS))
+                        recoverable = self.a.lenient or (released and not (MACOS and turn))
                     if (not recoverable or not step
                             or step["round"] != self.state.round or self.state.pending_action
                             or attempts >= 2 or (stop_event is not None and stop_event.is_set())):

@@ -198,9 +198,14 @@ def shop_upgrade_price(frame: Frame, *, level: int | None = None) -> int | None:
     return None
 
 
-def shop_refresh_price(frame: Frame) -> int | None:
+def shop_refresh_quote(frame: Frame) -> tuple[int | None, int | None]:
+    """Return only the price and remaining uses visible on this frame."""
     price = screen_integer(frame, "Screen.RefreshPrice")
-    return 0 if price is None and frame.hit("Shop.FreeRefresh") else price
+    if price is not None:
+        return price, None
+    label = frame.text("Shop.FreeRefresh", min_score=MIN_NUMBER_SCORE)
+    remaining = integer(label, r"(?i)FREE[x×]([1-9][0-9]*)")
+    return (0, remaining) if remaining is not None else (None, None)
 
 
 def read_json(path: Path) -> dict:
@@ -628,10 +633,15 @@ class Reader:
                 self.read_deployment(frame, own, match["stageId"], expanded, match["round"], mode)
                 if self.save_board_samples:
                     save_board_sample(frame, match["stageId"])
-            leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
-            own["bonds"] = self.read_bonds(frame, scene, leader=leader)
-            if own["bonds"] is not None:
-                incomplete.add("self.bonds")
+            # No remembered bond value is included in the observation. A different
+            # round or deployment count on this very frame requires a fresh read.
+            if (scene != "preparation" or not expanded or shop.get("rewardPhase") is not False
+                    or shop.get("rewardPending") or shop.get("levelPreview")
+                    or frame.bond_baseline != (match["round"], match["stageId"], own.get("deployCount"))):
+                leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
+                own["bonds"] = self.read_bonds(frame, scene, leader=leader)
+                if own["bonds"] is not None:
+                    incomplete.add("self.bonds")
         elif scene == "enemyPreview":
             state["enemyKinds"], state["ambiguousEnemyNames"] = self.read_enemy_kinds(frame)
             current_round = match["round"]
@@ -899,7 +909,7 @@ class Reader:
     def control_price(self, frame: Frame, action: str, level: int | None, round_no: int | None,
                       mode: dict | None = None) -> int | None:
         if action == "refresh":
-            price = shop_refresh_price(frame)
+            price, _ = shop_refresh_quote(frame)
             if price is not None or self.shop_state is None:
                 return price
             if self.shop_state.tactic_free_refreshes:
@@ -917,7 +927,10 @@ class Reader:
         funds = screen_integer(frame, "Screen.Funds")
         if rnd != previous["match"]["round"] or funds is None:
             return None
-        own = dict(previous["self"], funds=funds, deployCount=None)
+        # Keep the map and regulation context, never replay a previous seat as
+        # fresh measurements. Life is visible on the same preparation HUD.
+        own = dict.fromkeys(SELF_FIELDS)
+        own.update(funds=funds, lp=integer(frame.text("Screen.Life")), canReady=True)
         self.read_deployment(frame, own, previous["match"].get("stageId"), True, rnd, mode)
         if (own["deployCount"] is None
                 or not allow_reward and own["deployCount"] != previous["self"]["deployCount"]):
@@ -929,10 +942,10 @@ class Reader:
                 shop.get("rewardPhase") is not False or shop.get("rewardOffer")
                 or shop.get("level") != previous["self"]["shop"].get("level"))):
             return None
-        affected = ("self.shop", "self.funds")
-        unread = {key for key in previous["unread"] if not key.startswith(affected)}
-        unread.update(unread_fields(shop, "self.shop") | incomplete)
-        return {**previous, "self": own, "unread": sorted(unread)}
+        unread = {key for key in previous["unread"] if not key.startswith("self.")}
+        unread.update(unread_fields(own, "self") | incomplete)
+        return {"config": previous["config"], "match": dict(previous["match"], round=rnd),
+                "self": own, "unread": sorted(unread)}
 
     def read_shop(self, frame: Frame, shop: dict, mode: dict, incomplete: set[str], *,
                   round_no: int | None = None) -> bool:
@@ -949,7 +962,7 @@ class Reader:
             shop["levelPreview"] = True
             return True
         shop["upgradePrice"] = self.control_price(frame, "level", shop["level"], round_no, mode)
-        shop["refreshPrice"] = self.control_price(frame, "refresh", shop["level"], round_no)
+        shop["refreshPrice"], shop["freeRefreshes"] = shop_refresh_quote(frame)
         # Only shortcut a clear offer to freeze. The action still reads the
         # actual button, including both variants of the unfreeze label.
         shop["frozen"] = False if frame.hit("Shop.FreezeLabel") else shop_frozen(frame)
@@ -1131,6 +1144,11 @@ class Reader:
         key = candidates[0]
         return key if self.card_bonds(self.shop_catalog["chess"][key]) == labels else None
 
+    def faces_tell_stand_ins(self, frame: Frame) -> bool:
+        """Whether every active stand-in has its own portrait class."""
+        labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
+        return self.stand_in_slots.keys() <= {name for face, name in self.stand_in_faces.items() if face in labels}
+
     def stand_in_slot(self, frame: Frame, name: str, position: dict) -> str | None:
         # One backup name can represent multiple operators, even within the same match.
         level = self.shop_badge(frame, position)
@@ -1233,13 +1251,19 @@ class Reader:
         # A weak match alone cannot select a card. Independent agreement with
         # the classifier can still avoid a redundant name read.
         agreed = artwork and key == artwork.key and score is not None and score >= .95
+        # A confident portrait needs no name read when the printed price, a much cheaper read, agrees with it.
+        # Bloom can still produce a confident wrong portrait.
+        trusted = bool(key and paid_mode and not reward_phase and score is not None and score >= .95
+                       and self.faces_tell_stand_ins(frame)
+                       and shop_card_price(frame, price_roi)
+                       == self.fixed_shop_price(self.offer_kinds[key], key, paid_mode))
         # A dim portrait can classify as a cheap item in a chess slot.
         # Upgrades can also shift real items, so resolve conflicts by name
         # on this frame. Reward rows have a different layout.
         if key and not (matched or agreed):
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
-            if conflict or (self.stand_in_slots and kind == "chess"):
+            if conflict or (self.stand_in_slots and kind == "chess" and not trusted):
                 rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
                 if rows and rows[0].score >= MIN_NAME_SCORE:
                     displayed = clean(rows[0].text)
@@ -1344,19 +1368,22 @@ class Reader:
 
 class ScreenRecognition(CustomRecognition):
     def __init__(self, reader: Reader, *, rack_visible: bool = False,
-                 shop_update: tuple[dict, dict] | None = None, paid_shop: PaidShop | None = None):
+                 shop_update: tuple[dict, dict] | None = None, paid_shop: PaidShop | None = None,
+                 bond_baseline: tuple[int, str, int] | None = None):
         super().__init__()
         self.reader = reader
         self.rack_visible = rack_visible
         self.paid_shop = paid_shop
         self.waited_for_phase = False
         self.shop_update = shop_update
+        self.bond_baseline = bond_baseline
         self.shop_frame = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         hit = (0, 0, 1, 1)
         try:
             frame = Frame(context, argv.image, rack_visible=self.rack_visible)
+            frame.bond_baseline = self.bond_baseline
             # Rack controls settle before the cards. Reject a moving row before
             # spending the preparation scene's time budget on HUD and bond OCR.
             level = getattr(self.reader, "shop_level_hint", None)
@@ -1390,12 +1417,13 @@ class ScreenRecognition(CustomRecognition):
 
 
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None,
-                entry: str = "ReadScreen", paid_shop: PaidShop | None = None) -> dict:
+                entry: str = "ReadScreen", paid_shop: PaidShop | None = None,
+                bond_baseline: tuple[int, str, int] | None = None) -> dict:
     reader.preparation_frame = (None, None)
     reader.bench_frame = None
     # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.Read.
     recognition = ScreenRecognition(reader, rack_visible=entry == "Screen.ReadPreparation",
-                                    shop_update=shop_update, paid_shop=paid_shop)
+                                    shop_update=shop_update, paid_shop=paid_shop, bond_baseline=bond_baseline)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, entry)
     result = completed_data(job.nodes, "Screen.Read", "Screen.PrepObservation", "Screen.RosterObservation")

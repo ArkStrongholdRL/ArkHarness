@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .execution import PendingAction, PrepCutoff
-from .track import DetailReview, Track, _slot_key
+from .track import AREAS, DetailReview, Track, _slot_key
 
 
 @dataclass
@@ -57,8 +57,8 @@ class GameState:
     layout_step: dict | None = None
     layout_before: dict | None = None
     holdings_round: int | None = None
-    dirty_areas: list[str] = field(default_factory=list)
-    dirty_rack_slots: list[int] | None = None
+    # Device interruptions and visual conflicts have no corresponding accepted Core input.
+    device_recovery: list[str] = field(default_factory=list)
     reconnecting: bool = False
     pending_opening: dict | None = None
     stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match
@@ -66,6 +66,27 @@ class GameState:
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
     session = None  # Native handle, serialized separately from dataclass fields.
+
+    @property
+    def needs(self):
+        return self.session.view()["needs"] if self.session else {}
+
+    @property
+    def holding_needs(self):
+        """Group Core paths by area. An empty suffix requests the complete row."""
+        rows = {}
+        for path in self.needs:
+            area, _, slot = path.removeprefix("/self/").partition("/")
+            if area in AREAS:
+                rows.setdefault(area, []).append(slot)
+        return rows
+
+    @property
+    def dirty_areas(self):
+        return set(self.device_recovery).union(self.holding_needs)
+
+    def recover_positions(self, *areas):
+        self.device_recovery = sorted(set(self.device_recovery).union(areas))
 
     @property
     def simulated_seat(self):

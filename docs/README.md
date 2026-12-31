@@ -136,7 +136,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | AlphaArk | `logs/live/alpha-ark/game*/` |
 | MCP | `logs/live/mcp/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录生命和余额。快速刷新沿用上一帧生命时会标记 `lpCarried: true`，不能作为独立测量。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录本次读屏的生命、余额及覆盖前同回合的 Core 余额。快速刷新沿用上一帧生命时会标记 `lpCarried: true`，不能作为独立测量。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
 
 问题包保留完整的本局决策日志。可选的 `live.bench_frames: true` 将准备期入口已有的原帧保存为同目录下的 `prep-<frameId>.png`，随问题包一起导出。默认关闭，不会额外截图或点击。分享前检查画面和日志是否含个人信息。找不到对应帧时不能用停机图代替。
 

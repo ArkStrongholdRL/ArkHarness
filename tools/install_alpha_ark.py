@@ -12,12 +12,25 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
-from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION
+from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, FORMATION, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION
 
 REPO = "Archettto/alpha-ark"
 SOURCE = ROOT / ".local/alpha-ark"
 WEIGHTS = ROOT / "models/alpha-ark"
 MULTI_REVISION = "d3f8859d072a821777386d62e01ee8a4fe287605"
+
+
+def install_formation():
+    path = WEIGHTS / FORMATION
+    if not path.exists():
+        WEIGHTS.mkdir(parents=True, exist_ok=True)
+        revision = "d331c965cda172627dac0396209c4c3c4def14b2"
+        url = f"https://modelscope.cn/models/HarcoChen/ark-field/resolve/{revision}/placement/v3_1_2/{FORMATION}"
+        with TemporaryDirectory(dir=WEIGHTS) as temp:
+            pending = Path(temp) / FORMATION
+            pending.write_bytes(download(url))
+            pending.replace(path)
+    return path
 
 
 def install_multi():
@@ -44,6 +57,7 @@ def install_multi():
 
 
 def install():
+    install_formation()
     if not SOURCE.exists():
         SOURCE.parent.mkdir(exist_ok=True)
         with TemporaryDirectory(dir=SOURCE.parent) as temp:

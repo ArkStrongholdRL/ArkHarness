@@ -116,7 +116,7 @@
   },
   "Prep.Round": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["lp"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.ReadPlan","Prep.Dirty","Prep.Decide"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Prep.Holdings","Prep.Dirty","Prep.Decide"],"timeout":300
   },
   "Prep.Holdings": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":false},
@@ -353,16 +353,5 @@
   "Holding.Sold": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["sold"],
     "pre_delay":0,"post_delay":0
-  },
-  "Prep.ReadPlan": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"started":false},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["read_plan"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.CarryInterval","Prep.Holdings"],"timeout":300
-  },
-  "Prep.CarryInterval": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact",
-    "custom_recognition_param":{"multi":true,"roundGap":true,"deployKnown":true,"deployDelta":false,"boardDirty":false,"bandKnown":true},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["interval_plan"],
-    "pre_delay":0,"post_delay":0,"next":["Prep.Holdings"],"timeout":300
   }
 }

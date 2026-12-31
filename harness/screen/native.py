@@ -80,6 +80,7 @@ class Frame:
         self.image = image
         self.results = {}
         self.rack_visible = rack_visible
+        self.bond_baseline: tuple[int, str, int] | None = None
 
     def node(self, name: str, **override):
         key = (name, repr(override)) if override else name

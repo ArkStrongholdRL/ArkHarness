@@ -54,7 +54,7 @@ class ShopCommands:
         if r.receipt["destroyed"]:
             self._issue({"op": "destroy", "from": position(r.loc)}, affected=(r.loc["area"],))
         else:
-            self.mark_rack_slots(None)
+            self.mark_holdings_dirty("temp")
 
     def io_sell_hand(self):
         from ..screen.hand_sale import sell_hand
