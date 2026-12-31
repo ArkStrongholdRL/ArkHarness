@@ -138,14 +138,14 @@ def find_mumu(current):
     return current
 
 
-def load_config():
-    saved = SETTINGS.exists()
+def load_config(settings_path=SETTINGS):
+    saved = settings_path.exists()
     source = ROOT / "config.yaml"
     if not source.exists():
         source = ROOT / "config_example.yaml"
     cfg = yaml.safe_load(source.read_text(encoding="utf-8-sig"))
     if saved:
-        previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
+        previous = yaml.safe_load(settings_path.read_text(encoding="utf-8-sig"))
         if source.name == "config_example.yaml" and "doctor" in previous:
             cfg["doctor"] = previous["doctor"]
         for section, keys in (

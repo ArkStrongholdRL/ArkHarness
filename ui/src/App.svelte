@@ -16,14 +16,31 @@
   let lines = $state.raw([])
   let saved = $state(false)
   let tab = $state('play')
-  let update = $state(null)
   let devices = $state(null)
+  let importing = $state(false)
+  const update = $state({ release: null, checking: false, message: '', deferred: false })
+
+  async function checkUpdate(token = null) {
+    if (update.checking) return
+    update.checking = true
+    update.message = ''
+    try {
+      update.release = await bridge.checkUpdate(token)
+      update.deferred = false
+      if (!update.release) update.message = '已经是最新版本'
+    } catch (error) {
+      update.message = '检查失败：' + error
+    } finally {
+      update.checking = false
+    }
+  }
 
   const playing = $derived(run.running && !run.probing)
 
   const on = {
     state({ kind, ...next }) {
       run = next
+      if (next.running && info) info.canImport = false
       if (!next.running) refresh().catch(() => {})
     },
     facts({ kind, ...next }) {
@@ -76,7 +93,27 @@
     else if (pick.via === 'win32') pick.window = ''
   }
 
+  async function migrate(folder) {
+    importing = true
+    try {
+      const { count, skipped } = await bridge.migrate(folder)
+      info.canImport = false
+      const loaded = await bridge.init()
+      pick = loaded.selected
+      info = loaded
+      run = { ...run, status: '已导入设置和 ' + count + ' 份存档', error: null }
+      if (skipped) run.status += '，跳过 ' + skipped + ' 份不匹配的存档'
+      await search()
+    } catch (error) {
+      if (info.canImport) throw error
+      run = { ...run, status: '已导入，请重启启动器', error: String(error) }
+    } finally {
+      importing = false
+    }
+  }
+
   async function start(flag) {
+    if (importing) return
     if (pick.via !== 'macos') {
       const missing = pick.via === 'win32' ? !pick.window && '请先选择游戏窗口。没有找到时，打开游戏后点「搜索」。'
         : !pick.address.trim() && '请先选择设备，或手动填写设备地址。'
@@ -113,7 +150,7 @@
         pick.via = devices[0].via.at(-1)
         use()
       })
-      update = await bridge.checkUpdate().catch(() => null)
+      await checkUpdate()
     } catch (error) {
       failure = String(error)
       bridge.ready(failure)
@@ -133,7 +170,8 @@
     {#if playing}
       <Match {watching} {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
-      <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {devices} {search} {use} {start} />
+      <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {migrate} {importing} />
     {/if}
   </main>
 {/if}

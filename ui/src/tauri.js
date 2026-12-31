@@ -10,6 +10,7 @@ export default {
   saved: (model, multi) => invoke('saved', { model, multi }),
   start: (flag, selection) => invoke('start', { flag, selection }),
   stop: () => invoke('stop'),
+  migrate: (folder) => invoke('migrate', { folder }),
   checkUpdate: (token = null) => invoke('check_update', { token }),
   open: (what) => invoke('open', { what }),
 }

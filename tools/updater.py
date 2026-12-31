@@ -103,6 +103,20 @@ def fetch(url, timeout=20, headers=None):
         return response.read()
 
 
+def package_url(release, platform):
+    """Only offer an exact release asset from one of our two distribution sites."""
+    tag = release["tag_name"]
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
+        return None
+    name = f"ArkHarness-{tag}-{platform}.zip"
+    sources = (CNB, "https://github.com/ArkStrongholdRL/ArkHarness/releases")
+    urls = {f"{source}/download/{tag}/{name}" for source in sources}
+    for asset in release.get("assets", ()):
+        if asset.get("name") == name and asset.get("browser_download_url") in urls:
+            return asset["browser_download_url"]
+    return None
+
+
 def assets(release, variant="portable"):
     stem = f"ArkHarness-{release['tag_name']}-update" + ("-full" if variant == "full" else "")
     found = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", ())}

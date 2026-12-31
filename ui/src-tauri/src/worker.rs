@@ -41,6 +41,14 @@ fn state(app: &AppHandle, running: bool, probing: bool, stopping: bool, status: 
 }
 
 impl Worker {
+    pub fn migrate(&self, folder: &str) -> Result<Value, String> {
+        let slot = self.0.lock().unwrap();
+        if slot.is_some() {
+            return Err("请等当前任务结束后再导入。".into());
+        }
+        python::query(&["migrate"], Some(json!(folder)))
+    }
+
     pub fn start(&self, app: AppHandle, flag: &str, selection: &Value) -> Result<(), String> {
         let (probing, status) = match flag {
             "--probe" => (true, "正在检查连接"),

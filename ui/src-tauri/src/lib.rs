@@ -18,7 +18,7 @@ const TOKEN_PAGE: &str = "https://github.com/settings/personal-access-tokens/new
 struct Shell {
     smoke: bool,
     lock: Mutex<Option<File>>,
-    release: Mutex<Option<String>>,
+    release: Mutex<Value>,
 }
 
 /// Keeps a folder to one running app. The older launcher takes the same lock.
@@ -89,8 +89,23 @@ fn saved(model: String, multi: bool) -> Result<Value, String> {
 #[tauri::command(async)]
 fn check_update(shell: State<Shell>, token: Option<String>) -> Result<Value, String> {
     let release = python::query(&["update"], Some(json!({ "token": token })))?;
-    *shell.release.lock().unwrap() = release["url"].as_str().map(str::to_owned);
+    *shell.release.lock().unwrap() = release.clone();
     Ok(release)
+}
+
+#[tauri::command(async)]
+fn migrate(worker: State<Worker>, folder: String) -> Result<Value, String> {
+    let path = std::path::Path::new(&folder);
+    if !cfg!(windows) || !path.is_absolute() || !path.join("ArkHarness.exe").is_file() {
+        return Err("请填写旧版 ArkHarness.exe 所在文件夹的完整路径。".into());
+    }
+    let old = File::options()
+        .read(true)
+        .write(true)
+        .open(path.join("config/launcher.lock"))
+        .map_err(|_| "未找到旧版启动器的锁文件，请确认目录和权限。")?;
+    old.try_lock().map_err(|_| "请先关闭旧版启动器，再导入其他目录的设置。")?;
+    worker.migrate(&folder)
 }
 
 #[tauri::command]
@@ -109,7 +124,11 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
     let target = match what.as_str() {
         "logs" => python::root()?.join("logs").into_os_string(),
         "token" => TOKEN_PAGE.into(),
-        "release" => shell.release.lock().unwrap().clone().ok_or("请先检查更新。")?.into(),
+        "release" | "download" => {
+            let key = if what == "release" { "url" } else { "download" };
+            let release = shell.release.lock().unwrap();
+            release[key].as_str().ok_or("请重新检查更新。")?.into()
+        }
         _ => return Err(format!("未知目标：{what}")),
     };
     open::that_detached(target).map_err(|e| e.to_string())
@@ -187,7 +206,7 @@ pub fn run() -> i32 {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, start, stop, open, ready])
+        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, migrate, start, stop, open, ready])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => 0,

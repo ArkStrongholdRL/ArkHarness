@@ -4,6 +4,7 @@
   devices       print the emulators and game windows found on this computer
   saved MODEL MODE   print whether MODEL has an unfinished match, MODE being solo or multi
   update        read {"token": str | null} from stdin, print the newer release or null
+  migrate       import settings and pending matches into a fresh Windows package
   remember FLAG save the selection from stdin without playing, for a restart as administrator
   run FLAG      read the selection from stdin, then play; stdout carries one JSON event per line and another
                 line on stdin asks the match to stop after its current action
@@ -205,7 +206,7 @@ def options():
     selected.update(multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
                     search=live.get("search", False), loop=live.get("loop", False),
                     overlay=live.get("recognition_overlay", False), record=live.get("observe_record", False), stage="")
-    return dict(system="windows", admin=is_admin(), prompt=Bridge.connection_prompt(), maps=attach_maps(gd), **shared)
+    return dict(system="windows", canImport=can_import(), admin=is_admin(), prompt=Bridge.connection_prompt(), maps=attach_maps(gd), **shared)
 
 
 def saved(model, mode="solo"):
@@ -217,8 +218,77 @@ def saved(model, mode="solo"):
     return saved_match(None if model == "MCP" else profiles()[model], mode == "multi")
 
 
+def can_import():
+    return (sys.platform == "win32" and (ROOT / "version.json").is_file()
+            and not SETTINGS.exists() and not (ROOT / "logs/live").exists())
+
+
+def migrate():
+    """Import only launcher preferences and unfinished games. The shell holds both launcher locks."""
+    import shutil
+    from tempfile import TemporaryDirectory
+
+    from harness.adapters.profiles import AUTO_PROFILE, installed_profiles
+    from harness.core.checkpoint import load_checkpoint, match_ended
+    from tools.launcher import load_config as windows_config
+
+    if not can_import():
+        raise SystemExit("仅全新解压的 Windows 版可导入，已有设置或存档不会被覆盖。")
+    old = Path(json.load(sys.stdin)).resolve()
+    previous = old / "config/launcher.yaml"
+    if old == ROOT or not (old / "ArkHarness.exe").is_file() or not previous.is_file():
+        raise SystemExit("请选择用过的旧版目录，里面应有 ArkHarness.exe 和 config/launcher.yaml。")
+    cfg = windows_config(previous)
+    installed = installed_profiles(ROOT)
+    if not installed:
+        raise SystemExit("没有找到已安装的模型，请重新解压完整安装包。")
+    policies = {Path(p.path): p for p in installed.values() if p != AUTO_PROFILE}
+    count = skipped = 0
+    with TemporaryDirectory(dir=ROOT) as temp:
+        pending = Path(temp)
+        for name in {"mcp", *(p.log_dir for p in installed.values())}:
+            folder = old / "logs/live" / name
+            games = (d for d in folder.glob("game*") if d.name[4:].isdigit() and (d / "state.json").is_file())
+            game = max(games, key=lambda d: int(d.name[4:]), default=None)
+            if game is None or match_ended(game):
+                continue
+            source = game / "state.json"
+            try:
+                doc = load_checkpoint(source)
+            except (ValueError, OSError):
+                skipped += 1
+                continue
+            if not isinstance(doc, dict) or not isinstance(doc.get("state"), dict):
+                skipped += 1
+                continue
+            if name != "mcp":
+                policy = Path(doc.get("policy") or "")
+                if policy.is_absolute():
+                    policy = policy.relative_to(old) if policy.is_relative_to(old) else None
+                if policy not in policies or name not in (AUTO_PROFILE.log_dir, policies[policy].log_dir):
+                    skipped += 1
+                    continue
+                doc["policy"] = str(ROOT / policy)
+            target = pending / "live" / name / game.name / "state.json"
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            shutil.copystat(source, target)
+            count += 1
+
+        settings = pending / "launcher.yaml"
+        settings.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        settings.rename(SETTINGS)
+        try:
+            if count:
+                (pending / "live").rename(ROOT / "logs/live")
+        except OSError:
+            SETTINGS.rename(settings)
+            raise
+    return dict(count=count, skipped=skipped)
+
+
 def update():
-    from tools.updater import check, latest
+    from tools.updater import check, installed, latest, package_url
 
     token = json.load(sys.stdin)["token"]
     if token is not None:
@@ -228,7 +298,18 @@ def update():
         release, patch = check(local_version(), github_token())
     else:
         release, patch = latest(local_version(), github_token()), None
-    return release and dict(latest=release["tag_name"], url=release["html_url"], staged=bool(patch))
+    if not release:
+        return None
+    local = installed()
+    package = None
+    source = not (ROOT / "runtime").is_dir() and not local
+    if MAC and not source:
+        package = "macos-arm64"
+    elif local and local.get("variant") in ("portable", "full"):
+        package = f"windows-x64-{local['variant']}"
+    url = package_url(release, package) if package and not patch else None
+    return dict(latest=release["tag_name"], url=release["html_url"], staged=bool(patch),
+                download=url, package=package, source=source)
 
 
 class EventStream(io.TextIOBase):
@@ -461,7 +542,7 @@ def main():
     if command == "remember":
         remember(*rest)
         return print("null")
-    result = dict(options=options, devices=devices, saved=saved, update=update)[command](*rest)
+    result = dict(options=options, devices=devices, saved=saved, update=update, migrate=migrate)[command](*rest)
     print(json.dumps(result, ensure_ascii=False))
 
 
