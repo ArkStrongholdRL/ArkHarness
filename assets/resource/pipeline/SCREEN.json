@@ -67,7 +67,7 @@
     "any_of": ["Recovery.Notice", "Lifecycle.Title", "Lifecycle.GameHome", "Lifecycle.Entrance", "Lifecycle.MultiEntrance",
       "Lifecycle.Difficulty", "Lifecycle.PrivateRoom", "InScene.AllianceChoice", "Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad",
       "Lifecycle.LeaveConfirm", "Lifecycle.AbandonConfirm", "Lifecycle.Interrupted", "Lifecycle.Completed",
-      "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning", "Multi.PersonalCompleted"]
+      "Multi.Interrupted", "Multi.Completed", "Multi.StillRunning", "Multi.PersonalCompleted", "Battle.MultiReadyWaiting"]
   },
   "Screen.OperatorDetailsVisible": {
     "recognition": "Or", "any_of": [

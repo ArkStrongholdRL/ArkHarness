@@ -19,7 +19,7 @@ from .native import MIN_NAME_SCORE, Frame, recognition_data
 from .recognition.names import match_name
 from .read import Reader, clean, integer, read_screen
 from .session import run as run_task, task_recognition
-from .state import BRIEFING_ACTIONS, INSPECTIONS, screen_snapshot
+from .state import INSPECTIONS, screen_snapshot
 
 
 ENTRIES = {
@@ -43,6 +43,7 @@ ENTRIES = {
     "recover-match": "Recovery.Route",
 }
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
+BRIEFING_ACTIONS = {"inspect-briefing": inspect_briefing, "confirm-multi-briefing": confirm_multi_briefing}
 
 
 PHASE_ERRORS = {"Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知"}
@@ -453,14 +454,11 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         run_navigation(tasker, recognition, timeout_ms)
         return {"before": before, "after": recognition.snapshot, "steps": recognition.steps}
     if action in BRIEFING_ACTIONS:
-        reader = Reader(catalog, slots)
-        if action == "inspect-briefing":
-            return inspect_briefing(tasker, reader)
-        if action == "confirm-multi-briefing":
-            return confirm_multi_briefing(tasker, reader)
+        return BRIEFING_ACTIONS[action](tasker, Reader(catalog, slots))
+    if action == "select-bond-group":
         if bond_group is None:
             raise ValueError("select-bond-group requires group 0 or 1")
-        return choose_bond_group(tasker, reader, bond_group)
+        return choose_bond_group(tasker, Reader(catalog, slots), bond_group)
     if action in DRAFT_ACTIONS:
         capacity = len(draft_positions(tasker, draft_entry or ENTRIES[action]))
         if type(slot) is not int or not 0 <= slot < capacity:
