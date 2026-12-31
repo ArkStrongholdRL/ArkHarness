@@ -13,6 +13,8 @@ from ..engine import engine_for, mode_of
 
 
 DEPLOY_RESERVE_SECONDS = 25
+# Enough for every battle of the default rehearsal on a desktop processor.
+REHEARSAL_SECONDS = 5
 
 
 class LiveEndTurnMixin:
@@ -208,7 +210,7 @@ class LiveEndTurnMixin:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
         left = self.state.prep_seconds_left()
-        seconds = 1.0 if left is None else min(1.0, max(0.0, left - DEPLOY_RESERVE_SECONDS))
+        seconds = 1.0 if left is None else min(REHEARSAL_SECONDS, max(0.0, left - DEPLOY_RESERVE_SECONDS))
         e.plan = self.backend.plan_end(e.st, seconds=seconds)
 
     def end_pending(self):

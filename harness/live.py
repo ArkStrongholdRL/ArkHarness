@@ -37,7 +37,7 @@ from .paths import ASSETS
 from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop
 from .core.events import Events
 from .core.modes import MULTI_MODES
-from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, LiveEndTurnMixin
+from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, REHEARSAL_SECONDS, LiveEndTurnMixin
 from .runtime.holdings import LiveHoldingsMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
@@ -747,7 +747,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 and self.command["name"] in {"buy", "sell", "refresh", "level", "freeze", "clickCommand"}):
             remaining = self.state.prep_seconds_left()
             shop = st["self"]["shop"]
-            if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS
+            # A leader fight decides the match, so trading stops early enough to compare its formations.
+            leader = rnd in (self.gd.boss_round, self.gd.hidden_round)
+            if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS + leader * REHEARSAL_SECONDS
                     and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("rewardPhase"))):
                 # Use the normal end plan so deployment and equipment still run.
                 self.command = {"name": "end"}
