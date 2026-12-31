@@ -10,7 +10,7 @@ from maa.tasker import Tasker
 
 from ..core.errors import CardNotConfirmed, Stop
 from ..core.wave import match_preview
-from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
+from .navigation.bounty import draft_slots, slot_taken
 from .navigation.boss_timing import BossTiming
 from .navigation.briefing import (choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster,
                                   read_multi_bonds)
@@ -44,7 +44,6 @@ ENTRIES = {
     "recover-match": "Recovery.Route",
 }
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
-MULTI_DRAFT_ENTRIES = ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit")
 
 
 ENTRANCE_ERRORS = {
@@ -75,9 +74,9 @@ ERRORS = {
 ENTRY_CHECKPOINTS = ("briefing", "squadSelection")
 
 
-def multi_confirm_roi(slot):
-    row, col = divmod(slot, len(BOUNTY_SLOTS))
-    return [173 + 342 * col, 307 + 297 * row, 289, 62]
+def draft_positions(tasker: Tasker, entry: str) -> list[dict]:
+    calibration = tasker.screen_recognizers.calibration
+    return calibration(calibration(entry)["layout"])["slots"]
 
 
 class NavigationRecognition(CustomRecognition):
@@ -192,23 +191,26 @@ class NavigationRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
-            if not 0 <= slot < len(BOUNTY_SLOTS):
+            positions = draft_slots(frame)
+            if not 0 <= slot < len(positions) or "confirm" not in positions[slot]:
                 return None
-            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            labels = frame.rows(positions[slot]["confirm"])
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
             equipment = self.action == "select-equipment"
-            if frame.hit("Bounty.MultiTurn"):
-                # A teammate's pick can finish fading out after the decision frame.
-                if not 0 <= slot < MULTI_SLOTS or frame.hit(f"Bounty.MultiTaken{slot}"):
-                    return None
+            positions = draft_slots(frame)
+            if not 0 <= slot < len(positions):
+                return None
+            position = positions[slot]
             if equipment:
-                offer = self.reader.equipment_offer(frame, slot)
+                offer = self.reader.equipment_offer(frame, slot, position)
+            elif slot_taken(frame, position):
+                return None
             elif self.action == "select-tactic":
-                offer = self.reader.tactic_offer(frame, slot)
+                offer = self.reader.tactic_offer(frame, position)
             else:
-                offer = self.reader.bounties.offer(frame, slot)
+                offer = self.reader.bounties.offer(frame, position)
             if offer is None or offer[0]["id" if equipment else "effectId"] != card_id:
                 return None
             return offer[1]
@@ -277,13 +279,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
         override["Battle.ReadyStalled"] = {"enabled": False}
     if recognition.action == "wait-battle" and timeout_ms is not None:
         override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-    if entry in MULTI_DRAFT_ENTRIES:
-        override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
-    if entry == "Bounty.Select":
-        # The raised card no longer has its top edge in this strip (ADB and PC).
-        override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
-    if recognition.action == "select-equipment" and entry == "Supply.Select":
-        override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
+    if recognition.action in DRAFT_ACTIONS:
+        override.update(draft_positions(tasker, entry)[recognition.bounty[0]]["bind"])
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
         # The boss clock samples short-lived result text on these same frames.
@@ -473,7 +470,7 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             raise ValueError("select-bond-group requires group 0 or 1")
         return choose_bond_group(tasker, reader, bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry in MULTI_DRAFT_ENTRIES else len(BOUNTY_SLOTS)
+        capacity = len(draft_positions(tasker, draft_entry or ENTRIES[action]))
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

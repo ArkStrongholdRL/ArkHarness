@@ -449,21 +449,21 @@ class LiveOpeningMixin:
             else:
                 self.track.record_bounty(rec)
             self.state.round = rec["round"]
-        self._draft_binding = (pending, f"select-{kind}", card["idx"], card["id"], rec["round"])
+        self._draft_binding = (entry, pending, f"select-{kind}", card["idx"], card["id"], rec["round"])
         self.log({**row, "decision": "tactic draft" if tactic else row["decision"], "result": rec})
 
     def io_draft_phase(self, entry):
         """Expose the preceding command only to its own next phase entrance."""
-        from ..screen.flow import NavigationRecognition, multi_confirm_roi
+        from ..screen.flow import NavigationRecognition, draft_positions
         from ..screen.session import task_recognition
 
-        pending, action, slot, card_id, rnd = self._draft_binding
+        source, pending, action, slot, card_id, rnd = self._draft_binding
         self._draft_binding = None
         recognition = NavigationRecognition(self.slots["buttons"], action, None, self.reader, rnd,
                                             bounty=(slot, card_id))
         with task_recognition(self.tasker, "ArkNavigation", recognition):
-            self.io_phase_entry(entry, {pending: {"enabled": True},
-                                        "Bounty.MultiConfirm": {"roi": multi_confirm_roi(slot)}})
+            binding = draft_positions(self.tasker, source)[slot]["bind"]
+            self.io_phase_entry(entry, {pending: {"enabled": True}, **binding})
 
     def io_supply_encode(self):
         s = self.read()
@@ -501,5 +501,5 @@ class LiveOpeningMixin:
                             affected=("temp",))
             else:
                 self.mark_holdings_dirty("temp")
-        self._draft_binding = (pending, "select-equipment", offer["idx"], offer["id"], receipt["round"])
+        self._draft_binding = (entry, pending, "select-equipment", offer["idx"], offer["id"], receipt["round"])
         self.log({**decision, "result": receipt})

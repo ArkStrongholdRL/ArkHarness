@@ -13,7 +13,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
+from .navigation.bounty import BountyCatalog, draft_slots, slot_taken
 from ..catalog import GAME_DATA
 from ..core.shop_derive import known_upgrade_price
 from ..paths import ASSETS
@@ -658,16 +658,15 @@ class Reader:
                     if enemy_key := boss.get("enemyKey"):
                         state["enemyKinds"] = sorted({*state["enemyKinds"], enemy_key})
         elif scene == "equipmentSelection":
-            capacity = MULTI_SLOTS if frame.hit("Bounty.MultiTurn") else len(BOUNTY_SLOTS)
-            state["equipmentOffers"] = [offer[0] for slot in range(capacity)
-                                        if (offer := self.equipment_offer(frame, slot))]
+            state["equipmentOffers"] = [offer[0] for slot, position in enumerate(draft_slots(frame))
+                                        if (offer := self.equipment_offer(frame, slot, position))]
         elif scene in ("bountySelection", "tacticSelection"):
             match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             match["spRound"] = True
             kind = "tactic" if scene == "tacticSelection" else "bounty"
             read_offer = self.tactic_offer if kind == "tactic" else self.bounties.offer
-            multi = frame.hit("Bounty.MultiTurn")
-            offers = [read_offer(frame, slot) for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))]
+            positions = draft_slots(frame)
+            offers = [read_offer(frame, position) for position in positions]
             if any(offers):
                 cards = [None] * len(offers)
                 for slot, offer in enumerate(offers):
@@ -675,9 +674,9 @@ class Reader:
                         data, _ = offer
                         card = {field: data.get(field) for field in CARD_FIELDS}
                         cards[slot] = {**card, "idx": slot, "kind": kind, "id": data["effectId"],
-                                       "soldOut": multi and frame.hit(f"Bounty.MultiTaken{slot}")}
+                                       "soldOut": slot_taken(frame, positions[slot])}
                 match["sp"] = {"cards": cards, "taken": None}
-            if not all(offers):
+            if not offers or not all(offers):
                 incomplete.add("match.sp.cards")
         elif scene is None:
             self.read_panels(frame, match, incomplete, mode)
@@ -685,12 +684,8 @@ class Reader:
         state["unread"] = sorted((unread_fields(state) | incomplete) - known_absent)
         return state
 
-    def tactic_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        multi = frame.hit("Bounty.MultiTurn")
-        if not multi and slot >= len(BOUNTY_SLOTS):
-            return None
-        rows = sorted(frame.rows(f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"),
-                      key=lambda row: (row.box[1], row.box[0]))
+    def tactic_offer(self, frame: Frame, position: dict) -> tuple[dict, tuple] | None:
+        rows = sorted(frame.rows(position["title"]), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
@@ -699,14 +694,10 @@ class Reader:
             return None
         return candidates[0][1], tuple(rows[0].box)
 
-    def equipment_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        multi = frame.hit("Bounty.MultiTurn")
-        if not 0 <= slot < (MULTI_SLOTS if multi else len(BOUNTY_SLOTS)):
+    def equipment_offer(self, frame: Frame, slot: int, position: dict) -> tuple[dict, tuple] | None:
+        if slot_taken(frame, position):
             return None
-        if multi and frame.hit(f"Bounty.MultiTaken{slot}"):
-            return None
-        node = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"
-        rows = sorted(frame.rows(node), key=lambda row: (row.box[1], row.box[0]))
+        rows = sorted(frame.rows(position["title"]), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
