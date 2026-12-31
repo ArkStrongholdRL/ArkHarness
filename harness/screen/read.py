@@ -461,6 +461,7 @@ def unread_fields(value: Any, path: str = "") -> set[str]:
 
 
 class Reader:
+    lp_carried: bool = False
     save_board_samples = True
     shop_report = None
     shop_log_dir = None
@@ -1391,7 +1392,7 @@ class ScreenRecognition(CustomRecognition):
 
     def observation(self, frame: Frame, observation: Observation) -> dict:
         state = observation.state
-        result = {"state": state}
+        result = {"state": state, "lpCarried": observation.route in ("refresh", "reward")}
         if observation.shop_evidence is not None:
             result["shopEvidence"] = observation.shop_evidence
             self.shop_frame = frame.image
@@ -1418,6 +1419,7 @@ def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict
     if not job.succeeded or result is None or result.get("state") is None:
         raise RuntimeError((result or {}).get("error") or "MaaFramework ReadScreen did not return a ScreenState")
     recognition.publish(result)
+    reader.lp_carried = result.get("lpCarried", False)
     if entry == "Screen.ReadPreparation" and recognition.shop_frame is not None:
         # Bind the frame to this observation only. Pixels never enter ScreenState or checkpoints.
         reader.preparation_frame = (result["state"], recognition.shop_frame.copy())

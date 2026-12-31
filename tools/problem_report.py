@@ -70,3 +70,11 @@ def build(root, *, version, settings, console, since, secrets=()):
             latest = max(shots, key=lambda p: p.stat().st_mtime)
             bundle.write(latest, "screenshot.png")
     return target
+
+
+if __name__ == "__main__":
+    if __package__:
+        from .triage import main
+    else:
+        from triage import main
+    raise SystemExit(main())

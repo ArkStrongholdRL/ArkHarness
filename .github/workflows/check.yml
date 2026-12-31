@@ -22,6 +22,8 @@ jobs:
         run: python tools/check_pipeline.py
       - name: Debugger interface is up to date
         run: python tools/gen_interface.py --check
+      - name: Problem report ZIP limits
+        run: python -m unittest test.report_zip
 
   nodes:
     runs-on: windows-latest
