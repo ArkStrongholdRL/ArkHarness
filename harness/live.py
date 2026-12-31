@@ -600,8 +600,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     slot["frozen"] = shop["frozen"]
         if preparation and S.get("canReady") is None and M.get("round") is not None:
             S["canReady"] = True  # the preparation phase: the engine's canReady, when the screen did not read it
-        if S["shop"].get("refreshPrice") == 0 and self.state.tactic_free_refreshes:
-            S["shop"]["freeRefreshes"] = self.state.tactic_free_refreshes
+        if shop.get("refreshPrice") == 0 and shop.get("freeRefreshes") is None and self.state.tactic_free_refreshes:
+            shop["freeRefreshes"] = self.state.tactic_free_refreshes
         if self.state.preview is not None and self.state.preview_round == M.get("round"):
             S["nextEnemies"] = [{k: e[k] for k in ("enemyKey", "count", "fly", "elite", "boss", "gate")} for e in self.state.preview]
         S["nextEnemies"] = S.get("nextEnemies") or []

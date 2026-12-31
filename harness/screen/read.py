@@ -198,9 +198,14 @@ def shop_upgrade_price(frame: Frame, *, level: int | None = None) -> int | None:
     return None
 
 
-def shop_refresh_price(frame: Frame) -> int | None:
+def shop_refresh_quote(frame: Frame) -> tuple[int | None, int | None]:
+    """Return only the price and remaining uses visible on this frame."""
     price = screen_integer(frame, "Screen.RefreshPrice")
-    return 0 if price is None and frame.hit("Shop.FreeRefresh") else price
+    if price is not None:
+        return price, None
+    label = frame.text("Shop.FreeRefresh", min_score=MIN_NUMBER_SCORE)
+    remaining = integer(label, r"(?i)FREE[x×]([1-9][0-9]*)")
+    return (0, remaining) if remaining is not None else (None, None)
 
 
 def read_json(path: Path) -> dict:
@@ -903,7 +908,7 @@ class Reader:
     def control_price(self, frame: Frame, action: str, level: int | None, round_no: int | None,
                       mode: dict | None = None) -> int | None:
         if action == "refresh":
-            price = shop_refresh_price(frame)
+            price, _ = shop_refresh_quote(frame)
             if price is not None or self.shop_state is None:
                 return price
             if self.shop_state.tactic_free_refreshes:
@@ -956,7 +961,7 @@ class Reader:
             shop["levelPreview"] = True
             return True
         shop["upgradePrice"] = self.control_price(frame, "level", shop["level"], round_no, mode)
-        shop["refreshPrice"] = self.control_price(frame, "refresh", shop["level"], round_no)
+        shop["refreshPrice"], shop["freeRefreshes"] = shop_refresh_quote(frame)
         # Only shortcut a clear offer to freeze. The action still reads the
         # actual button, including both variants of the unfreeze label.
         shop["frozen"] = False if frame.hit("Shop.FreezeLabel") else shop_frozen(frame)
