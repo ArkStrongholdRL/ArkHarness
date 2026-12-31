@@ -301,9 +301,8 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if recognition.action in DRAFT_ACTIONS:
         if job.finished("Draft.Submitted"):
             return
-        # A teammate can take the card between the read and the click; its confirm button then never appears.
-        if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") and not any(n.endswith("Confirm") for n in job.names):
-            raise CardNotConfirmed(f"The clicked card was not confirmed after {last or entry}")
+        if last == "Draft.NotConfirmed":
+            raise CardNotConfirmed(f"No confirmation was sent for {entry}")
         if any(node.action is not None and node.action.action != "DoNothing" for node in steps):
             raise RuntimeError(f"Card selection interrupted after {last or entry}")
         raise RuntimeError("The card slot and ID did not match again; no input was sent")

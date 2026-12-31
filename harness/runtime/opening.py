@@ -435,6 +435,14 @@ class LiveOpeningMixin:
         self.mark_holdings_dirty("hand", "board", "temp")
         self.log({"screen": "draft", "round": self.state.round, "decision": "blind pick", "result": {"kind": kind}})
 
+    def io_draft_reread(self):
+        self.log({"screen": "specialSelection", "round": self.state.round, "decision": "card not taken",
+                  "error": self.facts["draftError"], "result": {"attempt": self.facts["draftAttempt"]}})
+
+    def io_draft_failed(self):
+        self.facts["screen"] = "specialSelection"
+        raise Stop(self.facts["draftError"])
+
     def io_draft_submit(self, kind, entry, pending):
         st, row, card = self.model_state, self.row, self.offer
         tactic = kind == "tactic"

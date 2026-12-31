@@ -23,7 +23,7 @@
     "recognition":"Custom","custom_recognition":"ArkNavigation","custom_recognition_param":"next"
   },
   "Live.Step": {
-    "pre_delay":0,"post_delay":0,"next":["Live.PrepCutoff","Recovery.Motion","End.ResumeItem","End.ResumeShop","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueLocal","Live.PrepAfterBattle","Live.Snapshot"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.PrepCutoff","Recovery.Motion","Draft.Contested","End.ResumeItem","End.ResumeShop","End.ResumeEquipment","End.ResumeToken","End.ResumeTemp","End.ResumeTail","Draft.StartMultiPhase","Draft.StartPhase","Live.Restart","Live.CommandReward","Prep.ContinueBoard","Prep.ContinueShop","Prep.ContinueLocal","Live.PrepAfterBattle","Live.Snapshot"],"timeout":300
   },
   "Live.Restart": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"start":"restart"},
@@ -306,6 +306,19 @@
   "Live.EncodeOpening": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["encode_opening"],
     "pre_delay":0,"post_delay":0,"next":["Solo.Left","Solo.Right","Solo.Confirm"],"timeout":300
+  },
+  "Draft.Contested": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Draft.NotConfirmed"},
+    "pre_delay":0,"post_delay":0,"next":["Draft.Reread","Draft.Exhausted"],"timeout":300
+  },
+  "Draft.Reread": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"draftAttempt":[1,2]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_reread"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Snapshot"],"timeout":300
+  },
+  "Draft.Exhausted": {
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["draft_failed"],
+    "pre_delay":0,"post_delay":0
   },
   "Draft.StartMultiPhase": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"Draft.Next","multi":true},

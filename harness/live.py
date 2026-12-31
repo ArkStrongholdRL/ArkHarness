@@ -1287,7 +1287,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 pending = self.state.pending_equipment_reward or {}
                 self.facts.update(screen="unknown", rewardKind=pending.get("kind"), rewardEffect=pending.get("effect"))
                 # Keep the device failure frame available during data-only recovery dispatch.
-                if self.facts["previous"] != "MotionInterrupted":
+                if self.facts["previous"] not in ("MotionInterrupted", "Draft.NotConfirmed"):
                     self._step_started = time.time()
                 try:
                     self.facts["previous"] = dispatch(self, "Live.Step", self.facts)
@@ -1326,15 +1326,10 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                         rackDirty="temp" in state.dirty_areas, lenient=self.a.lenient,
                     )
                 except CardNotConfirmed as error:
-                    # Nothing was chosen: read the cards again, or move on if the turn has ended.
-                    key = (self.state.game, self.state.round)
-                    attempts = card_recoveries.get(key, 0)
-                    if attempts >= 2 or (stop_event is not None and stop_event.is_set()):
-                        raise
-                    card_recoveries[key] = attempts + 1
-                    self.log({"screen": "specialSelection", "round": self.state.round, "decision": "card not taken",
-                              "error": str(error), "result": {"attempt": attempts + 1}})
-                    self.facts.update(previous=None, collected=False)
+                    key = self.state.game, self.state.round
+                    card_recoveries[key] = card_recoveries.get(key, 0) + 1
+                    self.facts.update(previous="Draft.NotConfirmed", draftError=str(error),
+                                      draftAttempt=card_recoveries[key], collected=False)
                 except SaleNotSent as error:
                     # Nothing was sold: reread what the ledger got wrong and decide again.
                     key = (self.state.game, self.state.round)

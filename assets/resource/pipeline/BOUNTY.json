@@ -18,6 +18,7 @@
     "recognition": "TemplateMatch", "template": "preparation/draft-ready.png",
     "roi": [1116, 92, 150, 46], "threshold": 0.88, "post_delay": 400
   },
+  "Draft.NotConfirmed": {"pre_delay": 0, "post_delay": 0},
   "Draft.Submitted": {"pre_delay": 0, "post_delay": 0},
   "Draft.Layout": {"recognition": "Or", "any_of": ["Draft.SixCards", "Draft.ThreeCards"]},
   "Draft.SixCards": {
@@ -103,10 +104,12 @@
     "timeout": 3500, "rate_limit": 200, "on_error": ["Bounty.ConfirmationUnavailable"]
   },
   "Bounty.MultiSelect": {
+    "on_error": ["Draft.NotConfirmed"],
     "attach": {"layout": "Draft.SixCards"},
     "next": ["Bounty.MultiResumeConfirm", "Bounty.MultiClick"], "timeout": 600
   },
   "Bounty.MultiClick": {
+    "on_error": ["Draft.NotConfirmed"],
     "recognition": "And", "all_of": ["Multi.BountyTurn", "Bounty.ExpectedOffer"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
     "next": ["Bounty.MultiConfirm"], "timeout": 3500
@@ -177,10 +180,12 @@
     "next": ["Tactic.ConfirmSlot", "Tactic.ClickSlot"], "timeout": 4000
   },
   "Tactic.MultiSelect": {
+    "on_error": ["Draft.NotConfirmed"],
     "attach": {"layout": "Draft.SixCards"},
     "next": ["Tactic.MultiResumeConfirm", "Tactic.MultiClick"], "timeout": 600
   },
   "Tactic.MultiClick": {
+    "on_error": ["Draft.NotConfirmed"],
     "recognition": "And", "all_of": ["Multi.TacticTurn", "Bounty.ExpectedOffer"], "box_index": 1,
     "action": "Click", "pre_delay": 0, "post_delay": 325, "max_hit": 1,
     "next": ["Bounty.MultiConfirm"], "timeout": 3500
