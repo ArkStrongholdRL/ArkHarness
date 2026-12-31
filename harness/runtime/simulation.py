@@ -61,15 +61,10 @@ class Simulation:
             self._projected_areas = frozenset()
         self._paid_shop = None
 
-    def _require_reads(self, needs):
-        for path in needs:
-            if path in ("/self/shop/slots", "/self/shop/frozen"):
-                self._paid_shop = None
-            area, _, slot = path.removeprefix("/self/").partition("/")
-            if area == "temp" and slot.isdecimal():
-                self.mark_rack_slots([int(slot)])
-            elif area in AREAS:
-                self.mark_holdings_dirty(area)
+    def _invalidate_unknown_shop(self):
+        if any(path in ("/self/shop/slots", "/self/shop/frozen") or path.startswith("/self/shop/slots/")
+               for path in self.state.needs):
+            self._paid_shop = None
 
     def _update_deferred(self, before):
         """A planned drag is valid only while the same operator occupies its source slot."""
@@ -121,11 +116,12 @@ class Simulation:
         match = {k: v for k, v in observation["match"].items() if v is not None}
         delta = {"match": match, "self": seat, "unread": observation.get("unread", [])}
         before = state.simulated_seat
-        session.observe(delta, round_start=rnd == previous + 1 and not state.reconnecting)
-        view = session.view()
+        result = session.observe(delta, round_start=rnd == previous + 1 and not state.reconnecting)
+        if result.get("prep") and not result["prep"].get("applied"):
+            self.mark_holdings_dirty(*AREAS)
         self.track.follow_reviews(before)
         self._update_deferred(before)
-        self._require_reads(view["needs"])
+        self._invalidate_unknown_shop()
 
     def start_simulation(self, model, areas=None):
         state = self.state
@@ -152,7 +148,7 @@ class Simulation:
             self.state.session.observe({"self": areas}, **cells)
             self._update_deferred(before)
         self._projected_areas = self._projected_areas.difference(areas)
-        self._require_reads(self.state.session.view()["needs"])
+        self._invalidate_unknown_shop()
 
     def simulate(self, model, action, *, funds=None, shop_read=None, reward_areas=()):
         state = self.state
@@ -189,7 +185,6 @@ class Simulation:
             self.log({"decision": "unresolved simulation", "action": action, "reason": result["reason"],
                       "observe": result.get("observe")})
             return None
-        view = state.session.view()
         self.track.follow_reviews(before)
         self._update_deferred(before)
         if action["op"] == "buy":
@@ -197,5 +192,5 @@ class Simulation:
             state.click_skipped_round = None
         self._projected_areas = self._projected_areas.union(
             k for k in AREAS if before.get(k) != state.simulated_seat.get(k))
-        self._require_reads(view["needs"])
+        self._invalidate_unknown_shop()
         return result
