@@ -50,7 +50,7 @@ class EquipmentExecution:
 
     def income_doll(self, track, item_id, rnd):
         if self.effect in INCOME_DOLL_EFFECTS:
-            return dict(id=item_id, copies=len(track._item_locs(item_id)), round=rnd,
+            return dict(id=item_id, copies=track.item_count(item_id), round=rnd,
                         recurring=self.effect == "gain_coin_when_round_start",
                         amount=track.gd.item(item_id)["params"]["count"])
 

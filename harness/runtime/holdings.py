@@ -1,4 +1,4 @@
-"""Reconcile visible holdings with persistent identities and equipment."""
+"""Forward full or sparse holdings reads to Core."""
 
 from base64 import b64encode
 from collections import Counter
@@ -67,12 +67,12 @@ class LiveHoldingsMixin(Simulation):
         self.mark_holdings_dirty("board", "hand")
         self.facts.update(boardDirty=True, dirty=True)
 
-    def publish_disagreements(self, kept):
-        """Hook: where the ledger overruled a reading, publish both with the frame that was read."""
-        if not kept or not self.events.wants("ledger_mismatch"):
+    def publish_disagreements(self, readings):
+        """Publish variant disagreements with the same frame used for recognition."""
+        if not readings or not self.events.wants("ledger_mismatch"):
             return
         for area, attribute in (("board", "field_image"), ("hand", "bench_image")):
-            cells = [cell for cell in kept if cell["slot"].startswith(area)]
+            cells = [cell for cell in readings if cell["slot"].startswith(area)]
             image = getattr(self.reader, attribute, None)
             if cells and image is not None:
                 self.publish("ledger_mismatch", area=area, cells=cells, shape=image.shape,
@@ -83,9 +83,9 @@ class LiveHoldingsMixin(Simulation):
         previous = self.state.holdings_round or self.state.preview_round
         deployed = s["self"].get("deployCount")
         fresh_checkpoint = (self.a.start == "resume" and self.gd.mode.get("type") == "MULTI"
-                            and self.state.pending_action is None and not self._uids())
+                            and self.state.pending_action is None and not self.track.has_pieces())
         if (self._fresh_opening or fresh_checkpoint) and rnd == 1 and deployed == 0 and previous is None:
-            # Start from the empty ledger and let the normal grant rules select any areas to read.
+            # The opening has no previous occupants.
             previous = 0
             if fresh_checkpoint:
                 self.state.dirty_areas = []
@@ -139,8 +139,8 @@ class LiveHoldingsMixin(Simulation):
         return False
 
     def refresh_holdings(self, s, board, *, shop_view=None, read_plan=None, force=False, lazy_view=False):
-        """Advance the ledger, then reconcile only its unresolved areas."""
-        from ..screen.holdings import reconcile_holdings, review_hints, scan_holdings
+        """Submit the visible cells to Core before consuming its updated projection."""
+        from ..screen.holdings import observed_holdings, review_hints, scan_holdings
 
         rnd = s["match"]["round"]
         funds = s["self"]["funds"]
@@ -204,6 +204,7 @@ class LiveHoldingsMixin(Simulation):
                     and all(p.kind == "chess" for p in self.track.board.values())):
                 reuse["board"] = {tuple(map(int, key.split(","))): (p.id, p.dir)
                                   for key, p in self.track.board.items()}
+        before = None
         self.facts["shopStale"] = False
         self.facts["holdingsApplied"] = True
         if plan:
@@ -254,32 +255,18 @@ class LiveHoldingsMixin(Simulation):
                 raise Retry("preparation round changed during holdings refresh")
             if scan["funds"] != s["self"]["funds"]:
                 raise HoldingsFundsChanged("Funds changed during holdings refresh")
-            before = None
             if (shop.get("rewardPhase") is False and not shop.get("rewardOffer") and not shop.get("rewardPending")
                     and ("board" in plan or "hand" in plan)):
                 before = Counter(p.id for p in self.track._all_chess())
-            rec = reconcile_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
+            rec = observed_holdings(self.track, scan, deploy_cap=s["self"]["deployCap"], hints=hints)
             self.facts["holdingsApplied"] = rec["applied"]
-            # What the screen disagreed with, so trusting the tracker between reads can be audited from the log.
-            track_diff = {key: rec[key] for key in ("newPiecesAt", "missing", "reusedIdentityAt", "kept", "droppedItems") if rec.get(key)}
-            self.publish_disagreements(rec.get("kept"))
             if not rec["applied"]:
-                unknown = {p["screenSlot"]: {"occupied": True} for p in scan["hand"] or ()
-                           if p["status"] == "occupied" and not p.get("id")
-                           and f"hand:{p['screenSlot']}" not in rec["reusedIdentityAt"]}
-                if self.state.session and unknown:
-                    self.state.session.observe({"self": {}}, hand=unknown)
-                # Reconciliation is atomic. Even a scheduled read must remain pending
-                # if its observations were not committed to the ledger.
                 self.mark_holdings_dirty(*plan)
                 self.save()
                 self.log({"screen": "preparation", "round": rnd, "decision": "calibration",
                           "result": {**rec, "reads": plan, "hand": scan["hand"]}})
                 return {"applied": False, "scanMs": scan_ms + scan["totalMs"], "reads": plan}
-            if before is not None and self.shop_may_have_changed(before):
-                self.facts["shopStale"] = True
-                if self._paid_shop is not None and not self._paid_shop.frozen:
-                    self._paid_shop = None
+            self.publish_disagreements(rec["disagreements"])
             if scan["board"] is not None and scan.get("remaining") is not None:
                 # The board scan just reconciled occupants with remaining
                 # slots. Carry that verified count into the same prep plan.
@@ -294,11 +281,13 @@ class LiveHoldingsMixin(Simulation):
         self.state.dirty_areas.clear()
         self.state.dirty_rack_slots = None
         self.state.holdings_round = rnd
-        if self.state.session is None:
-            self.start_simulation(self.screen_state(s))
-        elif plan:
-            self.observe_holdings(scan, rec["newPiecesAt"])
-        if plan and scan["temp"] is not None:
+        if plan or self.state.session is None:
+            self.observe_holdings(s, rec["areas"] if plan else {}, rec["cells"] if plan else {})
+        if before is not None and self.shop_may_have_changed(before):
+            self.facts["shopStale"] = True
+            if self._paid_shop is not None and not self._paid_shop.frozen:
+                self._paid_shop = None
+        if plan and scan["temp"] is not None and "temp" not in self.state.dirty_areas:
             self.state.resolve_doll(self.track)
         if self.state.dirty_areas:
             self.facts["holdingsApplied"] = False
@@ -310,31 +299,30 @@ class LiveHoldingsMixin(Simulation):
                     if scan.get(key) is not None and scan[key] != {}} if plan else {}),
                 **({"carriedAreas": sorted(carried)} if carried else {}),
                 **({"rackSlots": rack_slots} if rack_slots is not None else {}),
-                **({"trackDiff": track_diff} if plan and track_diff else {})}
+                **({"disagreements": rec["disagreements"]} if plan and rec["disagreements"] else {})}
 
     def io_layout(self):
         step, baseline = self.state.layout_step, self.state.layout_before
         rnd, stage = self.observed["match"]["round"], self.observed["match"]["stageId"]
-        self._pending_step = step if step and "uid" in step else None
-        scope = self._pending_step or baseline or step
+        scope = step or baseline
         if (scope.get("stageId"), scope.get("round")) != (stage, rnd):
             raise Stop(f"Round {rnd}: interrupted layout belongs to round {scope.get('round')} on {scope.get('stageId')}")
-        self.facts.update(layoutBaseline=baseline is not None, layoutPending=self._pending_step is not None,
+        self.facts.update(layoutBaseline=baseline is not None, layoutPending=step is not None,
                           layoutDirty="board" in self.state.dirty_areas,
                           layoutDelta=self.observed["self"].get("deployCount") != self.track.deployed_chess_count())
 
     def io_layout_batch(self):
         from .layout_recovery import recover_layout_batch
         board = self.board_calibration(self.observed["match"]["stageId"])
-        result = recover_layout_batch(self.tasker, self.reader, board, self.track, self.state.session,
-                                      self.state.layout_before, self.observed, self._pending_step)
+        result = recover_layout_batch(self.tasker, self.reader, board, self.track,
+                                      self.state.layout_before, self.observed, self.state.layout_step)
         self.log({"screen": "preparation", "round": self.state.round, "decision": "layout recovery", "result": result})
 
     def io_layout_step(self):
         from .layout_recovery import recover_layout_step
         board = self.board_calibration(self.observed["match"]["stageId"])
-        result = recover_layout_step(self.tasker, self.reader, board, self.track, self.state.session,
-                                     self._pending_step, self.observed, self.state.layout_before)
+        result = recover_layout_step(self.tasker, self.reader, board, self.track,
+                                     self.state.layout_step, self.observed, self.state.layout_before)
         self.log({"screen": "preparation", "round": self.state.round, "decision": "layout step recovery", "result": result})
 
     def io_layout_clear(self):

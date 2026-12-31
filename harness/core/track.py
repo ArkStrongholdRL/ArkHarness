@@ -1,6 +1,8 @@
-"""Device-facing positions, identities and visual reviews of the Core projection."""
+"""Read-only positions from Core and the detail samples collected on screen."""
 
-from dataclasses import dataclass, field, replace
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 from ..catalog import GameData
 from .actions import HAND, TEMP
@@ -23,38 +25,59 @@ def _slot_key(loc):
     return f"{loc['area']}:{loc.get('key', loc.get('idx'))}"
 
 
-@dataclass(eq=False)
+def position(loc):
+    """The address of a visible piece at the time of the device input."""
+    if loc["area"] == "board":
+        row, col = map(int, loc["key"].split(","))
+        return {"row": row, "col": col}
+    return {"area": loc["area"], "slot": loc["idx"]}
+
+
+@dataclass(frozen=True, slots=True)
 class Piece:
-    uid: int
-    kind: str  # 'chess' | 'item' | 'token'
-    id: str
-    items: list = field(default_factory=list)  # equipped items (chess)
-    owner: object = None  # token: owning chess uid
-    count: int = 1  # token stack size (not on the ScreenState)
-    dir: str | None = "RIGHT"
-    bought: int = 0  # the round we got it (legacy's keepFresh guard reads boughtRound); 0 = unknown / earlier
+    uid: int | None
+    kind: str
+    id: str | None
+    items: tuple = ()
+    owner: int | None = None
+    count: int = 1
+    dir: str | None = None
 
-
-def rightmost_free(arr) -> int:
-    """engine freeSlot: the highest index that is empty, or -1."""
-    for i in range(len(arr) - 1, -1, -1):
-        if arr[i] is None:
-            return i
-    return -1
+    @classmethod
+    def read(cls, row):
+        if row is None:
+            return None
+        if row.get("occupied") and not row.get("id"):
+            return cls(None, "unknown", None)
+        items = tuple(cls(uid, "item", key)
+                      for uid, key in zip(row.get("itemUids", ()), row.get("items", ()), strict=True))
+        return cls(row["uid"], row["kind"], row["id"], items, row.get("ownerUid"),
+                   row.get("count") or 1, row.get("dir"))
 
 
 class Track:
-    def __init__(self, gd: GameData):
+    def __init__(self, gd: GameData, session=None):
         self.gd = gd
-        self.hand = [None] * HAND
-        self.temp = [None] * TEMP  # temp[:5] is the visible equipment row; temp[5:] the hidden queue
-        self.board: dict = {}  # 'r,c' -> Piece; dict order = JS Map order
-        self._uid = 0
-        # Exact identities read from details are valid only for this piece at this
-        # location and round. Restored samples must match the live sprite first.
+        self.session = session
         self.review_round = None
-        self.reviews = {}
+        self.reviews: dict[str, DetailReview] = {}
         self._bounty_picks: dict[tuple[int, str], dict] = {}
+
+    @property
+    def _own(self):
+        return self.session.view()["state"]["self"] if self.session else {}
+
+    @property
+    def hand(self):
+        return tuple(map(Piece.read, self._own.get("hand", (None,) * HAND)))
+
+    @property
+    def temp(self):
+        return tuple(map(Piece.read, self._own.get("temp", (None,) * TEMP)))
+
+    @property
+    def board(self):
+        return MappingProxyType({f"{p['row']},{p['col']}": Piece.read(p) for p in self._own.get("board", ())})
 
     def record_bounty(self, receipt: dict, *, selection_id: str = "bounty-draft") -> None:
         """Record a confirmed pick. Personal choices should supply their own selection ID."""
@@ -102,118 +125,63 @@ class Track:
                 if not review.relocated and not review.requires_match}
 
     def _review_at(self, loc):
-        piece = loc["piece"]
-        review = self.reviews.get(piece)
-        if review and review.id == piece.id and review.key == _slot_key(loc):
+        review = self.reviews.get(_slot_key(loc))
+        if review and review.id == loc["piece"].id:
             return review
 
     def valid_reviews(self):
-        """A review belongs to one specific piece, position and variant."""
         return {review.key: review for loc in self._chess_locs() if (review := self._review_at(loc))}
 
-    def _carry_review(self, piece, review):
-        """Use the final visible slot, including the actual return slot of a displaced piece."""
-        if not review or not review.appearance or not review.name:
+    def follow_reviews(self, before):
+        """Move visual samples with the same Core piece. A new location requires a fresh match."""
+        if not self.reviews:
             return
-        if piece.id != review.id and self.gd.golden_id_of(review.id) != piece.id:
-            return
-        loc = self._loc_by_uid(piece.uid)
-        if loc and loc["area"] in ("hand", "board") and loc["piece"] is piece:
-            self.reviews[piece] = replace(review, key=_slot_key(loc), id=piece.id, relocated=True)
-
-    def _new(self, kind, pid, **kw) -> Piece:
-        self._uid += 1
-        return Piece(self._uid, kind, pid, **kw)
-
-    def _board_sorted(self):
-        """reading order (privateView / boardOrder): row desc, col asc."""
-        out = []
-        for k, p in self.board.items():
-            r, c = (int(x) for x in k.split(","))
-            out.append((r, c, k, p))
-        out.sort(key=lambda t: (-t[0], t[1]))
-        return out
+        samples = {}
+        for area in ("hand", "board"):
+            for i, p in enumerate(before.get(area, ())):
+                if not p or p.get("kind") != "chess":
+                    continue
+                key = f"hand:{i}" if area == "hand" else f"board:{p['row']},{p['col']}"
+                review = self.reviews.get(key)
+                if review and review.id == p["id"]:
+                    samples[p["uid"]] = review, p.get("dir")
+        self.reviews.clear()
+        for loc in self._chess_locs():
+            piece, key = loc["piece"], _slot_key(loc)
+            if piece.uid not in samples:
+                continue
+            review, facing = samples[piece.uid]
+            if (key, piece.id, piece.dir) == (review.key, review.id, facing):
+                self.reviews[key] = review
+            elif (review.appearance and review.name
+                  and piece.id in (review.id, self.gd.golden_id_of(review.id))):
+                self.reviews[key] = replace(review, key=key, id=piece.id, relocated=True)
 
     def _all_chess(self):
-        """engine allChess: board (reading order), hand, temp."""
-        out = [p for _, _, _, p in self._board_sorted() if p.kind == "chess"]
-        out += [p for p in self.hand if p is not None and p.kind == "chess"]
-        out += [p for p in self.temp if p is not None and p.kind == "chess"]
-        return out
+        return [loc["piece"] for loc in self._chess_locs()]
 
     def _chess_locs(self):
-        """engine _chessLocations: temp (all indices), hand, board (reading order)."""
-        out = []
-        for i, p in enumerate(self.temp):
-            if p is not None and p.kind == "chess":
-                out.append({"area": "temp", "idx": i, "piece": p})
-        for i, p in enumerate(self.hand):
-            if p is not None and p.kind == "chess":
-                out.append({"area": "hand", "idx": i, "piece": p})
-        for _, _, k, p in self._board_sorted():
-            if p.kind == "chess":
-                out.append({"area": "board", "key": k, "piece": p})
-        return out
+        for area, row in (("hand", self.hand), ("temp", self.temp)):
+            for i, piece in enumerate(row):
+                if piece and piece.kind == "chess":
+                    yield {"area": area, "idx": i, "piece": piece}
+        for key, piece in self.board.items():
+            if piece.kind == "chess":
+                yield {"area": "board", "key": key, "piece": piece}
 
-    def _item_locs(self, pid):
-        """engine _itemLocations: temp (all), hand, equipped (holders in allChess order)."""
-        out = []
-        for i, p in enumerate(self.temp):
-            if p is not None and p.kind == "item" and p.id == pid:
-                out.append({"area": "temp", "idx": i, "piece": p})
-        for i, p in enumerate(self.hand):
-            if p is not None and p.kind == "item" and p.id == pid:
-                out.append({"area": "hand", "idx": i, "piece": p})
-        for h in self._all_chess():
-            for it in h.items:
-                if it.id == pid:
-                    out.append({"area": "equipped", "holder": h, "piece": it})
-        return out
-
-    def install_projection(self, view):
-        """Refresh the visual cache from Core, including any UIDs moved out of overflow."""
-        own = view["state"]["self"]
-        pieces = [p for p in (*self.hand, *self.temp, *self.board.values()) if p]
-        known = {p.uid: p for p in pieces + [item for p in pieces for item in p.items]}
-
-        reviews = {p.uid: (p, r) for p, r in self.reviews.items() if p in pieces}
-
-        def decode(row):
-            if not row:
-                return None
-            uid = row["uid"]
-            old = known.get(uid)
-            items = [known[i] if i in known and known[i].id == key else Piece(i, "item", key)
-                     for i, key in zip(row.get("itemUids", ()), row.get("items", ()), strict=True)]
-            count, owner = row.get("count") or 1, row.get("ownerUid")
-            if (old and old.id == row["id"] and old.items == items and old.count == count
-                    and old.owner == owner and ("row" not in row or row["dir"] == old.dir)):
-                return old
-            return Piece(uid, row["kind"], row["id"], items=items, owner=owner, count=count,
-                         dir=row.get("dir"), bought=row.get("boughtRound") or 0)
-
-        # An unidentified occupant is a reason to read the area, never an empty slot.
-        for area in AREAS:
-            rows = own.get(area)
-            if rows is None or any(p and "uid" not in p for p in rows):
-                continue
-            if area == "board":
-                self.board = {f"{p['row']},{p['col']}": decode(p) for p in rows}
-            else:
-                setattr(self, area, [decode(p) for p in rows])
-        self._uid = max(self._uid, view["highWater"])
-        self.reviews = {}
-        for loc in self._chess_locs():
-            piece = loc["piece"]
-            if piece.uid in reviews:
-                old, review = reviews[piece.uid]
-                if piece.id == old.id and piece.dir == old.dir and review.key == _slot_key(loc):
-                    self.reviews[piece] = review
-                else:
-                    self._carry_review(piece, review)
+    def item_count(self, item_id):
+        return sum(p.id == item_id for p in (*self.hand, *self.temp) if p and p.kind == "item") + sum(
+            item.id == item_id for p in self._all_chess() for item in p.items)
 
     # ---------- device positions ----------
+    def at(self, address):
+        if "row" in address:
+            return self.board.get(f"{address['row']},{address['col']}")
+        return (self.hand if address["area"] == "hand" else self.temp)[address["slot"]]
+
     def _loc_by_uid(self, uid):
+        if uid is None:
+            return None
         for area, row in (("hand", self.hand), ("temp", self.temp[:TEMP])):
             for i, p in enumerate(row):
                 if p is not None and p.uid == uid:
@@ -224,12 +192,12 @@ class Track:
         return None
 
     def move_position(self):
-        """Stable ledger position independent of board insertion order."""
-        def slots(row):
-            return [[p.uid, p.count] if p else None for p in row]
+        """Screen positions for the move-cycle check."""
+        return {"hand": [i for i, p in enumerate(self.hand) if p],
+                "board": {tile: p.dir for tile, p in self.board.items()}}
 
-        return {"hand": slots(self.hand), "temp": slots(self.temp),
-                "board": {tile: [p.uid, p.dir] for tile, p in self.board.items()}}
+    def has_pieces(self):
+        return any(any(self._own.get(area, ())) for area in AREAS)
 
     def deployed_chess_count(self) -> int:
         return sum(piece.kind == "chess" for piece in self.board.values())
@@ -237,67 +205,20 @@ class Track:
     def withdraw_slot(self, uid: int) -> int:
         """The rightmost slot available once the withdrawn owner's summons leave."""
         loc = self._loc_by_uid(uid)
+        hand = self.hand
         if loc and loc["piece"].kind == "token":
             token = loc["piece"]
-            return next((i for i, p in enumerate(self.hand)
-                         if p and p.kind == "token" and p.id == token.id and p.owner == token.owner),
-                        rightmost_free(self.hand))
-        return next((i for i in range(len(self.hand) - 1, -1, -1)
-                     if self.hand[i] is None or (self.hand[i].kind == "token" and self.hand[i].owner == uid)), -1)
+            for i, p in enumerate(hand):
+                if p and p.kind == "token" and p.id == token.id and p.owner == token.owner:
+                    return i
+        return next((i for i in reversed(range(len(hand)))
+                     if hand[i] is None or (hand[i].kind == "token" and hand[i].owner == uid)), -1)
 
-    # ---------- calibration and views ----------
-    def calibrate(self, screen: dict):
-        """Reset from a read ScreenState (prep start, and after a card or reward pick the harness re-reads)."""
-        S = screen["self"]
-        self.reviews.clear()
-        self.review_round = None
-        self.hand = [None] * HAND
-        self.temp = [None] * TEMP
-        self.board = {}
-        for i, p in enumerate((S.get("hand") or [])[:HAND]):
-            if p:
-                self.hand[i] = self._from_screen(p)
-        for i, p in enumerate((S.get("temp") or [])[:TEMP]):
-            if p:
-                self.temp[i] = self._from_screen(p)
-        for p in S.get("board") or []:
-            if p:
-                self.board[f"{p['row']},{p['col']}"] = self._from_screen(p, dir_=p.get("dir"))
-        # a summon's owner: the one chess piece on the board or in the hand whose token list names it (unique, else none)
-        chess = self._all_chess()
-        for p in self.hand + list(self.board.values()):
-            if p is None or p.kind != "token":
-                continue
-            names = (self.gd.token(p.id) or {}).get("owners") or []
-            cand = [o for o in chess if o.id in names]
-            p.owner = cand[0].uid if len(cand) == 1 else None
-
-    def _from_screen(self, p, dir_=None):
-        kind = p["kind"]
-        items = [self._new("item", x) for x in (p.get("items") or [])] if kind == "chess" else []
-        q = self._new(kind, p["id"], items=items)
-        if dir_:
-            q.dir = dir_
-        return q
-
-    def to_screen(self, *, include_overflow: bool = False, identities=False) -> dict:
-        """The tracker's holdings in ScreenState form (self.hand / self.temp / self.board), uids are the harness's own
-        (the screen shows none). The hidden overflow queue is not on the screen: its size is reported as hidden_temp."""
-        def pc(p, row=None, col=None, dir_=None):
-            if p is None:
-                return None
-            d = {"uid": p.uid, "kind": p.kind, "id": p.id, "items": [it.id for it in p.items] if p.kind == "chess" else []}
-            if identities:
-                d["itemUids"] = [it.uid for it in p.items]
-            if p.kind == "token" and p.owner is not None:
-                d["ownerUid"] = p.owner
-                d["count"] = p.count
-            if p.bought:
-                d["boughtRound"] = p.bought
-            if row is not None:
-                d.update({"row": row, "col": col, "dir": dir_ or p.dir})
-            return d
-        return {"self": {"hand": [pc(p) for p in self.hand],
-                         "temp": [pc(p) for p in (self.temp if include_overflow else self.temp[:TEMP])],
-                         "board": [pc(p, r, c, p.dir) for r, c, _, p in self._board_sorted()]},
-                "hidden_temp": max(0, len(self.temp) - TEMP)}
+    def to_screen(self, *, include_overflow: bool = False) -> dict:
+        """Policy and device code annotate their own copy, never the session view."""
+        own = self._own
+        rack = own.get("temp", [None] * TEMP)
+        rows = {"hand": own.get("hand", [None] * HAND),
+                "temp": rack if include_overflow else rack[:TEMP],
+                "board": sorted(own.get("board", ()), key=lambda p: (-p["row"], p["col"]))}
+        return {"self": deepcopy(rows), "hidden_temp": max(0, len(rack) - TEMP)}

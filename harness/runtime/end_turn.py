@@ -6,7 +6,6 @@ from collections import deque
 from types import SimpleNamespace
 
 from ..core.actions import TEMP
-from ..core.checkpoint import snapshot_holdings
 from ..core.execution import device_action
 from ..core.errors import Unsupported
 from ..engine import engine_for, mode_of
@@ -234,7 +233,7 @@ class LiveEndTurnMixin:
         self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts)
 
     def after_preparation_actions(self, st, receipts, *, include_overflow=False):
-        """Rebuild holdings from the tracker and carry forward verified funds."""
+        """Read the latest Core view and carry forward verified funds."""
         own = {**st["self"], "deployCount": self.track.deployed_chess_count()}
         for receipt in receipts:
             after = receipt.get("after") or {}
@@ -259,8 +258,7 @@ class LiveEndTurnMixin:
 
         def remember_step(step):
             self.state.check_prep_time("layout step")
-            self.state.layout_step = {"round": rnd, "stageId": board["stageId"], "uid": step.uid,
-                                      "id": self.track._loc_by_uid(step.uid)["piece"].id,
+            self.state.layout_step = {"round": rnd, "stageId": board["stageId"],
                                       "source": step.source, "target": step.target, "handSlot": step.hand_slot,
                                       "direction": step.direction}
             self.save()
@@ -271,10 +269,9 @@ class LiveEndTurnMixin:
 
         with device_action(self.state, self.save, "layout"):
             self.state.layout_before = {"round": rnd, "stageId": board["stageId"],
-                                        "holdings": snapshot_holdings(self.track)}
+                                        "liveSession": self.state.session.save()}
             try:
-                receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, self.state.session,
-                                                    st, state, layout,
+                receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
                                                     operator_names={p["uid"]: self.name(p["id"]) for p in final},
                                                     before_step=remember_step, on_step=commit_step,
                                                     on_placement=self.log_placement)
@@ -353,13 +350,13 @@ class LiveEndTurnMixin:
         e = self.end
         target, tile, (slot, summon) = e.token
         with device_action(self.state, self.save, "deploy summon"):
-            self.state.layout_step = {"round": e.rnd, "stageId": e.stage, "uid": summon.uid, "id": summon.id,
+            self.state.layout_step = {"round": e.rnd, "stageId": e.stage,
                                       "source": None, "target": tile, "handSlot": slot, "direction": target["dir"]}
             self.save()
             receipt = deploy(self.tasker, self.reader.slots, e.board, self.reader.stages, slot, self.name(summon.id),
                              *tile, target["dir"], expected_round=e.rnd, summon=True)
-            issue_move(self.state.session, self.track, summon.uid, dict(area="board", row=tile[0], col=tile[1]),
-                       receipt["facing"] or target["dir"], submitted_from="hand")
+            issue_move(self.track, dict(area="hand", slot=slot), dict(area="board", row=tile[0], col=tile[1]),
+                       receipt["facing"] or target["dir"], submitted=True)
             self.state.layout_step = None
             self._shop_open = False
         self.log_placement({**receipt, "op": "deploy"})
