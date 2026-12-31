@@ -428,7 +428,7 @@ def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing, *
 
 def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str | None,
             timeout_ms: int, *, commander: str | None = None,
-            slot: int | None = None, bond_group: int | None = None, stop_at: str | None = None,
+            slot: int | None = None, page: int | None = None, bond_group: int | None = None, stop_at: str | None = None,
             battle_round: int | None = None, confirm_interrupt: bool = False,
             expected_round: int | None = None, scroll_preview: bool = False, expected_id: str | None = None,
             commander_fallbacks: tuple[str, ...] = (),
@@ -436,6 +436,9 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
             boss_timing: BossTiming | None = None, inspection_reader: Reader | None = None,
             draft_card: dict | None = None, draft_entry: str | None = None, launch: bool = False,
             retry_ready: bool = False) -> dict:
+    if action == "send-emote":
+        from .emote import send_emote
+        return send_emote(tasker, slot, page=page)
     buttons = slots["buttons"]
     if action == "close-panel":
         recognition = NavigationRecognition(buttons, action, None, None)

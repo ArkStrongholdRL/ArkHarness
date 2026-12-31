@@ -1,6 +1,7 @@
 /samples/*
 !/samples/boss-right/
 *.png
+!/assets/resource/image/emote/*.png
 !/samples/boss-right/*.png
 /assets/resource_pc/image/commander-card/
 !/assets/public/hero.png

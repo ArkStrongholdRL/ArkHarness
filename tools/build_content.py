@@ -72,6 +72,7 @@ def assemble(out):
         "resource/default_pipeline.json",
         "static/resource/model/classify/shop_faces.onnx",
         "resource/pipeline/*.json",
+        "resource/image/emote/*.png",
         "static/resource/image/**/*.png",
         "resource_pc/pipeline/*.json",
         "static/resource_pc/image/**/*.png",

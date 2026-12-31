@@ -114,6 +114,28 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 - **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动；`live.room` 设为 `create` 或 `join` 时由脚本建房或加房（macOS 客户端除外）。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。启动器的「搜寻队友」（`live.search`，默认关闭）开启后，房主需在房间内自己切到搜寻模式，脚本看到「开始搜寻」后点击。续跑时保持同一份多人配置。
 - **多人结算**　自己被淘汰后脚本等待同盟结算。`passedRounds` 记录同盟通过回合数。达到设定局数后停留在结算页，可手动选择「回到同盟」。
 
+### 手动发表情
+
+联合模拟中左下角显示「交流」时，可从项目根目录手动发送一次表情。页码从左到右为 0–3。每页的槽位从左到右，上排为 0、1、2，下排为 3、4、5。下面的命令选择最右页下排中间的表情。
+
+```powershell
+& ./.venv/Scripts/python.exe -m harness.screen.emote --config config/launcher.yaml --page 3 --slot 4
+```
+
+省略 `--page` 时使用面板当前页。指定页码时，根据底部分页指示器逐页滑动，只有识别到目标页才点击槽位。无法辨认页码时停止，不重发。
+
+已有设备会话可调用 `harness.screen.emote.send_emote(tasker, slot=4, page=3)`，或在 Live 中调用 `self.flow("send-emote", page=3, slot=4)`。避免同时启动两个控制器。自动对局不会主动发表情。
+
+直接调用 MaaFramework 时，任务入口为 `Emote.Send`。下面的 Pipeline 覆盖与上面的命令等价，无需注册自定义识别。要使用当前页，将 `Emote.Submit` 也绑定到 `Emote.Pick4`。
+
+```json
+{
+  "Emote.Send": {
+    "anchor": {"Emote.Submit": "Scene.EmotePage3", "Emote.PickSlot": "Emote.Pick4"}
+  }
+}
+```
+
 ### 指定配置文件
 
 旧配置升级时，请删除整个 `sim` 段，以及 `live` 下的 `seed`、`normal_layout`、`stage`、`holding_ids`、`rescan_holdings`、`board_occupancy_model`、`inspect_panels`、`once`、`probe` 和 `entrance_only`。随机种子固定为 0，规则布阵默认用于普通关。连接检查和进入活动改用 `--probe` 和 `--entrance-only`。
