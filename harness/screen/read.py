@@ -1397,6 +1397,10 @@ class ScreenRecognition(CustomRecognition):
                 self.waited_for_phase = True
             if result.state is None:
                 return None
+            # The entry owns the wait. Use the unread fields of this same frame.
+            params = json.loads(argv.custom_recognition_param or "null") or {}
+            if any(key in result.state.get("unread", ()) for key in params.get("required", ())):
+                return None
             return self.AnalyzeResult(hit, self.observation(frame, result))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
@@ -1421,7 +1425,7 @@ def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict
                 bond_baseline: tuple[int, str, int] | None = None) -> dict:
     reader.preparation_frame = (None, None)
     reader.bench_frame = None
-    # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.Read.
+    # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.PrepState.
     recognition = ScreenRecognition(reader, rack_visible=entry == "Screen.ReadPreparation",
                                     shop_update=shop_update, paid_shop=paid_shop, bond_baseline=bond_baseline)
     with task_recognition(tasker, "ArkReadScreen", recognition):

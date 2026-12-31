@@ -822,11 +822,12 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
 
     def io_ledger(self):
         rnd = self.state.round
-        if self.state.end_round != rnd:
+        if rnd is not None and self.state.end_round != rnd:
             self.state.end_round = None
         deployed = self.observed["self"].get("deployCount")
-        self.facts.update(ending=self.state.end_round == rnd, started=self.state.prep_round == rnd,
-                          previewed=self.state.preview_round == rnd, noBand=not self.state.band_id,
+        self.facts.update(ending=rnd is not None and self.state.end_round == rnd,
+                          started=rnd is not None and self.state.prep_round == rnd,
+                          previewed=rnd is not None and self.state.preview_round == rnd, noBand=not self.state.band_id,
                           noLp=self.state.lp0 is None, boardDirty="board" in self.state.dirty_areas,
                           dirty=bool(self.state.dirty_areas),
                           deployDelta=type(deployed) is int and deployed != self.track.deployed_chess_count())
