@@ -116,7 +116,8 @@ def profiles():
 
     if (ROOT / "components.json").is_file():
         from harness.adapters.profiles import AUTO_PROFILE
-        found = {p.label: p for p in (*PROFILES.values(), AUTO_PROFILE)}
+        found = {p.label: p for p in (*PROFILES.values(), AUTO_PROFILE) if p.bundled}
+        found.update(installed_profiles(ROOT))
     else:
         found = installed_profiles(ROOT)
     if not found:

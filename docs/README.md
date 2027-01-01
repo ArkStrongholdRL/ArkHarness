@@ -37,7 +37,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 2. 配置设备和模型
 
-「对局」页的「决策模型」下拉框按安装情况提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23)、[Solo20](../models/README.md#solo20) 和[自动路由](../models/README.md#自动路由)。Windows 还支持 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页的「决策方式」分为[自动路由](../models/README.md#自动路由)和手动选择。手动选择时，「决策模型」下拉框提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23) 和 [Solo20](../models/README.md#solo20) 等模型，Windows 还支持 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -180,7 +180,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 **低规程个人模拟**可在游戏中选好规程等级，停在「请选择模拟难度」界面。启动器选择已安装的 Solo20 模型，关闭「联合模拟」后开局。命令行可配置 `live.multi: false` 和 `live.policy: models/solo20/solo20-yan.onnx`，再用 `--new` 启动。Solo20 支持规程 1–20，模型名称中的 20 不限制游戏内的规程选择。自动路由当前只在 Siracusa 和 AlphaArk 之间选择。
 
-启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
+启动器按已安装的决策模型显示指挥官和盟约。切换模型会重置选择，在自动路由和手动选择之间切换时保留各自的选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
@@ -301,7 +301,7 @@ uv sync --locked
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```
 
-默认生成在线包、离线包、`components.json` 和四个按内容哈希命名的组件包。加 `--update` 同时生成程序更新包。两个版本共用更新清单。Python 3.12 解释器保持不变。构建时从 `uv.lock` 导出带哈希的 `tools/runtime.txt`，清单变化后用内置 uv 同步依赖副本，下次启动切换。固定启动器、引导脚本或 Python 主次版本变化仍需要重新安装。v0.7.0 没有内置 uv，首次升级到此机制需另行解压。
+默认生成在线包、离线包、`components.json` 和五个按内容哈希命名的组件包。加 `--update` 同时生成程序更新包。两个版本共用更新清单。Python 3.12 解释器保持不变。构建时从 `uv.lock` 导出带哈希的 `tools/runtime.txt`，清单变化后用内置 uv 同步依赖副本，下次启动切换。固定启动器、引导脚本或 Python 主次版本变化仍需要重新安装。v0.7.0 没有内置 uv，首次升级到此机制需另行解压。
 
 同一版本独立更新 Solo20 时，使用原版本的 Core、适配器和相同的文件名重新构建模型组件。在原标签下先上传新的 `ArkHarness-solo20-<SHA256>.zip`，再把原发布资产 `components.json` 的 `groups.solo20` 替换成新生成的条目，递增 `revision`，同步到 CNB。保留旧压缩包供未刷新清单的用户下载。客户端仅接收对应标签和 Core 版本的兼容清单。AlphaArk 和 Siracusa 适配器还会核对内部权重，修改这些权重须随适配器发版。
 

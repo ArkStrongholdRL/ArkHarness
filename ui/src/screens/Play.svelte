@@ -1,16 +1,23 @@
+<script module>
+  // Outlives the page, which is replaced while a match runs.
+  const remembered = {}
+</script>
+
 <script>
   import Choice from '../components/Choice.svelte'
   import Icon from '../components/Icon.svelte'
   import Select from '../components/Select.svelte'
   import Toggle from '../components/Toggle.svelte'
 
-  let { info, pick = $bindable(), start, ensureModel } = $props()
+  let { info, pick = $bindable(), start, required, ensureModel } = $props()
   let copied = $state('')
 
+  const AUTO = '自动路由'
+  const WAYS = [{ key: 'auto', name: AUTO }, { key: 'manual', name: '手动选择' }]
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
   const HINTS = {
-    '自动路由': '优先 V23 和铃兰。叙拉古被禁时切换至 AlphaArk。请先清空自选编队。',
+    [AUTO]: '优先 V23 和铃兰。叙拉古被禁时切换至 AlphaArk。请先清空自选编队。',
     'AlphaArk 多指挥官': '自动选择时优先复奏，不可选时尝试其他指挥官。',
     'Siracusa V23': '铃兰 · 叙拉古。自动施放「御守之力」。请先清空自选编队。',
     Solo20: '按主盟约切换权重。自选编队会带赤刃明霄陈和莫菲丝，请先清空。',
@@ -20,18 +27,41 @@
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const bonds = $derived(profile.commanders.find((c) => c.key === pick.commander)?.bonds ?? [])
-  const models = $derived(info.profiles.map(({ name }) => {
-    const component = info.components?.find((item) => item.name === name)
-    return { key: name, name: component && !component.ready ? name + ' · 待下载' : name }
+  const automatic = $derived(pick.model === AUTO)
+  const routable = $derived(info.profiles.some((p) => p.name === AUTO))
+  const missing = $derived(required(pick.model).filter((item) => !item.ready))
+  const models = $derived(info.profiles.filter((p) => p.name !== AUTO).map(({ name }) => {
+    const pending = required(name).filter((item) => !item.ready)
+    return { key: name, name: name + (pending.length ? ` · ${status(pending[0])}` : '') }
   }))
   const allLevels = $derived(!!profile.routes || pick.model === 'MCP')
   const levels = Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), name: `规程等级 ${i + 1}` }))
   const regulations = $derived([{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: '当前最高难度' }, ...(allLevels ? levels : levels.slice(-1))])
   const commanders = $derived(profile.commanders.filter((c) => c.bonds.some((b) => b.key === pick.bond)))
 
-  function selectModel(name) {
-    ensureModel(name)
+  const status = (item) => (item.installed ? '可更新' : '待下载')
+  const size = (items) => `${(items.reduce((sum, item) => sum + item.size, 0) / 1048576).toFixed(0)} MB`
+
+  function clampRegulation() {
     if (!allLevels && !['20', 'highest'].includes(pick.regulation)) pick.regulation = ''
+  }
+
+  // Each way keeps its own choices, so looking at the other one loses nothing.
+  function selectWay(way) {
+    if ((way === 'auto') === automatic) return
+    const { model, commander, bond } = pick
+    remembered[automatic ? 'auto' : 'manual'] = { model, commander, bond }
+    if (remembered[way]) {
+      Object.assign(pick, remembered[way])
+      clampRegulation()
+    } else {
+      pick.model = way === 'auto' ? AUTO : models[0].key
+      selectModel(pick.model)
+    }
+  }
+
+  function selectModel(name) {
+    clampRegulation()
     pick.commander = ''
     pick.bond = info.profiles.find((p) => p.name === name)?.routes?.[0]?.key ?? ''
   }
@@ -42,12 +72,23 @@
 </script>
 
 <div class="model">
-  <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
-  {#if info.components?.some((item) => item.name === pick.model && !item.ready)}
-    <button class="link" onclick={() => ensureModel(pick.model)}>下载所选模型</button>
+  {#if routable}
+    <Choice label="决策方式" choices={WAYS} bind:value={() => (automatic ? 'auto' : 'manual'), selectWay} />
+  {/if}
+  {#if !automatic}
+    <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
   {/if}
   {#if HINTS[pick.model]}<p class="note">{HINTS[pick.model]}</p>{/if}
 </div>
+{#if missing.length}
+  <section class="missing" aria-label="所需模型">
+    {#each missing as item (item.key)}
+      <div><span>{item.name}</span><span class="note num">{size([item])} · {status(item)}</span></div>
+    {/each}
+    <button class="solid wide" onclick={() => ensureModel(pick.model)}>{missing.every((item) => item.installed) ? '更新' : '下载'}模型（{size(missing)}）</button>
+    <p class="note">直接开始对局时也会先下载。</p>
+  </section>
+{/if}
 {#if pick.model === 'MCP'}
   <button class="solid wide" onclick={copyPrompt}><Icon name="MCP" size={16} />复制 Agent 提示词</button>
   {#if copied}<p class="note" role="status">{copied}</p>{/if}
@@ -70,7 +111,7 @@
 {#if !pick.multi}
   <div class="model">
     <Select label="新局难度" choices={regulations} bind:value={pick.regulation} />
-    <p class="note">{allLevels ? '仅可选择游戏内已解锁的规程。' : '当前模型仅支持规程 20。其他等级可用 Solo20 或 MCP。'}</p>
+    <p class="note">{allLevels ? '仅可选择游戏内已解锁的规程。' : automatic ? '自动路由仅支持规程 20。其他等级请手动选择 Solo20 或 MCP。' : '当前模型仅支持规程 20。其他等级可用 Solo20 或 MCP。'}</p>
   </div>
 {/if}
 
@@ -79,7 +120,7 @@
     <Select label="主盟约" choices={profile.routes} bind:value={pick.bond} onchange={() => (pick.commander = '')} />
     <Select label="指挥官" choices={commanders} bind:value={pick.commander} />
   </div>
-{:else if pick.model === '自动路由'}
+{:else if automatic}
   <Select label="AlphaArk 备选指挥官" choices={profile.commanders} bind:value={pick.commander} />
 {:else}
   <div class="pair">
@@ -97,7 +138,9 @@
 {/if}
 
 <style>
-  .model { display: grid; gap: 6px; }
+  .model { display: grid; gap: 10px; }
+  .missing { display: grid; gap: 8px; padding: 12px; background: var(--field); border-left: 3px solid var(--jade); }
+  .missing div { display: flex; justify-content: space-between; gap: 12px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .attach { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
   .attach .solid { height: 40px; }

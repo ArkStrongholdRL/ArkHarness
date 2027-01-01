@@ -15,7 +15,7 @@ from tools.updater import AGENT, CNB, fetch
 
 CATALOG = ROOT / "components.json"
 SOURCES = (CNB, "https://github.com/ArkStrongholdRL/ArkHarness/releases")
-GROUPS = {"alpha": "AlphaArk 多指挥官", "siracusa": "Siracusa V23", "solo20": "Solo20"}
+GROUPS = {"alpha": "AlphaArk 多指挥官", "alpha040": "AlphaArk v0.4.0", "siracusa": "Siracusa V23", "solo20": "Solo20"}
 
 
 def accept(catalog, remote):

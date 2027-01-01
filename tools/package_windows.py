@@ -111,11 +111,13 @@ def components(out, version):
         if not path.is_file():
             continue
         name = path.relative_to(out).as_posix()
-        if name.startswith("models/") and not name.endswith(".genrs"):
-            key = {"adapter": "alpha", "alpha-ark": "alpha", "siracusa-ai": "siracusa", "solo20": "solo20"}[name.split("/")[1]]
+        # Must match the .genrs exception in tools.bootstrap.patchable.
+        shared = name.startswith("models/alpha-ark/") and name.endswith(".genrs")
+        if name.startswith("models/") and not shared:
+            key = {"adapter": "alpha", "alpha-ark": "alpha", "alpha-ark-v040": "alpha040", "siracusa-ai": "siracusa", "solo20": "solo20"}[name.split("/")[1]]
         elif (name.startswith(("resource/model/", "static/resource/model/"))
               or name.startswith("integrations/field-recognition/") and name.endswith(".onnx")
-              or name.startswith("models/") and name.endswith(".genrs")):
+              or shared):
             key = "common"
         else:
             continue
@@ -220,10 +222,10 @@ def check_online(out):
     code = """
 import json, sys, subprocess
 from pathlib import Path
-from tools.components import ROOT, SITE, extract, inventory
+from tools.components import GROUPS, ROOT, SITE, extract, inventory
 catalog = json.loads((ROOT / 'components.json').read_bytes())
 assert not SITE.exists() and not any(row['installed'] for row in inventory(catalog))
-for key in ("common", "alpha", "siracusa", "solo20"):
+for key in ("common", *GROUPS):
     item = catalog["groups"][key]
     extract(Path(sys.argv[1]) / f"ArkHarness-{key}-{item['sha256']}.zip", item, ROOT)
     if key == "common":

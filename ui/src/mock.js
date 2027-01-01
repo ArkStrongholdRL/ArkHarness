@@ -45,15 +45,26 @@ const profile = {
   ],
 }
 
+const components = [['alpha', 'AlphaArk 多指挥官', 96], ['alpha040', 'AlphaArk v0.4.0', 41], ['siracusa', 'Siracusa V23', 58], ['solo20', 'Solo20', 34]]
+  .map(([key, name, size]) => ({ key, name, size: size * 1048576, version: '1a2b3c4d', installed: key === 'solo20', ready: false }))
+
 export default {
+  async components(action, key) {
+    for (let percent = 0; action === 'install' && percent <= 100; percent += 20) {
+      send({ kind: 'progress', message: `正在下载${components.find((c) => c.key === key).name} · ${percent}%` })
+      await new Promise((done) => setTimeout(done, 150))
+    }
+    if (key) Object.assign(components.find((c) => c.key === key), { installed: action === 'install', ready: action === 'install' })
+    return components.map((c) => ({ ...c }))
+  },
   async init() {
     if (view === 'opening') await new Promise(() => {})
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
     const profiles = [profile, { name: 'Siracusa V23', commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
-                      { ...profile, name: '自动路由' }]
+                      { ...profile, name: '自动路由' }, { ...profile, name: 'AlphaArk v0.4.0' }]
     profiles.push({ ...profile, name: 'Solo20', routes: profile.commanders[1].bonds })
     if (windows) profiles.push({ ...profile, name: 'MCP' })
-    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
+    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, components: query.has('online') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
              selected: { model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },

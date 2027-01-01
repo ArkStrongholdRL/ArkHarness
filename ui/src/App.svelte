@@ -207,7 +207,7 @@
       <Match {watching} {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
       <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
-        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {ensureModel} {busy} {progress} {componentError} />
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {ensureModel} {busy} {progress} {componentError} />
     {/if}
   </main>
   {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />{/if}

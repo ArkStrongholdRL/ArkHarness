@@ -22,7 +22,7 @@
   <div class="row"><span>决策模型</span><button class="link" {disabled} onclick={() => manage('refresh')}>检查模型更新</button></div>
   {#each info.components as item (item.key)}
     <div class="row">
-      <div>{item.name}<p class="note">{(item.size / 1048576).toFixed(1)} MiB · {item.version} · {item.ready ? '已安装' : item.installed ? '可更新' : '未安装'}</p></div>
+      <div>{item.name}<p class="note">{(item.size / 1048576).toFixed(0)} MB · {item.version} · {item.ready ? '已安装' : item.installed ? '可更新' : '未安装'}</p></div>
       {#if removing === item.key}
         <button class="link" onclick={() => removing = ''}>取消</button>
         <button class="link" {disabled} onclick={() => { removing = ''; manage('remove', item.key) }}>确认删除</button>
