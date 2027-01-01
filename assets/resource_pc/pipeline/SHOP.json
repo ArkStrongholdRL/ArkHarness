@@ -5,7 +5,7 @@
   "Shop.BuySlot": {"action": "LongPress", "duration": 100},
   "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0], "post_delay": 400},
   "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100, "post_delay": 400},
-  "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^(展.|.开)$"},
+  "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^(展.?|.?开)$"},
   "Shop.ExpandLabel": {
     "all_of": ["Shop.ToggleColor",
       {"recognition": "TemplateMatch", "template": "pc/shop/expand-label.png", "roi": [1176, 661, 51, 31], "threshold": 0.94}]

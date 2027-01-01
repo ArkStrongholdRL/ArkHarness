@@ -1,0 +1,8 @@
+{
+    "configs": {"name": "个人模拟难度选择", "controller": "ADB", "resource": "Official_CN", "imageRoot": "difficulty"},
+    "cases": [
+        {"image": "level-13.png", "hits": ["Lifecycle.Difficulty", "Entry.StartButton", "Entry.SelectRegulation", {"node": "Entry.RegulationRows", "box": [982, 125, 280, 427]}]},
+        {"image": "level-15.png", "hits": ["Lifecycle.Difficulty", "Entry.StartButton", "Entry.SelectRegulation", {"node": "Entry.RegulationRows", "box": [982, 125, 280, 427]}]},
+        {"image": "briefing-level-2.png", "hits": ["Lifecycle.Briefing"]}
+    ]
+}

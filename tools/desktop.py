@@ -42,7 +42,7 @@ def load_config():
     cfg = yaml.safe_load((source if source.exists() else ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
     if SETTINGS.exists():
         previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
-        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond") if key in previous["live"]})
+        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond", "regulation") if key in previous["live"]})
         cfg["device"] = previous["device"]
     if cfg["device"].get("controller") != "avd":
         cfg["device"] = {"controller": "macos"}
@@ -194,6 +194,7 @@ def options():
             commander = chosen["commanders"][0]
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
     selected = dict(model=chosen["name"], commander=commander["key"], bond=bond, **connection(cfg),
+                    regulation=str(live.get("regulation") or ""),
                     input=cfg["device"].get("win32_input") or "seize")
     shared = dict(version=local_version(), token=token, profiles=rows, selected=selected,
                   connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
@@ -383,6 +384,9 @@ def remember(flag):
                            backend="mcp" if selection["model"] == "MCP" else "local",
                            loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
         os.environ["ARK_HARNESS_WINDOW"] = selection["window"] if selection["via"] == "win32" else ""
+    if "regulation" in selection:
+        from harness.launch import parse_regulation
+        cfg["live"]["regulation"] = parse_regulation(selection["regulation"]) if selection["regulation"] else None
     cfg["live"].update(policy=selected_profile(selection).path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)

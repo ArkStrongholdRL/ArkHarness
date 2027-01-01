@@ -51,9 +51,10 @@ export default {
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
     const profiles = [profile, { name: 'Siracusa V23', commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
                       { ...profile, name: '自动路由' }]
+    profiles.push({ ...profile, name: 'Solo20', routes: profile.commanders[1].bonds })
     if (windows) profiles.push({ ...profile, name: 'MCP' })
     return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
-             selected: { model: profile.name, commander: 'band_bonus', bond: 'ursusShip', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
+             selected: { model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
   listen(f) {

@@ -65,7 +65,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 | --- | --- |
 | `device.mumu`、`device.adb`、`device.address` | MuMu 安装目录、ADB 程序和实例地址 |
 | `paths.models`、`live.policy` | 模型目录和本次使用的权重文件 |
-| `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
+| `live.multi` | `false` 为个人模拟，`true` 为联合模拟。个人模拟的「新局难度」对应 `live.regulation`，默认 `null` 沿用游戏选择，`highest` 每局选当前最高已解锁规程，也可指定模型支持的等级。未解锁或无法确定时会停止。 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
@@ -99,7 +99,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 检查通过后，建议先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
 
 ```powershell
-# 开新局，个人模拟可直接从模拟器桌面启动
+# 开新局，个人模拟可直接从模拟器桌面启动，可加 --regulation highest 或 --regulation 2 指定难度
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
 # 继续对局，入口明确显示没有进度时自动开新局
