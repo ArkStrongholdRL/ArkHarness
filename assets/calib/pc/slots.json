@@ -12,6 +12,20 @@
   "shop": {
     "classifierROI": [-34, 555, 97, 94],
     "rewardOffsetY": 7,
+    "rewardCardROI": [-72, 532, 143, 183],
+    "rewardNameHeight": 14,
+    "rewardMarkers": {
+      "zero_cost": [21, 536, 26, 24],
+      "empty": [-38, 592, 70, 57],
+      "max_level": [155, 651, 59, 26],
+      "tier_1": [456, 587, 43, 26],
+      "tier_2": [311, 587, 43, 26],
+      "tier_3": [311, 587, 43, 26],
+      "tier_4": [166, 587, 42, 26],
+      "tier_5": [166, 587, 42, 26],
+      "tier_6": [166, 587, 42, 26]
+    },
+    "rewardTravel": 40,
     "layouts": {
       "1": [
         {"screenIndex": 0, "engineIndex": 3, "kind": "item", "center": [601, 625], "nameROI": [558, 673, 104, 24], "tierROI": [539, 547, 18, 20], "priceROI": [588, 534, 23, 22], "soldROI": [560, 607, 83, 34]},

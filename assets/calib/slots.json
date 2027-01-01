@@ -14,6 +14,8 @@
     "capacity": 10,
     "classifierROI": [-38, 540, 108, 104],
     "rewardOffsetY": 8,
+    "rewardCardROI": [-83, 514, 159, 193],
+    "rewardNameHeight": 16,
     "layoutAliases": {"3": "2", "5": "4", "6": "4"},
     "layouts": {
       "1": [
