@@ -206,11 +206,12 @@ def stage(release):
                 manifest["files"].get(name) != sha or not patchable(name) for name, sha in common["files"].items()
             ):
                 raise ValueError("组件清单与程序版本不符")
-            if changed.keys() & common["files"].keys():
+            models = {name: sha for name, sha in common["files"].items() if name in changed}
+            if models:
                 model = UPDATE / "common.zip"
                 try:
                     fetch_group(catalog["tag"], "common", common, model)
-                    extract(model, common, PENDING / "files")
+                    extract(model, {"files": models}, PENDING / "files")
                 finally:
                     model.unlink(missing_ok=True)
             for name, value in changed.items():
