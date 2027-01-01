@@ -30,12 +30,16 @@ class ArkHarness {
             string logs = Path.Combine(root, "logs");
             Directory.CreateDirectory(logs);
             start.RedirectStandardError = true;
+            start.StandardErrorEncoding = System.Text.Encoding.UTF8;
             using (var child = Process.Start(start)) {
                 string error = child.StandardError.ReadToEnd();
                 child.WaitForExit();
                 if (child.ExitCode != 0) {
                     File.WriteAllText(Path.Combine(logs, "startup.log"), error);
-                    if (!smoke) MessageBox.Show("启动失败，请检查 logs\\startup.log。", "ArkHarness");
+                    if (!smoke) {
+                        string[] lines = error.Trim().Split('\n');
+                        MessageBox.Show("ArkHarness 已停止。" + lines[lines.Length - 1].Trim() + "\n\n详情见 logs\\startup.log。", "ArkHarness");
+                    }
                 }
                 return child.ExitCode;
             }

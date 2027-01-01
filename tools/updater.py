@@ -149,10 +149,20 @@ def assets(release):
     return found.get(stem + ".json"), found.get(stem + ".zip")
 
 
+def rolled_back():
+    """The version that tools/bootstrap.py has just undone, or None."""
+    if os.environ.get("ARK_HARNESS_UPDATED") != "-1":
+        return None
+    try:
+        return list(json.loads(REJECTED.read_text(encoding="utf-8")).values())[-1]["version"]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return None
+
+
 def rejected(manifest):
     try:
-        return json.loads(REJECTED.read_text(encoding="utf-8")).get(identity(manifest), 0) >= ATTEMPTS
-    except (OSError, ValueError, AttributeError, TypeError):
+        return json.loads(REJECTED.read_text(encoding="utf-8"))[identity(manifest)]["count"] >= ATTEMPTS
+    except (OSError, ValueError, KeyError, TypeError):
         return False
 
 

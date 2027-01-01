@@ -182,6 +182,7 @@
       progress = null
       info = loaded
       update.beta = loaded.beta
+      if (loaded.rolledBack) run = { ...run, status: `v${loaded.rolledBack} 打不开，已退回` }
       bridge.ready()
       search().then(() => {
         // Nothing was saved yet: start on a connection that has something to play on.

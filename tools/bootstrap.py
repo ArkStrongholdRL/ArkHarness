@@ -10,11 +10,18 @@ and whether to try one again, is decided in tools/updater.py, which can be patch
 
 What patched code relies on, and must keep working with:
   tools/ArkHarnessDesktop.exe   started with our arguments. Exit code 75 asks for the staged update
-                                and a new start, 76 says that the program cannot open.
-  ARK_HARNESS_UPDATED           "1" until an update is confirmed, otherwise "0".
+                                and a new start, 76 says that the program cannot open. The last line it
+                                writes to stderr is shown to the user when it fails.
+  ARK_HARNESS_UPDATED           "1" until an update is confirmed, "-1" right after one was rolled back,
+                                otherwise "0".
+  update/pending                version.json, files/ and, when tools/runtime.txt changes, packages/. Any other
+                                version may be staged, an older one too. Files that are staged although the
+                                manifest did not change are installed as well, which repairs damaged ones.
   update/trial                  there until the first page has opened; the program deletes it.
-  update/rejected.json          {identity(manifest): how often it was rolled back}
+  update/rejected.json          {identity(manifest): {"version", "count", "reason"}}, the latest one last
   config/launcher.lock          held by the running program.
+  A later version can even replace this file, ArkHarness.exe or runtime/: a helper started by the
+  program may do that once all three have ended, without any help from here.
   The names that tools/updater.py, tools/components.py, tools/sources.py and the packaging import.
 """
 
@@ -24,7 +31,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import traceback
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
@@ -107,7 +116,8 @@ def apply():
     new, old = read(marker), read(VERSION)
     if new.get("base") != old.get("base"):
         return discard(f"base {new.get('base')} does not match the installed package")
-    changed = [name for name, value in new["files"].items() if old["files"].get(name) != value]
+    changed = [name for name, value in new["files"].items()
+               if old["files"].get(name) != value or (PENDING / "files" / name).is_file()]
     removed = [name for name in old["files"] if name not in new["files"]]
     for name in changed + removed:
         if not patchable(name):
@@ -198,26 +208,27 @@ def reject(reason):
     except (OSError, ValueError):
         counts = {}
     try:
-        failed = identity(read(VERSION))
-        REJECTED.write_text(json.dumps({**counts, failed: counts.get(failed, 0) + 1}), encoding="utf-8")
+        manifest = read(VERSION)
+        before = counts.pop(identity(manifest), {"count": 0})
+        counts[identity(manifest)] = dict(version=manifest["version"], count=before["count"] + 1, reason=reason)
+        REJECTED.write_text(json.dumps(counts, ensure_ascii=False), encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         log(f"rejection not recorded: {error!r}")
     return restore()
 
 
 def trial():
-    """Count this start of an update whose page has not opened yet. False when there is none, or it was given up."""
+    """Count this start of an update whose page has not opened yet. Returns ARK_HARNESS_UPDATED for it."""
     if not TRIAL.exists():
-        return False
+        return "0"
     try:
         starts = int(TRIAL.read_text(encoding="ascii"))
     except (OSError, ValueError):
         starts = 0
     if starts >= TRIAL_STARTS:
-        reject(f"its page did not open in {starts} starts")
-        return False
+        return "-1" if reject(f"its page did not open in {starts} starts") else "0"
     patiently(TRIAL.write_text, str(starts + 1), "ascii")
-    return True
+    return "1"
 
 
 @contextmanager
@@ -245,10 +256,23 @@ def exclusive(patience=0):
         yield True
 
 
-def main():
-    patience = 0
+def launch(updated):
+    """Run the program to its end. Returns its exit code and its error output, never empty after a failure."""
+    # A file, not a pipe: adb stays behind as a server and would keep a pipe open.
+    with tempfile.TemporaryFile() as errors:
+        try:
+            code = subprocess.call([ROOT / "tools/ArkHarnessDesktop.exe", *sys.argv[1:]], cwd=ROOT, stderr=errors,
+                                   env=dict(os.environ, ARK_HARNESS_UPDATED=updated))
+        except OSError as error:
+            return BROKEN, f"无法运行 tools/ArkHarnessDesktop.exe，它可能被杀毒软件拦截或删除。{error}"
+        errors.seek(0)
+        text = errors.read().decode("utf-8", "replace").strip()
+    return code, text or f"程序异常退出，代码 {code}。"
+
+
+def run():
+    patience, updated = 0, "0"
     while True:
-        fresh = False
         with exclusive(patience) as idle:
             if idle:
                 if APPLYING.exists():
@@ -260,23 +284,31 @@ def main():
                     if APPLYING.exists():
                         restore()
                     discard(f"apply crashed: {error!r}")
-                fresh = trial()
+                if (state := trial()) != "0":
+                    updated = state
         started = time.monotonic()
-        env = dict(os.environ, ARK_HARNESS_UPDATED="1" if fresh else "0")
-        try:
-            code = subprocess.call([ROOT / "tools/ArkHarnessDesktop.exe", *sys.argv[1:]], cwd=ROOT, env=env)
-        except OSError:
-            if not fresh:
-                raise
-            code = BROKEN
+        code, errors = launch(updated)
         patience = 10  # Windows can release the lock of a process a moment after its end.
+        fresh, updated = updated == "1", "0"
         if code == RESTART:
             continue
         if fresh and code and (code == BROKEN or TRIAL.exists() or time.monotonic() - started < EARLY_FAILURE):
             with exclusive(patience) as idle:
-                if idle and reject(f"exit code {code}"):
+                if idle and reject(errors.splitlines()[-1]):
+                    updated = "-1"
                     continue
+        if code:
+            print(errors, file=sys.stderr)
         return code
+
+
+def main():
+    try:
+        return run()
+    except OSError as error:
+        traceback.print_exc()
+        print(f"无法读写程序文件。请关闭占用它的程序，或把整个文件夹移到有写入权限的位置。{error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

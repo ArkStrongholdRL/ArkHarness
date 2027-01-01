@@ -210,7 +210,7 @@ def check_update(out):
     before = sha256(desktop)
     _, kept = start("tools/ArkHarnessDesktop.exe", b"broken")
     assert kept == good and sha256(desktop) == before
-    assert list(json.loads((out / "update/rejected.json").read_text(encoding="utf-8")).values()) == [1]
+    assert list(json.loads((out / "update/rejected.json").read_text(encoding="utf-8")).values())[0]["count"] == 1
     print("OK hot update and rollback", flush=True)
 
 
