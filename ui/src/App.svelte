@@ -115,6 +115,12 @@
       (name === '自动路由' && pick.route.includes(item.key)))
   }
 
+  // What fits the current choices. A condition this version does not know never fits.
+  function hints(at) {
+    const choices = { ...pick, multi: !!pick.multi, system: info.system }
+    return info.hints.filter((h) => h.at === at && Object.entries(h.when).every(([key, values]) => values.includes(choices[key])))
+  }
+
   async function manage(action, key = '') {
     if (busy || run.running) return
     busy = true
@@ -205,6 +211,7 @@
         pick.via = devices[0].via.at(-1)
         use()
       })
+      bridge.hints().then((newest) => newest && info && (info.hints = newest), () => {})
       await checkUpdate()
     } catch (error) {
       failure = String(error)
@@ -231,7 +238,7 @@
     {:else if progress}
       <div class="opening"><Progress {progress} /></div>
     {:else}
-      <p class="opening" role="status">正在准备。第一次打开时，系统要检查程序文件，需要多等一会儿。</p>
+      <p class="opening" role="status">正在准备（第一次会久一点）</p>
     {/if}
   </div>
 {:else}
@@ -241,7 +248,7 @@
       <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} stop={() => bridge.stop()} />
     {:else}
       <Home {ready} {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
-        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {busy} {progress} {componentError} />
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {hints} {busy} {progress} {componentError} />
     {/if}
   </main>
   </svelte:boundary>

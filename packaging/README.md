@@ -62,7 +62,7 @@ lite 不预装决策模型。缺少模型时，开局按钮会显示「下载并
 游戏客户端以管理员权限运行，选择 Win32 时启动器会提示以管理员身份重启，否则点击无效。前台（推荐）用 Seize，会接管鼠标，用 FramePool 截图。后台（实验）用 PostMessage-WindowPos，不占用鼠标，点击时游戏窗口会短暂移动，用 PrintWindow 截图。两种都请留意购买、部署拖拽和朝向选择，反馈时附上输入方式。
 
 AlphaArk 来自 https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2 ，由 https://github.com/ArkStrongholdRL/ArkGuardRL-Core 执行。权重适用 CC BY-NC 4.0，仅供非商业使用，详见 NOTICE。
-使用 Siracusa V23、自动路由或 Solo20 前请清空游戏内自选编队。Solo20 按所选主盟约切换权重。
+使用 AlphaArk、Solo20 或自动路由前，请在游戏内自选编队放入赤刃明霄陈和莫菲丝。Solo20 按所选主盟约切换权重。
 项目许可见 LICENSE。
 部分规则移植自 https://github.com/sganggs/Stronghold-Protocol 。
 Python 许可见 runtime，Python 依赖许可见对应发行包目录。

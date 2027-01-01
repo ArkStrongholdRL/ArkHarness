@@ -8,7 +8,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## 自动路由
 
-发行包内置自动路由所需的模型。源码用户至少安装 [Siracusa V23](#siracusa-v23)、[AlphaArk 多指挥官](#alphaark-多指挥官) 和 [Solo20](#solo20) 中的两种，未安装的会跳过。先清空游戏内自选编队，再在启动器的「决策方式」中选「自动路由」，或设置 `live.policy: auto`。
+发行包内置自动路由所需的模型。源码用户至少安装 [Siracusa V23](#siracusa-v23)、[AlphaArk 多指挥官](#alphaark-多指挥官) 和 [Solo20](#solo20) 中的两种，未安装的会跳过。先在游戏内自选编队放入赤刃明霄陈和莫菲丝，再在启动器的「决策方式」中选「自动路由」，或设置 `live.policy: auto`。
 
 每局按顺序检查，使用第一个满足限制的模型。启动器中可以拖动调整顺序，对应配置 `live.route`，默认是 `[siracusa, alpha, solo20]`。
 
@@ -22,7 +22,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## Solo20
 
-发行包内置下表全部七份权重。源码用户可以从发行包复制需要的 ONNX 文件到 `models/solo20/`，重启启动器。选择「Solo20」后，主盟约决定使用哪份权重。只需安装要用的盟约，指挥官列表会按训练组合和已有头像筛选。请先清空自选编队，开局会带赤刃明霄陈和莫菲丝。
+发行包内置下表全部七份权重。源码用户可以从发行包复制需要的 ONNX 文件到 `models/solo20/`，重启启动器。选择「Solo20」后，主盟约决定使用哪份权重。只需安装要用的盟约，指挥官列表会按训练组合和已有头像筛选。请先在自选编队放入赤刃明霄陈和莫菲丝，开局按名字选择。
 
 | 主盟约 | 权重文件 |
 | --- | --- |
@@ -107,7 +107,7 @@ uv run tools/install_siracusa.py
 
 脚本从 [JayziLi/siracusa-ai 的固定版本](https://github.com/JayziLi/siracusa-ai/tree/6986f281a7aa353094e86222c20dd75c385112a0/model) 下载原始 `siracusa-v23.bin` 和 `siracusa-v23.json`，校验 SHA-256 后放入 Git 忽略的 `models/siracusa-ai/`。权重遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，仅供非商业使用。
 
-清空游戏内自选编队，重启启动器，选择「Siracusa V23」。推荐个人模拟规程 20。指挥官和盟约留在「自动」即可，个人模拟开局固定选铃兰并保留叙拉古。命令行使用以下配置，日志在 `logs/live/siracusa-ai/`。
+重启启动器，选择「Siracusa V23」。推荐个人模拟规程 20。指挥官和盟约留在「自动」即可，个人模拟开局固定选铃兰并保留叙拉古。命令行使用以下配置，日志在 `logs/live/siracusa-ai/`。
 
 ```yaml
 live:

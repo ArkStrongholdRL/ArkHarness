@@ -1,4 +1,6 @@
 // Recorded-looking data for designing in a browser. ?view=match|error|resume|opening|broken|rollback picks a starting point.
+import { hints } from '../../assets/hints.json'
+
 const query = new URLSearchParams(location.search)
 const view = query.get('view') ?? ''
 const windows = query.get('system') === 'windows'
@@ -64,7 +66,7 @@ export default {
                       { name: '自动路由', commanders: [{ key: '', name: '自动', bonds: [] }] }, { ...profile, name: 'AlphaArk v0.4.0' }]
     profiles.push({ ...profile, name: 'Solo20', routes: profile.commanders[1].bonds })
     if (windows) profiles.push({ ...profile, name: 'MCP' })
-    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', beta: false, rolledBack: view === 'rollback' ? '0.5.1' : null, profiles, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
+    return { version: 'v0.5.0', hints: hints.map((h) => ({ when: {}, ...h })), system: windows ? 'windows' : 'macos', admin: false, token: '', beta: false, rolledBack: view === 'rollback' ? '0.5.1' : null, profiles, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
              selected: { route: ['siracusa', 'alpha', 'solo20'], model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
@@ -89,6 +91,7 @@ export default {
   },
   async elevate() { throw '没有获得管理员权限，无法控制 PC 客户端。' },
   async saved() { return saved },
+  async hints() { return query.has('notice') ? [{ at: 'start', text: '游戏刚更新，请等新版', when: {}, important: true }, ...hints] : null },
   async start(flag) {
     if (flag === '--observe') return state({ running: true, status: '观战中' })
     if (flag !== '--probe') return play()

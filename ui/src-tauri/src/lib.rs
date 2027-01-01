@@ -94,6 +94,11 @@ fn saved(model: String, multi: bool) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
+fn hints() -> Result<Value, String> {
+    python::query(&["hints"], None)
+}
+
+#[tauri::command(async)]
 fn check_update(shell: State<Shell>, token: Option<String>, beta: Option<bool>) -> Result<Value, String> {
     let release = python::query(&["update"], Some(json!({ "token": token, "beta": beta })))?;
     *shell.release.lock().unwrap() = release.clone();
@@ -248,7 +253,7 @@ pub fn run() -> i32 {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, components, restart, start, stop, open, ready])
+        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, hints, check_update, components, restart, start, stop, open, ready])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => 0,
