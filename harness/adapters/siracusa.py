@@ -112,7 +112,8 @@ class SiracusaBackend(EconomyBackend):
     _wait_turn = None
 
     def choose(self, st, phase, **options):
-        offer = st["self"].get("activeCommand") if phase == "econ" else None
+        # A command cannot make room for a recruit.
+        offer = st["self"].get("activeCommand") if phase == "econ" and not options.get("make_room") else None
         if offer and (target := self.command_target(st, offer["targets"], closing=False)):
             return command_choice(offer, target, "command_start")
         result = self.policy.predict(st, phase, **options)

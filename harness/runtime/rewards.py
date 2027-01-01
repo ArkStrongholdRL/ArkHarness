@@ -180,6 +180,11 @@ class LiveRewardMixin:
             self.bind_move()
         self.facts.update(command=self.command["name"], moveVisits=0)
 
+    def io_reward_move(self):
+        """A move for the recruit lands at once: a deferred one would leave its hand slot taken."""
+        self.io_move()
+        self.flush_deferred()
+
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 

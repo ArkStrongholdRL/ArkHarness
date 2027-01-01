@@ -260,7 +260,10 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         """A finished step with the last frame the device already captured."""
         from base64 import b64encode
 
-        image = self.controller.cached_image
+        try:
+            image = self.controller.cached_image
+        except RuntimeError:  # nothing captured yet, as when a resume records the interrupted action
+            return
         step = {key: row[key] for key in ("decision", "screen", "action", "command", "result") if key in row}
         self.events.emit("step_frame", self.state.game, row.get("round", self.state.round), row=step,
                          shape=image.shape, bgr=b64encode(image.tobytes()).decode("ascii"))
