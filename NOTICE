@@ -9,6 +9,9 @@ ArkHarness 随附的第三方资源声明
      MIT License，Copyright (c) 2023 MAA。许可证全文见 licenses/MIT-MaaCommonAssets.txt。
      https://github.com/MaaXYZ/MaaCommonAssets
    - 文件：det.onnx、rec.onnx、keys.txt。
+   - ArkHarness 修改了 rec.onnx 和 keys.txt，按游戏字符集裁剪识别输出层和字典，
+     在 Softmax 前增加可选的字符掩码。检测器 det.onnx 保持上游版本。
+     https://github.com/MaaXYZ/MaaCommonAssets/tree/dabcd4681ac990dc4361de26416d986abd80e4aa/OCR/ppocr_v6/small
 
 2. 数字识别模型 resource/model/ocr/digits/rec.onnx 与 digits/keys.txt
    - ArkHarness 自训数字识别器 v4，使用游戏画面裁片和合成数字从头训练，未使用 PaddleOCR 权重。
