@@ -29,6 +29,8 @@ GLOBAL, UNIT, SHOP, BOND = 0, 1, 2, 3  # Token types
 COLUMNS, LAYERS, SOLD, SLOT = 12, 3, 5, 5
 LINKS, FACES, FACED = 28, 17, 18  # Links in all, this operator faces another, another faces it
 MIN_SECONDS, TRIAL_SECONDS = 1.0, 2.0
+# The modes upstream publishes enemy buffs and layer tables for.
+PREP_MODES = ("mode_single_20", "mode_multi_abyss")
 
 
 class AlphaV040Policy:
@@ -63,8 +65,11 @@ class AlphaV040Policy:
     @staticmethod
     def add_links(ti, tf, own, links):
         """Links of sold operators count too: upstream never drops them and trained on them."""
-        board = sorted(own["board"], key=lambda p: (-p["row"], p["col"]))
-        uids = [p["uid"] for p in (*board, *own["hand"], *(own.get("temp") or [])[TEMP:]) if p and p["kind"] == "chess"]
+        def chess(pieces):  # A piece not recognised yet has no kind, and no token from Core.
+            return [p for p in pieces if p and p.get("kind") == "chess"]
+
+        board = sorted(chess(own["board"]), key=lambda p: (-p["row"], p["col"]))
+        uids = [p["uid"] for p in (*board, *chess(own["hand"]), *chess((own.get("temp") or [])[TEMP:]))]
         tf[ti[:, 0] == GLOBAL, LINKS] = len(links) / 3
         for column, side in ((FACES, 0), (FACED, 1)):
             tf[ti[:, 0] == UNIT, column] = np.isin(uids, [link[side] for link in links])
@@ -132,30 +137,40 @@ class AlphaV040Backend(EconomyBackend):
 
     def __init__(self, policy):
         super().__init__(policy)
-        self.prep = self.multi = None
-        self.stats, self.links, self.shop, self.game = {}, [], {}, None
+        self.prep = self.mode = None
+        self.stats, self.links, self.game = {}, [], None
+        self.shop, self.shelf = [], None
 
     def process(self, st):
-        multi = mode_of(st) in MULTI_MODES
-        if self.prep is None or not self.prep.alive or self.multi != multi:
+        mode = mode_of(st)
+        if mode not in PREP_MODES:
+            raise PrepError(f"no rules for {mode}")
+        if self.prep is None or not self.prep.alive or self.mode != mode:
             self.close()
-            self.prep, self.multi = PrepFin(self.policy.checkpoint.parent, multi), multi
+            self.prep, self.mode = PrepFin(self.policy.checkpoint.parent, mode in MULTI_MODES), mode
         return self.prep
 
     def decide(self, st, kind, *, state, **kwargs):
         if state.game != self.game:
-            self.game, self.links, self.shop = state.game, [], {}
+            self.game, self.links, self.shelf = state.game, [], None
         return super().decide(st, kind, state=state, **kwargs)
 
     def recall(self, st):
-        """The screen shows that a card was bought, not which one. It is the card last seen in that slot."""
+        """The screen shows that a card was bought, not which one. It is the card last seen in that slot this round."""
         shop = st["self"].get("shop") or {}
         if not shop.get("slots"):
             return st
+        size, old = len(shop["slots"]), self.shop
+        rnd, level = self.shelf or (None, 0)
+        self.shop, self.shelf = [None] * size, (st["match"]["round"], shop["level"])
+        if rnd == self.shelf[0] and level <= shop["level"] <= level + 1 and len(old) <= size:
+            # The item slot, last in the list, is leftmost on screen. An upgrade adds slots on the left of the row.
+            for i, slot in enumerate(old):
+                self.shop[((i + 1) % len(old) + size - len(old) - 1) % size] = slot
         slots = []
         for i, slot in enumerate(shop["slots"]):
             if slot and slot.get("sold"):
-                slot = dict(self.shop[i], sold=True) if self.shop.get(i) else slot
+                slot = dict(self.shop[i], sold=True) if self.shop[i] else slot
             else:
                 self.shop[i] = slot if slot and slot.get("id") and slot.get("price") is not None else None
             slots.append(slot)
@@ -165,19 +180,18 @@ class AlphaV040Backend(EconomyBackend):
         self.stats = options.get("stats") or {}
         try:
             self.process(st)  # It loads its data while the shop is played.
-        except OSError:
+        except (OSError, PrepError):
             pass  # plan_end reports it and falls back.
         return self.policy.predict(self.recall(st), phase, self.gd, links=self.links, **options)
 
     def finish(self, st, seconds):
         """Upstream's swaps, layer plan and placement, as this harness lays out a board."""
         own = st["self"]
-        multi = mode_of(st) in MULTI_MODES
-        query = request(st, self.gd, "mode_multi_abyss" if multi else "mode_single_20",
+        prep = self.process(st)
+        query = request(st, self.gd, self.mode,
                         stats=dict(self.stats, steps=(self.stats.get("steps") or 0) + 1), links=self.links)
         query["trial"] = seconds >= TRIAL_SECONDS
         deadline = time.monotonic() + max(MIN_SECONDS, seconds)
-        prep = self.process(st)
         answer = prep.ask(query, deadline - time.monotonic())
         if granted(query["st"], answer["check"]):
             answer = prep.ask(query, max(0.1, deadline - time.monotonic()))

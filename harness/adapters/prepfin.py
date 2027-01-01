@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from functools import cache
 from queue import Empty, Queue
 
@@ -214,19 +215,22 @@ class PrepFin:
         return json.loads(line)
 
     def ask(self, query, timeout):
+        deadline = time.monotonic() + timeout
         if not self.ready:
             hello = self._line(timeout)
             if not hello.get("ready"):
                 self.close()
                 raise PrepError(f"not ready: {hello.get('missing')}")
             self.ready = True
+            if time.monotonic() >= deadline:
+                raise PrepError("loaded too late")
         try:
             self.process.stdin.write(json.dumps(query) + "\n")
             self.process.stdin.flush()
         except OSError as error:
             self.close()
             raise PrepError(f"the process ended: {error}") from error
-        answer = self._line(timeout)
+        answer = self._line(max(0, deadline - time.monotonic()))
         if "error" in answer:
             raise PrepError(answer["error"])
         return answer

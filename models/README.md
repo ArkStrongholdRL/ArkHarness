@@ -65,7 +65,8 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 - 准备阶段的买卖和上下场由 `alpha-v040.onnx` 决定，候选动作来自 Core。公共池剩余和 300 层以上的层数由 [adapter](../harness/adapters/alpha_v040.py) 补充。
 - 回合末的换人、叠层方案、站位和召唤物由上游的 `sh_env prepfin` 决定，作为独立进程运行，使用 V3_1_2 数据。剩余时间不少于 2 秒时开启试打。
-- `prepfin` 超时、出错或盘面核对不一致时，改用 Formation V3，原因记在日志的 `adapterLayout.prepfinError`。
+- `prepfin` 只用于规程 20 和终极模拟，上游只提供了这两档的敌方增益和叠层表。其他难度用 Formation V3。
+- `prepfin` 超时、出错或盘面核对不一致时，也改用 Formation V3，原因记在日志的 `adapterLayout.prepfinError`。
 
 画面读不到队友的阵容，因此不传队友输入，也不做依赖队友的搜索。公共池只扣除自己的持有量。上游公布的联合模拟成绩使用了队友输入，不能直接套用。
 
