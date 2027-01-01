@@ -3,7 +3,7 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["Hand.BareSlots", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
-             "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldForHandRead"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.BareSlots": {
@@ -14,7 +14,7 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["Hand.ReadSummon", "Hand.VacantSummon", "Hand.Pick", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
-             "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldShop"],
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Hand.CloseToken", "[JumpBack]Scene.FoldForHandRead"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Hand.VacantSummon": {
@@ -25,12 +25,15 @@
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "summon",
     "pre_delay": 0, "post_delay": 0
   },
+  "Hand.NeedsNormalView": {
+    "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "needsNormalView"
+  },
   "Hand.MonstrProsthesis": {
     "recognition": "TemplateMatch", "template": "board/hand-monstr-prosthesis.png", "threshold": 0.88
   },
   "Hand.CloseToken": {
     "recognition": "Custom", "custom_recognition": "ArkHand", "custom_recognition_param": "token",
-    "action": "Click", "target": [640, 495], "pre_delay": 0, "post_delay": 325
+    "action": "Click", "target": [1030, 70], "pre_delay": 0, "post_delay": 350
   },
   "Hand.Pick": {
     "recognition": "Custom",
@@ -51,11 +54,11 @@
     "custom_recognition_param": "read",
     "action": "Click",
     "pre_delay": 0,
-    "post_delay": 100,
+    "post_delay": 350,
     "rate_limit": 100,
     "target": [
-      640,
-      495
+      1030,
+      70
     ],
     "timeout": 1800
   }

@@ -102,6 +102,7 @@ class NavigationRecognition(CustomRecognition):
         self.regulation_range = (1, 20)
         self.regulation_error = None
         self.scroll_edges = {}
+        self.top_stalls = 0
 
     def regulation_row(self, frame: Frame, kind: str):
         """Levels increase upwards. Only scroll while the visible range approaches the requested row."""
@@ -118,18 +119,20 @@ class NavigationRecognition(CustomRecognition):
                            for (a, first), (b, second) in zip(rows, rows[1:])):
             return None
         self.regulation_error = None
+        # The list is a wheel: rows above the selected one are drawn grey whether or not they are unlocked,
+        # so the colour says nothing about how far it can be dragged.
         if target == "highest":
-            # A visible unlocked row is the maximum only at the cap or below a locked row.
-            for index, (level, box) in enumerate(rows):
+            if rows[0][0] < 20 and self.top_stalls < 2:
+                return self.seek_top(rows, kind)
+            # Only a list that will not move any further can hold locked rows above the highest unlocked one.
+            for level, box in rows:
                 if frame.hit("Entry.RegulationInk", roi=box):
-                    if index == 0 and level < 20:
-                        return self.scroll_regulations(frame, rows, kind, higher=True)
                     target = level
                     break
                 if not frame.hit("Entry.LockedRegulationInk", roi=box):
                     return None
             else:
-                return self.scroll_regulations(frame, rows, kind, higher=False)
+                return self.scroll_regulations(rows, kind, higher=False)
         for level, box in rows:
             if level == target:
                 low, high = self.regulation_range
@@ -137,20 +140,27 @@ class NavigationRecognition(CustomRecognition):
                     supported = str(low) if low == high else f"{low}–{high}"
                     self.regulation_error = f"已识别到规程 {level}，当前模型仅支持规程 {supported}，请更换模型。"
                     return None
-                # Locked rows have readable grey labels. Only bind a coloured, unlocked label.
-                if kind == "pickRegulation" and frame.hit("Entry.RegulationInk", roi=box):
-                    return tuple(box)
-                return None
-        return self.scroll_regulations(frame, rows, kind, higher=target > rows[0][0])
+                # Only bind a coloured label. A grey one above the selection is reached by dragging on.
+                if frame.hit("Entry.RegulationInk", roi=box):
+                    return tuple(box) if kind == "pickRegulation" else None
+                return self.scroll_regulations(rows, kind, higher=True)
+        return self.scroll_regulations(rows, kind, higher=target > rows[0][0])
 
-    def scroll_regulations(self, frame, rows, kind, *, higher):
+    def seek_top(self, rows, kind):
+        """Drag upwards until two drags in a row show nothing higher."""
+        if len(rows) < 2 or kind != "higherRegulation":
+            return None
+        level, edge = rows[0]
+        self.top_stalls = self.top_stalls + 1 if level <= self.scroll_edges.get(kind, 0) else 0
+        self.scroll_edges[kind] = level
+        return tuple(edge) if self.top_stalls < 2 else None
+
+    def scroll_regulations(self, rows, kind, *, higher):
         if len(rows) < 2 or kind != ("higherRegulation" if higher else "lowerRegulation"):
             return None
         level, edge = rows[0 if higher else -1]
         progress = level if higher else -level
         if kind in self.scroll_edges and progress <= self.scroll_edges[kind]:
-            return None
-        if self.regulation != "highest" and not frame.hit("Entry.RegulationInk", roi=edge):
             return None
         self.scroll_edges[kind] = progress
         return tuple(edge)

@@ -19,8 +19,9 @@ from .read import DetailReads, Reader, chess_identity, remaining_deployments, sc
 
 class BoardReadRecognition(CustomRecognition):
     def __init__(self, reader: Reader, stage: str, points: dict, *,
-                 deploy_cap: int | None = None, field: str = "normal"):
+                 deploy_cap: int | None = None, field: str = "normal", view: str = "normal"):
         super().__init__()
+        self.view = view  # the camera the tile points belong to
         self.reader = reader
         self.stage = stage
         self.points = points
@@ -50,8 +51,14 @@ class BoardReadRecognition(CustomRecognition):
             return None
         params = json.loads(argv.custom_recognition_param)
         kind = params["kind"] if isinstance(params, dict) else params
+        if kind == "needsNormalView":
+            return (0, 0, 1, 1) if self.view == "normal" else None
         frame = Frame(context, argv.image)
-        if frame.scene() != "preparation" or not frame.hit("Rest.Text") or frame.hit("Shop.Expanded"):
+        if frame.scene() != "preparation" or not frame.hit("Rest.Text"):
+            return None
+        expanded = self.view == "shopExpanded"
+        # Opening details folds the shop by itself, and closing them brings it back.
+        if frame.hit("Shop.Expanded") != expanded and (kind != "read" or not expanded):
             return None
         current_round = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
         if self.field != "normal" and self.leader_round != current_round:
@@ -100,19 +107,20 @@ class BoardReadRecognition(CustomRecognition):
             if model is None:
                 self.scan_reason = "Field model is not installed"
                 return None
-            rows = deployment_rows(model, self.reader, argv.image, self.stage, self.points, params, field=self.field)
+            rows = deployment_rows(model, self.reader, argv.image, self.stage, self.points, params, view=self.view,
+                                   field=self.field)
             expected = deployment_count(rows, self.points, self.deploy_cap, self.summons, params["occupancy"])
             self.inferred_remaining = expected is not None
             if expected is None:
-                remaining = remaining_deployments(frame, expanded=False)
+                remaining = remaining_deployments(frame, expanded=expanded)
                 if remaining is None or not 0 <= remaining <= self.deploy_cap:
                     self.scan_reason = f"Uncertain deployment count and invalid HUD remaining {remaining} on {self.stage}"
                     return None
                 expected = self.deploy_cap - remaining
             self.uncertain_tiles.clear()
             result = field_observation(model, self.reader, argv.image, self.stage, self.points,
-                                       self.saved_ids, expected, params, self.saved_facings, field=self.field,
-                                       summons=self.summons, reviewed=self.reviewed, board=self.board, rows=rows,
+                                       self.saved_ids, expected, params, self.saved_facings, view=self.view,
+                                       field=self.field, summons=self.summons, reviewed=self.reviewed, board=self.board, rows=rows,
                                        uncertain_tiles=self.uncertain_tiles)
             if result is None:
                 self.scan_reason = f"Field could not reconcile positions for {expected} operators on {self.stage}"
@@ -126,7 +134,8 @@ class BoardReadRecognition(CustomRecognition):
             if self.include_hand:
                 from .hand import bare_hand
                 self.bare = bare_hand(self.reader, argv.image, dict(round=hud[0], funds=hud[1],
-                                                                   remaining=self.hud[2], stageId=self.stage), reviewed=self.reviewed)
+                                                                   remaining=self.hud[2], stageId=self.stage),
+                                      reviewed=self.reviewed, view=self.view)
             return hit
         if kind == "empty":
             if self.allow_missing and self.tile is not None:
@@ -146,7 +155,7 @@ class BoardReadRecognition(CustomRecognition):
                 return None
             # Use this frame alone. A smoothed field observation can outlive its target.
             rows = field_rows(model, argv.image, self.stage, {self.tile: self.points[self.tile]},
-                              params, field=self.field, all_points=True, include_empty=True)
+                              params, view=self.view, field=self.field, all_points=True, include_empty=True)
             if deployment_count(rows, {self.tile}, 1, occupancy=params["occupancy"]) != 1:
                 return None
             return (*self.points[self.tile], 1, 1)
@@ -172,14 +181,14 @@ def require_terminal(tasker: Tasker, entry: str, terminal: str, *, allow_empty: 
 
 
 def inspect_board_positions(tasker: Tasker, reader: Reader, board: dict, tiles: list[tuple[int, int]],
-                            hud: tuple[int, int, int]) -> dict:
+                            hud: tuple[int, int, int], *, view: str = "normal") -> dict:
     """Read only the affected tiles supplied by the ledger."""
     field = board.get("deployField", "normal")
     legal = deployment_tiles(reader.stages[board["stageId"]], field)
     if not set(tiles) <= legal:
         raise ValueError("Layout recovery requested a tile outside the deployable field")
-    points = {tile: tile_point(board, *tile, view_name="normal") for tile in tiles}
-    recognition = BoardReadRecognition(reader, board["stageId"], points, field=field)
+    points = {tile: tile_point(board, *tile, view_name=view) for tile in tiles}
+    recognition = BoardReadRecognition(reader, board["stageId"], points, field=field, view=view)
     recognition.allow_missing = True
     recognition.hud = hud
     observed = {}
@@ -204,20 +213,19 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
                      saved_ids: dict[tuple[int, int], str] | None = None,
                      saved_facings: dict[tuple[int, int], str] | None = None,
                      board_summons: dict[tuple[int, int], str | None] | None = None,
-                     inspect_tiles: set[tuple[int, int]] | None = None) -> dict:
+                     inspect_tiles: set[tuple[int, int]] | None = None, view: str = "normal") -> dict:
     """Read the requested board area using the Pipeline's selected observation source."""
     stage = board["stageId"]
     field = board.get("deployField", "normal")
     tiles = deployment_tiles(reader.stages[stage], field)
     if inspect_tiles is not None:
         tiles &= inspect_tiles
-    calibrated = {tuple(point[:2]) for point in board["views"]["normal"]["groundCenters"]}
-    points = {tile: tile_point(board, *tile, view_name="normal") for tile in sorted(tiles & calibrated)}
+    points = board_points(board, tiles, view=view)
     if not points:
         raise ValueError("No normal deployment tiles have calibration")
     deploy_cap = None if inspect_tiles is not None else max(
         reader.stages[stage]["options"]["characterLimit"], reader.deploy_cap_floor)
-    recognition = BoardReadRecognition(reader, stage, points, deploy_cap=deploy_cap, field=field)
+    recognition = BoardReadRecognition(reader, stage, points, deploy_cap=deploy_cap, field=field, view=view)
     recognition.include_hand = include_hand
     recognition.board = board
     recognition.reviewed = reviewed
@@ -273,4 +281,4 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     return {"stageId": stage, "round": recognition.hud[0], "funds": recognition.hud[1],
             "remaining": remaining, "pieces": [pieces[t] for t in recognition.facings if t in pieces],
             "fieldIdentities": len(recognition.field_pieces), "bare": recognition.bare,
-            "facingSource": "field", "unreadTiles": sorted(tiles - calibrated)}
+            "facingSource": "field", "unreadTiles": sorted(tiles - points.keys())}

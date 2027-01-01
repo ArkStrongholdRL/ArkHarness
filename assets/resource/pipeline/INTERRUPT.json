@@ -5,13 +5,27 @@
   },
   "Interrupt.End": {
     "next": ["Interrupt.NewEntrance", "Interrupt.Home", "Interrupt.WaitHome", "Interrupt.ConfirmAbandon",
-      "Interrupt.ContinueToAbandon", "Interrupt.ConfirmLeaveToAbandon",
-      "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave"],
+      "Interrupt.ContinueToAbandon", "Interrupt.ConfirmLeaveToAbandon", "Interrupt.ConfirmQuit",
+      "[JumpBack]Scene.ReturnFromResult", "[JumpBack]Entry.SwitchToSolo", "[JumpBack]Interrupt.OpenLeave",
+      "[JumpBack]Interrupt.OpenQuit"],
     "timeout": 6000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.OpenLeave": {
     "recognition": "And", "all_of": ["Interrupt.Preparation"],
     "action": "Click", "pre_delay": 200, "post_delay": 350, "target": [59, 45]
+  },
+  "Interrupt.OpenQuit": {
+    "recognition": "And",
+    "all_of": [
+      {"recognition": "Or", "any_of": ["Lifecycle.Briefing", "Lifecycle.Strategy", "Lifecycle.Squad"]}
+    ],
+    "action": "Click", "pre_delay": 200, "post_delay": 350, "target": [59, 45]
+  },
+  "Interrupt.ConfirmQuit": {
+    "recognition": "And", "all_of": ["Lifecycle.QuitConfirm", "Interrupt.ConfirmText"], "box_index": 1,
+    "action": "Click", "pre_delay": 200, "post_delay": 200, "max_hit": 1,
+    "next": ["Interrupt.NewEntrance"],
+    "timeout": 10000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Interrupt.Preparation": {
     "recognition": "And", "all_of": ["Rest.Active"]
@@ -110,6 +124,9 @@
   },
   "Lifecycle.AbandonConfirm": {
     "recognition": "OCR", "roi": [350, 283, 570, 76], "expected": "将以当前回合进行结算"
+  },
+  "Lifecycle.QuitConfirm": {
+    "recognition": "OCR", "roi": [350, 283, 570, 76], "expected": "确认退出模拟"
   },
   "Lifecycle.Interrupted": {
     "recognition": "OCR", "roi": [148, 170, 272, 98], "expected": "^模拟中断$"
