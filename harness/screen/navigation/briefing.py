@@ -85,7 +85,7 @@ def read_addon_grid(frame: Frame, ids: list[str]) -> dict | None:
     for key in ids:
         label = frame.node("Briefing.Addon." + key)
         if not label or not label.hit:
-            LOG.warning("Missing briefing label %s", key)
+            LOG.debug("Missing briefing label %s", key)
             return None
         left, top, width, height = label.best_result.box
         x, y = left + width // 2, top + height // 2 + grid["emblemDy"]
@@ -111,6 +111,7 @@ class BriefingRecognition(CustomRecognition):
         self.expected_groups = expected_groups
         self.multi_read_error = None
         self.mode_id = None
+        self.last_thumb_y = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
@@ -125,6 +126,20 @@ class BriefingRecognition(CustomRecognition):
             return self.AnalyzeResult((0, 0, 1, 1), grid) if grid else None
         if not frame.hit("Lifecycle.Briefing"):
             return None
+        if kind == "scrollToAddons":
+            thumb = frame.node("Briefing.ScrollThumb")
+            if not thumb or not thumb.hit:
+                return None
+            x, y, width, height = thumb.best_result.box
+            # Thumb travel in thumb heights equals the number of viewports scrolled.
+            # Past the addon rows the list shows operator portraits instead.
+            offset = y - frame.roi("Briefing.ScrollThumb")[1]
+            if height <= 0 or offset < 0.8 * height:
+                return None
+            if self.last_thumb_y is not None and y >= self.last_thumb_y - 3:
+                return None
+            self.last_thumb_y = y
+            return (x, y, width, height)
         if kind == "roster":
             label = clean(frame.text("Briefing.MultiMode"))
             mode = MODE_BY_LABEL.get(label)

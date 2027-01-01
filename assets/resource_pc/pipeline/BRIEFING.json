@@ -9,6 +9,7 @@
     }
   },
   "Briefing.MultiMode": {"roi": [115, 20, 100, 40]},
+  "Briefing.ScrollThumb": {"roi": [873, 111, 3, 516]},
   "Briefing.ReadSolo": {"end": [440, 350], "end_hold": [220]},
   "Briefing.Addon.preciShip": {"template": "pc/addon/preciShip.png", "threshold": 0.8},
   "Briefing.Addon.swiftShip": {"template": "pc/addon/swiftShip.png", "threshold": 0.8},
