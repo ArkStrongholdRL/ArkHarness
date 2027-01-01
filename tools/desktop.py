@@ -385,7 +385,8 @@ def remember(flag):
                            loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
         os.environ["ARK_HARNESS_WINDOW"] = selection["window"] if selection["via"] == "win32" else ""
     if "regulation" in selection:
-        cfg["live"]["regulation"] = int(selection["regulation"]) if selection["regulation"] else None
+        from harness.launch import parse_regulation
+        cfg["live"]["regulation"] = parse_regulation(selection["regulation"]) if selection["regulation"] else None
     cfg["live"].update(policy=selected_profile(selection).path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)

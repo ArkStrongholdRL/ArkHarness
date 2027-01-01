@@ -98,8 +98,10 @@ class NavigationRecognition(CustomRecognition):
         self.inspection_error = None
         self.steps = []
         self.boss_timing = None
-        self.regulation: int | None = None
-        self.scroll_distance: int | None = None
+        self.regulation: int | str | None = None
+        self.regulation_range = (1, 20)
+        self.regulation_error = None
+        self.scroll_edges = {}
 
     def regulation_row(self, frame: Frame, kind: str):
         """Levels increase upwards. Only scroll while the visible range approaches the requested row."""
@@ -115,24 +117,42 @@ class NavigationRecognition(CustomRecognition):
         if not rows or any(a != b + 1 or first[1] >= second[1]
                            for (a, first), (b, second) in zip(rows, rows[1:])):
             return None
+        self.regulation_error = None
+        if target == "highest":
+            # A visible unlocked row is the maximum only at the cap or below a locked row.
+            for index, (level, box) in enumerate(rows):
+                if frame.hit("Entry.RegulationInk", roi=box):
+                    if index == 0 and level < 20:
+                        return self.scroll_regulations(frame, rows, kind, higher=True)
+                    target = level
+                    break
+                if not frame.hit("Entry.LockedRegulationInk", roi=box):
+                    return None
+            else:
+                return self.scroll_regulations(frame, rows, kind, higher=False)
         for level, box in rows:
             if level == target:
+                low, high = self.regulation_range
+                if not low <= level <= high:
+                    supported = str(low) if low == high else f"{low}–{high}"
+                    self.regulation_error = f"已识别到规程 {level}，当前模型仅支持规程 {supported}，请更换模型。"
+                    return None
                 # Locked rows have readable grey labels. Only bind a coloured, unlocked label.
                 if kind == "pickRegulation" and frame.hit("Entry.RegulationInk", roi=box):
                     return tuple(box)
                 return None
-        if len(rows) < 2:
-            return None
-        higher = target > rows[0][0]
-        if kind != ("higherRegulation" if higher else "lowerRegulation"):
+        return self.scroll_regulations(frame, rows, kind, higher=target > rows[0][0])
+
+    def scroll_regulations(self, frame, rows, kind, *, higher):
+        if len(rows) < 2 or kind != ("higherRegulation" if higher else "lowerRegulation"):
             return None
         level, edge = rows[0 if higher else -1]
-        distance = abs(level - target)
-        if self.scroll_distance is not None and distance >= self.scroll_distance:
+        progress = level if higher else -level
+        if kind in self.scroll_edges and progress <= self.scroll_edges[kind]:
             return None
-        if not frame.hit("Entry.RegulationInk", roi=edge):
+        if self.regulation != "highest" and not frame.hit("Entry.RegulationInk", roi=edge):
             return None
-        self.scroll_distance = distance
+        self.scroll_edges[kind] = progress
         return tuple(edge)
 
     def point(self, name: str) -> tuple[int, int, int, int]:
@@ -330,6 +350,10 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     if job.finished("Live.StopRequested"):
         return
     if job.finished("Entry.RegulationUnavailable"):
+        if recognition.regulation_error:
+            raise Stop(recognition.regulation_error)
+        if recognition.regulation == "highest":
+            raise Stop("无法确定当前最高难度，请检查规程列表或手动指定难度。")
         raise Stop(f"未找到可选的规程等级 {recognition.regulation}，请确认游戏内已解锁并停在难度选择界面。")
     message = job.failure(ERRORS)
     if message:

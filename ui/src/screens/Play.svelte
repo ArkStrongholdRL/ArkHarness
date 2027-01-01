@@ -23,11 +23,11 @@
   const models = $derived(info.profiles.map(({ name }) => ({ key: name, name })))
   const allLevels = $derived(!!profile.routes || pick.model === 'MCP')
   const levels = Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), name: `规程等级 ${i + 1}` }))
-  const regulations = $derived([{ key: '', name: '沿用游戏选择' }, ...(allLevels ? levels : levels.slice(-1))])
+  const regulations = $derived([{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: '当前最高难度' }, ...(allLevels ? levels : levels.slice(-1))])
   const commanders = $derived(profile.commanders.filter((c) => c.bonds.some((b) => b.key === pick.bond)))
 
   function selectModel(name) {
-    if (!allLevels && pick.regulation !== '20') pick.regulation = ''
+    if (!allLevels && !['20', 'highest'].includes(pick.regulation)) pick.regulation = ''
     pick.commander = ''
     pick.bond = info.profiles.find((p) => p.name === name)?.routes?.[0]?.key ?? ''
   }

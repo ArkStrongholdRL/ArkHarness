@@ -343,12 +343,16 @@
     "timeout": 2500, "rate_limit": 300, "on_error": ["Entry.RegulationUnavailable"]
   },
   "Entry.RegulationRows": {
-    "recognition": "OCR", "roi": [982, 125, 280, 427],
+    "recognition": "OCR", "roi": [982, 160, 283, 370],
     "expected": "^规程等级([1-9]|1[0-9]|20)$"
   },
   "Entry.RegulationInk": {
     "recognition": "ColorMatch", "method": 40, "lower": [0, 85, 145], "upper": [180, 255, 255],
     "count": 900
+  },
+  "Entry.LockedRegulationInk": {
+    "recognition": "ColorMatch", "method": 40, "lower": [0, 0, 43], "upper": [180, 255, 85],
+    "count": 1400
   },
   "Entry.PickRegulation": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "pickRegulation",

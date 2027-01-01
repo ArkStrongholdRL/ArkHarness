@@ -120,7 +120,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 endpoint_key_env=getattr(a, "endpoint_key_env", None),
                 endpoint_format=getattr(a, "endpoint_format", "openai"),
             )
-        if not a.multi and a.start in ("new", "restart") and a.regulation is not None:
+        if not a.multi and a.start in ("new", "restart") and isinstance(a.regulation, int):
             low, high = self.backend.capabilities.regulation
             if not low <= a.regulation <= high:
                 raise Stop(f"当前模型支持规程 {low}–{high}，请更换模型或调整新局难度。")
