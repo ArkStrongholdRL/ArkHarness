@@ -48,7 +48,8 @@ class HoldingsRead:
         self.normal_field = field == "normal"
         read_bench = field in ("bossLeft", "bossRight") and "hand" in areas
         # Both cameras are calibrated on ordinary maps, so details are read with the shop left open.
-        readable = self.normal_field and "shopExpanded" in board["views"]
+        # An unknown camera still goes through Collapse, which records and restores what it changes.
+        readable = self.normal_field and view is not None and "shopExpanded" in board["views"]
         self.facts.update(expandedReadable=readable, boardView=bool(areas & {"board", "hand"}),
                           shopFrame=shop_frame is not None, shopFrameReadable=self.normal_field or read_bench,
                           summons=bool(("hand" in areas and summons) or ("board" in areas and board_summons)),
