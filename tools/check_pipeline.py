@@ -353,7 +353,9 @@ def check_structure(nodes):
     if "Entry.HomeRoute" in nodes:
         # The home button overlaps task cards during the terminal transition.
         terminal = nodes.get("Entry.OpenTerminal", {})
-        if (terminal.get("max_hit") != 1 or terminal.get("next") != ["Entry.ProtocolCard"]
+        terminal_routes = ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply",
+                           "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"]
+        if (terminal.get("max_hit") != 1 or terminal.get("next") != terminal_routes
                 or terminal.get("on_error") != ["Observe.UnexpectedScreen"]):
             errors.append("Entry.OpenTerminal: click once and wait for the terminal card before returning")
         home = nodes["Entry.HomeRoute"]
