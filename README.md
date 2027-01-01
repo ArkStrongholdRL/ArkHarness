@@ -15,7 +15,7 @@
 </p>
 
 - **轻松接入新模型**　模型开发者无需关心具体业务实现，只需要维护 adapter 即可。
-- **布阵器**　[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的 V3 布阵器，会看地图、敌人路线和干员技能配合来摆位。
+- **布阵器**　[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的 V3.2 布阵器，会看地图、敌人路线和干员技能配合来摆位。
 - **插件扩展**　用插件实现直播互动、实时胜率统计等功能。
 
 <img src="docs/images/start.svg" alt="01 快速启动" width="100%">
