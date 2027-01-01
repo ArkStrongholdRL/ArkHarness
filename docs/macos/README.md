@@ -6,14 +6,14 @@
 
 ## 准备环境
 
-安装 Git、[uv](https://docs.astral.sh/uv/getting-started/installation/) 、Node.js 22 或以上版本和 [Rust](https://rustup.rs) 1.90 或以上版本，Python 3.12 由 uv 自动安装。在源码仓库根目录执行。
+安装 Git 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，Python 3.12 由 uv 自动安装。在源码仓库根目录执行。
 
 ```sh
 uv run tools/setup_workspace.py
 source .venv/bin/activate
 ```
 
-脚本会安装依赖，准备目录数据、识别模型、AlphaArk 和 Siracusa V23，生成 Mac 用的 `config.yaml`，并构建启动器界面。仅在构建界面时使用 Node.js。可以重复运行，已有的模型和配置不会被覆盖。
+脚本会安装依赖，准备目录数据、识别模型、AlphaArk 和 Siracusa V23，生成 Mac 用的 `config.yaml`。重复运行会保留已有配置和启动器。
 
 如果以前手动装过 AlphaArk，请移走仓库里的 `engines/alpha-ark/`。它会优先于 assets/static/alpha-ark。
 
@@ -25,7 +25,14 @@ source .venv/bin/activate
 
 ## 启动
 
-桌面程序：`ui/src-tauri/target/release/arkharness`。也可以用命令行，步骤如下。
+使用命令行可直接跳到下方步骤。仅在自行构建桌面程序时，安装 Node.js 22 或以上版本和 [Rust](https://rustup.rs) 1.90 或以上版本，再从仓库根目录执行。
+
+```sh
+(cd ui && npm ci && npm run tauri -- build --no-bundle)
+ui/src-tauri/target/release/arkharness
+```
+
+命令行启动步骤如下。
 
 1. 打开《明日方舟》，停在「卫戍协议 → 个人模拟」入口。游戏内容区保持 16:9，推荐 1280 × 720。给终端授予屏幕录制权限。
 2. 在已激活虚拟环境的终端执行 `python -m harness.live --probe`。确认输出中的 `screen.screen` 为 `entrance`，并核对 `policy`。若显示 `unknown`，请检查游戏是否停在个人模拟入口。Mac 下省略参数也只会读屏。
