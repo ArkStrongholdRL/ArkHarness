@@ -185,13 +185,39 @@ def prepare():
         install(catalog, "common")
 
 
+def receipt(tag):
+    """What was last installed for this version. A newer list of models must not make it unusable."""
+    return UPDATE / f"installed-{tag}.json"
+
+
+def record(catalog, key):
+    path = receipt(catalog["tag"])
+    done = saved_receipt(catalog["tag"])
+    done[key] = catalog["groups"][key]
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(done), encoding="utf8")
+    temp.replace(path)
+
+
+def saved_receipt(tag):
+    try:
+        found = read(receipt(tag))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def inventory(catalog):
+    """ready: the files on disk are a complete version made for this program. update: a newer one can be downloaded."""
+    shipped, done = read(CATALOG)["groups"], saved_receipt(catalog["tag"])
     rows = []
     for key, label in GROUPS.items():
-        item = catalog["groups"][key]
-        present = any((ROOT / name).is_file() for name in item["files"])
-        rows.append(dict(key=key, name=label, size=item["size"], version=item["sha256"][:8],
-                         installed=present, ready=present and matches(item)))
+        newest = catalog["groups"][key]
+        present = any((ROOT / name).is_file() for name in newest["files"])
+        known = [newest, *filter(None, (done.get(key), shipped[key]))] if present else []
+        current = next((item for item in known if matches(item)), None)
+        rows.append(dict(key=key, name=label, size=newest["size"], version=(current or newest)["sha256"][:8], installed=present,
+                         ready=current is not None, update=current is not None and current["sha256"] != newest["sha256"]))
     return rows
 
 
@@ -199,6 +225,8 @@ def manage(action, key):
     catalog = current(refresh=action == "refresh")
     if action in ("install", "remove") and key in GROUPS:
         install(catalog, key, action == "remove")
+        if action == "install":
+            record(catalog, key)
     elif action not in ("list", "refresh"):
         raise ValueError("未知模型操作")
     return inventory(catalog)

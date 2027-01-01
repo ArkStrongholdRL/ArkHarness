@@ -48,7 +48,7 @@
   // What is set inside the folded part, so that it is never forgotten there.
   const extras = $derived([!pick.multi && pick.regulation && regulations.find((r) => r.key === pick.regulation)?.name, pick.loop && '连续开局'].filter(Boolean))
 
-  const status = (item) => (item.installed ? '可更新' : '待下载')
+  const status = (item) => (item.installed ? '需更新' : '待下载')
 
   function clampRegulation() {
     if (!allLevels && !['20', 'highest'].includes(pick.regulation)) pick.regulation = ''

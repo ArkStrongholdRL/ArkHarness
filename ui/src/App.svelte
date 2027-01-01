@@ -117,7 +117,7 @@
     try {
       info.components = await bridge.components(action, key)
       if (action === 'refresh') {
-        const pending = info.components.filter((item) => item.installed && !item.ready)
+        const pending = info.components.filter((item) => item.update)
         run = { ...run, status: pending.length ? '有可更新的模型' : '已安装的模型均为最新版本', error: null }
       }
       return true

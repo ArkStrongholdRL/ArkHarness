@@ -20,7 +20,7 @@
         <button class="link" {disabled} onclick={() => { removing = ''; manage('remove', item.key) }}>确认删除</button>
       {:else}
         {#if item.installed}<button class="link" {disabled} onclick={() => removing = item.key}>删除</button>{/if}
-        {#if !item.ready}<button class="solid" {disabled} onclick={() => manage('install', item.key)}>{item.installed ? '更新' : '下载'}</button>{/if}
+        {#if !item.ready || item.update}<button class="solid" {disabled} onclick={() => manage('install', item.key)}>{item.installed ? '更新' : '下载'}</button>{/if}
       {/if}
     </div>
   {/each}

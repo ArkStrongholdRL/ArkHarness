@@ -46,7 +46,7 @@ const profile = {
 }
 
 const components = [['alpha', 'AlphaArk 多指挥官', 96], ['alpha040', 'AlphaArk v0.4.0', 41], ['siracusa', 'Siracusa V23', 58], ['solo20', 'Solo20', 34]]
-  .map(([key, name, size]) => ({ key, name, size: size * 1048576, version: '1a2b3c4d', installed: key === 'solo20', ready: false }))
+  .map(([key, name, size]) => ({ key, name, size: size * 1048576, version: '1a2b3c4d', installed: key === 'solo20', ready: key === 'solo20', update: key === 'solo20' }))
 
 export default {
   async components(action, key) {
@@ -54,7 +54,7 @@ export default {
       send({ kind: 'progress', message: `正在下载 ${components.find((c) => c.key === key).name}`, percent })
       await new Promise((done) => setTimeout(done, 300))
     }
-    if (key) Object.assign(components.find((c) => c.key === key), { installed: action === 'install', ready: action === 'install' })
+    if (key) Object.assign(components.find((c) => c.key === key), { installed: action === 'install', ready: action === 'install', update: false })
     return components.map((c) => ({ ...c }))
   },
   async init() {
