@@ -5,6 +5,7 @@ import tauri from './tauri.js'
 //
 // Calls:  init, listen(f), ready(error), devices, elevate(flag, selection) (Windows), start(flag, selection), stop, saved(model, multi), checkUpdate(token), open(what)
 // Events: { kind: 'state', running, probing, stopping, status, error }
+//         { kind: 'report', name, group, error }
 //         { kind: 'facts', round, funds, band, bond, enemies }   only the fields that changed
 //         { kind: 'line', time, text, tag }                       tag: '', 'accent', 'error', 'round'
 //         { kind: 'decision', hp, level, bonds: [{ name, count, tier, layers }], winProb, options: [{ label, prob, chosen }] }

@@ -64,12 +64,21 @@ class _TaskAction(CustomAction):
         return action.run(context, argv) if action is not None else False
 
 
+def _alliance_key() -> str | None:
+    key = os.environ.get(ALLIANCE_KEY_ENV, "")
+    return key if re.fullmatch(ALLIANCE_KEY_PATTERN, key) else None
+
+
+def alliance_key_available() -> bool:
+    return _alliance_key() is not None
+
+
 class _AllianceKey(CustomAction):
     """Type the alliance key from the environment, so it never enters a pipeline override or a log."""
 
     def run(self, context, argv):
-        key = os.environ.get(ALLIANCE_KEY_ENV, "")
-        if not re.fullmatch(ALLIANCE_KEY_PATTERN, key):
+        key = _alliance_key()
+        if key is None:
             return False
         return context.tasker.controller.post_input_text(key).wait().succeeded
 
@@ -77,6 +86,7 @@ class _AllianceKey(CustomAction):
 class SessionRecognizers:
     def __init__(self, resource, normalize=None):
         self.resource = resource
+        self._calibration = {}
         self.router = None
         self.pending_facing = None
         self.live = _TaskAction()
@@ -95,6 +105,12 @@ class SessionRecognizers:
             raise RuntimeError(f"Could not register {SEQUENCE_ACTION}")
         if not resource.register_custom_action("ArkAllianceKey", _AllianceKey()):
             raise RuntimeError("Could not register ArkAllianceKey")
+
+    def calibration(self, node):
+        """Read a device overlay's static parameters once per resource session."""
+        if node not in self._calibration:
+            self._calibration[node] = (self.resource.get_node_data(node) or {}).get("attach") or {}
+        return self._calibration[node]
 
     @contextmanager
     def bind(self, name, recognition):
@@ -143,7 +159,7 @@ def run(tasker: "Tasker | _NestedTasks", entry: str, override: dict | None = Non
     """Wait for the framework task and snapshot its result within the active callback binding."""
     session = getattr(tasker, "screen_recognizers", None)
     if session and session.pending_facing and entry in {
-        "Board.Deploy", "Withdraw.Board",
+        "Board.Deploy", "Board.DeployHand", "Withdraw.Board",
         "Command.Use", "Command.UseClick", "Equip.Hand", "Equip.Board", "Equip.Destroy", "Battle.ReadyBattle", "Battle.StartBattle",
     }:
         # Nested tasks share the resource. Keep the previous gesture separate from

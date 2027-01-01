@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .execution import PendingAction, PrepCutoff
-from .track import DetailReview, Track, _slot_key
+from .track import AREAS, DetailReview, Track, _slot_key
 
 
 @dataclass
@@ -57,15 +57,38 @@ class GameState:
     layout_step: dict | None = None
     layout_before: dict | None = None
     holdings_round: int | None = None
-    dirty_areas: list[str] = field(default_factory=list)
-    dirty_rack_slots: list[int] | None = None
+    # Device interruptions and visual conflicts have no corresponding accepted Core input.
+    device_recovery: list[str] = field(default_factory=list)
     reconnecting: bool = False
     pending_opening: dict | None = None
+    # No receipt on attach. An empty receipt means the selection was confirmed with zero picks.
+    pending_squad_clicks: list[int] | None = None
     stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
     _deadline = None
     session = None  # Native handle, serialized separately from dataclass fields.
+
+    @property
+    def needs(self):
+        return self.session.view()["needs"] if self.session else {}
+
+    @property
+    def holding_needs(self):
+        """Group Core paths by area. An empty suffix requests the complete row."""
+        rows = {}
+        for path in self.needs:
+            area, _, slot = path.removeprefix("/self/").partition("/")
+            if area in AREAS:
+                rows.setdefault(area, []).append(slot)
+        return rows
+
+    @property
+    def dirty_areas(self):
+        return set(self.device_recovery).union(self.holding_needs)
+
+    def recover_positions(self, *areas):
+        self.device_recovery = sorted(set(self.device_recovery).union(areas))
 
     @property
     def simulated_seat(self):
@@ -92,7 +115,7 @@ class GameState:
             self.doll_due_round = doll["round"]
             self.doll_due += doll["amount"]
 
-    def arm_prep_clock(self, rnd, entered_at, seconds, *, observed_end=None):
+    def arm_prep_clock(self, rnd, entered_at, seconds):
         if not seconds or seconds <= 0:
             self._deadline = None
             return
@@ -102,10 +125,6 @@ class GameState:
             self.prep_expires_at = time.time() + (self._deadline - time.perf_counter())
         elif self._deadline is None:
             self._deadline = time.perf_counter() + (self.prep_expires_at - time.time())
-        # Joining mid-round can only shorten the table or saved deadline.
-        if observed_end is not None and observed_end < self._deadline:
-            self._deadline = observed_end
-            self.prep_expires_at = time.time() + (observed_end - time.perf_counter())
 
     def prep_seconds_left(self) -> float | None:
         if self._deadline is None:

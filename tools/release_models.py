@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import shutil
 import sys
 from pathlib import Path
 from urllib.request import Request
@@ -11,12 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
+from install_alpha_ark import WEIGHTS, install_formation
 from harness.adapters import alpha_assets as alpha, siracusa_assets as siracusa
 from harness.adapters.solo20_assets import SOLO20
 
 REPO = "HarcoChen/arkharness-models"
-REVISION = "63bfeca83d029b750177b63667ff55201fb2afda"
-SHA256 = "fdc3e52e7c2d0b9b3e01819704834f36b410e2cdb4a8a41442070256a1c124b5"
+REVISION = "80dfdcb5f13a51c245fc02b063cc77fd7b512b5f"
+SHA256 = "8c22b09b8079af239e9c1c85076b0a3d96e179efeebefc15f1a50565d05cf70b"
 ARCHIVE = ROOT / "build/models.zip"
 FILES = {
     **{f"models/alpha-ark/{name}": digest for name, digest in alpha.DIGESTS.items()},
@@ -55,6 +57,7 @@ def fetch():
     verify(data)
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE.write_bytes(data)
+    install_formation()
 
 
 def unpack(out):
@@ -63,6 +66,7 @@ def unpack(out):
         with ZipFile(stream) as archive:
             for name in FILES:
                 archive.extract(name, out)
+    shutil.copyfile(WEIGHTS / alpha.FORMATION, out / "models/alpha-ark" / alpha.FORMATION)
 
 
 if __name__ == "__main__":

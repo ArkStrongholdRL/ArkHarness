@@ -1,0 +1,8 @@
+{
+    "configs": {"name": "PC 准备入口回合与商店状态", "controller": "Win32", "resource": "Official_CN", "imageRoot": "preparation"},
+    "cases": [
+        {"image": "board-inspect-funds-change.png", "hits": ["Round.Number"]},
+        {"image": "full-hand-layout-blocked.png", "hits": ["Round.Number", "Scene.RackVisible"]},
+        {"image": "hidden-round-expanded.png", "hits": ["Round.Number", "Scene.RackVisible"]}
+    ]
+}

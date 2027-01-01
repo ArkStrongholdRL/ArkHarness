@@ -1,6 +1,15 @@
 {
   "Commander.Pick": {"next": ["Commander.GridEntry"], "timeout": 2500, "post_delay": 0},
   "Commander.GridEntry": {"recognition": "And", "all_of": ["Lifecycle.Strategy"], "post_delay": 400, "next": ["Commander.PickCurrent", "Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page2"], "timeout": 300},
+  "Commander.PickJoint": {
+    "attach": {"previewLimit": 1, "checkTaken": true},
+    "next": ["Commander.JointGridEntry"], "timeout": 45000, "rate_limit": 300, "post_delay": 0
+  },
+  "Commander.JointGridEntry": {
+    "recognition": "And", "all_of": ["Multi.StrategyTurn"], "post_delay": 400,
+    "next": ["Commander.PickCurrent", "Commander.Taken.0", "Commander.Card.0", "Commander.Taken.1", "Commander.Card.1", "Commander.Taken.2", "Commander.Card.2", "Commander.Taken.3", "Commander.Card.3", "Commander.Taken.4", "Commander.Card.4", "Commander.Taken.5", "Commander.Card.5", "Commander.ListEnd", "Commander.Page2"],
+    "timeout": 2500, "rate_limit": 200
+  },
   "Commander.PickCurrent": {"recognition": "And", "all_of": ["Commander.ConfirmText", "Commander.ExpectedName"], "next": ["Commander.Submit"], "post_delay": 0},
   "Commander.Portrait.0": {"recognition": "TemplateMatch", "template": "commander-card", "green_mask": true, "threshold": 0.88, "roi": [374, 94, 906, 626], "order_by": "Score"},
   "Commander.TakenLabel.0": {"recognition": "OCR", "expected": "已被选择", "roi": "Commander.Portrait.0", "roi_offset": [-19, 66, 38, -33]},

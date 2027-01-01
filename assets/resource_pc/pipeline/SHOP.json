@@ -5,7 +5,7 @@
   "Shop.BuySlot": {"action": "LongPress", "duration": 100},
   "Shop.BuyPopup": {"action": "LongPress", "duration": 100, "target": "Shop.BuySlot", "target_offset": [0, 55, 0, 0], "post_delay": 400},
   "Scene.ConfirmPurchase": {"action": "LongPress", "duration": 100, "post_delay": 400},
-  "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^(展.|.开)$"},
+  "Shop.ExpandText": {"roi": [1182, 666, 40, 20], "only_rec": true, "expected": "^(展.?|.?开)$"},
   "Shop.ExpandLabel": {
     "all_of": ["Shop.ToggleColor",
       {"recognition": "TemplateMatch", "template": "pc/shop/expand-label.png", "roi": [1176, 661, 51, 31], "threshold": 0.94}]
@@ -54,7 +54,6 @@
     ]
   },
   "Screen.RefreshPrice": {"roi": [1192, 451, 22, 21]},
-  "Screen.ShopCardName": {"color_filter": ""},
   "Screen.ShopSoldLabel": {"template": "pc/shop/sold-label.png", "threshold": 0.55},
   "Shop.FreezeDisabledColor": {"roi": [1052, 468, 11, 19], "count": 170},
   "Shop.FreezeEnabledDefault": {"roi": [1052, 468, 11, 19], "count": 170},
@@ -63,7 +62,7 @@
   "Shop.UpgradeHeading.0": {"roi": [159, 581, 47, 16]},
   "Screen.ShopLevelGlyph.0": {"roi": [155, 596, 54, 38]},
   "Screen.ShopLevelGlyphTight.0": {"roi": [165, 597, 34, 38]},
-  "Screen.UpgradePrice.0": {"roi": [172, 543, 24, 18], "color_filter": "OCR.UpgradePrice"},
+  "Screen.UpgradePrice.0": {"roi": [176, 543, 22, 18], "color_filter": "OCR.UpgradePrice"},
   "Screen.UpgradePriceTight.0": {"roi": [172, 542, 20, 19]},
   "Shop.UpgradeKnown.0": {"target": [182, 665]},
   "Shop.UpgradeKnownConfirm.0": {"target": [182, 675]},

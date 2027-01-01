@@ -1,0 +1,13 @@
+{
+    "configs": {"name": "联合模拟交流入口", "controller": "ADB", "resource": "Official_CN", "imageRoot": "."},
+    "misses": ["InScene.EmotePanel", "InScene.EmotePage0", "InScene.EmotePage1", "InScene.EmotePage2", "InScene.EmotePage3"],
+    "cases": [
+        {"image": "private-room/host-search.png", "hits": [{"node": "InScene.CommunicationButton", "box": [30, 635, 170, 60]}]},
+        {"image": "preparation/interrupted-board-move.png", "hits": [{"node": "InScene.CommunicationButton", "box": [16, 640, 145, 50]}]},
+        {"image": "ready-waiting/ready-waiting.png", "hits": ["InScene.CommunicationButton"]},
+        {"image": "battle/ready-crossing.png", "hits": ["InScene.CommunicationButton"]},
+        {"image": "battle/battle.png", "hits": []},
+        {"image": "ready-waiting/shift-crossing.png", "hits": []},
+        {"image": "preparation/board-inspect-touch-failed.png", "hits": []}
+    ]
+}

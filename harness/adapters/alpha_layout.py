@@ -1,40 +1,39 @@
-"""The end-of-prep layout and the loss forecast, with AlphaArk's placement network. Every backend uses them."""
-import json
-from functools import lru_cache
+"""Core formation and loss forecasts shared by decision backends."""
+from functools import cache
 
 from ..config import settings
-from ..engine import SOURCE, check_files, engine_for, engine_view, mode_of
-from .alpha_assets import DIGESTS, PLACEMENT
-from .networks import PlacementNet, read_weight
+from ..engine import check_files, engine_for, engine_view, mode_of
+from .alpha_assets import FORMATION
 
 
-@lru_cache(maxsize=1)
-def placement():
-    from arkguardrl_core.live import Placement
-    net = PlacementNet(read_weight(settings("paths").models / "alpha-ark" / PLACEMENT, DIGESTS[PLACEMENT]))
-    # The pinned v0.2.0 export predates V3_1_2. Its placement tables are identical
-    # across these two releases. Keep the learned index order and reject any other table.
-    tab = net.vocabulary
-    if PLACEMENT == "placement-v0.2.0.genrs" and tab["version"] == "act3autochess@V3_1_1":
-        read_weight(SOURCE / "engine/tables_v3_1_2.json",
-                    "036d2e2ea17a72a6e736a7f4c5fb995cdf5d7d3d569fb053c0174c588ac5abcf")
-        tab["version"] = "act3autochess@V3_1_2"
-    return Placement(json.dumps(tab), net.decode)
+@cache
+def placement(factory=None):
+    if factory is not None:
+        return factory()
+    from arkguardrl_core.live import Formation
+    return Formation(settings("paths").models / "alpha-ark" / FORMATION)
 
 
-def prepare():
-    """Stop before the match when something it needs later is missing."""
+def prepare(factory=None):
     check_files()
-    placement()
+    placement(factory)
 
 
-def evaluate(state, actions=()):
-    return engine_for(mode_of(state)).evaluate(engine_view(state), placement(), actions)
+def evaluate(state, actions=(), *, factory=None):
+    engine = engine_for(mode_of(state))
+    return engine.evaluate(engine_view(state), placement(factory), actions)
 
 
-def layout(state, *, fill=False):
-    """The board to leave the prep with, as the end turn takes it: {board, ops, adapterLayout}."""
-    result = engine_for(mode_of(state)).layout(engine_view(state), placement(), fill=fill)
+def layout(state, *, fill=False, factory=None, seconds=0):
+    """Only the default end-turn planner spends time comparing candidate formations."""
+    options = {}
+    if factory is None and seconds > 0:
+        options.update(rehearse=(16, 6), seconds=seconds)
+    planner = placement(factory)
+    result = engine_for(mode_of(state)).layout(engine_view(state), planner, fill=fill, **options)
+    if "source" in result:
+        result["candidateSource"] = result.pop("source")
+    result["source"] = FORMATION.removesuffix(".genrs") if factory is None else type(planner).__name__
     own = state["self"]
     pieces = {p["uid"]: p for p in (*own["board"], *own["hand"]) if p}
     board = []
@@ -45,4 +44,4 @@ def layout(state, *, fill=False):
         row, col = map(int, tile.split(","))
         board.append(dict(kind="token", id=key, ownerUid=owner, row=row, col=col, dir=direction))
     ops = [dict(op="equip", item=item, target=target) for item, target in result.pop("equips", ())]
-    return dict(board=board, ops=ops, adapterLayout=dict(source="alpha-ark", **result))
+    return dict(board=board, ops=ops, adapterLayout=result)

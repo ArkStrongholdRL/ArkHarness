@@ -29,31 +29,39 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 例如，可设置 `live.policy: models/solo20/solo20-siracusa.onnx` 和 `live.commander: band_gain` 使用叙拉古和铃兰。日志与存档按权重保存在 `logs/live/solo20-*/`。如果简报中两组都禁用了所选主盟约，开局会停止。
 
-权重使用 V3_1_1 数据训练，训练场景为单人规程 20。其他规程和联合模拟使用相同的推理流程，实战表现有待验证。权重仅供非商业使用，叙拉古权重蒸馏自 JayziLi/siracusa-ai V23（CC BY-NC 4.0）。
+除莱塔尼亚外，六份权重在 V3_1_2 数据上续训，并练过第 15 回合的隐藏核心。续训主要使用一位指挥官，推荐组合是维多利亚和乌萨斯配「变形者集群」、炎和谢拉格配复奏、叙拉古配铃兰、萨尔贡配娜仁图亚。其余指挥官仍可选用，模拟器成绩大多低于推荐组合，叙拉古配贾维与铃兰接近。莱塔尼亚沿用 V3_1_1 权重。
+
+训练场景为单人规程 20。其他规程和联合模拟使用相同的推理流程，实战表现有待验证。权重训练用过 [AlphaArk](https://github.com/Archettto/alpha-ark)（CC BY-NC 4.0）的示范，仅供非商业使用。
+
+## 默认布阵器
+
+未声明专用布阵器的模型使用 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的原生 Formation V3。源码安装和发行包都从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 获取 `models/alpha-ark/formation-v3.genrs`。已有源码环境运行 `uv sync --locked` 和 `uv run tools/install_alpha_ark.py` 即可更新。
+
+需要专用布阵器时，在 [Profile](../harness/adapters/profiles.py) 上设置 `placement=load_placement`。这个无参函数返回 Core 的 `Placement` 或 `Formation` 实例。自动路由跟随选中的策略，实例按加载函数复用。
+
+回合末，默认布阵器用 `rehearse=(16, 6)` 比较候选，最多给 5 秒推演预算。首领回合剩 30 秒时停止买卖，留出这段时间。准备阶段剩余时间进入 25 秒部署预留后，直接采用生成方案。奖励补位不做推演。
 
 ## AlphaArk
 
-开发者可用 `python tools/install_alpha_ark.py --v040` 下载并校验 [v0.4.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.4.0) 的经济权重、模型说明、站位模型和两张叠层表。该命令只准备文件，保留现有模型。当前 Core 接口和 ONNX 图尚未适配，请保持原有的 `live.policy` 配置。
-
 发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。
 
-安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和站位生成器 `placement-v0.2.0.genrs` 并校验 SHA-256。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
+安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和 Formation V3。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
 
 未安装多指挥官包时，启动器会保留固定复奏的原版 AlphaArk。安装多指挥官包后，仍可通过命令行使用原版，设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。安装「AlphaArk 多指挥官」后也可在启动器中指定复奏。
 
-推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型和站位生成器由 [`harness/adapters`](../harness/adapters/networks.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
+推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型由 [`harness/adapters`](../harness/adapters/networks.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
 
-普通和首领回合均使用上游网页评估的贪心站位模式。已在场的召唤物保持原位。生成方案不完整或不合法时保留原站位。
+经济模型决定上场的干员和装备，Formation V3 在同一份方案里安排干员与召唤物。
 
 升级后，旧配置和存档中的默认路径 `models/alpha-ark/econ-v0.3.0` 在读取时映射到 `econ-v0.3.2`，即便旧文件仍在。配置和存档不会被改写。独立的多指挥官权重包继续使用自己的经济权重。
 
-`assets/alpha-ark` 只存两个网络的 ONNX 计算图，不含权重，运行时直接读取上游发布的权重文件。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。
+`assets/alpha-ark` 只存经济网络的 ONNX 计算图，不含权重，运行时直接读取上游发布的权重文件。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。
 
-[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重及站位生成器，仅供非商业使用。
+[上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重，仅供非商业使用。
 
 ## AlphaArk 多指挥官
 
-发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型共用默认 AlphaArk 的引擎和站位生成器。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
+发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型使用公共引擎和 Formation V3。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
 
 手动指定天空盒、小贾斯汀、琳琅诗怀雅、雅拉、渡桥、Mechanist、拜松、焰尾或怒潮凛冬时，经济决策沿用复奏权重，指令时机由规则决定。这九位指挥官不参与自动路由和自动候补。
 
@@ -71,7 +79,7 @@ MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本
 
 ## Siracusa V23
 
-发行包内置 V23，[源码环境准备](../docs/README.md)也会安装它。V23 使用公共引擎数据和站位权重 `placement-v0.2.0.genrs`。已有源码环境只需补装 V23 时，在仓库根目录运行以下命令。
+发行包内置 V23，[源码环境准备](../docs/README.md)也会安装它。V23 使用公共引擎数据和 Formation V3。已有源码环境只需补装 V23 时，在仓库根目录运行以下命令。
 
 ```sh
 uv run tools/install_siracusa.py
@@ -89,4 +97,4 @@ live:
   bond: null
 ```
 
-V23 负责经济决策、选卡与奖励选择。首次出现可选目标时，权重中的[铃兰指令网络](https://github.com/JayziLi/siracusa-ai/blob/6986f281a7aa353094e86222c20dd75c385112a0/live/scripts/ops15/live/net.py)为每名干员和「暂缓」评分。若选择暂缓，结束购物前会根据最新阵容再决定一次。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 AlphaArk 站位。上游使用专用站位模型，实战表现可能不同。
+V23 负责经济决策、选卡与奖励选择。首次出现可选目标时，权重中的[铃兰指令网络](https://github.com/JayziLi/siracusa-ai/blob/6986f281a7aa353094e86222c20dd75c385112a0/live/scripts/ops15/live/net.py)为每名干员和「暂缓」评分。若选择暂缓，结束购物前会根据最新阵容再决定一次。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 Formation V3 布阵。上游使用专用站位模型，实战表现可能不同。

@@ -68,7 +68,7 @@ def slot_of(node_name: str) -> int:
 
 
 def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
-           multiplayer: bool = False, resume: bool = False) -> dict:
+           entry: str = "Commander.Pick", resume: bool = False) -> dict:
     """Pick by priority: the requested name first, fallbacks in order, never a commander outside the list.
     Raises CommanderMissing when the grid ends without any of them.
 
@@ -80,24 +80,20 @@ def select(tasker: Tasker, name: str, *, fallback_names: tuple[str, ...] = (),
         raise ValueError("select requires the exact displayed commander name")
     remaining = list(dict.fromkeys((name, *fallback_names)))
     # On reconnect the scrollbar can be anywhere. A partial scan proves no absence.
+    grid = tasker.screen_recognizers.calibration(entry)
     from_top = not resume
     while remaining:
         # A fallback on page one must not preempt the requested commander on a later page.
         pool = remaining[:1] if name in remaining else remaining
         cards = [candidate for candidate in pool if available_portraits((candidate,))][:CARD_SLOTS]
-        preview = {preview_key(candidate): candidate for candidate in (pool[:1] if multiplayer else pool)}
+        preview = {preview_key(candidate): candidate for candidate in pool[:grid.get("previewLimit")]}
         pattern = "|".join(map(re.escape, preview))
         override = {"Commander.ExpectedName": {"expected": f"^[“\"]?(?:{pattern})[”\"]?$"}}
-        if multiplayer:
-            # Other players can still be choosing when we reconnect at the grid.
-            override["Commander.Pick"] = {"timeout": 45000, "rate_limit": 300}
-            # The turn banner arrives before the dim overlay clears over the grid.
-            override["Commander.GridEntry"] = {"all_of": ["Multi.StrategyTurn"], "timeout": 2500, "rate_limit": 200}
         for slot, candidate in enumerate(cards):
             override[f"Commander.Portrait.{slot}"] = {"template": card_template(candidate)}
             override[f"Commander.Card.{slot}"] = {"enabled": True}
-            override[f"Commander.Taken.{slot}"] = {"enabled": multiplayer}
-        job = run_task(tasker, "Commander.Pick", override)
+            override[f"Commander.Taken.{slot}"] = {"enabled": grid.get("checkTaken", False)}
+        job = run_task(tasker, entry, override)
         if job.finished("Commander.Submit"):
             card = next((node.name for node in job.nodes if node.name.startswith("Commander.Card.")), None)
             chosen = cards[slot_of(card)] if card else shown_name(job, preview)

@@ -191,7 +191,20 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                     staged.add(uid)
                     break
             else:
-                raise ValueError("The layout needs a compatible empty board tile or a free hand slot")
+                # Hand and field are both full: drag an incoming operator onto an outgoing one to exchange them.
+                swap = next(((uid, tile) for uid in pending if shadow._loc_by_uid(uid)["area"] == "hand"
+                             for tile in sorted((as_tile(key) for key, piece in shadow.board.items()
+                                                 if piece.kind == "chess" and piece.uid not in targets),
+                                                key=lambda tile: tile != targets[uid][0])
+                             if tile in calibrated and permits(tiles, profiles[uid], tile)), None)
+                if swap is None:
+                    # A summon takes no deployment slot. With the hand full it can stay where it is.
+                    if not pending and all(piece.kind == "token" for piece in shadow.board.values()
+                                           if piece.uid in excess):
+                        return steps
+                    raise ValueError("The layout needs a compatible empty board tile or a free hand slot")
+                uid, tile = swap
+                simulate(shadow, steps, uid, tile, targets[uid][1])
 
 
 def in_place(shadow: Track, targets: dict, uid: int) -> bool:

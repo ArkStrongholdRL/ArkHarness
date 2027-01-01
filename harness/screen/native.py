@@ -80,6 +80,7 @@ class Frame:
         self.image = image
         self.results = {}
         self.rack_visible = rack_visible
+        self.bond_baseline: tuple[int, str, int] | None = None
 
     def node(self, name: str, **override):
         key = (name, repr(override)) if override else name
@@ -155,8 +156,7 @@ class Frame:
 
     def shop_sold(self, roi: list[int]) -> bool:
         """Read the striped NO INFO card. Ambiguous matches still use OCR."""
-        from .device.hud import MACOS
-        if not MACOS:
+        if self.data("Screen.ShopSoldLabel").get("enabled", True):
             label = self.node("Screen.ShopSoldLabel", roi=roi)
             if label is not None:
                 if not label.hit:

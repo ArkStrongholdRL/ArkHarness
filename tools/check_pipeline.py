@@ -9,7 +9,7 @@ from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1] / "assets/resource/pipeline"
 # Each overlay inherits the base pipeline or an earlier device profile.
-OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
+OVERLAYS = {"resource_avd": "resource", "resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
 PC_CALIBRATION = {
     "roi", "roi_offset", "template", "threshold", "count", "color_filter", "expected", "replace",
     "only_rec", "recognition", "all_of", "any_of", "box_index", "attach",
@@ -304,6 +304,14 @@ def check_structure(nodes):
                     elif target == BOUNTY_ENTRY:
                         if name != "Bounty.Select" or not valid_bounty_navigation(nodes):
                             errors.append(f"{name}: unsafe bounty selection")
+                    elif target == "Briefing.ScrollToAddons":
+                        if (name != "Briefing.ReadSolo" or nav.get("action") != "Swipe"
+                                or nav.get("custom_recognition") != "ArkBriefing"
+                                or nav.get("custom_recognition_param") != "scrollToAddons"):
+                            errors.append(f"{name}: invalid briefing scroll")
+                    elif target in ("Entry.ShowHigher", "Entry.ShowLower"):
+                        if name != "Entry.SelectRegulation" or nav.get("action") != "Swipe" or nav.get("recognition") != "Custom":
+                            errors.append(f"{name}: invalid regulation list navigation")
                     elif target in RETRY_GUARDS:
                         if not valid_retry(nodes, name, target):
                             errors.append(f"{name}: unsafe lifecycle retry via {target}")
@@ -353,7 +361,9 @@ def check_structure(nodes):
     if "Entry.HomeRoute" in nodes:
         # The home button overlaps task cards during the terminal transition.
         terminal = nodes.get("Entry.OpenTerminal", {})
-        if (terminal.get("max_hit") != 1 or terminal.get("next") != ["Entry.ProtocolCard"]
+        terminal_routes = ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply",
+                           "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"]
+        if (terminal.get("max_hit") != 1 or terminal.get("next") != terminal_routes
                 or terminal.get("on_error") != ["Observe.UnexpectedScreen"]):
             errors.append("Entry.OpenTerminal: click once and wait for the terminal card before returning")
         home = nodes["Entry.HomeRoute"]
@@ -424,7 +434,7 @@ def main() -> int:
                 continue
             for name, node in data.items():
                 overrides += 1
-                if profile in ("resource_pc", "resource_pc_keys"):
+                if profile in ("resource_pc", "resource_pc_keys", "resource_avd"):
                     extra = node.keys() - PC_CALIBRATION
                     if extra:
                         errors.append(f"{profile}: {name} cannot override {sorted(extra)}")

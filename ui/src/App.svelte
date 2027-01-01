@@ -2,9 +2,11 @@
   import { onMount, untrack } from 'svelte'
   import { bridge } from './bridge.js'
   import hero from '../../docs/images/hero.webp'
+  import ProblemReport from './components/ProblemReport.svelte'
   import Home from './screens/Home.svelte'
   import Match from './screens/Match.svelte'
 
+  let report = $state(null)
   let info = $state(null)
   let failure = $state('')
   let pick = $state({ model: '', commander: '', bond: '' })
@@ -25,6 +27,12 @@
     state({ kind, ...next }) {
       run = next
       if (!next.running) refresh().catch(() => {})
+    },
+    report(event) {
+      if (event.name) report = event
+      on.line({ time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+        tag: event.name ? 'accent' : 'error',
+        text: event.name ? '已生成问题包 logs/reports/' + event.name : '问题包生成失败：' + event.error })
     },
     facts({ kind, ...next }) {
       if (next.round !== undefined && next.round !== facts.round) forecast = null
@@ -136,6 +144,7 @@
       <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {devices} {search} {use} {start} />
     {/if}
   </main>
+  {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />{/if}
 {/if}
 
 <style>

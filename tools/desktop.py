@@ -4,6 +4,7 @@
   devices       print the emulators and game windows found on this computer
   saved MODEL MODE   print whether MODEL has an unfinished match, MODE being solo or multi
   update        read {"token": str | null} from stdin, print the newer release or null
+  report        collect local diagnostics after a failed match worker exits
   remember FLAG save the selection from stdin without playing, for a restart as administrator
   run FLAG      read the selection from stdin, then play; stdout carries one JSON event per line and another
                 line on stdin asks the match to stop after its current action
@@ -42,7 +43,7 @@ def load_config():
     cfg = yaml.safe_load((source if source.exists() else ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
     if SETTINGS.exists():
         previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
-        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond") if key in previous["live"]})
+        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond", "regulation") if key in previous["live"]})
         cfg["device"] = previous["device"]
     if cfg["device"].get("controller") != "avd":
         cfg["device"] = {"controller": "macos"}
@@ -194,6 +195,7 @@ def options():
             commander = chosen["commanders"][0]
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
     selected = dict(model=chosen["name"], commander=commander["key"], bond=bond, **connection(cfg),
+                    regulation=str(live.get("regulation") or ""),
                     input=cfg["device"].get("win32_input") or "seize")
     shared = dict(version=local_version(), token=token, profiles=rows, selected=selected,
                   connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
@@ -215,6 +217,21 @@ def saved(model, mode="solo"):
                    for p in solo_weights(profiles()).values())
     # An Agent takes over whichever match is unfinished, as Live does without a named model.
     return saved_match(None if model == "MCP" else profiles()[model], mode == "multi")
+
+
+def report():
+    from tools import problem_report
+
+    run = json.load(sys.stdin)
+    if not problem_report.played(ROOT, run["since"]):
+        return None
+    alliance = run["alliance"].strip()
+    path = problem_report.build(
+        ROOT, version=local_version(), settings=load_config(), since=run["since"], console=run["console"],
+        secrets=(alliance, alliance.lower(), github_token()),
+    )
+    return dict(name=path.name, group=problem_report.GROUP,
+                qq=problem_report.GROUP_URL, issues=problem_report.ISSUES_URL)
 
 
 def update():
@@ -383,6 +400,9 @@ def remember(flag):
                            backend="mcp" if selection["model"] == "MCP" else "local",
                            loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
         os.environ["ARK_HARNESS_WINDOW"] = selection["window"] if selection["via"] == "win32" else ""
+    if "regulation" in selection:
+        from harness.launch import parse_regulation
+        cfg["live"]["regulation"] = parse_regulation(selection["regulation"]) if selection["regulation"] else None
     cfg["live"].update(policy=selected_profile(selection).path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)
@@ -443,6 +463,11 @@ def run(flag):
         match.events.subscribe(feed(stream), "capabilities", "decision")
         return match
 
+    if sys.platform == "win32":
+        # OpenBLAS needs the Windows CRT stdin lock during DLL initialization.
+        # The stop listener holds it while waiting for input from the launcher.
+        import numpy  # noqa: F401
+
     threading.Thread(target=listen, daemon=True).start()
     try:
         if agent and not launch.mcp_handler({"waitForAgent": True}).get("started"):
@@ -461,7 +486,7 @@ def main():
     if command == "remember":
         remember(*rest)
         return print("null")
-    result = dict(options=options, devices=devices, saved=saved, update=update)[command](*rest)
+    result = dict(options=options, devices=devices, saved=saved, update=update, report=report)[command](*rest)
     print(json.dumps(result, ensure_ascii=False))
 
 

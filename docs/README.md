@@ -19,11 +19,13 @@ $run = '.\.venv\Scripts\python.exe'
 
 uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk 和 Siracusa V23，并生成 `config.yaml`。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型和配置不会被覆盖。
 
-已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
+已有可用的虚拟环境，只想更新资源并保留本地安装的依赖时，使用 `uv run --no-sync tools/setup_workspace.py`。需要同步项目依赖并保留额外安装的包时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
 ### 从工作区启动
 
-Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run tools/setup_workspace.py` 后双击 `ArkHarness.exe`。已有 Python 环境时，可以单独编译启动器。
+准备和更新工作区无需 Node.js 或 Rust，也不会编译或替换启动器。已有启动器可以直接双击 `ArkHarness.exe`。只有源码时，可用 `& $run -m harness.live --help` 查看命令行用法。需要现成的桌面程序可下载上面的 Windows 便携包。
+
+仅在自行构建 Windows 启动器时，才需要准备 Node.js、Rust MSVC 和 WebView2，关闭启动器后运行下列命令。
 
 ```powershell
 & $run -B tools/package_windows.py --launcher-only
@@ -31,7 +33,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
 
-启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
+启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改桌面界面、C# 入口或 EXE 图标后，使用上面的独立构建命令更新启动器。
 
 ### 2. 配置设备和模型
 
@@ -63,7 +65,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | --- | --- |
 | `device.mumu`、`device.adb`、`device.address` | MuMu 安装目录、ADB 程序和实例地址 |
 | `paths.models`、`live.policy` | 模型目录和本次使用的权重文件 |
-| `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
+| `live.multi` | `false` 为个人模拟，`true` 为联合模拟。个人模拟的「新局难度」对应 `live.regulation`，默认 `null` 沿用游戏选择，`highest` 每局选当前最高已解锁规程，也可指定模型支持的等级。未解锁或无法确定时会停止。 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
@@ -76,9 +78,9 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 3. 识别资源
 
-准备脚本从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录、AlphaArk 实战用表和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
+准备脚本从 `assets/static/ocr/` 安装按游戏字符集裁剪的识别模型和字典，从 MaaCommonAssets 下载 PP-OCRv6 small 文字检测模型到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录、AlphaArk 实战用表和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
 
-游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录。按 [Core 的数据准备说明](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/blob/v0.4.2/docs/commander.md#准备训练数据) 生成同版数据，把游戏表和 `SOURCE_FILES` 列出的实战资源分别同步到子模块的 `data/` 和 `alpha-ark/` 并提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录。按 [Core 的数据准备说明](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/blob/v0.4.2/docs/commander.md#准备训练数据) 生成同版数据，把游戏表和 `SOURCE_FILES` 列出的实战资源分别同步到子模块的 `data/` 和 `alpha-ark/` 并提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新游戏字符集时，运行 `uv run --group ocr -m tools.build_global_ocr` 在静态子模块中重新生成识别模型和字典，先提交静态资源，再更新子模块指针和 `tools/fetch_ocr.py` 的 SHA-256，保留 `digits/`。
 
 ## 启动
 
@@ -97,7 +99,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 检查通过后，建议先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
 
 ```powershell
-# 开新局，个人模拟可直接从模拟器桌面启动
+# 开新局，个人模拟可直接从模拟器桌面启动，可加 --regulation highest 或 --regulation 2 指定难度
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
 # 继续对局，入口明确显示没有进度时自动开新局
@@ -113,6 +115,28 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 - **保留当前对局**　保持 `live.restart: false`。开启 `restart` 后执行 `--new` 会先结束旧局。
 - **联合模拟**　设置 `live.multi: true`，手动建好或加入私人房后用 `--new` 启动；`live.room` 设为 `create` 或 `join` 时由脚本建房或加房（macOS 客户端除外）。房主选「不搜寻队友」并等队友就绪后再运行，脚本会点击「协议启动」。非房主会就绪并等待房主开局。启动器的「搜寻队友」（`live.search`，默认关闭）开启后，房主需在房间内自己切到搜寻模式，脚本看到「开始搜寻」后点击。续跑时保持同一份多人配置。
 - **多人结算**　自己被淘汰后脚本等待同盟结算。`passedRounds` 记录同盟通过回合数。达到设定局数后停留在结算页，可手动选择「回到同盟」。
+
+### 手动发表情
+
+联合模拟中左下角显示「交流」时，可从项目根目录手动发送一次表情。页码从左到右为 0–3。每页的槽位从左到右，上排为 0、1、2，下排为 3、4、5。下面的命令选择最右页下排中间的表情。
+
+```powershell
+& ./.venv/Scripts/python.exe -m harness.screen.emote --config config/launcher.yaml --page 3 --slot 4
+```
+
+省略 `--page` 时使用面板当前页。指定页码时，根据底部分页指示器逐页滑动，只有识别到目标页才点击槽位。无法辨认页码时停止，不重发。
+
+已有设备会话可调用 `harness.screen.emote.send_emote(tasker, slot=4, page=3)`，或在 Live 中调用 `self.flow("send-emote", page=3, slot=4)`。避免同时启动两个控制器。自动对局不会主动发表情。
+
+直接调用 MaaFramework 时，任务入口为 `Emote.Send`。下面的 Pipeline 覆盖与上面的命令等价，无需注册自定义识别。要使用当前页，将 `Emote.Submit` 也绑定到 `Emote.Pick4`。
+
+```json
+{
+  "Emote.Send": {
+    "anchor": {"Emote.Submit": "Scene.EmotePage3", "Emote.PickSlot": "Emote.Pick4"}
+  }
+}
+```
 
 ### 指定配置文件
 
@@ -134,11 +158,12 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | 模型 | 对局记录 |
 | --- | --- |
 | AlphaArk | `logs/live/alpha-ark/game*/` |
+| Solo20 | `logs/live/solo20-<盟约>/game*/`，例如 `solo20-yan` |
 | MCP | `logs/live/mcp/game*/` |
 
-每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录生命和余额。快速刷新沿用上一帧生命时会标记 `lpCarried: true`，不能作为独立测量。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
+每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录本次读屏的生命、余额及覆盖前同回合的 Core 余额。快速刷新沿用上一帧生命时会标记 `lpCarried: true`，不能作为独立测量。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
 
-问题包保留完整的本局决策日志。可选的 `live.bench_frames: true` 将准备期入口已有的原帧保存为同目录下的 `prep-<frameId>.png`，随问题包一起导出。默认关闭，不会额外截图或点击。分享前检查画面和日志是否含个人信息。找不到对应帧时不能用停机图代替。
+桌面启动器在对局异常停止且本次已写入决策日志时，自动将问题包保存到 `logs/reports/`，弹窗可打开文件位置。文件不会自动上传。主动停止、检查连接和观战不会生成问题包。问题包保留完整的本局决策日志。可选的 `live.bench_frames: true` 将准备期入口已有的原帧保存为同目录下的 `prep-<frameId>.png`，随问题包一起导出。默认关闭，不会额外截图或点击。分享前检查画面和日志是否含个人信息。找不到对应帧时不能用停机图代替。
 
 训练 field 装备栏识别时，使用部署截图和同名 JSON 的 `equipment` 字段。五格从左到右排列，空位为 `null`，非空格记录 `screenSlot`、`kind`、`id`、`name`、`tier` 和 `isGolden`。标签来自记账，只包含独立装备栏，排除已穿戴装备和隐藏队列。裁剪时使用与截图视图对应的坐标。
 
@@ -153,12 +178,15 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 单人开局
 
+**低规程个人模拟**可在游戏中选好规程等级，停在「请选择模拟难度」界面。启动器选择已安装的 Solo20 模型，关闭「联合模拟」后开局。命令行可配置 `live.multi: false` 和 `live.policy: models/solo20/solo20-yan.onnx`，再用 `--new` 启动。Solo20 支持规程 1–20，模型名称中的 20 不限制游戏内的规程选择。自动路由当前只在 Siracusa 和 AlphaArk 之间选择。
+
 启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
 | AlphaArk 多指挥官 | 自动优先复奏，也可指定其他支持的指挥官 | 简报时保留指定盟约 |
 | Siracusa V23 | 铃兰 | 叙拉古 |
+| Solo20 | 由所选模型决定 | 保留模型对应的核心盟约 |
 | 自动路由 | 铃兰，可指定 AlphaArk 的备选指挥官 | 优先叙拉古，被禁时切换到 AlphaArk 多指挥官 |
 | MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
