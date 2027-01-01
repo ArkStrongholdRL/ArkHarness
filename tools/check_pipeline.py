@@ -304,6 +304,9 @@ def check_structure(nodes):
                     elif target == BOUNTY_ENTRY:
                         if name != "Bounty.Select" or not valid_bounty_navigation(nodes):
                             errors.append(f"{name}: unsafe bounty selection")
+                    elif target in ("Entry.ShowHigher", "Entry.ShowLower"):
+                        if name != "Entry.SelectRegulation" or nav.get("action") != "Swipe" or nav.get("recognition") != "Custom":
+                            errors.append(f"{name}: invalid regulation list navigation")
                     elif target in RETRY_GUARDS:
                         if not valid_retry(nodes, name, target):
                             errors.append(f"{name}: unsafe lifecycle retry via {target}")

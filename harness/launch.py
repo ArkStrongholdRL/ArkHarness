@@ -31,6 +31,8 @@ def parse_launch(*, live=False, parser=None):
                             help="override live.commander: target commander for new matches, e.g. band_bonus or 复奏")
         parser.add_argument("--bond", metavar="ID_OR_NAME",
                             help="override live.bond: keep this bond in the briefing group choice, e.g. ursusShip")
+        parser.add_argument("--regulation", type=int, choices=range(1, 21), metavar="1-20",
+                            help="override live.regulation for a new solo match")
         parser.set_defaults(start="current")
     args = parser.parse_args()
     if live and args.attach_stage and args.start != "attach":

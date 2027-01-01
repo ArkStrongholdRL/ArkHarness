@@ -14,6 +14,7 @@ live:
   mode: auto
   games: 1
   multi: false
+  regulation: null  # 个人模拟新局：null 沿用游戏选择，或填写模型支持的规程等级（1–20）
   room: manual  # manual | create | join；联合模拟，macOS 客户端暂不支持自动进房。加入同盟的密钥由启动器每次传入
   search: false  # 房主等「开始搜寻」并点击；搜寻模式由玩家在房间内自己切换
   loop: false

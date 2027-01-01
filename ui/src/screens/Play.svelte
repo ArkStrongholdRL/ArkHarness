@@ -21,9 +21,13 @@
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const bonds = $derived(profile.commanders.find((c) => c.key === pick.commander)?.bonds ?? [])
   const models = $derived(info.profiles.map(({ name }) => ({ key: name, name })))
+  const allLevels = $derived(!!profile.routes || pick.model === 'MCP')
+  const levels = Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), name: `规程等级 ${i + 1}` }))
+  const regulations = $derived([{ key: '', name: '沿用游戏选择' }, ...(allLevels ? levels : levels.slice(-1))])
   const commanders = $derived(profile.commanders.filter((c) => c.bonds.some((b) => b.key === pick.bond)))
 
   function selectModel(name) {
+    if (!allLevels && pick.regulation !== '20') pick.regulation = ''
     pick.commander = ''
     pick.bond = info.profiles.find((p) => p.name === name)?.routes?.[0]?.key ?? ''
   }
@@ -54,6 +58,13 @@
       <Toggle label="搜寻队友" bind:checked={pick.search} />
     {/if}
   {/if}
+{/if}
+
+{#if !pick.multi}
+  <div class="model">
+    <Select label="新局难度" choices={regulations} bind:value={pick.regulation} />
+    <p class="note">{allLevels ? '仅可选择游戏内已解锁的规程。' : '当前模型仅支持规程 20。其他等级可用 Solo20 或 MCP。'}</p>
+  </div>
 {/if}
 
 {#if profile.routes}
