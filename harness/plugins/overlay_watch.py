@@ -20,7 +20,8 @@ SHOP_BUTTONS = {"Scene.OpenRack": True, "Scene.FoldShop": False}
 # Recognitions on the frame after a drop; the picker covers part of the board, never the hand.
 DROPPED = {"Board.ChooseFacing", "Board.PlacementWithoutSwipe"}
 # Clicks that open an operator's detail panel, and actions after which it is gone again.
-PANEL_OPENERS = {"BoardRead.Pick", "Hand.Pick", "HandSale.Open", "Board.OpenSellDetails", "Withdraw.Pick"}
+PANEL_OPENERS = {"BoardRead.Pick", "Hand.Pick", "HandSale.Open", "Board.OpenSellDetails", "Withdraw.Pick",
+                 "Board.OpenSellDetailsExpanded", "Withdraw.PickExpanded"}
 PANEL_CLOSERS = {"Scene.CloseOperator", "BoardRead.ReadDetails", "Hand.ReadDetails", "Hand.CloseToken",
                  "HandSale.Dismiss", "HandSale.Click", "Board.ClickSell", "Withdraw.Click"}
 

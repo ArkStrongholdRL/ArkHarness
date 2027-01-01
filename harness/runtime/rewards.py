@@ -109,6 +109,7 @@ class LiveRewardMixin:
         from ..screen.equip import equip_to_hand
         e = self._equipment
         e.receipt = equip_to_hand(e.tasker, self.slots, e.slot, e.target["idx"], e.name,
+                                  field=e.board.get("deployField", "normal"),
                                   samples=getattr(self.reader, "rack_samples", None), **e.options)
 
     def io_replace(self):

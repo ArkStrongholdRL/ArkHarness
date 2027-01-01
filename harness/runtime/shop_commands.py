@@ -71,6 +71,7 @@ class ShopCommands:
         self._shop_open = False
         r.receipt = sell_board(r.tasker, self.slots, self.board_calibration(r.stage), r.name, row, col,
                                reader=self.reader, expected_round=r.rnd, base_price=self.gd.sell_price(r.piece.id))
+        self._shop_open = r.receipt.get("expanded", False)
 
     def io_sold(self):
         r = self._removal

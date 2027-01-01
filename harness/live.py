@@ -377,18 +377,23 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         return state
 
     def bond_baseline(self):
-        """Only an uninterrupted physical roster can supply this round's bond projection."""
+        """Core's bonds stand for this round: (round, stage, deployed count). None means read them from the screen.
+
+        Positions Core still needs, like where a merge landed, do not make its bonds unknown. They do leave the
+        deployed count unsettled, so the count is then not compared.
+        """
         state = self.state
         if (not state.session or not state.stage_id or not state.round
                 or state.round != state.prep_round or state.round != state.holdings_round
                 or state.reconnecting or state.pending_action or state.layout_before or state.layout_step
-                or state.reward_input or state.pending_equipment_reward or state.dirty_areas):
+                or state.reward_input or state.pending_equipment_reward or state.device_recovery):
             return None
         view = state.session.view()
         if (view["state"]["match"]["round"] != state.round or view["state"]["self"].get("bonds") is None
                 or any(k == "/self/bonds" or k.startswith("/self/bonds/") for k in view["needs"])):
             return None
-        return state.round, state.stage_id, self.track.deployed_chess_count()
+        count = None if "board" in state.holding_needs else self.track.deployed_chess_count()
+        return state.round, state.stage_id, count
 
     def read_observation(self, *, screen_tasks=None, entry="ReadScreen"):
         tasker = self.tasker if screen_tasks is None else screen_tasks
@@ -420,7 +425,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             # A reroll can use the compact HUD path when the physical roster is settled.
             own = self.observed["self"]
             if (not self.facts.get("movedSinceRead") and not self.state.shop_level_uncertain
-                    and own.get("deployCount") == baseline[2]
+                    and baseline[2] is not None and own.get("deployCount") == baseline[2]
                     and own["shop"].get("rewardPhase") is False):
                 update = (self.observed, self.gd.mode)
         state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row,
@@ -617,7 +622,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         projection = self.state.session.view()["state"] if self.state.session else None
         projected_bonds = None
         if (projection and not holdings and projection["match"]["round"] == M.get("round")
-                and not self.state.dirty_areas):
+                and not self.state.device_recovery):
             projected_bonds = projection["self"].get("bonds")
         if projected_bonds is not None and not virtual:
             S["bonds"] = [dict(bond) for bond in projected_bonds]
@@ -1061,7 +1066,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         with device_action(self.state, self.save, "layout", ("hand", "board")):
             receipt = execute_model_move(self.tasker, self.reader, board, self.track, command, self.state.round,
                                          on_placement=self.log_placement)
-            self._shop_open = self.facts["expanded"] = False
+            self._shop_open = self.facts["expanded"] = receipt.get("expanded", False)
         return receipt
 
     # ---------- deferred fielding ----------

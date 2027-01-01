@@ -50,12 +50,13 @@
     }
   },
   "sale": {
-    "boardDetailsButtonROI": [700, 315, 105, 50],
+    "boardDetailsButtonROI": [700, 315, 105, 110],
     "priceROIFromButton": [55, -55, 36, 24]
   },
   "temp": {"capacity": 5, "slots": null},
   "equipment": {
     "centersByView": {
+      "normal": [[537, 507], [635, 507], [730, 507], [825, 506], [916, 506]],
       "shopExpanded": [[522, 402], [602, 402], [680, 402], [758, 402], [834, 402]]
     },
     "liftOffset": [5, 54],
