@@ -443,6 +443,11 @@ def run(flag):
         match.events.subscribe(feed(stream), "capabilities", "decision")
         return match
 
+    if sys.platform == "win32":
+        # OpenBLAS needs the Windows CRT stdin lock during DLL initialization.
+        # The stop listener holds it while waiting for input from the launcher.
+        import numpy  # noqa: F401
+
     threading.Thread(target=listen, daemon=True).start()
     try:
         if agent and not launch.mcp_handler({"waitForAgent": True}).get("started"):

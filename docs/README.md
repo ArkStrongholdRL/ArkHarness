@@ -19,11 +19,13 @@ $run = '.\.venv\Scripts\python.exe'
 
 uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk 和 Siracusa V23，并生成 `config.yaml`。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型和配置不会被覆盖。
 
-已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
+已有可用的虚拟环境，只想更新资源并保留本地安装的依赖时，使用 `uv run --no-sync tools/setup_workspace.py`。需要同步项目依赖并保留额外安装的包时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
 ### 从工作区启动
 
-Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run tools/setup_workspace.py` 后双击 `ArkHarness.exe`。已有 Python 环境时，可以单独编译启动器。
+准备和更新工作区无需 Node.js 或 Rust，也不会编译或替换启动器。已有启动器可以直接双击 `ArkHarness.exe`。只有源码时，可用 `& $run -m harness.live --help` 查看命令行用法。需要现成的桌面程序可下载上面的 Windows 便携包。
+
+仅在自行构建 Windows 启动器时，才需要准备 Node.js、Rust MSVC 和 WebView2，关闭启动器后运行下列命令。
 
 ```powershell
 & $run -B tools/package_windows.py --launcher-only
@@ -31,7 +33,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
 
-启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
+启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改桌面界面、C# 入口或 EXE 图标后，使用上面的独立构建命令更新启动器。
 
 ### 2. 配置设备和模型
 
