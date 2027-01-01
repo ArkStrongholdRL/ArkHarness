@@ -31,6 +31,7 @@ class BoardReadRecognition(CustomRecognition):
         self.leader_round = None
         self.hud = None
         self.inferred_remaining = False
+        self.inspected_count = None  # operators found once the detail panels settled every doubtful tile
         self.tile = None
         self.facings = {}
         self.reviewed = None
@@ -56,6 +57,12 @@ class BoardReadRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         if frame.scene() != "preparation" or not frame.hit("Rest.Text"):
             return None
+        if kind == "count":
+            # The last detail panel may still be open with the shop folded. Locate the count in this frame's own view.
+            if (screen_integer(frame, "Round.Number", r"回合([0-9]+)"), screen_integer(frame, "Screen.Funds")) != self.hud[:2]:
+                return None
+            remaining = remaining_deployments(frame, expanded=frame.hit("Shop.Expanded"))
+            return (0, 0, 1, 1) if remaining == self.deploy_cap - self.inspected_count else None
         expanded = self.view == "shopExpanded"
         # Opening details folds the shop by itself, and closing them brings it back.
         if frame.hit("Shop.Expanded") != expanded and (kind != "read" or not expanded):
@@ -269,8 +276,17 @@ def read_board_tiles(tasker: Tasker, reader: Reader, board: dict, *,
     if recognition.uncertain_tiles:
         observed = sum(p.get("kind", "chess") == "chess" for p in pieces.values())
         if observed != deploy_cap - remaining:
-            raise RuntimeError(f"Expected {deploy_cap - remaining} operators, found {observed} after inspecting "
-                               f"uncertain tiles {sorted(recognition.uncertain_tiles)}")
+            # The HUD count can trail a sale by seconds. Every doubtful tile is settled by now,
+            # so wait for a frame whose count agrees with them. Without one, stop as before.
+            recognition.inspected_count = observed
+            with task_recognition(tasker, "ArkBoardRead", recognition):
+                agreed = run_task(tasker, "BoardRead.Recount").finished("BoardRead.CountAgrees")
+            if not agreed:
+                raise RuntimeError(f"Expected {deploy_cap - remaining} operators, found {observed} after inspecting "
+                                   f"uncertain tiles {sorted(recognition.uncertain_tiles)}")
+            remaining = deploy_cap - observed
+            if recognition.bare is not None:
+                recognition.bare["hud"]["remaining"] = remaining
     if recognition.inferred_remaining:
         # Detail reads can identify an untracked token or a replacement on a former summon tile.
         remaining = deploy_cap - sum(p.get("kind", "chess") == "chess" for p in pieces.values())

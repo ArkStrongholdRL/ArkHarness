@@ -51,6 +51,15 @@
     "enabled": false,
     "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "empty"
   },
+  "BoardRead.Recount": {
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["BoardRead.CountAgrees", "Scene.ActionBoundary"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "BoardRead.CountAgrees": {
+    "pre_delay": 0, "post_delay": 0,
+    "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "count"
+  },
   "BoardRead.MonstrProsthesis": {
     "recognition": "TemplateMatch", "template": "board/monstr-prosthesis.png", "threshold": 0.88
   },
