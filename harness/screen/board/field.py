@@ -13,6 +13,7 @@ from ...core.track import DetailReview
 from ...paths import ASSETS, ROOT
 from ..device.hud import load_slots
 from ..read import clean, read_json
+from ..recognition.pose_templates import load_poses
 from .fusion import FieldFusion
 
 
@@ -152,7 +153,9 @@ def recognizer():
     spec = importlib.util.spec_from_file_location("field_infer", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.FieldRecognizer(str(weights), field_geometry())
+    model = module.FieldRecognizer(str(weights), field_geometry())
+    model.identity_review = load_poses(model, IDENTITY_CONFIDENCE, FIELD_CONFIDENCE)
+    return model
 
 
 def token_identity(reader, row, key):

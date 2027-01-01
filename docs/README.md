@@ -214,7 +214,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 程序会在准备阶段复用已知的手牌、棋盘和装备信息。遇到随机奖励、识别冲突或中途恢复时，会重新读取相关区域。可在决策日志的 `reads` 字段查看校准范围和原因。
 
-普通商店先复用仍与当前卡面一致的商品。若本地有 Stronghold-Protocol 的资源目录，运行以下命令为移动端建立可选的干员立绘和装备图标索引。目录应包含 `char/portrait/` 和 `item/`。
+普通商店先复用仍与当前卡面一致的商品。若本地有 Stronghold-Protocol 的资源目录，运行以下命令为移动端建立可选的干员立绘和装备图标索引，并为 PC 端建立装备图标索引。目录应包含 `char/portrait/` 和 `item/`。PC 端还可提供皮肤立绘，棋盘和备战区可单独启用[小人姿态模板](local-vision/README.md)。
 
 ```sh
 python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
