@@ -10,9 +10,10 @@ body = """
 {%- set files = repo ~ "/releases/download/" ~ version ~ "/ArkHarness-" ~ version ~ "-" -%}
 ## 下载
 
-- **[Windows]({{ files }}windows-x64-portable.zip)**：含 AlphaArk、Siracusa V23、Solo20 和 MCP。
+- **[Windows lite]({{ files }}windows-x64-lite.zip)**：体积小，首次启动时联网安装依赖，模型按需下载。
+- **[Windows full]({{ files }}windows-x64-full.zip)**：已包含全部依赖和模型，解压即用。
 
-Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更高版本时，先在启动器内更新，提示需要完整包再下载。`update` 文件供启动器使用，无需手动下载。
+Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更高版本时，先在启动器内更新，提示需要完整包再下载。其余文件供启动器使用，无需手动下载。
 
 {% endif -%}
 ## 更新内容
@@ -23,7 +24,7 @@ Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更�
 - {{ commit.message | split(pat="\n") | first | trim }}
 {%- if commit.remote.username %} @{{ commit.remote.username }}\
 {%- else %} {{ commit.author.name }}{% endif %}
-{%- for footer in commit.footers -%}
+{%- for footer in commit.footers | default(value=[]) -%}
     {%- if footer.token == "Co-authored-by" %} @{{ footer.value | split(pat=" <") | first | trim }}{% endif -%}
 {%- endfor %}
 {% endfor -%}

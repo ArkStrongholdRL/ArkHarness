@@ -1,4 +1,7 @@
-"""Package built content (tools/build_content.py) as a self-contained Windows x64 archive."""
+"""Package built content (tools/build_content.py) as two Windows x64 archives.
+
+full holds everything. lite leaves out the Python packages and the models, which the launcher downloads.
+"""
 
 import argparse
 import hashlib
@@ -217,7 +220,7 @@ def archive(stage, target, seven_zip=None, *, release=False):
     print(target, target.stat().st_size, sha256(target), flush=True)
 
 
-def check_online(out):
+def check_lite(out):
     """Exercise the shipped uv and the actual model archives before publication."""
     code = """
 import json, sys, subprocess
@@ -254,12 +257,14 @@ def main():
         return
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
-    target = DIST / f"ArkHarness-v{version()}-windows-x64-portable.zip"
+    target = DIST / f"ArkHarness-v{version()}-windows-x64-full.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
         assemble(stage, args.content or CONTENT)
         catalog = components(stage, version())
         manifest = write_manifest(stage, version())
+        edition = stage / "runtime/edition"  # Under runtime, so a hot update keeps it.
+        edition.write_text("full", encoding="ascii")
         check(stage)
         archive(stage, target, release=args.release)
         if args.update:
@@ -270,13 +275,14 @@ def main():
             for name in group["files"]:
                 (stage / name).unlink()
         shutil.rmtree(stage / "runtime/Lib/site-packages")
-        online = DIST / f"ArkHarness-v{version()}-windows-x64-online.zip"
-        archive(stage, online)
+        edition.write_text("lite", encoding="ascii")
+        lite = DIST / f"ArkHarness-v{version()}-windows-x64-lite.zip"
+        archive(stage, lite)
         if args.release:
-            test = Path(temp) / "在线 测试"
-            with zipfile.ZipFile(online) as bundle:
+            test = Path(temp) / "lite 测试"
+            with zipfile.ZipFile(lite) as bundle:
                 bundle.extractall(test)
-            check_online(test / "ArkHarness")
+            check_lite(test / "ArkHarness")
 
 
 if __name__ == "__main__":

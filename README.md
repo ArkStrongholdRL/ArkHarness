@@ -20,7 +20,7 @@
 
 <img src="docs/images/start.svg" alt="01 快速启动" width="100%">
 
-1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载 Windows 在线版（`-online.zip`）或预装全部模型的离线版（`-portable.zip`），完整解压后双击 `ArkHarness.exe`。在线版首次启动时安装依赖，按需下载决策模型。
+1. **下载启动器**　在 [Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 下载 `-lite.zip`（体积小，首次启动联网安装）或 `-full.zip`（已包含全部依赖和模型），完整解压后双击 `ArkHarness.exe`。lite 的决策模型按需下载。
 2. **连接设备**　将模拟器或 PC 端分辨率设为 **16:9**（推荐 1280 × 720），打开《明日方舟》。
 3. **开始对局**　进入「卫戍协议」活动入口，在「对局」页选择模式和模型，然后点击开始！
 

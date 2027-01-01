@@ -85,8 +85,6 @@ def assemble(out):
         "static/commander/*.png",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
-        "public/hero.png",
-        "public/hero-compact.png",
     )
     files(
         ROOT,
@@ -102,6 +100,7 @@ def assemble(out):
         "tools/launcher_log.py",
         "tools/problem_report.py",
         "tools/bootstrap.py",
+        "tools/sources.py",
         "tools/updater.py",
         "tools/agent_bridge.py",
         "tools/agent_mcp.py",

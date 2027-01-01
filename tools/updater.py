@@ -1,11 +1,11 @@
-"""Find, download and stage hot updates for the portable build.
+"""Find, download and stage hot updates for the Windows packages.
 
-CNB is asked first, GitHub when CNB fails or has nothing newer.
+CNB is asked first, GitHub when CNB fails or has nothing newer. Files then come from whichever is faster.
 
-A release that supports hot updates carries two assets next to each full package:
+A release that supports hot updates carries two more assets:
   ArkHarness-<tag>-update.json  {"version", "variant", "base", "files": {path: sha256}}
   ArkHarness-<tag>-update.zip   app files except the separate common model archive
-The full variant uses ArkHarness-<tag>-update-full.{json,zip}.
+Both the lite and the full package use them.
 A patch applies only to an installation whose version.json has the same base
 fingerprint (interpreter ABI and launcher). tools/bootstrap.py installs the staged
 files on the next start.
@@ -18,10 +18,9 @@ import shutil
 import zipfile
 from urllib.request import Request, urlopen
 
-from tools.bootstrap import PENDING, UPDATE, VERSION, patchable
+from tools.bootstrap import PENDING, ROOT, UPDATE, VERSION, patchable
+from tools.sources import AGENT, CNB, RELEASES, download as fetch_file, release_urls
 
-AGENT = {"User-Agent": "ArkHarness"}
-CNB = "https://cnb.cool/harcochen/ArkHarness/-/releases"
 GITHUB = "https://api.github.com/repos/ArkStrongholdRL/ArkHarness/releases/latest"
 
 
@@ -83,11 +82,19 @@ def latest(current, token=None):
 
 
 def installed():
-    """The manifest of a portable installation, or None for a source checkout."""
+    """The manifest of a packaged installation, or None for a source checkout."""
     try:
         return json.loads(VERSION.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def edition():
+    """Which package this installation came from: lite or full."""
+    try:
+        return (ROOT / "runtime/edition").read_text(encoding="ascii").strip()
+    except OSError:
+        return "full"
 
 
 def staged():
@@ -108,16 +115,15 @@ def package_url(release, platform):
     if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
         return None
     name = f"ArkHarness-{tag}-{platform}.zip"
-    sources = (CNB, "https://github.com/ArkStrongholdRL/ArkHarness/releases")
-    urls = {f"{source}/download/{tag}/{name}" for source in sources}
+    urls = {f"{source}/download/{tag}/{name}" for source in RELEASES}
     for asset in release.get("assets", ()):
         if asset.get("name") == name and asset.get("browser_download_url") in urls:
             return asset["browser_download_url"]
     return None
 
 
-def assets(release, variant="portable"):
-    stem = f"ArkHarness-{release['tag_name']}-update" + ("-full" if variant == "full" else "")
+def assets(release):
+    stem = f"ArkHarness-{release['tag_name']}-update"
     found = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", ())}
     return found.get(stem + ".json"), found.get(stem + ".zip")
 
@@ -131,7 +137,7 @@ def stage(release):
     local = installed()
     if local is None:
         return None
-    manifest_url, archive_url = assets(release, local.get("variant"))
+    manifest_url, archive_url = assets(release)
     if not manifest_url or not archive_url:
         return None
     manifest = json.loads(fetch(manifest_url))
@@ -148,10 +154,9 @@ def stage(release):
     shutil.rmtree(PENDING, ignore_errors=True)
     UPDATE.mkdir(exist_ok=True)
     download = UPDATE / "download.zip"
-    with urlopen(Request(archive_url, headers=AGENT), timeout=60) as response, open(download, "wb") as out:
-        shutil.copyfileobj(response, out)
+    fetch_file(release_urls(release["tag_name"], archive_url.rsplit("/", 1)[1]), download)
     try:
-        from tools.components import CATALOG, REQUIREMENTS, download as fetch_model, extract, sync
+        from tools.components import CATALOG, REQUIREMENTS, extract, fetch_group, sync
 
         with zipfile.ZipFile(download) as bundle:
             raw = bundle.read(CATALOG.name)
@@ -166,7 +171,7 @@ def stage(release):
             if changed.keys() & common["files"].keys():
                 model = UPDATE / "common.zip"
                 try:
-                    fetch_model(catalog["tag"], "common", common, model)
+                    fetch_group(catalog["tag"], "common", common, model)
                     extract(model, common, PENDING / "files")
                 finally:
                     model.unlink(missing_ok=True)
