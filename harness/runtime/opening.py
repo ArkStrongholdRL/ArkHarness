@@ -28,7 +28,7 @@ class LiveOpeningMixin:
         navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
         if not self.a.multi:
             navigation.regulation = self.a.regulation
-            navigation.regulation_range = self.backend.capabilities.regulation
+            navigation.regulation_range = self.regulation_range()
         run_navigation(self.tasker, navigation, entry=entry)
         self.facts["screen"] = navigation.snapshot["screen"]
 
@@ -259,8 +259,6 @@ class LiveOpeningMixin:
         briefing = confirm_multi_briefing(self.tasker, self.reader)
         self.use_mode(briefing["modeId"])
         self.route_opening(briefing["incompleteBonds"])
-        if self.router:
-            self.backend.capabilities.validate_opening(self.target_id("band"), None)
         game = max((index for index, _ in self.game_checkpoints()), default=-1) + 1
         self.state = GameState(game=game, mode_id=self.gd.mode_id, boss_id=briefing["bossId"],
                                primary_vote=self.take_primary_vote(),
@@ -380,7 +378,7 @@ class LiveOpeningMixin:
     # ---------- configured opening targets (live.commander / live.bond) ----------
     def target_id(self, kind):
         """Resolve live.commander or live.bond, given as an id or a displayed name, against the catalog."""
-        if self.router and (kind == "bond" or self.backend is self.router.primary):
+        if self.router:
             return None
         value = getattr(self.a, "commander" if kind == "band" else "bond", None)
         if not value:

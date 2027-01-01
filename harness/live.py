@@ -103,7 +103,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if explicit and saved_policy is not None and requested != saved_policy:
             raise Stop(f"Saved match uses {saved_policy}. Select the saved weight to resume.")
         self.models_dir = paths.models
-        self.router = OpeningRouter(paths.models) if automatic else None
+        self.router = OpeningRouter(paths.models, a.route) if automatic else None
         if self.router:
             self.backend = self.router.initial(saved_policy)
         elif backend_name == "local":
@@ -121,7 +121,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 endpoint_format=getattr(a, "endpoint_format", "openai"),
             )
         if not a.multi and a.start in ("new", "restart") and isinstance(a.regulation, int):
-            low, high = self.backend.capabilities.regulation
+            low, high = self.regulation_range()
             if not low <= a.regulation <= high:
                 raise Stop(f"当前模型支持规程 {low}–{high}，请更换模型或调整新局难度。")
         self.state = GameState()
@@ -476,7 +476,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
     def route_opening(self, disabled, band=None):
         if not self.router:
             return
-        backend = self.router.choose(self.gd, disabled, band)
+        backend = self.router.choose(self.gd, disabled, band, LIVE_MODES.get(self.gd.mode_id))
         if backend is not self.backend:
             self.backend = backend
             prepare(backend.placement)
@@ -486,12 +486,17 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             self.publish("capabilities", manifest=backend.capabilities.describe())
         print(f"自动路由选用 {backend.checkpoint_ref().name}", flush=True)
 
+    def regulation_range(self):
+        """The router changes models when the briefing shows a regulation this one does not support."""
+        router = getattr(self, "router", None)
+        return router.regulation if router else self.backend.capabilities.regulation
+
     def supports_mode(self, mode_id):
-        low, high = self.backend.capabilities.regulation
+        low, high = self.regulation_range()
         return mode_id in MULTI_MODES or low <= LIVE_MODES.get(mode_id, -1) <= high
 
     def io_unsupported_mode(self):
-        low, high = self.backend.capabilities.regulation
+        low, high = self.regulation_range()
         raise Stop(f"Adapter supports regulation {low}–{high}; screen reports {self.facts['observedMode']}")
 
     def use_mode(self, mode_id):
@@ -519,7 +524,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             raise Stop("无法读取游戏窗口，请检查窗口尺寸和屏幕录制权限。")
         if snapshot["screen"] == "unknown":
             print("已连接游戏，未识别到卫戍协议界面。", file=sys.stderr)
-        result = {"screen": snapshot, "supportedRegulation": list(self.backend.capabilities.regulation),
+        result = {"screen": snapshot, "supportedRegulation": list(self.regulation_range()),
                   "adapter": self.backend.capabilities.describe(),
                   "engine": {"core": metadata.version("arkguardrl-core"),
                              "gameData": self.gd.raw["config"]["version"]["id"]},

@@ -63,8 +63,10 @@ PROFILES = {
        for name, (label, bond, bands, _) in SOLO20.items()},
     WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}, bundled=False),
 }
-# A launcher choice, never a checkpoint. Its commander setting applies to the fallback.
-AUTO_PROFILE = Profile("自动路由", "auto", "auto", {key: () for key in ALPHA_BANDS})
+# A launcher choice, never a checkpoint. Every opening choice is left to the routed model.
+AUTO_PROFILE = Profile("自动路由", "auto", "auto", {})
+# What automatic routing can pick from, in its default order. live.route holds the player's own order.
+ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha": (ALPHA_MULTI,), "solo20": tuple(SOLO20)}
 LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 
@@ -88,9 +90,14 @@ def installed_profiles(root):
             continue
         if (root / path).is_file():
             installed[profile.label] = profile
-    if all(PROFILES[key].label in installed for key in (siracusa.WEIGHT, ALPHA_MULTI)):
+    if sum(any(PROFILES[key].label in installed for key in weights) for weights in ROUTES.values()) > 1:
         installed[AUTO_PROFILE.label] = AUTO_PROFILE
     return installed
+
+
+def route_order(saved):
+    """The saved order without unknown or repeated names. Routes it does not mention follow in the default order."""
+    return list(dict.fromkeys([key for key in saved or () if key in ROUTES] + list(ROUTES)))
 
 
 def routes_for(targets, commander):
