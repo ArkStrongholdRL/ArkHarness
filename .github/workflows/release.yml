@@ -115,8 +115,8 @@ jobs:
         with:
           name: ArkHarness-portable
           path: |
-            dist/*-portable.zip
-            dist/*-update*
+            dist/*.zip
+            dist/*.json
           compression-level: 0
           if-no-files-found: error
 
@@ -140,5 +140,4 @@ jobs:
           stem="ArkHarness-$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "ArkHarness $GITHUB_REF_NAME" --notes-file notes.md \
-            "$stem-windows-x64-portable.zip" \
-            "$stem-update.zip" "$stem-update.json"
+            ArkHarness-*.zip "$stem-update.json" components.json

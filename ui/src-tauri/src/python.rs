@@ -1,6 +1,7 @@
 //! Finds the program folder and runs tools/desktop.py in it.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use tauri::{AppHandle, Emitter};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
@@ -26,6 +27,10 @@ pub fn root() -> Result<PathBuf, String> {
 }
 
 pub fn command(args: &[&str]) -> Result<Command, String> {
+    module("tools.desktop", args)
+}
+
+fn module(name: &str, args: &[&str]) -> Result<Command, String> {
     let root = root()?;
     let python = RUNTIMES
         .iter()
@@ -34,7 +39,7 @@ pub fn command(args: &[&str]) -> Result<Command, String> {
         .ok_or("找不到 Python。发行包请重新解压，源码请先运行 uv run tools/setup_workspace.py。")?;
     let mut command = Command::new(&python);
     command
-        .args(["-B", "-X", "utf8", "-u", "-m", "tools.desktop"])
+        .args(["-B", "-X", "utf8", "-u", "-m", name])
         .args(args)
         .current_dir(&root)
         .env("PATH", search_path(&python))
@@ -99,4 +104,25 @@ pub fn query(args: &[&str], input: Option<Value>) -> Result<Value, String> {
         return Err(error.trim().lines().last().unwrap_or("Python 异常退出").to_owned());
     }
     serde_json::from_slice(&drain(stdout)).map_err(|e| e.to_string())
+}
+
+/// Component setup can run before the desktop module's dependencies are installed.
+pub fn components(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
+    let mut child = module("tools.components", args)?.spawn().map_err(|e| e.to_string())?;
+    let stderr = chunks(child.stderr.take().unwrap());
+    let mut result = None;
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let event: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+        if let Some(message) = event["progress"].as_str() {
+            let _ = app.emit("match", serde_json::json!({"kind": "progress", "message": message}));
+        } else {
+            result = Some(event);
+        }
+    }
+    if !child.wait().map_err(|e| e.to_string())?.success() {
+        let error = drain(stderr);
+        return Err(String::from_utf8_lossy(&error).trim().lines().last().unwrap_or("组件安装失败").into());
+    }
+    result.ok_or("组件操作没有返回结果".into())
 }

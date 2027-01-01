@@ -45,12 +45,15 @@ fn lock_folder() -> Result<File, String> {
 
 /// Everything the first screen needs. Also takes the lock that keeps a folder to one running app.
 #[tauri::command(async)]
-fn init(shell: State<Shell>) -> Result<Value, String> {
+fn init(app: AppHandle, shell: State<Shell>, worker: State<Worker>) -> Result<Value, String> {
     let mut lock = shell.lock.lock().unwrap();
     if lock.is_none() {
         *lock = Some(lock_folder()?);
     }
     drop(lock);
+    if python::root()?.join("components.json").is_file() {
+        worker.components(&app, &["prepare"])?;
+    }
     python::query(&["options"], None)
 }
 
@@ -70,6 +73,7 @@ fn elevate(app: AppHandle, shell: State<Shell>, flag: String, selection: Value) 
         "-Command",
         "Start-Process -Verb RunAs -FilePath $env:ARK_HARNESS_EXE",
     ]))
+    .env_remove("ARK_HARNESS_UPDATED")
     .env("ARK_HARNESS_EXE", exe)
     .status()
     .map_err(|e| e.to_string())?;
@@ -94,18 +98,16 @@ fn check_update(shell: State<Shell>, token: Option<String>) -> Result<Value, Str
 }
 
 #[tauri::command(async)]
-fn migrate(worker: State<Worker>, folder: String) -> Result<Value, String> {
-    let path = std::path::Path::new(&folder);
-    if !cfg!(windows) || !path.is_absolute() || !path.join("ArkHarness.exe").is_file() {
-        return Err("请填写旧版 ArkHarness.exe 所在文件夹的完整路径。".into());
+fn components(app: AppHandle, worker: State<Worker>, action: String, key: String) -> Result<Value, String> {
+    if !matches!(action.as_str(), "install" | "remove" | "refresh") {
+        return Err("未知组件操作".into());
     }
-    let old = File::options()
-        .read(true)
-        .write(true)
-        .open(path.join("config/launcher.lock"))
-        .map_err(|_| "未找到旧版启动器的锁文件，请确认目录和权限。")?;
-    old.try_lock().map_err(|_| "请先关闭旧版启动器，再导入其他目录的设置。")?;
-    worker.migrate(&folder)
+    worker.components(&app, &[&action, &key])
+}
+
+#[tauri::command]
+fn restart(worker: State<Worker>) -> Result<(), String> {
+    worker.restart()
 }
 
 #[tauri::command]
@@ -139,6 +141,9 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
 fn ready(shell: State<Shell>, error: Option<String>) {
     if let Some(error) = &error {
         eprintln!("{error}");
+        if std::env::var("ARK_HARNESS_UPDATED").as_deref() == Ok("1") {
+            exit(76);
+        }
     }
     if shell.smoke {
         exit(error.is_some().into());
@@ -206,7 +211,7 @@ pub fn run() -> i32 {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, migrate, start, stop, open, ready])
+        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, components, restart, start, stop, open, ready])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => 0,

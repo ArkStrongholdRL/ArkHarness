@@ -4,7 +4,7 @@
   import Select from '../components/Select.svelte'
   import Toggle from '../components/Toggle.svelte'
 
-  let { info, pick = $bindable(), start } = $props()
+  let { info, pick = $bindable(), start, ensureModel } = $props()
   let copied = $state('')
 
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
@@ -20,10 +20,14 @@
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const bonds = $derived(profile.commanders.find((c) => c.key === pick.commander)?.bonds ?? [])
-  const models = $derived(info.profiles.map(({ name }) => ({ key: name, name })))
+  const models = $derived(info.profiles.map(({ name }) => {
+    const component = info.components?.find((item) => item.name === name)
+    return { key: name, name: component && !component.ready ? name + ' · 待下载' : name }
+  }))
   const commanders = $derived(profile.commanders.filter((c) => c.bonds.some((b) => b.key === pick.bond)))
 
   function selectModel(name) {
+    ensureModel(name)
     pick.commander = ''
     pick.bond = info.profiles.find((p) => p.name === name)?.routes?.[0]?.key ?? ''
   }
@@ -35,6 +39,9 @@
 
 <div class="model">
   <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
+  {#if info.components?.some((item) => item.name === pick.model && !item.ready)}
+    <button class="link" onclick={() => ensureModel(pick.model)}>下载所选模型</button>
+  {/if}
   {#if HINTS[pick.model]}<p class="note">{HINTS[pick.model]}</p>{/if}
 </div>
 {#if pick.model === 'MCP'}

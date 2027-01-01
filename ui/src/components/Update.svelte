@@ -1,7 +1,7 @@
 <script>
   import { bridge } from '../bridge.js'
 
-  let { release, defer } = $props()
+  let { release, defer, disabled = false } = $props()
   let error = $state('')
   const mac = $derived(release.package === 'macos-arm64')
   const label = $derived(mac ? 'macOS 版' : release.package === 'windows-x64-full' ? 'Windows 完整版' : 'Windows 便携版')
@@ -9,7 +9,8 @@
   async function open(target) {
     error = ''
     try {
-      await bridge.open(target)
+      if (target === 'restart') await bridge.restart()
+      else await bridge.open(target)
     } catch (problem) {
       error = String(problem)
     }
@@ -28,11 +29,13 @@
     {:else if mac}
       请下载 Apple 芯片版，解压到新目录，保留旧版和存档。
     {:else}
-      本次需下载完整安装包。请解压到新目录，首次打开时可导入旧版设置和存档。
+      本次需下载完整安装包。请解压到新目录并保留旧版。
     {/if}
   </p>
   <div>
-    {#if release.download}
+    {#if release.staged && release.restart}
+      <button class="solid primary" {disabled} onclick={() => open('restart')}>更新并重启</button>
+    {:else if release.download}
       <button class="solid primary" onclick={() => open('download')}>下载 {label}</button>
     {/if}
     <button class="link" onclick={() => open('release')}>查看发布说明</button>

@@ -42,3 +42,7 @@ ArkHarness 随附的第三方资源声明
 8. Formation V3
    - models/alpha-ark/formation-v3.genrs 由 ArkGuardRL-Core 原生加载。
    - https://modelscope.cn/models/HarcoChen/ark-field/resolve/d331c965cda172627dac0396209c4c3c4def14b2/placement/v3_1_2/formation-v3.genrs
+
+9. uv
+   - Windows 发行包内的 runtime/uv.exe 来自 https://github.com/astral-sh/uv
+   - MIT License，Copyright (c) 2025 Astral Software Inc. 许可证全文见 licenses/MIT-uv.txt。

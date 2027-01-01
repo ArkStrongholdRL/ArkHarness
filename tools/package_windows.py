@@ -57,6 +57,11 @@ def runtime(out):
     if not crt:
         raise SystemExit("Install the Visual Studio C++ x64 redistributable build files")
     files(crt[-1], dest, "*.dll")
+    copy(Path(shutil.which("uv")), dest / "uv.exe")
+    requirements = out / "tools/runtime.txt"
+    subprocess.run(["uv", "export", "--locked", "--no-dev", "--no-emit-project", "--no-header",
+                    "--output-file", requirements, "--quiet"], cwd=ROOT, check=True)
+    (dest / "Lib/site-packages/.requirements").write_text(sha256(requirements), encoding="ascii")
     build_launcher(out)
 
 
@@ -87,10 +92,51 @@ def build_launcher(out):
 def assemble(out, content):
     take(content, out)
     files(ASSETS, out, "public/arkharness.ico")
-    files(ROOT, out, "tools/hotkey.py", "tools/adb_discovery.py", "tools/desktop.py",
+    files(ROOT, out, "tools/components.py", "tools/hotkey.py", "tools/adb_discovery.py", "tools/desktop.py",
           "packaging/Launcher.cs", "packaging/smoke.py", "packaging/README.md")
     copy(ROOT / "packaging/README.md", out / "使用说明.txt")
     runtime(out)
+
+
+def components(out, version):
+    """Publish stable archives for models. Both distributions use exactly the same catalog."""
+    sys.path.insert(0, str(ROOT))
+    from tools.components import GROUPS
+
+    lock = tomllib.loads((out / "uv.lock").read_text(encoding="utf8"))
+    core = next(p["version"] for p in lock["package"] if p["name"] == "arkguardrl-core"
+                and "win_amd64" in p["source"].get("url", ""))
+    groups = {key: [] for key in ("common", *GROUPS)}
+    for path in sorted(out.rglob("*")):
+        if not path.is_file():
+            continue
+        name = path.relative_to(out).as_posix()
+        if name.startswith("models/") and not name.endswith(".genrs"):
+            key = {"adapter": "alpha", "alpha-ark": "alpha", "siracusa-ai": "siracusa", "solo20": "solo20"}[name.split("/")[1]]
+        elif (name.startswith(("resource/model/", "static/resource/model/"))
+              or name.startswith("integrations/field-recognition/") and name.endswith(".onnx")
+              or name.startswith("models/") and name.endswith(".genrs")):
+            key = "common"
+        else:
+            continue
+        groups[key].append(name)
+    catalog = dict(tag=f"v{version}", core=core, revision=1, groups={})
+    for key, names in groups.items():
+        if not names:
+            raise ValueError(f"Empty model group: {key}")
+        archive = DIST / f"{key}.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for name in names:
+                entry = zipfile.ZipInfo(name)
+                entry.create_system = 3
+                bundle.writestr(entry, (out / name).read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+        value = sha256(archive)
+        catalog["groups"][key] = dict(sha256=value, size=archive.stat().st_size,
+                                      files={name: sha256(out / name) for name in names})
+        archive.replace(DIST / f"ArkHarness-{key}-{value}.zip")
+    (out / "components.json").write_text(json.dumps(catalog, sort_keys=True), encoding="utf8")
+    copy(out / "components.json", DIST / "components.json")
+    return catalog
 
 
 def write_manifest(out, version):
@@ -98,35 +144,27 @@ def write_manifest(out, version):
     sys.path.insert(0, str(ROOT))
     from tools.bootstrap import patchable
 
-    app, base = {}, []
+    app = {}
     for path in sorted(out.rglob("*")):
         name = path.relative_to(out).as_posix()
-        if not path.is_file() or "__pycache__" in path.parts:
-            continue
-        if patchable(name):
+        if path.is_file() and "__pycache__" not in path.parts and patchable(name):
             app[name] = sha256(path)
-        elif name == "uv.lock":
-            # Only third-party packages define the runtime; our own version bumps every release.
-            lock = tomllib.loads(path.read_text(encoding="utf-8"))
-            packages = [p for p in lock["package"] if p["name"] != "arkharness"]
-            base.append((name, hashlib.sha256(json.dumps(packages, sort_keys=True).encode()).hexdigest()))
-        elif name.split("/")[0] != "runtime" and name not in {"ArkHarness.exe", "config.yaml", "version.json"}:
-            # The bundled Python is identified by version and uv.lock, not by bytes.
-            base.append((name, sha256(path)))
-    identity = json.dumps({"python": sys.version.split()[0], "files": base}, sort_keys=True)
+    identity = json.dumps({"python": sys.version_info[:2], "bootstrap": sha256(out / "tools/bootstrap.py"),
+                           "launcher": sha256(out / "packaging/Launcher.cs")}, sort_keys=True)
     manifest = {"version": version, "variant": "portable", "base": hashlib.sha256(identity.encode()).hexdigest()[:16], "files": app}
     (out / "version.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest
 
 
-def patch(out, manifest):
-    """Release assets for hot updates: the manifest and every app file it lists."""
+def patch(out, manifest, catalog):
+    """Common models are shipped separately from the program patch."""
     # Names must match tools/updater.assets.
     stem = f"ArkHarness-v{manifest['version']}-update"
     archive = DIST / f"{stem}.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         for name in manifest["files"]:
-            bundle.write(out / name, name)
+            if name not in catalog["groups"]["common"]["files"]:
+                bundle.write(out / name, name)
     (DIST / f"{stem}.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     print(archive, archive.stat().st_size, len(manifest["files"]), "files", "base", manifest["base"], flush=True)
 
@@ -177,6 +215,25 @@ def archive(stage, target, seven_zip=None, *, release=False):
     print(target, target.stat().st_size, sha256(target), flush=True)
 
 
+def check_online(out):
+    """Exercise the shipped uv and the actual model archives before publication."""
+    code = """
+import json, sys, subprocess
+from pathlib import Path
+from tools.components import ROOT, SITE, extract, inventory
+catalog = json.loads((ROOT / 'components.json').read_bytes())
+assert not SITE.exists() and not any(row['installed'] for row in inventory(catalog))
+for key in ("common", "alpha", "siracusa", "solo20"):
+    item = catalog["groups"][key]
+    extract(Path(sys.argv[1]) / f"ArkHarness-{key}-{item['sha256']}.zip", item, ROOT)
+    if key == "common":
+        subprocess.run([ROOT / "ArkHarness.exe", "--smoke"], check=True, timeout=180)
+assert all(row['ready'] for row in inventory(catalog))
+"""
+    subprocess.run([out / "runtime/python.exe", "-B", "-X", "utf8", "-c", code, DIST], cwd=out, check=True)
+    check(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -199,13 +256,25 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         stage = Path(temp) / "ArkHarness"
         assemble(stage, args.content or CONTENT)
+        catalog = components(stage, version())
         manifest = write_manifest(stage, version())
         check(stage)
         archive(stage, target, release=args.release)
         if args.update:
-            patch(stage, manifest)
+            patch(stage, manifest, catalog)
         if args.seven_zip:
             archive(stage, target.with_suffix(".7z"), args.seven_zip.resolve(), release=args.release)
+        for group in catalog["groups"].values():
+            for name in group["files"]:
+                (stage / name).unlink()
+        shutil.rmtree(stage / "runtime/Lib/site-packages")
+        online = DIST / f"ArkHarness-v{version()}-windows-x64-online.zip"
+        archive(stage, online)
+        if args.release:
+            test = Path(temp) / "在线 测试"
+            with zipfile.ZipFile(online) as bundle:
+                bundle.extractall(test)
+            check_online(test / "ArkHarness")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 ## 下载说明
 
-请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 查找以 `-windows-x64-portable.zip` 结尾的便携包。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。仓库的「Download ZIP」只有源码，需要自行配置环境和资源。
+请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 选择 Windows 在线版（`-windows-x64-online.zip`）或离线版（`-windows-x64-portable.zip`）。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。仓库的「Download ZIP」只有源码，需要自行配置环境和资源。
 
 ## 首次准备
 
@@ -282,7 +282,7 @@ doctor:
 
 ### Windows 便携包
 
-下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+在线版首次启动需要访问 PyPI 和 GitHub 安装依赖，模型优先从 CNB 下载，失败时尝试 GitHub。网络受限时请选择已包含依赖和模型的离线版。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
 本地构建需要 Windows x64、Python 3.12、uv、Node.js、Rust MSVC、WebView2 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，设置有模型仓库读取权限的 `MODELSCOPE_TOKEN` 后，从仓库根目录执行
 
@@ -293,13 +293,15 @@ uv sync --locked
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```
 
-默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型）一致时使用，否则提示下载完整包。
+默认生成在线包、离线包、`components.json` 和四个按内容哈希命名的组件包。加 `--update` 同时生成程序更新包。两个版本共用更新清单。Python 3.12 解释器保持不变。构建时从 `uv.lock` 导出带哈希的 `tools/runtime.txt`，清单变化后用内置 uv 同步依赖副本，下次启动切换。固定启动器、引导脚本或 Python 主次版本变化仍需要重新安装。v0.7.0 没有内置 uv，首次升级到此机制需另行解压。
+
+同一版本独立更新 Solo20 时，使用原版本的 Core、适配器和相同的文件名重新构建模型组件。在原标签下先上传新的 `ArkHarness-solo20-<SHA256>.zip`，再把原发布资产 `components.json` 的 `groups.solo20` 替换成新生成的条目，递增 `revision`，同步到 CNB。保留旧压缩包供未刷新清单的用户下载。客户端仅接收对应标签和 Core 版本的兼容清单。AlphaArk 和 Siracusa 适配器还会核对内部权重，修改这些权重须随适配器发版。
 
 打包分两步。`build_content.py` 从校验过的 `build/models.zip` 提取决策模型，选取本地资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时只提供 Windows x64 便携包、热更新包和更新清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时提供 Windows x64 在线包、离线包、组件包、热更新包及对应清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 

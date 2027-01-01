@@ -17,7 +17,9 @@
   let saved = $state(false)
   let tab = $state('play')
   let devices = $state(null)
-  let importing = $state(false)
+  let progress = $state('')
+  let busy = $state(false)
+  let componentError = $state('')
   const update = $state({ release: null, checking: false, message: '', deferred: false })
 
   async function checkUpdate(token = null) {
@@ -38,9 +40,9 @@
   const playing = $derived(run.running && !run.probing)
 
   const on = {
+    progress(event) { progress = event.message },
     state({ kind, ...next }) {
       run = next
-      if (next.running && info) info.canImport = false
       if (!next.running) refresh().catch(() => {})
     },
     facts({ kind, ...next }) {
@@ -93,27 +95,42 @@
     else if (pick.via === 'win32') pick.window = ''
   }
 
-  async function migrate(folder) {
-    importing = true
+  function required(name) {
+    return (info.components ?? []).filter((item) => item.name === name ||
+      (name === '自动路由' && ['alpha', 'siracusa'].includes(item.key)))
+  }
+
+  async function manage(action, key = '') {
+    if (busy || run.running) return
+    busy = true
+    progress = action === 'refresh' ? '正在检查模型更新…' : action === 'remove' ? '正在删除模型…' : '正在准备下载…'
+    componentError = ''
     try {
-      const { count, skipped } = await bridge.migrate(folder)
-      info.canImport = false
-      const loaded = await bridge.init()
-      pick = loaded.selected
-      info = loaded
-      run = { ...run, status: '已导入设置和 ' + count + ' 份存档', error: null }
-      if (skipped) run.status += '，跳过 ' + skipped + ' 份不匹配的存档'
-      await search()
+      info.components = await bridge.components(action, key)
+      if (action === 'refresh') {
+        const pending = info.components.filter((item) => item.installed && !item.ready)
+        run = { ...run, status: pending.length ? '有可更新的模型' : '已安装的模型均为最新版本', error: null }
+      }
+      return true
     } catch (error) {
-      if (info.canImport) throw error
-      run = { ...run, status: '已导入，请重启启动器', error: String(error) }
+      componentError = String(error)
+      return false
     } finally {
-      importing = false
+      busy = false
+      progress = ''
     }
   }
 
+  async function ensureModel(name) {
+    for (const item of required(name)) {
+      if (!item.ready && !await manage('install', item.key)) return false
+    }
+    return true
+  }
+
   async function start(flag) {
-    if (importing) return
+    if (busy) return
+    if (!['--probe', '--observe'].includes(flag) && !await ensureModel(pick.model)) return
     if (pick.via !== 'macos') {
       const missing = pick.via === 'win32' ? !pick.window && '请先选择游戏窗口。没有找到时，打开游戏后点「搜索」。'
         : !pick.address.trim() && '请先选择设备，或手动填写设备地址。'
@@ -135,13 +152,14 @@
     return bridge.start(flag, selection).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
   }
 
-  onMount(async () => {
+  async function initialize() {
+    failure = ''
+    progress = ''
     try {
-      // Listen first, and show the buttons last: a match started earlier would run without a way to stop it.
-      await bridge.listen((event) => on[event.kind]?.(event))
       const loaded = await bridge.init()
       pick = loaded.selected
       saved = await bridge.saved(savedModel(loaded), !!pick.multi)
+      progress = ''
       info = loaded
       bridge.ready()
       search().then(() => {
@@ -155,15 +173,25 @@
       failure = String(error)
       bridge.ready(failure)
     }
+  }
+
+  onMount(async () => {
+    try {
+      await bridge.listen((event) => on[event.kind]?.(event))
+      await initialize()
+    } catch (error) {
+      failure = String(error)
+      bridge.ready(failure)
+    }
   })
 </script>
 
 {#if failure || !info}
   <img src={hero} alt="ArkHarness" draggable="false" />
   {#if failure}
-    <p class="opening" role="alert"><b>启动失败</b>{failure}</p>
+    <p class="opening" role="alert"><b>启动失败</b>{failure} <button class="link" onclick={initialize}>重试</button></p>
   {:else}
-    <p class="opening" role="status">正在准备。第一次打开时，系统要检查程序文件，需要多等一会儿。</p>
+    <p class="opening" role="status">{progress || '正在准备。第一次打开时，系统要检查程序文件，需要多等一会儿。'}</p>
   {/if}
 {:else}
   <main>
@@ -171,7 +199,7 @@
       <Match {watching} {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
       <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
-        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {migrate} {importing} />
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {ensureModel} {busy} {progress} {componentError} />
     {/if}
   </main>
 {/if}
