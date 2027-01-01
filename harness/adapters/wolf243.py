@@ -250,7 +250,7 @@ class WolfBackend(EconomyBackend):
         names = [self.gd.item(i)["name"] for i in target.get("items") or () if i]
         return 0 <= slot < len(names) and names.count(names[slot]) == 1
 
-    def choose(self, st, phase, **opts):
+    def choose(self, st, phase, *, make_room=False, **opts):
         q = self.encode(engine_state(st) if phase == "econ" else st, phase, opts)
         own = st["self"]
         hand = (own.get("hand") or [])[:HAND]
@@ -263,6 +263,9 @@ class WolfBackend(EconomyBackend):
         for row in result["ranked"]:
             action = row.copy()
             kind = action["kind"]
+            # A refused recruit can only resume through a sale or a move.
+            if make_room and kind not in ("sell", "field", "field_token", "bench"):
+                continue
             if phase in ("offer", "card") and kind != phase:
                 continue
             card = None
@@ -288,6 +291,8 @@ class WolfBackend(EconomyBackend):
             elif kind == "bench":
                 slot = next((i for i in range(HAND) if i >= len(hand) or not hand[i]), None)
                 if slot is None:
+                    if make_room:
+                        continue
                     raise Stop("待部署区没有空位")
                 action["to"] = dict(area="hand", idx=slot)
             elif kind not in ("refresh", "level", "sell", "end", "freeze", "destroy"):
@@ -299,6 +304,8 @@ class WolfBackend(EconomyBackend):
                 continue
             break
         else:
+            if make_room:
+                raise Stop("Wolf243 免费招募被拒，且没有可出售或移动的候选动作")
             if mandatory is None:
                 raise Stop(f"Wolf243 {phase} 没有可执行的动作")
             action = mandatory
