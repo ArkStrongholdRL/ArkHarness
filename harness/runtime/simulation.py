@@ -136,6 +136,7 @@ class Simulation:
         state.session = MatchSession(engine_for(state.mode_id).session, snapshot,
                                      version=self.track.gd.raw["config"]["version"]["id"], opening=opening)
         self.track.session = state.session
+        state.pending_squad_clicks.clear()
         self._projected_areas = frozenset()
 
     def observe_holdings(self, screen, areas, cells):

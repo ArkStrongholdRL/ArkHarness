@@ -564,10 +564,12 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 if offer and offer.get("kind") == ("item" if row == "temp" else "chess"):
                     offer["sold"] = True
         if loadouts := getattr(self, "squad_loadouts", None):
-            # An adapter can request a banned or unavailable operator. Only expose observed slots.
-            rows = (S["hand"], S["board"], S["temp"], shop.get("slots"), (shop.get("rewardOffer") or {}).get("slots"))
-            seen = {self.gd.base_id_of(p["id"]) for row in rows for p in row or () if p and p.get("id")}
-            S["diy"] = {key: pick for key, pick in loadouts.items() if key in seen}
+            # Core builds the recruit pool at session creation, before a DIY card may first appear.
+            if self.state.session is None:
+                S["diy"] = {key: pick for i, (key, pick) in enumerate(loadouts.items(), 1)
+                            if i in self.state.pending_squad_clicks}
+            else:
+                S["diy"] = self.state.simulated_seat.get("diy") or {}
         if shop.get("upgradePrice") is None:
             shop["upgradePrice"] = known_upgrade_price(self.gd.mode, self.state, shop.get("level"), M.get("round"))
         if shop.get("refreshPrice") is None:
@@ -1171,6 +1173,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     and "Entry.OpenRequestedEvent" not in result.names):
                 raise Stop("从主页打开终端后未识别到「卫戍协议」入口或可处理的弹窗")
             raise Stop(f"Could not enter {entry}")
+        return result
 
     def io_flow(self, command):
         self.flow(command)
