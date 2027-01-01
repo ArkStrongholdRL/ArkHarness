@@ -1053,8 +1053,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if self.defer_move():
             receipt = {"deferred": True, "uid": self.command["uid"], "to": self.command["to"]}
         else:
-            # Resolve swaps, occupied targets and summon effects against real slots.
-            self.flush_deferred()
+            # Queued operators stay in the hand unless this move would touch them.
+            if self.disturbs_queue():
+                self.flush_deferred()
             receipt = self.execute_move(self.command)
         self.state.move_history.append(self._move_request)
         del self.state.move_history[:-12]
@@ -1087,6 +1088,31 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         # Move queued operators earlier without ending the turn or shortening the input deadline.
         return left <= DEPLOY_RESERVE_SECONDS + 3 * pending
 
+    def move_keeps(self, loc, to, slots, *, vacates=False) -> bool:
+        """Ask Core whether a hand move leaves temp and these other hand slots alone."""
+        preview = self.state.session.fork()
+        before = preview.view()["state"]["self"]
+        result = preview.issue({"op": "move", "from": position(loc), "to": to,
+                                "dir": self.command.get("dir") or "RIGHT"})
+        after = preview.view()["state"]["self"]
+        return (result["applied"] and before["temp"] == after["temp"]
+                and not (vacates and after["hand"][loc["idx"]] is not None)
+                and all(after["hand"][i] == before["hand"][i] for i in slots if i != loc["idx"]))
+
+    def disturbs_queue(self) -> bool:
+        """Whether a real move would touch an operator that is only fielded on paper."""
+        virtual = self.deferred()
+        if not virtual:
+            return False
+        to = self.command.get("to") or {}
+        loc = self.track._loc_by_uid(self.command["uid"])
+        if (not loc or loc["area"] != "hand" or loc["idx"] in virtual or to.get("area") != "board"
+                or f"{to['row']},{to['col']}" in self.track.board
+                or any((row, col) == (to["row"], to["col"]) for row, col, _ in virtual.values())
+                or self.low_prep_time(len(virtual))):
+            return True
+        return not self.move_keeps(loc, to, virtual)
+
     def defer_move(self) -> bool:
         """Apply a move to the policy's view only, when nothing on screen has to change for it."""
         uid, to = self.command["uid"], self.command.get("to") or {}
@@ -1104,14 +1130,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 if self.low_prep_time(len(virtual)) or not (self.gd.chess(loc["piece"].id) or {}).get("bonds"):
                     return False
                 # A deferred drag must leave all other physical slots untouched.
-                preview = self.state.session.fork()
-                before = preview.view()["state"]["self"]
-                result = preview.issue({"op": "move", "from": position(loc), "to": to,
-                                        "dir": self.command.get("dir") or "RIGHT"})
-                after = preview.view()["state"]["self"]
-                if (not result["applied"] or before["temp"] != after["temp"]
-                        or any(p != (None if i == loc["idx"] else before["hand"][i])
-                               for i, p in enumerate(after["hand"]))):
+                if not self.move_keeps(loc, to, range(len(self.track.hand)), vacates=True):
                     return False
             target = (to["row"], to["col"])
             holder = next((other for other, (row, col, _) in virtual.items()
