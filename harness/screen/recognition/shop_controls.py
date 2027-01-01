@@ -43,6 +43,7 @@ def marker(pixels, roi):
 class Controls:
     level: int | None = None
     reward: bool | None = None
+    reward_slots: int = 0
 
 
 class ShopControls:
@@ -92,9 +93,11 @@ class ShopControls:
             offset = round(sum(shifts) / len(shifts)) if min(shifts) > 2 else 0
             prefix = self.centers[:-3]
             if dark and any(self.empty(image, cx, offset=offset)[0] >= .85 for cx in reversed(prefix)):
-                if len(shifts) >= 2 or (badges[-1][0] >= .85 and all(
-                        self.empty(image, cx, offset=offset)[0] >= .85 for cx in last[:2])):
-                    return Controls(level, True)
+                if len(shifts) >= 2:
+                    return Controls(level, True, 3)
+                if badges[-1][0] >= .85 and all(
+                        self.empty(image, cx, offset=offset)[0] >= .85 for cx in last[:2]):
+                    return Controls(level, True, 1)
         return Controls(level)
 
 

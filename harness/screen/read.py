@@ -142,6 +142,11 @@ def shop_upgrade_pending(frame: Frame) -> bool:
 
 
 def shop_upgrade_index(frame: Frame) -> int | None:
+    # A verified free row already matched LEVEL at the appropriate location.
+    # Keep the ordinary upgrade confirmation path independent.
+    controls = shop_controls(frame)
+    if controls.reward is True and controls.level is not None:
+        return upgrade_index(controls.level)
     headings = frame.rows("Shop.LevelHeading")
     if len(headings) == 1:
         x, _, width, _ = headings[0].box
@@ -1219,7 +1224,24 @@ class Reader:
         if hasattr(frame, "shop_evidence"):
             frame.shop_evidence[str(position["engineIndex"])] = evidence
         price_roi = position["priceROI"]
-        if position.get("soldROI") and frame.shop_sold(position["soldROI"]):
+        # A cursor on a blank tile can look like equipment. Ignore the empty
+        # prefix only after verifying the right-aligned reward layout.
+        count = shop_controls(frame).reward_slots if reward_phase else 0
+        if count and positions and position["screenIndex"] < len(positions) - count:
+            evidence.update(source="reward_layout")
+            sold = True
+        else:
+            sold = position.get("soldROI") and frame.shop_sold(position["soldROI"])
+        if not sold and reward_phase and reward_kind in (None, "chess"):
+            # A strong face match can survive gold animation that obscures
+            # the title or the lower half of the card.
+            portrait = self.templates.portrait(frame.image, self.shop_face_roi(position, reward=True),
+                                               True, self.stand_ins, self.stand_in_faces)
+            if portrait:
+                evidence.update(source="template", template=portrait.feature, price=0,
+                                similarity=portrait.similarity, margin=portrait.margin)
+                return {"kind": "chess", "id": portrait.key, "price": 0, "sold": False, "frozen": None}
+        if sold:
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
         if reward_phase:
             price = 0
@@ -1242,9 +1264,6 @@ class Reader:
         elif not paid_mode and reward_kind in (None, "item"):
             # An icon can identify an offer, never its price or the reward phase.
             artwork = self.templates.item_card(frame.image, face_roi, reward_phase)
-        if reward_phase and not artwork and reward_kind in (None, "chess"):
-            artwork = self.templates.portrait(frame.image, face_roi, True,
-                                              self.stand_ins, self.stand_in_faces)
         kind_hint = reward_kind or position.get("kind")
         matched = artwork is not None and artwork.accepted
         if matched:
