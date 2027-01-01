@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from collections import Counter
+import sys
 from time import perf_counter
 
 from ..core.actions import ACT, HAND, TEMP
@@ -13,8 +14,21 @@ from .simulation import Simulation
 class LiveHoldingsMixin(Simulation):
     """Prepare inventory inputs and consume the observations selected by Pipeline."""
 
-    def mark_holdings_dirty(self, *areas):
+    def mark_holdings_dirty(self, *areas, why=None):
         self.state.recover_positions(*areas)
+        self.publish_dirty(areas, why)
+
+    def publish_dirty(self, areas, why):
+        """Hook: which areas need a reread, who asked, and the preparation frame already at hand."""
+        events = getattr(self, "events", None)
+        if events is None or not events.wants("holdings_dirty"):
+            return
+        caller = sys._getframe(2)
+        data = dict(areas=sorted(areas), caller=f"{caller.f_code.co_name}:{caller.f_lineno}", why=why)
+        image = getattr(self.reader, "preparation_frame", (None, None))[1]
+        if image is not None:
+            data.update(shape=image.shape, bgr=b64encode(image.tobytes()).decode("ascii"))
+        self.publish("holdings_dirty", **data)
 
     def note_uncertain_action(self, action, st):
         self.mark_holdings_dirty(*self.action_areas(action, st))
