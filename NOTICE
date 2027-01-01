@@ -42,9 +42,9 @@ ArkHarness 随附的第三方资源声明
    - 训练用过 AlphaArk（https://github.com/Archettto/alpha-ark）的示范，适用 CC BY-NC 4.0。
      https://creativecommons.org/licenses/by-nc/4.0/
 
-8. Formation V3
-   - models/alpha-ark/formation-v3.genrs 由 ArkGuardRL-Core 原生加载。
-   - https://modelscope.cn/models/HarcoChen/ark-field/resolve/d331c965cda172627dac0396209c4c3c4def14b2/placement/v3_1_2/formation-v3.genrs
+8. Formation V3.2
+   - models/alpha-ark/formation-v3.2.genrs 由 ArkGuardRL-Core 原生加载。
+   - https://modelscope.cn/models/HarcoChen/ark-field/resolve/1763ff9c9a8b61258004e8b05c5058303124074a/placement/v3_1_2/formation-v3.2.genrs
 
 9. AlphaArk v0.4.0
    - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.4.0

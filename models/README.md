@@ -42,7 +42,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## 默认布阵器
 
-未声明专用布阵器的模型使用 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的原生 Formation V3。源码安装和发行包都从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 获取 `models/alpha-ark/formation-v3.genrs`。已有源码环境运行 `uv sync --locked` 和 `uv run tools/install_alpha_ark.py` 即可更新。
+未声明专用布阵器的模型使用 [ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 的原生 Formation V3.2。源码安装和发行包都从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 获取 `models/alpha-ark/formation-v3.2.genrs`。已有源码环境运行 `uv sync --locked` 和 `uv run tools/install_alpha_ark.py` 即可更新。
 
 需要专用布阵器时，在 [Profile](../harness/adapters/profiles.py) 上设置 `placement=load_placement`。这个无参函数返回 Core 的 `Placement` 或 `Formation` 实例。自动路由跟随选中的策略，实例按加载函数复用。
 
@@ -52,13 +52,13 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 发行包已内置，默认选用 AlphaArk。源码版运行 `uv run tools/setup_workspace.py` 时会一并安装，也可以单独运行 `tools/install_alpha_ark.py`。
 
-安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和 Formation V3。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
+安装脚本将 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/7fe74d65d6de1d714be5e34b2bdf54d84c04758b) 放入 `.local/alpha-ark`，下载经济模型、结构文件和 Formation V3.2。遇到旧版源码目录时会停止并保留原目录，请先将它移到备份位置。
 
 未安装多指挥官包时，启动器会保留固定复奏的原版 AlphaArk。安装多指挥官包后，仍可通过命令行使用原版，设置 `live.policy: models/alpha-ark/econ-v0.3.2`，文件名没有扩展名。日志在 `logs/live/alpha-ark/`。安装「AlphaArk 多指挥官」后也可在启动器中指定复奏。
 
 推荐个人模拟规程 20，指挥官固定复奏。开局按两组盟约的模型估值选择，自选沿用 Harness 的赤刃明霄陈、莫菲丝固定槽位和禁用规则。经济模型由 [`harness/adapters`](../harness/adapters/networks.py) 用 onnxruntime 运行，[ArkGuardRL-Core](https://github.com/ArkStrongholdRL/ArkGuardRL-Core) 在进程内给出模型输入、合法动作和战斗推演，开启 `SH_MAP_FEAT=1`。实机决策排除虚拟连线和不可见队列，跳过投机骰子的购买、补给选择、奖励领取和装备，避免触发指令替换。
 
-经济模型决定上场的干员和装备，Formation V3 在同一份方案里安排干员与召唤物。
+经济模型决定上场的干员和装备，Formation V3.2 在同一份方案里安排干员与召唤物。
 
 升级后，旧配置和存档中的默认路径 `models/alpha-ark/econ-v0.3.0` 在读取时映射到 `econ-v0.3.2`，即便旧文件仍在。配置和存档不会被改写。独立的多指挥官权重包继续使用自己的经济权重。
 
@@ -72,8 +72,8 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 - 准备阶段的买卖和上下场由 `alpha-v040.onnx` 决定，候选动作来自 Core。公共池剩余和 300 层以上的层数由 [adapter](../harness/adapters/alpha_ark_v040/backend.py) 补充。
 - 回合末的换人、叠层方案、站位和召唤物由上游的 `sh_env prepfin` 决定，作为独立进程运行，使用 V3_1_2 数据。剩余时间不少于 2 秒时开启试打。
-- `prepfin` 只用于规程 20 和终极模拟，上游只提供了这两档的敌方增益和叠层表。其他难度用 Formation V3。
-- `prepfin` 超时、出错或盘面核对不一致时，也改用 Formation V3，原因记在日志的 `adapterLayout.prepfinError`。
+- `prepfin` 只用于规程 20 和终极模拟，上游只提供了这两档的敌方增益和叠层表。其他难度用 Formation V3.2。
+- `prepfin` 超时、出错或盘面核对不一致时，也改用 Formation V3.2，原因记在日志的 `adapterLayout.prepfinError`。
 
 画面读不到队友的阵容，因此不传队友输入，也不做依赖队友的搜索。公共池只扣除自己的持有量。上游公布的联合模拟成绩使用了队友输入，不能直接套用。
 
@@ -81,7 +81,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 ## AlphaArk 多指挥官
 
-发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型使用公共引擎和 Formation V3。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
+发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型使用公共引擎和 Formation V3.2。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
 
 手动指定天空盒、小贾斯汀、琳琅诗怀雅、雅拉、渡桥、Mechanist、拜松、焰尾或怒潮凛冬时，经济决策沿用复奏权重，指令时机由规则决定。这九位指挥官不参与自动路由和自动候补。
 
@@ -99,7 +99,7 @@ MaaFW 在实机上识别界面和执行操作。Harness 把画面观测与账本
 
 ## Siracusa V23
 
-发行包内置 V23，[源码环境准备](../docs/README.md)也会安装它。V23 使用公共引擎数据和 Formation V3。已有源码环境只需补装 V23 时，在仓库根目录运行以下命令。
+发行包内置 V23，[源码环境准备](../docs/README.md)也会安装它。V23 使用公共引擎数据和 Formation V3.2。已有源码环境只需补装 V23 时，在仓库根目录运行以下命令。
 
 ```sh
 uv run tools/install_siracusa.py
@@ -117,4 +117,4 @@ live:
   bond: null
 ```
 
-V23 负责经济决策、选卡与奖励选择。首次出现可选目标时，权重中的[铃兰指令网络](https://github.com/JayziLi/siracusa-ai/blob/6986f281a7aa353094e86222c20dd75c385112a0/live/scripts/ops15/live/net.py)为每名干员和「暂缓」评分。若选择暂缓，结束购物前会根据最新阵容再决定一次。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 Formation V3 布阵。上游使用专用站位模型，实战表现可能不同。
+V23 负责经济决策、选卡与奖励选择。首次出现可选目标时，权重中的[铃兰指令网络](https://github.com/JayziLi/siracusa-ai/blob/6986f281a7aa353094e86222c20dd75c385112a0/live/scripts/ops15/live/net.py)为每名干员和「暂缓」评分。若选择暂缓，结束购物前会根据最新阵容再决定一次。Harness 负责读屏和执行，沿用 ArkGuardRL-Core 的合法动作与 Formation V3.2 布阵。上游使用专用站位模型，实战表现可能不同。

@@ -7,7 +7,7 @@ ALPHA_MULTI = "alpha-multi.zip"
 MULTI_PATH = f"models/adapter/{ALPHA_MULTI}"
 MULTI_SHA256 = "42f7fae50f1253305689c295d2b2287660ab0b8c1e8bdeec5194dc8477cfa8f1"
 REVISION = "7fe74d65d6de1d714be5e34b2bdf54d84c04758b"
-FORMATION = "formation-v3.genrs"
+FORMATION = "formation-v3.2.genrs"
 # The weightless graph Siracusa shares. decision.json beside it lists what it expects of the weights.
 GRAPH = "assets/alpha-ark/decision.onnx"
 GRAPH_URL = ("https://modelscope.cn/models/HarcoChen/ark-field/resolve/8b3252c0c02ff67f00647421f96924a0622562c5"
