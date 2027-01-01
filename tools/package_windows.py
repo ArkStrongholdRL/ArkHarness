@@ -284,7 +284,8 @@ def main():
     DIST.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
     target = DIST / f"ArkHarness-v{version()}-windows-x64-full.zip"
-    with tempfile.TemporaryDirectory(dir=BUILD) as temp:
+    # The smoke test can leave an adb server running inside the folder. The packages are written by then.
+    with tempfile.TemporaryDirectory(dir=BUILD, ignore_cleanup_errors=True) as temp:
         stage = Path(temp) / "ArkHarness"
         assemble(stage, args.content or CONTENT)
         catalog = components(stage, version())
