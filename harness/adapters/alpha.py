@@ -83,7 +83,8 @@ class AlphaBackend(EconomyBackend):
 
     def choose(self, st, phase, **options):
         own = st["self"]
-        offer = own.get("activeCommand") if phase == "econ" else None
+        # A command cannot make room for a recruit.
+        offer = own.get("activeCommand") if phase == "econ" and not options.get("make_room") else None
         if offer and "targets" in offer and own.get("bandId") in (self.capabilities.targets or {}):
             target = chess_command_target(self.gd, own, offer["targets"])
             return command_choice(offer, target, "command_start")
