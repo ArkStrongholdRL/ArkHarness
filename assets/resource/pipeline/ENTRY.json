@@ -110,7 +110,8 @@
       {"recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"}
     ],
     "action": "Click", "target": [961, 164], "pre_delay": 0, "post_delay": 350,
-    "next": ["Entry.ProtocolCard"], "timeout": 10000, "rate_limit": 300, "on_error": ["Observe.UnexpectedScreen"]
+    "next": ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "timeout": 10000, "rate_limit": 300, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.ProtocolCard": {
     "recognition": "TemplateMatch", "template": "entry/protocol.png", "threshold": 0.85,
