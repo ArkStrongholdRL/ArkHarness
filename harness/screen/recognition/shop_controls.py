@@ -44,6 +44,7 @@ class Controls:
     level: int | None = None
     reward: bool | None = None
     reward_slots: int = 0
+    offset: int = 0
 
 
 class ShopControls:
@@ -94,10 +95,10 @@ class ShopControls:
             prefix = self.centers[:-3]
             if dark and any(self.empty(image, cx, offset=offset)[0] >= .85 for cx in reversed(prefix)):
                 if len(shifts) >= 2:
-                    return Controls(level, True, 3)
+                    return Controls(level, True, 3, offset)
                 if badges[-1][0] >= .85 and all(
                         self.empty(image, cx, offset=offset)[0] >= .85 for cx in last[:2]):
-                    return Controls(level, True, 1)
+                    return Controls(level, True, 1, offset)
         return Controls(level)
 
 

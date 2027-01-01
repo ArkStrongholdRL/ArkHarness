@@ -10,6 +10,7 @@ from PIL import Image, ImageFilter
 from harness.screen.recognition.item_icons import sample_icon
 from harness.screen.recognition.shop_controls import CONTROLS
 from harness.screen.recognition.shop_templates import GEOMETRY, INDEX
+from harness.screen.recognition.shop_titles import render_titles
 
 
 def sample(path, kind):
@@ -46,6 +47,7 @@ def main():
     parser.add_argument("assets", type=Path)
     parser.add_argument("--library", type=Path, help="Optional JSON with local portrait variants keyed by charId")
     parser.add_argument("--controls", type=Path, help="Optional canonical PC shop and level template directory")
+    parser.add_argument("--font", type=Path, help="Optional local Chinese font for PC operator names")
     args = parser.parse_args()
     items = {p.stem: p for p in sorted((args.assets / "item").glob("*.png"))}
     # Prefer the promoted portrait used in the shop, retaining characters with only one skin.
@@ -69,6 +71,14 @@ def main():
         output["portrait_ids"] = labels
         output["portrait_cards"] = np.stack([portrait_card(args.library.parent / row["file"]) for row in entries])
         print("portraits", len(entries))
+    if args.font:
+        from harness.catalog import GAME_DATA
+        # Keep items, substitutes and hidden operators as competing names.
+        records = [json.loads((GAME_DATA / name).read_bytes()) for name in ("chess.json", "items.json")]
+        records.append(json.loads((GAME_DATA / "backups.json").read_bytes())["units"])
+        output.update(render_titles(args.font, (r["name"] for table in records
+                                                for r in table.values() if r.get("name"))))
+        print("names", len(output["name_labels"]))
     if args.controls:
         for key in CONTROLS:
             path = args.controls / ("levels" if key.startswith("tier_") else "shop") / (key + ".png")

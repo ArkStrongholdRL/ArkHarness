@@ -9,6 +9,7 @@ import numpy as np
 
 from ...paths import ROOT
 from .item_icons import ItemIcons
+from .shop_titles import load_names
 
 
 INDEX = ROOT / ".local" / "shop-templates.npz"
@@ -167,12 +168,30 @@ class ShopTemplates:
     def __init__(self, catalog):
         self.artwork = load_artwork()
         self.item_icons, self.portraits = card_artwork()
+        self.titles = load_names(INDEX)
+        self.operators = {}
         self.keys = {}
         for kind, field in (("chess", "charId"), ("item", "iconId")):
             for key, row in catalog[kind].items():
                 if label := row.get(field):
                     index = kind, label
                     self.keys[index] = key if index not in self.keys else None
+                if self.titles and (name := row.get("name")):
+                    # An item with the same title also rules out an operator match.
+                    unique = kind == "chess" and name not in self.operators
+                    self.operators[name] = (key, row.get("charId")) if unique else None
+
+    def operator_card(self, image, roi, position, stand_ins, stand_in_faces, *, reward=False, offset=0):
+        if artwork := self.portrait(image, roi, reward, stand_ins, stand_in_faces):
+            return artwork
+        if self.titles and (hit := self.titles.match(image, position["center"][0], offset)):
+            name, score, gap = hit
+            if found := self.operators.get(name):
+                key, label = found
+                if (label and self.keys.get(("chess", label)) == key
+                        and key not in stand_ins and label not in stand_in_faces):
+                    return Candidate(key, score, gap, True, "title")
+        return None
 
     def item_card(self, image, roi, reward):
         if not self.item_icons or image.shape != (720, 1280, 3):

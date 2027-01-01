@@ -1226,21 +1226,22 @@ class Reader:
         price_roi = position["priceROI"]
         # A cursor on a blank tile can look like equipment. Ignore the empty
         # prefix only after verifying the right-aligned reward layout.
-        count = shop_controls(frame).reward_slots if reward_phase else 0
+        controls = shop_controls(frame) if reward_phase else None
+        count = controls.reward_slots if controls else 0
         if count and positions and position["screenIndex"] < len(positions) - count:
             evidence.update(source="reward_layout")
             sold = True
         else:
             sold = position.get("soldROI") and frame.shop_sold(position["soldROI"])
-        if not sold and reward_phase and reward_kind in (None, "chess"):
-            # A strong face match can survive gold animation that obscures
-            # the title or the lower half of the card.
-            portrait = self.templates.portrait(frame.image, self.shop_face_roi(position, reward=True),
-                                               True, self.stand_ins, self.stand_in_faces)
-            if portrait:
-                evidence.update(source="template", template=portrait.feature, price=0,
-                                similarity=portrait.similarity, margin=portrait.margin)
-                return {"kind": "chess", "id": portrait.key, "price": 0, "sold": False, "frozen": None}
+        if not sold and controls is not None and reward_kind in (None, "chess"):
+            # Gold animation can hide the face while leaving the name visible.
+            hit = self.templates.operator_card(frame.image, self.shop_face_roi(position, reward=True),
+                                               position, self.stand_ins, self.stand_in_faces,
+                                               reward=True, offset=controls.offset)
+            if hit:
+                evidence.update(source="template", template=hit.feature, price=0,
+                                similarity=hit.similarity, margin=hit.margin)
+                return {"kind": "chess", "id": hit.key, "price": 0, "sold": False, "frozen": None}
         if sold:
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
         if reward_phase:
@@ -1368,12 +1369,12 @@ class Reader:
         # Never infer a price from art.
         if (not candidates and not reward_phase and reward_kind in (None, "chess")
                 and position.get("kind") == "chess"):
-            portrait = self.templates.portrait(frame.image, face_roi, False,
+            hit = self.templates.operator_card(frame.image, face_roi, position,
                                                self.stand_ins, self.stand_in_faces)
-            if portrait:
-                candidates = [(portrait.key, self.shop_catalog["chess"][portrait.key])]
-                evidence.update(source="template", template=portrait.feature, rejectedText=evidence.pop("text"),
-                                similarity=portrait.similarity, margin=portrait.margin)
+            if hit:
+                candidates = [(hit.key, self.shop_catalog["chess"][hit.key])]
+                evidence.update(source="template", template=hit.feature, rejectedText=evidence.pop("text"),
+                                similarity=hit.similarity, margin=hit.margin)
         if paid_mode and not candidates and name:
             price = shop_card_price(frame, price_roi)
         fuzzy = not candidates and price is not None and bool(name)
