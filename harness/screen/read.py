@@ -23,6 +23,7 @@ from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame,
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
 from .recognition.shop_memory import PaidShop
+from .recognition.shop_ocr import card_name
 from .recognition.shop_templates import ShopTemplates
 from .session import run as run_task, task_recognition
 from .recognition.shop_faces import aligned_shop_positions, card_identity
@@ -560,7 +561,6 @@ class Reader:
                 self.stand_in_slots[name].update(unit["standsIn"])
                 if face_id not in self.face_keys:
                     self.stand_in_faces[face_id] = name
-        self.offer_expected = expected_names(self.offer_names.keys() | self.stand_in_slots.keys())
         self.chess_detail_names.update(self.stand_in_slots)
         aliases = {key for key, value in detail_aliases().items() if value in self.chess_detail_names}
         self.chess_detail_expected = expected_names(self.chess_detail_names | aliases)
@@ -1228,11 +1228,12 @@ class Reader:
                     item = self.templates.identify(frame.image, face_roi, "item", self.stand_ins)
                     if item and item.accepted:
                         artwork = item
+        kind_hint = reward_kind or position.get("kind")
         matched = artwork is not None and artwork.accepted
         if matched:
             key, raw_name, score = artwork.key, "", None
         else:
-            key, raw_name, score = card_identity(frame, position["nameROI"], self.offer_expected,
+            key, raw_name, score = card_identity(frame, position["nameROI"], kind=kind_hint,
                                                  face_roi=face_roi, faces=self.face_keys, stand_ins=self.stand_in_faces)
         # A weak match alone cannot select a card. Independent agreement with
         # the classifier can still avoid a redundant name read.
@@ -1250,16 +1251,13 @@ class Reader:
                 fixed = self.fixed_shop_price(kind, key, paid_mode)
                 need_name = fixed is None or shop_card_price(frame, price_roi) != fixed
             if conflict or need_name:
-                rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
-                if rows and rows[0].score >= MIN_NAME_SCORE:
-                    displayed = clean(rows[0].text)
-                    # Bloom can swap two portraits of the same kind between the
-                    # decision and purchase frames. Prefer a unique, exact name.
-                    matches = self.offer_names.get(displayed, ())
-                    mismatch = (len(rows) == 1 and rows[0].score >= 0.95 and len(matches) == 1
-                                and matches[0][0] != key)
-                    if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
-                        key, raw_name, score = None, rows[0].text.strip(), None
+                displayed, confidence = card_name(frame, position["nameROI"], kind_hint)
+                # Bloom can swap two portraits of the same kind between the
+                # decision and purchase frames. Prefer a unique, exact name.
+                matches = self.offer_names.get(displayed, ())
+                mismatch = confidence >= .95 and len(matches) == 1 and matches[0][0] != key
+                if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
+                    key, raw_name, score = None, displayed, None
         name = clean(raw_name)
         if (not key and name and self.stand_in_slots and name not in self.stand_in_slots
                 and name not in self.offer_names and position.get("kind") == "chess"):
@@ -1267,8 +1265,8 @@ class Reader:
             # Require an exact title and the usual tier/bond resolution below.
             x, y, w, h = position["nameROI"]
             pad = round(h / 10)
-            title = clean(frame.text("Screen.ShopCardName", roi=[x - pad, y, w + 2 * pad, h], min_score=.95))
-            if title in self.stand_in_slots:
+            title, confidence = card_name(frame, [x - pad, y, w + 2 * pad, h], "chess")
+            if confidence >= .95 and title in self.stand_in_slots:
                 evidence["rejectedText"] = raw_name
                 name, score = title, None
         if key:
@@ -1282,11 +1280,9 @@ class Reader:
             # Similar portraits can represent distinct stand-ins. Prefer an
             # exact, confident title when available, then resolve the slot.
             if score is not None:
-                rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
-                if len(rows) == 1 and rows[0].score >= MIN_NAME_SCORE:
-                    title = clean(rows[0].text)
-                    if title in self.stand_in_slots and title != name:
-                        name, score = title, None
+                title, _ = card_name(frame, position["nameROI"], "chess")
+                if title in self.stand_in_slots and title != name:
+                    name, score = title, None
             if score is None:
                 evidence.update(source="ocr", text=name, price=price)
             else:
@@ -1315,8 +1311,7 @@ class Reader:
             # Dim cards lose strokes near the edge of the name strip. A weak icon
             # match needs an exact, unique title from a second crop of this frame.
             x, y, w, h = position["nameROI"]
-            title = clean(frame.text("Screen.ShopCardName", roi=[x, y + round(h / 8), w, h],
-                                     min_score=MIN_NAME_SCORE))
+            title, _ = card_name(frame, [x, y + round(h / 8), w, h], "item")
             exact = names.get(title, ())
             if len(exact) == 1 and exact[0][0] == artwork.key:
                 candidates = exact

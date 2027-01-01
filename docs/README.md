@@ -78,9 +78,9 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 3. 识别资源
 
-准备脚本从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录、AlphaArk 实战用表和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
+准备脚本从 `assets/static/ocr/` 安装按游戏字符集裁剪的识别模型和字典，从 MaaCommonAssets 下载 PP-OCRv6 small 文字检测模型到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录、AlphaArk 实战用表和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
 
-游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录。按 [Core 的数据准备说明](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/blob/v0.4.2/docs/commander.md#准备训练数据) 生成同版数据，把游戏表和 `SOURCE_FILES` 列出的实战资源分别同步到子模块的 `data/` 和 `alpha-ark/` 并提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录。按 [Core 的数据准备说明](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/blob/v0.4.2/docs/commander.md#准备训练数据) 生成同版数据，把游戏表和 `SOURCE_FILES` 列出的实战资源分别同步到子模块的 `data/` 和 `alpha-ark/` 并提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新游戏字符集时，运行 `uv run --group ocr -m tools.build_global_ocr` 在静态子模块中重新生成识别模型和字典，先提交静态资源，再更新子模块指针和 `tools/fetch_ocr.py` 的 SHA-256，保留 `digits/`。
 
 ## 启动
 

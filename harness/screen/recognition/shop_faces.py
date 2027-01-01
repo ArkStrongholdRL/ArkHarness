@@ -1,9 +1,8 @@
 """Decode a shop card from the classifier or its OCR fallback."""
 
 import numpy as np
-from maa.define import OCRResult, OrRecognitionResult
 
-from ..native import MIN_NAME_SCORE
+from .shop_ocr import card_name
 
 
 def aligned_shop_positions(image, positions):
@@ -44,28 +43,17 @@ def aligned_shop_positions(image, positions):
              for key, value in slot.items()} for slot in positions]
 
 
-def card_identity(frame, name_roi, expected, *, face_roi, faces, stand_ins=None):
-    nodes = {}
+def card_identity(frame, name_roi, *, face_roi, faces, stand_ins=None, kind=None):
     labels = frame.data("Shop.Face")["recognition"]["param"]["labels"]
     allowed = [i for i, label in enumerate(labels)
                if i and (len(faces.get(label, ())) == 1 or (stand_ins and label in stand_ins))]
     if allowed:
-        nodes["Shop.Face"] = {"enabled": True, "roi": face_roi, "expected": allowed}
-    else:
-        # A disabled Or child can otherwise behave like DirectHit.
-        nodes["Shop.CardIdentity"] = {"any_of": ["Screen.ShopCardName"]}
-    nodes["Screen.ShopCardName"] = {"roi": name_roi, "expected": expected}
-    result = frame.context.run_recognition("Shop.CardIdentity", frame.image, nodes)
-    if result and isinstance(result.best_result, OrRecognitionResult):
-        for child in result.best_result.sub_results:
-            if child.name == "Shop.Face" and child.hit and child.best_result is not None:
-                prediction = child.best_result
-                # A stand-in label describes the portrait, not a unique shop ID.
-                if stand_ins and prediction.label in stand_ins:
-                    return None, stand_ins[prediction.label], prediction.score
-                return faces[prediction.label][0], "", prediction.score
-            if child.name == "Screen.ShopCardName":
-                rows = child.filtered_results or child.all_results
-                if rows and isinstance(rows[0], OCRResult) and rows[0].score >= MIN_NAME_SCORE:
-                    return None, rows[0].text.strip(), None
-    return None, "", None
+        result = frame.node("Shop.Face", enabled=True, roi=face_roi, expected=allowed)
+        if result and result.hit and result.best_result is not None:
+            prediction = result.best_result
+            # A stand-in label describes the portrait, not a unique shop ID.
+            if stand_ins and prediction.label in stand_ins:
+                return None, stand_ins[prediction.label], prediction.score
+            return faces[prediction.label][0], "", prediction.score
+    name, _ = card_name(frame, name_roi, kind)
+    return None, name, None

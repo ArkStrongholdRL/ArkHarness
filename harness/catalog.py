@@ -19,6 +19,14 @@ MODE_ID = "mode_single_20"
 POOL_COPIES_DEFAULT = {1: 12, 2: 14, 3: 18, 4: 16, 5: 8, 6: 5}  # gamedata.js DEFAULTS.poolCopies
 
 
+@lru_cache(maxsize=1)
+def operator_names() -> frozenset[str]:
+    chess = json.loads((GAME_DATA / "chess.json").read_bytes())
+    backups = json.loads((GAME_DATA / "backups.json").read_bytes())
+    groups = (chess, backups["units"], backups["diy"]["operators"])
+    return frozenset(row["name"] for group in groups for row in group.values() if row.get("name"))
+
+
 def _own(table, key):
     if not isinstance(table, dict) or not isinstance(key, str):
         return None
