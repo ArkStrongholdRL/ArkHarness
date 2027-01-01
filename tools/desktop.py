@@ -213,7 +213,8 @@ def options():
                     route=[key for key in route_order(live.get("route")) if any(PROFILES[w].label in installed for w in ROUTES[key])],
                     regulation=str(live.get("regulation") or ""),
                     input=cfg["device"].get("win32_input") or "seize")
-    shared = dict(version=local_version(), token=token, beta=beta_channel(), profiles=rows, selected=selected,
+    from tools.updater import rolled_back
+    shared = dict(rolledBack=rolled_back(), version=local_version(), token=token, beta=beta_channel(), profiles=rows, selected=selected,
                   connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
     if MAC:
         return dict(system="macos", **shared)

@@ -4,6 +4,8 @@ mod python;
 mod worker;
 
 use std::fs::{self, File, TryLockError};
+use std::io::{ErrorKind, Write};
+use std::path::Path;
 use std::process::exit;
 use std::sync::Mutex;
 use std::thread;
@@ -148,14 +150,37 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
     open::that_detached(target).map_err(|e| e.to_string())
 }
 
+/// Tells tools/bootstrap.py that the update works. A mark left behind could undo a good version, and Windows refuses
+/// to delete a file while a virus scanner reads it, so try for five seconds.
+fn confirm_update(root: &Path) {
+    let mark = root.join("update/trial");
+    for attempt in 1.. {
+        match fs::remove_file(&mark) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                if attempt == 20 {
+                    let text = format!("update works, but {} could not be deleted: {error}", mark.display());
+                    eprintln!("{text}");
+                    let log = File::options().create(true).append(true).open(root.join("logs/update.log"));
+                    let _ = log.and_then(|mut file| writeln!(file, "{text}"));
+                    return;
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            _ => return,
+        }
+    }
+}
+
 /// The page has drawn its first screen, or shows why it cannot.
-#[tauri::command]
+#[tauri::command(async)]
 fn ready(shell: State<Shell>, error: Option<String>) {
     if let Some(error) = &error {
         eprintln!("{error}");
         if std::env::var("ARK_HARNESS_UPDATED").as_deref() == Ok("1") {
             exit(76);
         }
+    } else if let Ok(root) = python::root() {
+        confirm_update(&root);
     }
     if shell.smoke {
         exit(error.is_some().into());

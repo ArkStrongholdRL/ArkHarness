@@ -307,6 +307,8 @@ uv sync --locked
 
 默认生成 lite 包、full 包、`components.json` 和五个按内容哈希命名的组件包。加 `--update` 同时生成程序更新包。两个版本共用更新清单。Python 3.12 解释器保持不变。构建时从 `uv.lock` 导出带哈希的 `tools/runtime.txt`，清单变化后用内置 uv 同步依赖副本，下次启动切换。固定启动器、引导脚本或 Python 主次版本变化仍需要重新安装。按约定，`v0.y.z` 都能从 `v0.y.0` 热更新，所以这些文件只在 `y` 变化时修改，发版工作流会检查。v0.7.0 没有内置 uv，首次升级到此机制需另行解压。
 
+新版首次打开主页后才算更新成功。启动报错、异常退出，或连续两次没能打开主页时，引导脚本会退回上一版，并记入 `update/rejected.json`。同一更新失败两次后不再自动安装，改为提供完整包。引导脚本只负责安装、恢复和记录，更新策略都在可热更新的 `tools/updater.py`。它与程序之间的约定写在 [bootstrap.py](../tools/bootstrap.py) 开头，修改前先读。打包时会用真实的 `ArkHarness.exe` 各演练一次成功和失败的更新。
+
 同一版本独立更新 Solo20 时，使用原版本的 Core、适配器和相同的文件名重新构建模型组件。在原标签下先上传新的 `ArkHarness-solo20-<SHA256>.zip`，再把原发布资产 `components.json` 的 `groups.solo20` 替换成新生成的条目，递增 `revision`，同步到 CNB。保留旧压缩包供未刷新清单的用户下载。客户端仅接收对应标签和 Core 版本的兼容清单。AlphaArk 和 Siracusa 适配器还会核对内部权重，修改这些权重须随适配器发版。
 
 打包分两步。`build_content.py` 从校验过的 `build/models.zip` 提取决策模型，选取本地资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。

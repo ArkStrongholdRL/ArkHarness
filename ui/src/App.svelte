@@ -172,6 +172,22 @@
     return bridge.start(flag, selection).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
   }
 
+  // Tells the shell whether this version works. An error makes it close and undo a new version,
+  // so Home confirms only once it is on screen.
+  let confirmed = false
+  function ready(error) {
+    if (confirmed && !error) return
+    bridge.ready(error)
+    confirmed = !error
+  }
+
+  function broken(error) {
+    console.error(error)
+    info = null
+    failure = '页面出错：' + (error?.message ?? error)
+    if (!run.running) ready(failure) // Never end a match for it.
+  }
+
   async function initialize() {
     failure = ''
     progress = null
@@ -182,7 +198,7 @@
       progress = null
       info = loaded
       update.beta = loaded.beta
-      bridge.ready()
+      if (loaded.rolledBack) run = { ...run, status: `v${loaded.rolledBack} 打不开，已退回` }
       search().then(() => {
         // Nothing was saved yet: start on a connection that has something to play on.
         if (pick.address || ['win32', 'macos'].includes(pick.via) || !devices.length || devices.some((d) => d.via.includes(pick.via))) return
@@ -192,7 +208,7 @@
       await checkUpdate()
     } catch (error) {
       failure = String(error)
-      bridge.ready(failure)
+      ready(failure)
     }
   }
 
@@ -202,7 +218,7 @@
       await initialize()
     } catch (error) {
       failure = String(error)
-      bridge.ready(failure)
+      ready(failure)
     }
   })
 </script>
@@ -219,14 +235,16 @@
     {/if}
   </div>
 {:else}
+  <svelte:boundary onerror={broken}>
   <main>
     {#if playing}
       <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} stop={() => bridge.stop()} />
     {:else}
-      <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
+      <Home {ready} {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
         defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {busy} {progress} {componentError} />
     {/if}
   </main>
+  </svelte:boundary>
   {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />{/if}
 {/if}
 

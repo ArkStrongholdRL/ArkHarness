@@ -1,4 +1,5 @@
 <script>
+  import { onMount } from 'svelte'
   import { Tabs } from 'bits-ui'
   import hero from '../../../docs/images/hero.webp'
   import { bridge } from '../bridge.js'
@@ -10,7 +11,7 @@
   import Update from '../components/Update.svelte'
   import Settings from './Settings.svelte'
 
-  let { info, pick = $bindable(), tab = $bindable(), run, saved, lines, update, checkUpdate, defer, devices, search, use, start, manage, required, busy, progress, componentError } = $props()
+  let { ready, info, pick = $bindable(), tab = $bindable(), run, saved, lines, update, checkUpdate, defer, devices, search, use, start, manage, required, busy, progress, componentError } = $props()
 
   const windows = $derived(info.system === 'windows')
   const pages = $derived([['play', '对局', 'play'], ['device', '设备', 'link'], ['settings', '设置', 'settings']])
@@ -22,6 +23,8 @@
   const clear = $derived(['自动路由', 'Siracusa V23', 'Solo20'].includes(pick.model))
   const size = $derived(`${(missing.reduce((sum, item) => sum + item.size, 0) / 1048576).toFixed(0)} MB`)
   const guide = $derived(!pick.multi ? '停在「个人模拟」入口' : pick.room === 'manual' ? '进入联合模拟房间' : '停在卫戍协议入口')
+
+  onMount(() => ready())  // Runs after everything on this page has been drawn.
 </script>
 
 <div class="home">
