@@ -73,6 +73,7 @@ def assemble(out):
         "static/resource/model/classify/shop_faces.onnx",
         "resource/pipeline/*.json",
         "resource/image/emote/*.png",
+        "resource/image/stage/stage-m01-*.png",
         "static/resource/image/**/*.png",
         "resource_pc/pipeline/*.json",
         "static/resource_pc/image/**/*.png",

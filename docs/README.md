@@ -156,6 +156,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | 模型 | 对局记录 |
 | --- | --- |
 | AlphaArk | `logs/live/alpha-ark/game*/` |
+| Solo20 | `logs/live/solo20-<盟约>/game*/`，例如 `solo20-yan` |
 | MCP | `logs/live/mcp/game*/` |
 
 每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录本次读屏的生命、余额及覆盖前同回合的 Core 余额。快速刷新沿用上一帧生命时会标记 `lpCarried: true`，不能作为独立测量。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
@@ -175,12 +176,15 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 单人开局
 
+**低规程个人模拟**可在游戏中选好规程等级，停在「请选择模拟难度」界面。启动器选择已安装的 Solo20 模型，关闭「联合模拟」后开局。命令行可配置 `live.multi: false` 和 `live.policy: models/solo20/solo20-yan.onnx`，再用 `--new` 启动。Solo20 支持规程 1–20，模型名称中的 20 不限制游戏内的规程选择。自动路由当前只在 Siracusa 和 AlphaArk 之间选择。
+
 启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
 | AlphaArk 多指挥官 | 自动优先复奏，也可指定其他支持的指挥官 | 简报时保留指定盟约 |
 | Siracusa V23 | 铃兰 | 叙拉古 |
+| Solo20 | 由所选模型决定 | 保留模型对应的核心盟约 |
 | 自动路由 | 铃兰，可指定 AlphaArk 的备选指挥官 | 优先叙拉古，被禁时切换到 AlphaArk 多指挥官 |
 | MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
