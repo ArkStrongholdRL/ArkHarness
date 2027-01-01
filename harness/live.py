@@ -569,7 +569,11 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             if self.state.session is not None:
                 S["diy"] = self.state.simulated_seat.get("diy") or {}
             elif clicks is None:
-                S["diy"] = dict(loadouts)
+                # Attach has no selection receipt. Keep the adapter's slot IDs and
+                # exclude known bans only from the initial pool, never from recognition.
+                disabled = self.gd.mode_inactive_bonds.union(M.get("disabledBonds") or ())
+                S["diy"] = {key: pick for key, pick in loadouts.items()
+                            if not self.rules.plan.excluded(self.squad_records[key], disabled)}
             else:
                 S["diy"] = {key: pick for i, (key, pick) in enumerate(loadouts.items(), 1) if i in clicks}
         if shop.get("upgradePrice") is None:
