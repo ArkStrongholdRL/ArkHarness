@@ -1,6 +1,9 @@
 {
     "configs": {"name": "PC 商店升级价格角标", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
     "cases": [
+        {"image": "preparation/ledger-replay/battle-layout-g62-r14-1798390162725608400.png", "hits": [
+            "Shop.UpgradeHeading.0", {"node": "Screen.UpgradePrice.0", "box": [175, 540, 24, 24]}
+        ]},
         {"image": "shop-view/r07-upgrade-stale-level.png", "hits": ["Shop.UpgradeHeading.0", "Screen.UpgradePrice.0"]},
         {"image": "shop-view/r11-hand-sale-occluded.png", "hits": ["Shop.UpgradeHeading.0", "Screen.UpgradePrice.0"]},
         {"image": "shop-view/r13-consumable-reward.png", "hits": ["Shop.UpgradeHeading.0", "Screen.UpgradePrice.0"]},

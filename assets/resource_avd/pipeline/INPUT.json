@@ -1,0 +1,7 @@
+{
+  "Battle.ConfirmReady": {"action": "LongPress", "target": [960, 485], "duration": 150},
+  "Battle.ResumeReady": {"action": "LongPress", "target": [960, 485], "duration": 150},
+  "Shop.BuyPopup": {"attach": {"paidDelay": 310}},
+  "Shop.RefreshKnown": {"attach": {"afterTradeDelay": 650}},
+  "Prep.AwaitOffers": {"post_delay": 300}
+}

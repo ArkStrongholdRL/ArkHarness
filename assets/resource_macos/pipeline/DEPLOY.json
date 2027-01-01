@@ -1,4 +1,6 @@
 {
+  "Board.Deploy": {"attach": {"moveNudge": 6, "handOffsetY": -24, "turnDelay": 250, "pickerSearch": [0, 40, 1080, 500]}},
+  "Board.DeployHand": {"anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.Begin"}},
   "Board.PickHand": {"post_delay": 220, "next": ["Board.NudgeHand"]},
   "Board.LiftHand": {"post_delay": 140},
   "Board.MoveToTile": {"post_delay": 160},

@@ -13,7 +13,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
-from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS, BountyCatalog
+from .navigation.bounty import BountyCatalog, draft_slots, slot_taken
 from ..catalog import GAME_DATA
 from ..core.shop_derive import known_upgrade_price
 from ..paths import ASSETS
@@ -658,16 +658,15 @@ class Reader:
                     if enemy_key := boss.get("enemyKey"):
                         state["enemyKinds"] = sorted({*state["enemyKinds"], enemy_key})
         elif scene == "equipmentSelection":
-            capacity = MULTI_SLOTS if frame.hit("Bounty.MultiTurn") else len(BOUNTY_SLOTS)
-            state["equipmentOffers"] = [offer[0] for slot in range(capacity)
-                                        if (offer := self.equipment_offer(frame, slot))]
+            state["equipmentOffers"] = [offer[0] for slot, position in enumerate(draft_slots(frame))
+                                        if (offer := self.equipment_offer(frame, slot, position))]
         elif scene in ("bountySelection", "tacticSelection"):
             match["round"] = screen_integer(frame, "Round.Number", r"回合([0-9]+)")
             match["spRound"] = True
             kind = "tactic" if scene == "tacticSelection" else "bounty"
             read_offer = self.tactic_offer if kind == "tactic" else self.bounties.offer
-            multi = frame.hit("Bounty.MultiTurn")
-            offers = [read_offer(frame, slot) for slot in range(MULTI_SLOTS if multi else len(BOUNTY_SLOTS))]
+            positions = draft_slots(frame)
+            offers = [read_offer(frame, position) for position in positions]
             if any(offers):
                 cards = [None] * len(offers)
                 for slot, offer in enumerate(offers):
@@ -675,9 +674,9 @@ class Reader:
                         data, _ = offer
                         card = {field: data.get(field) for field in CARD_FIELDS}
                         cards[slot] = {**card, "idx": slot, "kind": kind, "id": data["effectId"],
-                                       "soldOut": multi and frame.hit(f"Bounty.MultiTaken{slot}")}
+                                       "soldOut": slot_taken(frame, positions[slot])}
                 match["sp"] = {"cards": cards, "taken": None}
-            if not all(offers):
+            if not offers or not all(offers):
                 incomplete.add("match.sp.cards")
         elif scene is None:
             self.read_panels(frame, match, incomplete, mode)
@@ -685,12 +684,8 @@ class Reader:
         state["unread"] = sorted((unread_fields(state) | incomplete) - known_absent)
         return state
 
-    def tactic_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        multi = frame.hit("Bounty.MultiTurn")
-        if not multi and slot >= len(BOUNTY_SLOTS):
-            return None
-        rows = sorted(frame.rows(f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"),
-                      key=lambda row: (row.box[1], row.box[0]))
+    def tactic_offer(self, frame: Frame, position: dict) -> tuple[dict, tuple] | None:
+        rows = sorted(frame.rows(position["title"]), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
@@ -699,14 +694,10 @@ class Reader:
             return None
         return candidates[0][1], tuple(rows[0].box)
 
-    def equipment_offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        multi = frame.hit("Bounty.MultiTurn")
-        if not 0 <= slot < (MULTI_SLOTS if multi else len(BOUNTY_SLOTS)):
+    def equipment_offer(self, frame: Frame, slot: int, position: dict) -> tuple[dict, tuple] | None:
+        if slot_taken(frame, position):
             return None
-        if multi and frame.hit(f"Bounty.MultiTaken{slot}"):
-            return None
-        node = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{BOUNTY_SLOTS[slot]}"
-        rows = sorted(frame.rows(node), key=lambda row: (row.box[1], row.box[0]))
+        rows = sorted(frame.rows(position["title"]), key=lambda row: (row.box[1], row.box[0]))
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
@@ -1251,19 +1242,19 @@ class Reader:
         # A weak match alone cannot select a card. Independent agreement with
         # the classifier can still avoid a redundant name read.
         agreed = artwork and key == artwork.key and score is not None and score >= .95
-        # A confident portrait needs no name read when the printed price, a much cheaper read, agrees with it.
-        # Bloom can still produce a confident wrong portrait.
-        trusted = bool(key and paid_mode and not reward_phase and score is not None and score >= .95
-                       and self.faces_tell_stand_ins(frame)
-                       and shop_card_price(frame, price_roi)
-                       == self.fixed_shop_price(self.offer_kinds[key], key, paid_mode))
         # A dim portrait can classify as a cheap item in a chess slot.
         # Upgrades can also shift real items, so resolve conflicts by name
         # on this frame. Reward rows have a different layout.
         if key and not (matched or agreed):
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
-            if conflict or (self.stand_in_slots and kind == "chess" and not trusted):
+            need_name = bool(self.stand_in_slots and kind == "chess")
+            if (need_name and not conflict and paid_mode and not reward_phase
+                    and score is not None and score >= .95 and self.faces_tell_stand_ins(frame)):
+                # Only a readable price matching a known quote can corroborate a portrait.
+                fixed = self.fixed_shop_price(kind, key, paid_mode)
+                need_name = fixed is None or shop_card_price(frame, price_roi) != fixed
+            if conflict or need_name:
                 rows = frame.rows("Screen.ShopCardName", roi=position["nameROI"])
                 if rows and rows[0].score >= MIN_NAME_SCORE:
                     displayed = clean(rows[0].text)
@@ -1397,6 +1388,10 @@ class ScreenRecognition(CustomRecognition):
                 self.waited_for_phase = True
             if result.state is None:
                 return None
+            # The entry owns the wait. Use the unread fields of this same frame.
+            params = json.loads(argv.custom_recognition_param or "null") or {}
+            if any(key in result.state.get("unread", ()) for key in params.get("required", ())):
+                return None
             return self.AnalyzeResult(hit, self.observation(frame, result))
         except (OSError, RuntimeError, ValueError) as error:
             return self.AnalyzeResult(hit, {"error": str(error)})
@@ -1421,7 +1416,7 @@ def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict
                 bond_baseline: tuple[int, str, int] | None = None) -> dict:
     reader.preparation_frame = (None, None)
     reader.bench_frame = None
-    # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.Read.
+    # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.PrepState.
     recognition = ScreenRecognition(reader, rack_visible=entry == "Screen.ReadPreparation",
                                     shop_update=shop_update, paid_shop=paid_shop, bond_baseline=bond_baseline)
     with task_recognition(tasker, "ArkReadScreen", recognition):
