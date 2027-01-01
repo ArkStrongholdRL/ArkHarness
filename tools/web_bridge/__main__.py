@@ -1,16 +1,21 @@
-"""Loopback transport between a web player and the launcher's existing MCP session."""
+"""Outbound Stronghold Protocol room client, one MCP decision per revision."""
 import argparse
 import asyncio
 import json
 from pathlib import Path
-import secrets
+import re
+from urllib.parse import urlsplit
 
-from aiohttp import web
+import aiohttp
 
+from harness.adapters.mcp.backend import choices, decode
+from harness.catalog import load
+from harness.core.errors import Stop
 from tools.agent_mcp import forward
-from .actions import resolve, view
+from .actions import frame, resolve
 
 SESSION = Path(__file__).resolve().parents[2] / "config/agent-session.json"
+SITE = "wss://ark.harco.top/ws"
 
 
 async def call(session, name, **arguments):
@@ -20,86 +25,152 @@ async def call(session, name, **arguments):
     result = response["result"]
     text = result["content"][0]["text"]
     if result.get("isError"):
-        raise ValueError(text)
+        # A transport failure may have occurred after submission. Never resend.
+        raise RuntimeError(text)
     return json.loads(text)
 
 
-def application(origin, token, session=SESSION):
-    owner = asyncio.Lock()
-
-    async def module(request):
-        path = Path(__file__).with_name(request.match_info["module"] + ".mjs")
-        return web.Response(text=path.read_text("utf8"), content_type="text/javascript",
-                            headers={"Access-Control-Allow-Origin": origin, "Cache-Control": "no-store"})
-
-    async def connect(request):
-        if request.headers.get("Origin") != origin or owner.locked():
-            raise web.HTTPForbidden()
-        ws = web.WebSocketResponse(heartbeat=15, max_msg_size=8192)
-        async with owner:
-            await ws.prepare(request)
-            try:
-                auth = await ws.receive(timeout=5)
-                if auth.type != web.WSMsgType.TEXT or not secrets.compare_digest(auth.data.encode(), token.encode()):
-                    return await close(ws)
-            except asyncio.TimeoutError:
-                return await close(ws)
-            await ws.send_json({"type": "connected"})
-            pending = None
-            revision = secrets.randbits(48)
-            previous = None
-            async for message in ws:
-                if message.type != web.WSMsgType.TEXT:
-                    break
-                try:
-                    req = json.loads(message.data)
-                    if not isinstance(req, dict):
-                        raise ValueError("需要 JSON 对象")
-                    if req.get("op") == "view":
-                        state = await call(session, "next_decision", after=previous, wait=10)
-                        if "decisionId" not in state:
-                            pending = None
-                            await ws.send_json(state)
-                            continue
-                        if not pending or state["decisionId"] != pending["decisionId"]:
-                            revision += 1
-                        pending = state
-                        await ws.send_json(view(state, revision))
-                    elif req.get("op") == "act":
-                        if not pending or type(req.get("revision")) is not int or req["revision"] != revision:
-                            raise ValueError("局面已过期，请重新获取")
-                        name, args = resolve(pending, req.get("steps"))
-                        decision = pending["decisionId"]
-                        pending = None
-                        result = await call(session, name, decisionId=decision, **args)
-                        previous = decision
-                        await ws.send_json(result)
-                    else:
-                        raise ValueError("仅支持 view 和 act")
-                except (ValueError, RecursionError) as error:
-                    await ws.send_json({"error": str(error)})
-        return ws
-
-    app = web.Application()
-    app.router.add_get("/{module:client|stronghold}.mjs", module)
-    app.router.add_get("/ws", connect)
-    return app
+async def live(session, ws):
+    previous = None
+    while True:
+        # Keep reading control frames and pings even while MCP waits for the game.
+        waiting = asyncio.create_task(call(session, "next_decision", after=previous, wait=10))
+        incoming = asyncio.create_task(receive(ws, "harness.act"))
+        try:
+            while not waiting.done():
+                done, _ = await asyncio.wait((waiting, incoming), return_when=asyncio.FIRST_COMPLETED)
+                if incoming in done:
+                    rev = incoming.result().get("revision")
+                    if type(rev) is not int:
+                        raise ValueError("缺少有效的 revision")
+                    await ws.send_json(dict(t="harness.result", revision=rev, accepted=False, error="当前没有待决策局面"))
+                    incoming = asyncio.create_task(receive(ws, "harness.act"))
+            payload = waiting.result()
+        finally:
+            for task in (incoming, waiting):
+                task.cancel()
+            await asyncio.gather(incoming, waiting, return_exceptions=True)
+        if "decisionId" in payload:
+            previous = payload["decisionId"]
+        yield payload
+        if payload.get("status") == "ended":
+            return
 
 
-async def close(ws):
-    await ws.close(code=1008)
-    return ws
+async def replay(path):
+    """Only project decision states, never forward raw log rows or replay their commands."""
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            screen, state = row.get("screen"), row.get("state")
+            if screen not in ("prep", "card", "reward") or not state:
+                continue
+            legal = [dict(id=i, name=cmd["name"], command=cmd) for i, cmd in choices(state, screen, None)]
+            if legal:
+                yield dict(screen=screen, round=state["match"]["round"], state=state, legalActions=legal)
+    yield dict(status="ended")
+
+
+async def receive(ws, expected):
+    async for message in ws:
+        if message.type != aiohttp.WSMsgType.TEXT:
+            break
+        data = message.json()
+        if not isinstance(data, dict):
+            raise ValueError("网页卫消息格式错误")
+        if data.get("t") == expected:
+            return data
+        if data.get("t") in ("room.closed", "error", "harness.act"):
+            raise RuntimeError(f"等待 {expected} 时网页卫拒绝请求或房间已失效")
+    raise ConnectionError("网页卫已断开，未重发操作")
+
+
+async def pair(ws):
+    async with asyncio.timeout(15):
+        await ws.send_json(dict(t="hello", rid=1, name="ArkHarness", version=1, noReplace=True))
+        if (await receive(ws, "welcome")).get("version") != 1:
+            raise ValueError("网页卫协议版本不兼容")
+        await ws.send_json(dict(t="harness.create", rid=2, version=1))
+        room = await receive(ws, "harness.created")
+    code, key = room.get("code"), room.get("pairCode")
+    if (room.get("version") != 1 or not isinstance(code, str) or not re.fullmatch("[A-Z0-9]{4}", code)
+            or not isinstance(key, str) or not re.fullmatch("[a-zA-Z0-9_-]{22,64}", key)):
+        raise ValueError("网页卫未返回有效的 v1 房号和配对码")
+    print(f"网页卫房号 {code}，一次性配对码 {key}。请勿分享，配对后将开始同步局面。", flush=True)
+    async with asyncio.timeout(300):
+        await receive(ws, "harness.paired")
+
+
+async def decide(ws, payload, revision, session, gd):
+    snapshot = frame(payload, revision)
+    raw = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    if len(raw.encode()) > 65536:
+        raise ValueError("局面超过网页卫 64 KiB 限制")
+    await ws.send_str(raw)
+    while True:
+        request = await receive(ws, "harness.act")
+        rev = request.get("revision")
+        if type(rev) is not int:
+            raise ValueError("缺少有效的 revision")
+        try:
+            if rev != revision:
+                raise ValueError("局面已过期")
+            name, args = resolve(snapshot, request.get("action"), gd)
+            command = args if name == "choose_action" else {"command": {"name": name, **args}}
+            decode(command, snapshot["legalActions"], snapshot["state"]["self"],
+                   snapshot["manualLayout"], snapshot["makeRoom"])
+        except (ValueError, Stop) as error:
+            await ws.send_json(dict(t="harness.result", revision=rev, accepted=False, error=str(error)))
+            continue
+        if session is not None:
+            result = await call(session, name, decisionId=payload["decisionId"], **args)
+            if result.get("accepted") is not True:
+                raise RuntimeError("MCP 未确认接收，已停止同步")
+        await ws.send_json(dict(t="harness.result", revision=revision, accepted=True))
+        return
+
+
+async def run(args):
+    url = urlsplit(args.url)
+    local = url.hostname in ("127.0.0.1", "localhost", "::1")
+    if (not url.hostname or url.username is not None or url.path != "/ws" or url.query or url.fragment
+            or not (url.scheme == "wss" or local and url.scheme == "ws")):
+        raise ValueError("请使用无凭据和参数的 wss://站点/ws，本机联调可用 ws")
+    session = None if args.replay else args.session
+    gd = load()
+    print(f"连接 {args.url}，模式为{'历史回放' if args.replay else '真机控制'}。", flush=True)
+    if session is not None and not session.is_file():
+        raise ValueError("未找到启动器会话，请先选择 MCP 并开始或接管对局")
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as client:
+        async with client.ws_connect(args.url, heartbeat=20, max_msg_size=65536) as ws:
+            await pair(ws)
+            source = replay(args.replay) if args.replay else live(session, ws)
+            revision = 0
+            async for payload in source:
+                if "status" in payload:
+                    status = payload["status"]
+                    await ws.send_json(dict(t="harness.status", status=status))
+                    if status == "ended" and payload.get("error"):
+                        raise RuntimeError(payload["error"])
+                    continue
+                revision += 1
+                mode = payload["state"]["config"]["modeId"]
+                async with asyncio.timeout(180 if session else None):
+                    await decide(ws, payload, revision, session, gd.for_mode(mode))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--origin", required=True, help="Exact browser origin, e.g. http://localhost:3000")
-    parser.add_argument("--port", type=int, default=18761)
-    parser.add_argument("--session", type=Path, default=SESSION)
-    args = parser.parse_args()
-    token = secrets.token_urlsafe(32)
-    print(f"ws://127.0.0.1:{args.port}/ws   临时连接码 {token}", flush=True)
-    web.run_app(application(args.origin, token, args.session), host="127.0.0.1", port=args.port, access_log=None)
+    parser.add_argument("--url", default=SITE)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--session", type=Path, default=SESSION, help="Launcher agent-session.json")
+    source.add_argument("--replay", type=Path, help="Use historical decisions.jsonl without contacting MCP")
+    try:
+        asyncio.run(run(parser.parse_args()))
+    except TimeoutError:
+        raise SystemExit("网页卫连接、配对或决策超时") from None
+    except (aiohttp.ClientError, OSError, RuntimeError, ValueError, KeyError, Stop) as error:
+        raise SystemExit(f"网页卫连接结束：{error}") from None
 
 
 if __name__ == "__main__":

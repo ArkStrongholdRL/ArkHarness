@@ -1,82 +1,92 @@
-"""One ark-play-core step per ArkHarness decision. The launcher owns final validation."""
-from harness.core.actions import TEMP
+"""Translate one room intent against the current, local MCP decision."""
+from harness.core.actions import HAND, TEMP, owned
+from harness.core.execution import equipment_execution
 
 
-def action_for(payload, item):
-    cmd = item["command"]
-    name = cmd.get("name")
-    if name == "bondGroup":
-        return dict(type="bondGroup", idx=cmd["group"], setupRevision=0)
-    if name == "commander":
-        return dict(type="band", bandId=cmd["bandId"])
-    if name == "card":
-        card = payload["state"]["match"]["sp"]["cards"][cmd["slot"]]
-        if type(card.get("idx")) is int:
-            return dict(type="choice", idx=card["idx"])
-    if name == "reward":
-        return dict(type="reward", idx=cmd["slot"])
-    if name == "buy":
-        return dict(type="buy", slot=cmd["slot"])
-    if name == "sell":
-        return dict(type="sell", uid=cmd["uid"])
-    if name in ("refresh", "freeze", "level"):
-        return dict(type="levelUp" if name == "level" else name)
-    # Squad picks use names, and automatic layout has no native intent.
-    return {"type": "select", "actionId": item["id"]}
+def frame(payload, revision):
+    state = payload["state"]
+    return dict(t="harness.frame", revision=revision, screen=payload["screen"], round=payload["round"],
+                state={key: state[key] for key in ("config", "match", "self")},
+                legalActions=payload["legalActions"], selectedUid=payload.get("selectedUid"),
+                manualLayout=payload["screen"] == "prep" and payload.get("only") is None,
+                makeRoom=bool(payload.get("ctx", {}).get("makeRoom")))
 
 
-def view(payload, revision):
-    legal = [{**item, "action": action_for(payload, item)} for item in payload["legalActions"]]
-    return dict(revision=revision, screen=payload["screen"], round=payload["round"],
-                state=payload["state"], legalActions=legal, selectedUid=payload.get("selectedUid"),
-                manualLayout=payload["screen"] == "prep" and payload.get("only") is None)
+def move(own, args):
+    uid, to = args.get("uid"), args.get("to")
+    if type(uid) is not int or not isinstance(to, dict) or args.keys() - {"uid", "to", "dir"}:
+        raise ValueError("移动参数无效")
+    hand = (own.get("hand") or [])[:HAND]
+    board = own.get("board") or []
+    if not any(p and p["uid"] == uid for p in hand + board):
+        raise ValueError("请选择手牌或场上单位")
+    if to.get("area") == "hand":
+        idx = to.get("idx")
+        if not any(p and p["uid"] == uid for p in board):
+            raise ValueError("真机不支持手牌之间移动")
+        if set(to) != {"area", "idx"} or type(idx) is not int or not 0 <= idx < HAND:
+            raise ValueError("手牌槽位无效")
+        return "move", dict(uid=uid, to=to)
+    row, col = to.get("row"), to.get("col")
+    if (to.get("area") != "board" or set(to) != {"area", "row", "col"}
+            or type(row) is not int or type(col) is not int
+            or f"{row},{col}" not in (own.get("deployTiles") or {})):
+        raise ValueError("目标不可部署")
+    if args.get("dir") not in ("RIGHT", "LEFT", "UP", "DOWN"):
+        raise ValueError("请指定部署方向")
+    return "move", args
 
 
-def resolve(payload, steps):
-    if not isinstance(steps, list) or len(steps) != 1 or not isinstance(steps[0], dict):
-        raise ValueError("每次局面只接受一个操作")
-    action = steps[0].get("action")
+def equip(gd, own, rack, args):
+    if (args.keys() - {"itemUid", "targetUid", "replaceSlot"}
+            or any(type(args.get(k)) is not int for k in ("itemUid", "targetUid"))):
+        raise ValueError("装备参数无效")
+    source = rack.get(args["itemUid"])
+    target = next((p for area in ("hand", "board") for p in own.get(area) or []
+                   if p and p["uid"] == args["targetUid"] and p["kind"] == "chess"), None)
+    if not source or not target:
+        raise ValueError("请选择可见装备栏物品和手牌或战场干员")
+    execution = equipment_execution(gd.item(source["id"]) or {})
+    if not execution.supported:
+        raise ValueError("无法确认装备效果")
+    items = target.get("items") or []
+    if not execution.consumes and len(items) >= gd.equip_slots(target["id"]):
+        slot = args.get("replaceSlot")
+        if type(slot) is not int or not 0 <= slot < len(items):
+            raise ValueError("装备已满，请明确选择要替换的槽位")
+        names = [(gd.item(i["id"] if isinstance(i, dict) else i) or {}).get("name") for i in items]
+        if not all(names) or names.count(names[slot]) != 1:
+            raise ValueError("无法区分要替换的装备")
+    elif "replaceSlot" in args:
+        raise ValueError("本次装备无需替换")
+    return "equip", args
+
+
+def resolve(snapshot, action, gd):
     if not isinstance(action, dict):
-        raise ValueError("缺少 action")
-    if action.get("type") == "bondGroup":
-        # The real client has no room reroll. Only its initial setup is addressable.
-        action = {"setupRevision": 0, **action}
-    for item in payload["legalActions"]:
-        expected = action_for(payload, item)
-        if expected == action and all(type(action[k]) is type(v) for k, v in expected.items()):
-            return "choose_action", {"actionId": item["id"]}
-    if payload["screen"] != "prep" or payload.get("only") is not None:
-        raise ValueError("当前阶段不可执行该动作")
+        raise ValueError("缺少操作")
     args = action.copy()
-    name = args.pop("type", None)
-    if name == "ready" and (not args or set(args) == {"ready"} and args["ready"] is True):
+    kind = args.pop("type", None)
+    if kind == "select" and set(args) == {"actionId"} and type(args["actionId"]) is int:
+        for item in snapshot["legalActions"]:
+            if item["id"] == args["actionId"] and (not snapshot["makeRoom"] or item["command"]["name"] == "sell"):
+                return "choose_action", args
+        raise ValueError("当前局面没有该选项")
+    if not snapshot["manualLayout"] or (snapshot["makeRoom"] and kind != "move"):
+        raise ValueError("当前阶段不可执行该操作")
+    own = snapshot["state"]["self"]
+    # MCP addresses only the pieces in its current action space.
+    visible = {p["uid"] for p in owned(own) if p}
+    for key in ("uid", "targetUid", "itemUid"):
+        if key in args and (type(args[key]) is not int or args[key] not in visible):
+            raise ValueError("当前决策无法操作该单位")
+    if kind == "ready" and not args:
         return "ready", {}
-    own = payload["state"]["self"]
-    rack = {p["uid"] for p in (own.get("temp") or [])[:TEMP] if p and p.get("kind") == "item"}
-    if (name == "move" and set(args) <= {"uid", "to", "dir"}
-            and type(args.get("uid")) is int and isinstance(args.get("to"), dict)):
-        to = args["to"]
-        if to.get("area") == "board":
-            tiles = own.get("deployTiles") or {}
-            if f"{to.get('row')},{to.get('col')}" not in tiles:
-                raise ValueError("目标不可部署")
-            args.setdefault("dir", "RIGHT")
-        elif to.get("area") != "hand":
-            raise ValueError("只能移动到棋盘或手牌")
-        return "move", args
-    if (name == "equip" and set(args) <= {"itemUid", "targetUid", "replaceUid", "replaceSlot"}
-            and all(type(args.get(k)) is int for k in ("itemUid", "targetUid"))):
-        if args.pop("replaceUid", None) is not None:
-            raise ValueError("真机已穿戴装备没有公开 UID，请按 replaceSlot 指定槽位")
-        target = next((p for area in ("hand", "board") for p in own.get(area) or []
-                       if p and p["uid"] == args["targetUid"] and p["kind"] == "chess"), None)
-        if args["itemUid"] not in rack or not target:
-            raise ValueError("请选择可见装备栏物品和手牌或战场干员")
-        if "replaceSlot" in args:
-            slot, items = args["replaceSlot"], target.get("items") or []
-            if type(slot) is not int or not 0 <= slot < len(items) or items.count(items[slot]) != 1:
-                raise ValueError("替换槽位不存在或无法区分同名装备")
-        return "equip", args
-    if name == "destroy" and set(args) == {"uid"} and type(args["uid"]) is int and args["uid"] in rack:
+    if kind == "move":
+        return move(own, args)
+    rack = {p["uid"]: p for p in (own.get("temp") or [])[:TEMP] if p and p.get("kind") == "item"}
+    if kind == "destroy" and set(args) == {"uid"} and args["uid"] in rack:
         return "destroy", args
-    raise ValueError("动作不支持或不在当前合法列表中")
+    if kind == "equip":
+        return equip(gd, own, rack, args)
+    raise ValueError("不支持该操作")

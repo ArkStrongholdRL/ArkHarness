@@ -1,62 +1,26 @@
-# 网页卫与真机的本地桥接
+# 用网页卫操作真机
 
-开发原型。网页卫页面负责展示局面和收集玩家操作，ArkHarness 通过现有 MCP 会话控制一个已登录的真实客户端。真实客户端占用同盟席位。没有修改网页卫服务器或 ArkHarness 的 Pipeline。
+本工具主动连接网页卫的原生 /ws，使用启动器的 MCP 会话读局面并提交玩家选择。浏览器和真机可以在不同设备上。服务端须实现 [Harness 房间 v1](../../docs/web-harness-room.md)。普通网页卫房间不能代替该扩展。
 
-## 本地联调
+## 先用回放联调
 
-1. 在源码环境安装项目已有的 hud 可选依赖（使用 aiohttp），运行 `python -m tools.web_bridge --origin http://localhost:3000`。把来源换成自己信任的本地网页卫页面的 `location.origin`。只监听 127.0.0.1，默认端口 18761。
-2. 在启动器选 MCP 和所需模式。网页玩家独占本次会话，请勿同时连接其他 Agent。桥接工具在仓库子工作树里运行时，可以通过 `--session E:/ArkHarness/config/agent-session.json` 指向实际启动器。不要分享会话文件和临时连接码。
-3. 在网页卫独立开发入口中选用下方一种接法。启动器开始或接管后再主动读取。首次读取会解除启动器的 Agent 等待，真实游戏可能立刻开始操作。
+在源码根目录使用默认 hud 依赖及 assets/static 资源。启动一份支持 v1 的本地网页卫，再运行下列命令，按实际端口和历史记录路径替换参数。
 
-## 网页卫 0.4.2
-
-在本地网页卫开发服的独立页面里加载以下模块，使用站点自带的 store 和 gameActions。不要同时加载正常联网入口 main.js。桥接服务只向启动时指定的来源开放模块。页面需要允许访问本机 HTTP 和 WebSocket。
-
-```js
-import {net} from '/js/net.js'
-import {store} from '/js/store.js'
-import {actions} from '/js/ui/gameActions.js'
-import {attachHarness} from 'http://127.0.0.1:18761/stronghold.mjs'
-
-const panel = document.body.appendChild(document.createElement('section'))
-const bridge = await attachHarness({
-  net, store, token: prompt('本机连接码'),
-  onFrame(frame) {
-    panel.textContent = frame.error || frame.status || ('R' + frame.round + ' ' + frame.screen)
-    for (const item of frame.legalActions ?? []) {
-      const button = panel.appendChild(document.createElement('button'))
-      button.textContent = JSON.stringify(item.command)
-      button.onclick = () => bridge.choose(frame, item)
-    }
-  },
-  onError(error) { panel.textContent = error.message },
-})
-await bridge.read()
+```sh
+python -m tools.web_bridge --url ws://127.0.0.1:3000/ws --replay logs/某场对局/decisions.jsonl
 ```
 
-已有界面的购买、选卡等仍调用 `actions.buy(slot)`、`actions.choice(idx)`。模块接管该页面的 net.request，决策被接收后自动等待下一帧。出错时手动调用 bridge.read() 重读，不重发。bridge.close() 后刷新页面才能恢复原联网入口。
+在网页的真机入口输入终端里的房号和一次性配对码。回放模式完全绕过启动器，按历史顺序显示可用的 prep、reward、card 决策，按当前版本重建枚举选项。选择合法动作会前进一帧，不改变历史结果。回放不还原开局或当时未记录的额外限制。
 
-准备、奖励、选卡、盟约组和指挥官阶段会同步 store.match.public 和 private。只展示真机存在的本方信息，未同步队友场地、战斗动画和结算。自选阵容使用上面的合法组合按钮。
+## 真机模式
 
-## 仅使用底层客户端
+1. 确认网页卫已部署该协议。启动器选 MCP 并开始或接管，等待 Agent 接入。此时不要再连接其他 Agent。
+2. 在源码根目录运行 `python -m tools.web_bridge`，默认连接 `wss://ark.harco.top/ws`。可用 `--session` 指定启动器实际的 config/agent-session.json 文件。不要上传该文件。
+3. 在网页上配对。配对后将读取 MCP 决策，启动器可能立即开始操作真机。配对窗口最长五分钟。配对码授予操作权，请勿分享或记录终端输出。
+4. 正常结束后工具退出。连接中断时不自动重发，不自动代打。先检查真机和启动器状态，再决定是否重新配对。退出桥接不会取消已提交操作，也不会暂停游戏倒计时。
 
-```js
-import { connectHarness } from 'http://127.0.0.1:18761/client.mjs'
-const client = await connectHarness(prompt('本机连接码'))
-const frame = await client.view()
-// 将 frame.state 和 frame.legalActions 交给界面。仅在用户点击时执行以下函数。
-async function choose(item) {
-  await frame.act(item.action)
-  return client.view()
-}
-```
+只连接可信服务器。该服务及配对玩家会收到游戏局面、可选操作和部署坐标，能决定出售、销毁、就绪等真实操作。回放也会发送历史局面。仅回环地址允许明文 ws。桥接不上传设备截图、MCP 会话地址、决策令牌、攻略或完整日志，不加载站点提供的脚本。
 
-每次 view 返回一份快照，操作回调绑定对应 revision。网页卫可把局内操作传给该帧的 request，例如玩家点击购买后调用 `frame.request('g.buy', {slot})`。不要同时向原游戏站发送同一操作。slot 是引擎槽号，uid 来自最新 state.self。只接收一步，accepted 仅代表决策已接收。下一帧才更新界面。等待时可能返回 starting、waiting 或 idle，继续读取即可。ended 或断线时停止提交。重新连接后读取新帧，禁止重发旧操作。
+## 范围
 
-## 接口范围
-
-- 沿用 ark-play-core 的 view / act 请求和动作字段。响应保留 Harness 的 state、screen、round、legalActions，未实现网页卫原生 m.public、m.private 推送和战斗回放。
-- 商店、盟约组、指挥官、公共选卡和奖励直接使用 legalActions 中的 action。单人盟约组使用 bondGroup，setupRevision 可省略或为 0。自选阵容按名字组合选择，仍使用 select 扩展。选择 end 交给 Harness 自动布阵，ready 保留现有布阵。
-- move 到棋盘时省略 dir 按网页卫默认朝右。equip 和 destroy 只接受可见装备栏物品。真机已穿戴装备只公开物品 ID，无法按网页卫 replaceUid 替换。可用 `frame.request('g.equip', {itemUid, targetUid, replaceSlot: 1})` 指定第二格。槽位从 0 开始，同名重复装备不能指定替换。
-- 桥接未提供画卷、卸装、主动技能及技能选项、带 choiceId 的个人选择、插件选项、取消就绪、跳过指挥官和网页房间操作。简报确认由 Harness 处理。网页卫服务端支持的动作不一定能由真机执行。
-- 仅在 manualLayout 为真时开放手动布局。没有自动就绪或断线代打。多人局倒计时继续运行，请先用离线记录验证页面。
+真机提供地图、敌情、经济和棋盘信息，未识别的信息保持缺失。网页端可独立预演，结果不回写真机。每个 revision 只能提交一步，收到 accepted 后等待下一份快照。网页本地处理详情和预览。非法操作可以在同一帧改选，过期请求不会消费新帧。满装替换需要明确槽位，手牌间移动不可用。该工具不改启动器默认行为、发行包或 Pipeline。
