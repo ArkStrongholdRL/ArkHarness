@@ -14,7 +14,7 @@
   let copied = $state('')
 
   const AUTO = '自动路由'
-  const WAYS = [{ key: 'auto', name: AUTO }, { key: 'manual', name: '手动选择' }]
+  const MCP = 'MCP'
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
   const ROUTES = {
@@ -26,11 +26,14 @@
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const automatic = $derived(pick.model === AUTO)
-  const routable = $derived(info.profiles.some((p) => p.name === AUTO))
-  const models = $derived(info.profiles.filter((p) => p.name !== AUTO).map(({ name }) => {
+  const way = $derived(automatic ? 'auto' : pick.model === MCP ? 'mcp' : 'manual')
+  const models = $derived(info.profiles.filter((p) => ![AUTO, MCP].includes(p.name)).map(({ name }) => {
     const pending = required(name).filter((item) => !item.ready)
     return { key: name, name: name + (pending.length ? ` · ${status(pending[0])}` : '') }
   }))
+  const has = (name) => info.profiles.some((p) => p.name === name)
+  const ways = $derived([has(AUTO) && { key: 'auto', name: AUTO }, models.length && { key: 'manual', name: '手动选择' },
+    has(MCP) && { key: 'mcp', name: MCP }].filter(Boolean))
   const routes = $derived(pick.route.map((key) => {
     const item = info.components?.find((c) => c.key === key)
     const { name, limit, level } = ROUTES[key]
@@ -42,7 +45,7 @@
   const commanders = $derived(profile.commanders.filter((c) => !pick.bond || c.bonds.some((b) => b.key === pick.bond)))
   const only = (rows) => { const named = rows.filter((row) => row.key); return named.length === 1 ? named[0].name : '' }
 
-  const allLevels = $derived(!!profile.routes || pick.model === 'MCP' || (automatic && pick.route.includes('solo20')))
+  const allLevels = $derived(!!profile.routes || way === 'mcp' || (automatic && pick.route.includes('solo20')))
   const levels = Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), name: `规程 ${i + 1}` }))
   const regulations = $derived([{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: '当前最高' }, ...(allLevels ? levels : levels.slice(-1))])
   // What is set inside the folded part, so that it is never forgotten there.
@@ -54,16 +57,16 @@
     if (!allLevels && !['20', 'highest'].includes(pick.regulation)) pick.regulation = ''
   }
 
-  // Each way keeps its own choices, so looking at the other one loses nothing.
-  function selectWay(way) {
-    if ((way === 'auto') === automatic) return
+  // Each way keeps its own choices, so looking at another one loses nothing.
+  function selectWay(next) {
+    if (next === way) return
     const { model, commander, bond } = pick
-    remembered[automatic ? 'auto' : 'manual'] = { model, commander, bond }
-    if (remembered[way]) {
-      Object.assign(pick, remembered[way])
+    remembered[way] = { model, commander, bond }
+    if (remembered[next]) {
+      Object.assign(pick, remembered[next])
       clampRegulation()
     } else {
-      pick.model = way === 'auto' ? AUTO : models[0].key
+      pick.model = { auto: AUTO, mcp: MCP }[next] ?? models[0].key
       selectModel(pick.model)
     }
   }
@@ -103,15 +106,16 @@
     {/if}
   {/if}
 {/if}
-{#if routable}
-  <Choice label="决策方式" choices={WAYS} bind:value={() => (automatic ? 'auto' : 'manual'), selectWay} />
+{#if ways.length > 1}
+  <Choice label="决策方式" choices={ways} bind:value={() => way, selectWay} />
 {/if}
 
 {#if automatic}
   <RouteOrder {routes} bind:order={pick.route} />
 {:else}
-  <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
-  {#if pick.model === 'MCP'}
+  {#if way === 'manual'}
+    <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
+  {:else}
     <button class="solid wide" onclick={copyPrompt}><Icon name="MCP" size={16} />复制 Agent 提示词</button>
     {#if copied}<p class="note" role="status">{copied}</p>{/if}
     {#if copied === '请手动复制'}<textarea readonly value={info.prompt} aria-label="Agent 提示词"></textarea>{/if}
