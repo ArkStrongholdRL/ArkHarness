@@ -1,6 +1,6 @@
 {
   "BoardRead.Scan": {
-    "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "BoardRead.Anchor"},
+    "anchor": {"Scene.Access": "Scene.BoardReadAccess", "Scene.Command": "BoardRead.Anchor"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
   "BoardRead.Anchor": {
@@ -15,8 +15,11 @@
     "pre_delay": 0, "post_delay": 0,
     "next": ["BoardRead.Pick", "Scene.ActionBoundary",
              "[JumpBack]Scene.CloseMatchInfo", "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseBond",
-             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.FoldShop"],
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.FoldForBoardRead"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "BoardRead.NeedsNormalView": {
+    "recognition": "Custom", "custom_recognition": "ArkBoardRead", "custom_recognition_param": "needsNormalView"
   },
   "BoardRead.Pick": {
     "recognition": "Custom",

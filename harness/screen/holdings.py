@@ -47,7 +47,9 @@ class HoldingsRead:
         field = board.get("deployField", "normal")
         self.normal_field = field == "normal"
         read_bench = field in ("bossLeft", "bossRight") and "hand" in areas
-        self.facts.update(boardView=bool(areas & {"board", "hand"}),
+        # Both cameras are calibrated on ordinary maps, so details are read with the shop left open.
+        readable = self.normal_field and "shopExpanded" in board["views"]
+        self.facts.update(expandedReadable=readable, boardView=bool(areas & {"board", "hand"}),
                           shopFrame=shop_frame is not None, shopFrameReadable=self.normal_field or read_bench,
                           summons=bool(("hand" in areas and summons) or ("board" in areas and board_summons)),
                           collapsed=bool(view and not view["expanded"]),
@@ -131,7 +133,7 @@ class HoldingsRead:
         hud, facings, pieces = self.board_patch
         missing = sorted(facings.keys() - pieces.keys())
         details = inspect_board_positions(self.tasker, self.reader, self.board, missing,
-                                          (hud["round"], hud["funds"], hud["remaining"]))
+                                          (hud["round"], hud["funds"], hud["remaining"]), view=self.read_view())
         if any(not details.get(tile) or details[tile].get("kind", "chess") != "chess"
                or not details[tile].get("id") for tile in missing):
             return None
@@ -148,10 +150,13 @@ class HoldingsRead:
         self.facts.update(expanded=expanded, collapsed=not expanded,
                           restore=not self.lazy_view and (self.facts["restore"] or transition["clicked"]))
 
+    def read_view(self):
+        return "shopExpanded" if self.facts["expandedReadable"] and self.facts["expanded"] else "normal"
+
     def io_hand(self):
         indices = self.missing_hand if self.missing_hand is not None else self.hand_slots
         self.hand = read_hand(self.tasker, self.reader, indices=indices, skip_bare=True, known_summons=self.summons,
-                              bare=self.bare, reviewed=self.reviewed)
+                              bare=self.bare, reviewed=self.reviewed, view=self.read_view())
         if self.bench_rows:
             self.hand["slots"] = sorted(self.bench_rows + self.hand["slots"], key=lambda row: row["screenSlot"])
         self.phases.append(self.hand)
@@ -164,7 +169,8 @@ class HoldingsRead:
                 return
         self.field = read_board_tiles(self.tasker, self.reader, self.board,
                                       saved_ids=self.saved_ids, saved_facings=self.saved_facings, reviewed=self.reviewed,
-                                      board_summons=self.board_summons, include_hand=self.facts["hand"])
+                                      board_summons=self.board_summons, include_hand=self.facts["hand"],
+                                      view=self.read_view())
         self.bare = self.field.get("bare")
         self.phases.append(self.field)
 
