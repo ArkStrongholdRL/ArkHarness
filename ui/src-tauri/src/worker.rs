@@ -1,11 +1,12 @@
 //! The match process: at most one, started from the page and stopped after its current action.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -52,6 +53,12 @@ impl Worker {
         if slot.is_some() {
             return Ok(());
         }
+        let report = matches!(flag, "--new" | "--resume" | "--attach").then(|| {
+            json!({
+                "since": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64(),
+                "alliance": selection["alliance"].as_str().unwrap_or_default(),
+            })
+        });
         let mut child = python::command(&["run", flag])?.spawn().map_err(|e| format!("无法启动 Python：{e}"))?;
         let mut stdin = child.stdin.take().unwrap();
         writeln!(stdin, "{selection}").map_err(|e| e.to_string())?;
@@ -72,7 +79,7 @@ impl Worker {
                 }
             });
         }
-        thread::spawn(move || follow(app, child, stdout, stderr));
+        thread::spawn(move || follow(app, child, stdout, stderr, report));
         Ok(())
     }
 
@@ -103,6 +110,7 @@ fn follow(
     child: Arc<Mutex<Child>>,
     stdout: impl Read + Send + 'static,
     mut stderr: impl Read + Send + 'static,
+    report: Option<Value>,
 ) {
     // Only failures before the event stream is up reach stderr.
     let (early_sender, early) = channel();
@@ -114,8 +122,11 @@ fn follow(
     // The last error line, and what the process itself says about how it ended.
     let reason = Arc::new(Mutex::new(None));
     let verdict = Arc::new(Mutex::new(Value::Null));
+    let console = Arc::new(Mutex::new(VecDeque::new()));
     let (finished, end) = channel::<()>();
     {
+        let report_lines = report.is_some();
+        let console = console.clone();
         let (app, reason, verdict) = (app.clone(), reason.clone(), verdict.clone());
         thread::spawn(move || {
             let _finished = finished; // Dropped at the end of the stream.
@@ -124,6 +135,15 @@ fn follow(
                 if event["kind"] == "end" {
                     *verdict.lock().unwrap() = event;
                     continue;
+                }
+                if report_lines && event["kind"] == "line" {
+                    let mut lines = console.lock().unwrap();
+                    if lines.len() == 450 {
+                        lines.pop_front();
+                    }
+                    let time = event["time"].as_str().unwrap_or_default();
+                    let text = event["text"].as_str().unwrap_or_default();
+                    lines.push_back(format!("{time}  {text}"));
                 }
                 if event["tag"] == "error" {
                     *reason.lock().unwrap() = event["text"].as_str().map(|t| {
@@ -147,10 +167,9 @@ fn follow(
     let early = early.recv_timeout(DRAIN).unwrap_or_default();
     let reason = reason.lock().unwrap().take();
     let verdict = verdict.lock().unwrap().take();
-    let Some(m) = app.state::<Worker>().0.lock().unwrap().take() else { return };
-    if m.closing {
-        return app.exit(0);
-    }
+    let worker = app.state::<Worker>();
+    let slot = worker.0.lock().unwrap();
+    let Some(m) = slot.as_ref() else { return };
     let (status, error) = if let Some(error) = verdict["error"].as_str() {
         (if m.probing { "连接失败" } else { "对局停下了" }, Some(error.to_owned()))
     } else if m.timed_out {
@@ -163,5 +182,25 @@ fn follow(
         let fallback = || early.trim().lines().last().unwrap_or("程序异常退出，详情见日志。").to_owned();
         (if m.probing { "连接失败" } else { "对局停下了" }, Some(reason.unwrap_or_else(fallback)))
     };
+    // Keep this run in the slot until its files have been collected. Never hold the mutex across Python.
+    let failed = error.is_some() && !m.stopping && !m.closing && code != Some(4); // F12 exits with 4.
+    drop(slot);
+    let mut result = Value::Null;
+    if let Some(mut input) = report.filter(|_| failed) {
+        let lines = console.lock().unwrap().drain(..).collect::<Vec<_>>().join("\n");
+        input["console"] = json!(format!("{lines}\n{}", error.as_deref().unwrap_or_default()));
+        result = python::query(&["report"], Some(input)).unwrap_or_else(|e| json!({"error": e}));
+    }
+    let mut slot = worker.0.lock().unwrap();
+    if slot.take().is_some_and(|m| m.closing) {
+        drop(slot);
+        return app.exit(0);
+    }
+    if !result.is_null() {
+        *app.state::<crate::Shell>().report.lock().unwrap() = result.clone();
+        let _ = app.emit("match", json!({
+            "kind": "report", "name": result["name"], "group": result["group"], "error": result["error"]
+        }));
+    }
     state(&app, false, false, false, status, error);
 }

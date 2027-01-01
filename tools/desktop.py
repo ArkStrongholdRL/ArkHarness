@@ -4,6 +4,7 @@
   devices       print the emulators and game windows found on this computer
   saved MODEL MODE   print whether MODEL has an unfinished match, MODE being solo or multi
   update        read {"token": str | null} from stdin, print the newer release or null
+  report        collect local diagnostics after a failed match worker exits
   remember FLAG save the selection from stdin without playing, for a restart as administrator
   run FLAG      read the selection from stdin, then play; stdout carries one JSON event per line and another
                 line on stdin asks the match to stop after its current action
@@ -216,6 +217,21 @@ def saved(model, mode="solo"):
                    for p in solo_weights(profiles()).values())
     # An Agent takes over whichever match is unfinished, as Live does without a named model.
     return saved_match(None if model == "MCP" else profiles()[model], mode == "multi")
+
+
+def report():
+    from tools import problem_report
+
+    run = json.load(sys.stdin)
+    if not problem_report.played(ROOT, run["since"]):
+        return None
+    alliance = run["alliance"].strip()
+    path = problem_report.build(
+        ROOT, version=local_version(), settings=load_config(), since=run["since"], console=run["console"],
+        secrets=(alliance, alliance.lower(), github_token()),
+    )
+    return dict(name=path.name, group=problem_report.GROUP,
+                qq=problem_report.GROUP_URL, issues=problem_report.ISSUES_URL)
 
 
 def update():
@@ -470,7 +486,7 @@ def main():
     if command == "remember":
         remember(*rest)
         return print("null")
-    result = dict(options=options, devices=devices, saved=saved, update=update)[command](*rest)
+    result = dict(options=options, devices=devices, saved=saved, update=update, report=report)[command](*rest)
     print(json.dumps(result, ensure_ascii=False))
 
 

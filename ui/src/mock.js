@@ -63,6 +63,7 @@ export default {
     if (view === 'error') {
       line('正在继续对局  ·  ' + profile.name, 'accent')
       line('STOP: 商店读数与账本不一致：第 3 格', 'error')
+      send({ kind: 'report', name: 'ArkHarness-report-20261231-204835.zip', group: '1087240380' })
       state({ status: '对局停下了', error: '商店读数与账本不一致：第 3 格' })
     }
   },
