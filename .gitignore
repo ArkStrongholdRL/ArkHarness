@@ -2,6 +2,7 @@
 !/samples/boss-right/
 *.png
 !/assets/resource/image/emote/*.png
+!/assets/resource/image/stage/stage-m01-*.png
 !/samples/boss-right/*.png
 /assets/resource_pc/image/commander-card/
 !/assets/public/hero.png

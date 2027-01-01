@@ -581,7 +581,7 @@ class Reader:
         return rows[0][1] if len(rows) == 1 else {}
 
     def resolve_stage(self, frame: Frame, mode: dict | None = None) -> str | None:
-        # Regulations 1–4 have one map and no distinct M01 landmark template.
+        # A single-stage pool resolves the map even when the terrain is obscured.
         pool = (mode or self.mode_records.get(self.mode_id_hint) or {}).get("stages") or ()
         if len(pool) == 1:
             return pool[0]

@@ -207,7 +207,15 @@ class LiveOpeningMixin:
             self.facts[f"squadAvailable{i}"] = (
                 self.facts["squadKnown"] and op is not None and not self.rules.plan.excluded(op, self._squad_disabled))
             override[f"Entry.SquadName{i}"] = {"expected": [f"^{re.escape(name)}$"]}
-        self.io_phase_entry(entry, override)
+        result = self.io_phase_entry(entry, override)
+        if result.finished("Entry.SquadConfirm"):
+            clicked = {node.name for node in result.nodes if node.completed and node.action and node.action.success}
+            self.state.pending_squad_clicks = [
+                i for i in range(1, len(picks) + 1) if f"Entry.SquadPick{i}" in clicked
+            ]
+            if self.state.pending_opening is not None:
+                self.state.pending_opening["squadPicks"] = [picks[i - 1] for i in self.state.pending_squad_clicks]
+            self.save()
 
     def io_draft_candidates(self, entry):
         from ..screen.navigation.squad import read_candidates
