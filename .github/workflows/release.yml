@@ -30,6 +30,21 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match pyproject.toml ($version)"
             exit 1
           fi
+      - name: Check that CNB has the pinned Core
+        run: |
+          url=$(uv export --locked --no-dev --no-emit-project --quiet | grep -o 'https://[^ ]*win_amd64.whl')
+          mirror="https://cnb.cool/harcochen/ArkGuardRL-Core/-/releases/${url#*/releases/}"
+          curl -fsIL -o /dev/null "$mirror" || echo "::warning::$mirror is missing, so the lite package can only get Core from GitHub. Run Mirror to CNB in ArkGuardRL-Core."
+      - name: Keep patch versions hot-updatable
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "${version##*.}" = 0 ] && exit 0
+          first="v${version%.*}.0"
+          # These two make up the base fingerprint in tools/package_windows.py.
+          if ! git diff --exit-code --stat "$first" HEAD -- tools/bootstrap.py packaging/Launcher.cs; then
+            echo "::error::$GITHUB_REF_NAME cannot be hot-updated from $first. Release it as a new minor version."
+            exit 1
+          fi
       - name: Generate release notes
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -112,10 +127,10 @@ jobs:
           python tools/package_windows.py --release --update
       - uses: actions/upload-artifact@v4
         with:
-          name: ArkHarness-portable
+          name: ArkHarness-windows
           path: |
-            dist/*-portable.zip
-            dist/*-update*
+            dist/*.zip
+            dist/*.json
           compression-level: 0
           if-no-files-found: error
 
@@ -128,7 +143,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{notes,ArkHarness-portable}"
+          pattern: "{notes,ArkHarness-windows}"
           merge-multiple: true
           path: dist
       - name: Create draft release
@@ -139,5 +154,4 @@ jobs:
           stem="ArkHarness-$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "ArkHarness $GITHUB_REF_NAME" --notes-file notes.md \
-            "$stem-windows-x64-portable.zip" \
-            "$stem-update.zip" "$stem-update.json"
+            ArkHarness-*.zip "$stem-update.json" components.json

@@ -6,47 +6,40 @@
   let dialog
   let message = $state('')
 
-  onMount(() => dialog.showModal())
+  onMount(() => {
+    dialog.showModal()
+    dialog.focus() // Otherwise the first link starts out framed.
+  })
 
-  async function action(target) {
+  async function open(target) {
     message = ''
     try {
-      if (target === 'copy') {
-        await navigator.clipboard.writeText(report.group)
-        message = '群号已复制'
-      } else {
-        await bridge.open(target)
-      }
+      await bridge.open(target)
     } catch (error) {
       message = String(error)
     }
   }
 </script>
 
-<dialog bind:this={dialog} onclose={dismiss} aria-labelledby="report-title">
+<dialog bind:this={dialog} tabindex="-1" onclose={dismiss} aria-labelledby="report-title">
   <h2 id="report-title">问题包已生成</h2>
-  <p>对局意外停止，问题包已保存在本机的 logs/reports 目录。</p>
   <p class="file">{report.name}</p>
-  <p class="warning">日志和截图可能含有游戏昵称或 UID。请检查后再分享到 QQ 群或 GitHub Issues。</p>
-  <div class="links">
-    <button class="link" onclick={() => action('copy')}>复制群号 {report.group}</button>
-    <button class="link" onclick={() => action('qq')}>加入 QQ 群</button>
-    <button class="link" onclick={() => action('issues')}>打开 Issues</button>
-  </div>
-  {#if message}<p class="note" role="status">{message}</p>{/if}
+  {#if message}<p class="note" role="alert">{message}</p>{/if}
   <form method="dialog">
+    <button class="link" type="button" onclick={() => open('qq')}>QQ 群</button>
+    <button class="link" type="button" onclick={() => open('issues')}>Issues</button>
     <button class="solid" type="submit">关闭</button>
-    <button class="solid primary" type="button" onclick={() => action('report')}>打开问题包位置</button>
+    <button class="solid primary" type="button" onclick={() => open('report')}>打开位置</button>
   </form>
 </dialog>
 
 <style>
   dialog { width: min(440px, 90vw); padding: 24px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); }
-  dialog::backdrop { background: #03080cb8; }
+  dialog:focus { outline: none; }
+  dialog::backdrop { background: #080503c0; }
   h2 { font-size: 18px; }
   p { margin-top: 12px; user-select: text; overflow-wrap: anywhere; }
   .file { padding: 10px; background: var(--field); font-variant-numeric: tabular-nums; }
-  .warning { color: var(--amber); }
-  .links, form { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
-  form { justify-content: flex-end; }
+  form { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
+  form .link + .solid { margin-left: auto; }
 </style>

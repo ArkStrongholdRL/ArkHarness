@@ -18,7 +18,7 @@ const TOKEN_PAGE: &str = "https://github.com/settings/personal-access-tokens/new
 struct Shell {
     smoke: bool,
     lock: Mutex<Option<File>>,
-    release: Mutex<Option<String>>,
+    release: Mutex<Value>,
     report: Mutex<Value>,
 }
 
@@ -46,12 +46,15 @@ fn lock_folder() -> Result<File, String> {
 
 /// Everything the first screen needs. Also takes the lock that keeps a folder to one running app.
 #[tauri::command(async)]
-fn init(shell: State<Shell>) -> Result<Value, String> {
+fn init(app: AppHandle, shell: State<Shell>, worker: State<Worker>) -> Result<Value, String> {
     let mut lock = shell.lock.lock().unwrap();
     if lock.is_none() {
         *lock = Some(lock_folder()?);
     }
     drop(lock);
+    if python::root()?.join("components.json").is_file() {
+        worker.components(&app, &["prepare"])?;
+    }
     python::query(&["options"], None)
 }
 
@@ -71,6 +74,7 @@ fn elevate(app: AppHandle, shell: State<Shell>, flag: String, selection: Value) 
         "-Command",
         "Start-Process -Verb RunAs -FilePath $env:ARK_HARNESS_EXE",
     ]))
+    .env_remove("ARK_HARNESS_UPDATED")
     .env("ARK_HARNESS_EXE", exe)
     .status()
     .map_err(|e| e.to_string())?;
@@ -90,8 +94,21 @@ fn saved(model: String, multi: bool) -> Result<Value, String> {
 #[tauri::command(async)]
 fn check_update(shell: State<Shell>, token: Option<String>) -> Result<Value, String> {
     let release = python::query(&["update"], Some(json!({ "token": token })))?;
-    *shell.release.lock().unwrap() = release["url"].as_str().map(str::to_owned);
+    *shell.release.lock().unwrap() = release.clone();
     Ok(release)
+}
+
+#[tauri::command(async)]
+fn components(app: AppHandle, worker: State<Worker>, action: String, key: String) -> Result<Value, String> {
+    if !matches!(action.as_str(), "install" | "remove" | "refresh") {
+        return Err("未知组件操作".into());
+    }
+    worker.components(&app, &[&action, &key])
+}
+
+#[tauri::command]
+fn restart(worker: State<Worker>) -> Result<(), String> {
+    worker.restart()
 }
 
 #[tauri::command]
@@ -121,7 +138,11 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
         }
         "qq" | "issues" => shell.report.lock().unwrap()[what.as_str()].as_str().ok_or("尚未生成问题包")?.into(),
         "token" => TOKEN_PAGE.into(),
-        "release" => shell.release.lock().unwrap().clone().ok_or("请先检查更新。")?.into(),
+        "release" | "download" => {
+            let key = if what == "release" { "url" } else { "download" };
+            let release = shell.release.lock().unwrap();
+            release[key].as_str().ok_or("请重新检查更新。")?.into()
+        }
         _ => return Err(format!("未知目标：{what}")),
     };
     open::that_detached(target).map_err(|e| e.to_string())
@@ -132,6 +153,9 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
 fn ready(shell: State<Shell>, error: Option<String>) {
     if let Some(error) = &error {
         eprintln!("{error}");
+        if std::env::var("ARK_HARNESS_UPDATED").as_deref() == Ok("1") {
+            exit(76);
+        }
     }
     if shell.smoke {
         exit(error.is_some().into());
@@ -199,7 +223,7 @@ pub fn run() -> i32 {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, start, stop, open, ready])
+        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, components, restart, start, stop, open, ready])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => 0,

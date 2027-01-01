@@ -10,6 +10,8 @@ export default {
   saved: (model, multi) => invoke('saved', { model, multi }),
   start: (flag, selection) => invoke('start', { flag, selection }),
   stop: () => invoke('stop'),
+  restart: () => invoke('restart'),
+  components: (action, key) => invoke('components', { action, key }),
   checkUpdate: (token = null) => invoke('check_update', { token }),
   open: (what) => invoke('open', { what }),
 }

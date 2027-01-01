@@ -6,7 +6,6 @@ import re
 import time
 import zipfile
 
-GROUP = "1087240380"
 GROUP_URL = "https://qm.qq.com/q/UStKTtlhGa"
 ISSUES_URL = "https://github.com/ArkStrongholdRL/ArkHarness/issues"
 LIVE_KEYS = ("policy", "commander", "bond", "multi", "room", "loop", "backend", "use_mumu")

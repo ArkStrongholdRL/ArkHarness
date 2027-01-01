@@ -43,7 +43,7 @@ def load_config():
     cfg = yaml.safe_load((source if source.exists() else ROOT / "config_example.yaml").read_text(encoding="utf-8-sig"))
     if SETTINGS.exists():
         previous = yaml.safe_load(SETTINGS.read_text(encoding="utf-8-sig"))
-        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond", "regulation") if key in previous["live"]})
+        cfg["live"].update({key: previous["live"][key] for key in ("policy", "commander", "bond", "route", "regulation") if key in previous["live"]})
         cfg["device"] = previous["device"]
     if cfg["device"].get("controller") != "avd":
         cfg["device"] = {"controller": "macos"}
@@ -114,7 +114,12 @@ def use_connection(cfg, selection):
 def profiles():
     from harness.adapters.profiles import ALPHA_MULTI, ALPHA_WEIGHT, PROFILES, installed_profiles
 
-    found = installed_profiles(ROOT)
+    if (ROOT / "components.json").is_file():
+        from harness.adapters.profiles import AUTO_PROFILE
+        found = {p.label: p for p in (*PROFILES.values(), AUTO_PROFILE) if p.bundled}
+        found.update(installed_profiles(ROOT))
+    else:
+        found = installed_profiles(ROOT)
     if not found:
         raise SystemExit("没有找到模型，请重新解压完整的安装包。")
     # Keep the original AlphaArk available until its multi-commander replacement is installed.
@@ -149,11 +154,15 @@ def selected_profile(selection):
 
 
 def options():
-    from harness.adapters.profiles import routes_for
+    from harness.adapters.profiles import AUTO_PROFILE, PROFILES, ROUTES, route_order, routes_for
     from harness.catalog import load
     from harness.screen.commander import available_portraits
 
     gd, installed = load(), profiles()
+    components = None
+    if (ROOT / "components.json").is_file():
+        from tools.components import inventory, current
+        components = inventory(current())
     portraits = available_portraits(gd.band(key)["name"] for key in gd.band_ids())
     weights = solo_weights(installed)
     rows = []
@@ -187,6 +196,9 @@ def options():
     route = next((key for key, p in weights.items() if Path(p.path).name == policy), None)
     label = "Solo20" if route else next((p.label for p in installed.values() if p.path and Path(p.path).name == policy), None)
     chosen = next((p for p in rows if p["name"] == label), rows[0])
+    if not SETTINGS.exists():
+        # A first start needs no choice of model.
+        chosen = next((p for p in rows if p["name"] == AUTO_PROFILE.label), chosen)
     if not MAC and live.get("backend") == "mcp":
         chosen = next(p for p in rows if p["name"] == "MCP")
     commander = next((c for c in chosen["commanders"] if live.get("commander") in (c["key"], c["name"])),
@@ -198,6 +210,7 @@ def options():
             commander = chosen["commanders"][0]
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
     selected = dict(model=chosen["name"], commander=commander["key"], bond=bond, **connection(cfg),
+                    route=[key for key in route_order(live.get("route")) if any(PROFILES[w].label in installed for w in ROUTES[key])],
                     regulation=str(live.get("regulation") or ""),
                     input=cfg["device"].get("win32_input") or "seize")
     shared = dict(version=local_version(), token=token, profiles=rows, selected=selected,
@@ -210,7 +223,7 @@ def options():
     selected.update(multi=live.get("multi", False), room=live.get("room", "manual"), alliance="",
                     search=live.get("search", False), loop=live.get("loop", False),
                     overlay=live.get("recognition_overlay", False), record=live.get("observe_record", False), stage="")
-    return dict(system="windows", admin=is_admin(), prompt=Bridge.connection_prompt(), maps=attach_maps(gd), **shared)
+    return dict(system="windows", components=components, admin=is_admin(), prompt=Bridge.connection_prompt(), maps=attach_maps(gd), **shared)
 
 
 def saved(model, mode="solo"):
@@ -233,12 +246,11 @@ def report():
         ROOT, version=local_version(), settings=load_config(), since=run["since"], console=run["console"],
         secrets=(alliance, alliance.lower(), github_token()),
     )
-    return dict(name=path.name, group=problem_report.GROUP,
-                qq=problem_report.GROUP_URL, issues=problem_report.ISSUES_URL)
+    return dict(name=path.name, qq=problem_report.GROUP_URL, issues=problem_report.ISSUES_URL)
 
 
 def update():
-    from tools.updater import check, latest
+    from tools.updater import check, edition, installed, latest, package_url
 
     token = json.load(sys.stdin)["token"]
     if token is not None:
@@ -248,7 +260,18 @@ def update():
         release, patch = check(local_version(), github_token())
     else:
         release, patch = latest(local_version(), github_token()), None
-    return release and dict(latest=release["tag_name"], url=release["html_url"], staged=bool(patch))
+    if not release:
+        return None
+    local = installed()
+    package = None
+    source = not (ROOT / "runtime").is_dir() and not local
+    if MAC and not source:
+        package = "macos-arm64"
+    elif local:
+        package = f"windows-x64-{edition()}"
+    url = package_url(release, package) if package and not patch else None
+    return dict(latest=release["tag_name"], url=release["html_url"], staged=bool(patch),
+                download=url, package=package, source=source, restart="ARK_HARNESS_UPDATED" in os.environ)
 
 
 class EventStream(io.TextIOBase):
@@ -406,6 +429,8 @@ def remember(flag):
     if "regulation" in selection:
         from harness.launch import parse_regulation
         cfg["live"]["regulation"] = parse_regulation(selection["regulation"]) if selection["regulation"] else None
+    if "route" in selection:
+        cfg["live"]["route"] = selection["route"]
     cfg["live"].update(policy=selected_profile(selection).path or cfg["live"]["policy"], commander=selection["commander"] or None,
                        bond=selection["bond"] or None)
     SETTINGS.parent.mkdir(exist_ok=True)

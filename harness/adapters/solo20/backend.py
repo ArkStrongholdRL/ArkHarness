@@ -109,5 +109,9 @@ class Solo20Backend(EconomyBackend):
         return {**next((o for o in options if o["group"] == highlighted), options[0]), "bond": self.policy.bond}
 
     def commander_options(self, state, game, rules, seed):
-        band = state["self"].get("bandId") or SOLO20[self.policy.checkpoint.name][2][0]
-        return band, {self.gd.band(band)["name"]: band}, {"source": "solo20"}
+        chosen = state["self"].get("bandId")
+        # The recommended commander can be locked or taken, so the others it was trained with back it up.
+        bands = [key for key in (chosen, *SOLO20[self.policy.checkpoint.name][2]) if key and self.gd.band_allowed(key)]
+        if not bands:
+            raise Stop(f"{self.log_subdir} 没有本局可用的指挥官")
+        return bands[0], {self.gd.band(key)["name"]: key for key in bands}, {"source": "solo20"}

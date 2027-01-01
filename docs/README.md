@@ -4,7 +4,7 @@
 
 ## 下载说明
 
-请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 查找以 `-windows-x64-portable.zip` 结尾的便携包。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。仓库的「Download ZIP」只有源码，需要自行配置环境和资源。
+请在 [GitHub Releases](https://github.com/ArkStrongholdRL/ArkHarness/releases) 选择 lite（`-windows-x64-lite.zip`，体积小，首次启动联网安装）或 full（`-windows-x64-full.zip`，已包含全部依赖和模型）。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。仓库的「Download ZIP」只有源码，需要自行配置环境和资源。
 
 ## 首次准备
 
@@ -23,7 +23,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 从工作区启动
 
-准备和更新工作区无需 Node.js 或 Rust，也不会编译或替换启动器。已有启动器可以直接双击 `ArkHarness.exe`。只有源码时，可用 `& $run -m harness.live --help` 查看命令行用法。需要现成的桌面程序可下载上面的 Windows 便携包。
+准备和更新工作区无需 Node.js 或 Rust，也不会编译或替换启动器。已有启动器可以直接双击 `ArkHarness.exe`。只有源码时，可用 `& $run -m harness.live --help` 查看命令行用法。需要现成的桌面程序可下载上面的 Windows 发行包。
 
 仅在自行构建 Windows 启动器时，才需要准备 Node.js、Rust MSVC 和 WebView2，关闭启动器后运行下列命令。
 
@@ -37,7 +37,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 2. 配置设备和模型
 
-「对局」页的「决策模型」下拉框按安装情况提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23)、[Solo20](../models/README.md#solo20) 和[自动路由](../models/README.md#自动路由)。Windows 还支持 MCP。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页的「决策方式」分为[自动路由](../models/README.md#自动路由)和手动选择，Windows 还有 MCP。手动选择时，「决策模型」下拉框提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23) 和 [Solo20](../models/README.md#solo20) 等模型。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |
@@ -178,16 +178,16 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 单人开局
 
-**低规程个人模拟**可在游戏中选好规程等级，停在「请选择模拟难度」界面。启动器选择已安装的 Solo20 模型，关闭「联合模拟」后开局。命令行可配置 `live.multi: false` 和 `live.policy: models/solo20/solo20-yan.onnx`，再用 `--new` 启动。Solo20 支持规程 1–20，模型名称中的 20 不限制游戏内的规程选择。自动路由当前只在 Siracusa 和 AlphaArk 之间选择。
+**低规程个人模拟**可在游戏中选好规程等级，停在「请选择模拟难度」界面。启动器选择已安装的 Solo20 模型，关闭「联合模拟」后开局。命令行可配置 `live.multi: false` 和 `live.policy: models/solo20/solo20-yan.onnx`，再用 `--new` 启动。Solo20 支持规程 1–20，模型名称中的 20 不限制游戏内的规程选择。自动路由会在 Siracusa 和 AlphaArk 不支持本局规程时改用 Solo20。
 
-启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
+启动器按已安装的决策模型显示指挥官和盟约。切换模型会重置选择，切换决策方式时保留各自的选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
 | AlphaArk 多指挥官 | 自动优先复奏，也可指定其他支持的指挥官 | 简报时保留指定盟约 |
 | Siracusa V23 | 铃兰 | 叙拉古 |
 | Solo20 | 由所选模型决定 | 保留模型对应的核心盟约 |
-| 自动路由 | 铃兰，可指定 AlphaArk 的备选指挥官 | 优先叙拉古，被禁时切换到 AlphaArk 多指挥官 |
+| 自动路由 | 由选中的模型决定 | 由选中的模型决定 |
 | MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
 「保留盟约」只影响简报分组。
@@ -228,9 +228,9 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 
 开局的 `bondGroup`、`commander`、`squad` 阶段都用 `choose_action` 选择当前 `legalActions` 中的编号。只有一个选项时自动跳过。可根据首领、盟约效果和指挥官被动，在 `guide_context` 中按第 1 回合查询开局攻略。
 
-在「对局」页选择 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
+在「对局」页把「决策方式」设为 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
 
-1. 点击「复制 Prompt」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
+1. 点击「复制 Agent 提示词」，发给支持本机 MCP 的 Agent。首次使用时，Agent 可按提示为 Codex、Claude Code 或其他兼容客户端注册 ArkHarness。若客户端要求重开会话，请在新会话里再发一次 Prompt。
 2. 开局、续局和停止由启动器控制。Agent 用 `next_decision` 等待局面。若返回 `idle`，在启动器中选择「继续对局」或「开始新局」即可。
 3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。首条决策从 Agent 取到局面后开始计时，单次限时 180 秒。点击「停止」会解除等待。游戏内倒计时仍会继续。
 
@@ -290,9 +290,9 @@ doctor:
 
 **隐私提示**　日志会过滤常见凭据和连接地址，截图保留原图。Codex 模式会让模型访问现场和项目文件，可能产生用量。只想在本机留档时选 `local`。
 
-### Windows 便携包
+### Windows 发行包
 
-下载 `-windows-x64-portable.zip`，包含商店、棋盘、手牌、装备栏识别模型。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
+lite 首次启动需要联网安装依赖。下载前会测速，PyPI 依赖在官方源和国内镜像之间选择，Core、模型和更新包在 CNB 和 GitHub 之间选择，失败时换下一个源。所有文件按包内的哈希校验，测速结果记录在 `logs/update.log`。无法联网时请选择 full。完整解压后双击 `ArkHarness.exe`，按[使用说明](../packaging/README.md)检查连接。首次检查或启动时，设置会保存到 `config/launcher.yaml`。
 
 本地构建需要 Windows x64、Python 3.12、uv、Node.js、Rust MSVC、WebView2 和 Visual Studio C++ x64 运行库分发文件。拉取 `assets/static` 子模块，运行 `python tools/fetch_ocr.py` 和 `python tools/fetch_field_models.py` 下载识别模型，设置有模型仓库读取权限的 `MODELSCOPE_TOKEN` 后，从仓库根目录执行
 
@@ -303,13 +303,15 @@ uv sync --locked
 .\.venv\Scripts\python.exe tools/package_windows.py --release
 ```
 
-默认生成完整包。加 `--update` 会同时生成热更新包。启动器只在基础文件指纹（运行环境、模型）一致时使用，否则提示下载完整包。
+默认生成 lite 包、full 包、`components.json` 和五个按内容哈希命名的组件包。加 `--update` 同时生成程序更新包。两个版本共用更新清单。Python 3.12 解释器保持不变。构建时从 `uv.lock` 导出带哈希的 `tools/runtime.txt`，清单变化后用内置 uv 同步依赖副本，下次启动切换。固定启动器、引导脚本或 Python 主次版本变化仍需要重新安装。按约定，`v0.y.z` 都能从 `v0.y.0` 热更新，所以这些文件只在 `y` 变化时修改，发版工作流会检查。v0.7.0 没有内置 uv，首次升级到此机制需另行解压。
+
+同一版本独立更新 Solo20 时，使用原版本的 Core、适配器和相同的文件名重新构建模型组件。在原标签下先上传新的 `ArkHarness-solo20-<SHA256>.zip`，再把原发布资产 `components.json` 的 `groups.solo20` 替换成新生成的条目，递增 `revision`，同步到 CNB。保留旧压缩包供未刷新清单的用户下载。客户端仅接收对应标签和 Core 版本的兼容清单。AlphaArk 和 Siracusa 适配器还会核对内部权重，修改这些权重须随适配器发版。
 
 打包分两步。`build_content.py` 从校验过的 `build/models.zip` 提取决策模型，选取本地资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时只提供 Windows x64 便携包、热更新包和更新清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时提供 Windows x64 的 lite 包、full 包、组件包、热更新包及对应清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 

@@ -1,10 +1,10 @@
 """Adapter factory and public compatibility imports."""
 from .adapters.alpha_ark_v040 import assets as alpha_v040
 from .adapters.siracusa import assets as siracusa
-from .adapters.alpha_ark.assets import ALPHA_MULTI, ALPHA_WEIGHT
+from .adapters.alpha_ark.assets import ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp.backend import McpDecisionBackend
-from .adapters.profiles import ALPHA_NAMES, PROFILES, WOLF243, checkpoint_name
+from .adapters.profiles import ALPHA_NAMES, PROFILES, ROUTES, WOLF243, checkpoint_name, route_order
 from .adapters.solo20.assets import SOLO20
 from .core.errors import Stop
 
@@ -46,37 +46,55 @@ def checkpoint_backend(path):
 
 
 class OpeningRouter:
-    """Load both policies before matchmaking. A checkpoint always names the chosen weight."""
+    """Load every installed route before matchmaking. A checkpoint always names the chosen weight.
 
-    def __init__(self, models):
-        def load(key):
-            path = models / PROFILES[key].path.removeprefix("models/")
-            if not path.is_file():
-                raise Stop(f"自动路由需要安装 {PROFILES[key].label}，未找到 {path}")
-            return checkpoint_backend(path)
+    The first model in the player's order whose limits fit the match is used.
+    """
 
-        self.primary = load(siracusa.WEIGHT)
-        self.fallback = load(ALPHA_MULTI)
+    def __init__(self, models, order=None):
+        self.backends = []
+        for route in route_order(order):
+            paths = [models / PROFILES[key].path.removeprefix("models/") for key in ROUTES[route]]
+            found = [checkpoint_backend(path) for path in paths if path.is_file()]
+            if not found:
+                print(f"自动路由跳过未安装的模型 {PROFILES[ROUTES[route][0]].label.split(' · ')[0]}", flush=True)
+            self.backends += found
+        if not self.backends:
+            raise Stop("自动路由没有可用的模型，请先安装。")
+        ranges = [backend.capabilities.regulation for backend in self.backends]
+        self.regulation = min(low for low, _ in ranges), max(high for _, high in ranges)
 
     def initial(self, saved_policy):
         if saved_policy is None:
-            return self.fallback
-        for backend in (self.primary, self.fallback):
+            return next((b for b in self.backends if self.flexible(b)), self.backends[0])
+        for backend in self.backends:
             if backend.checkpoint_ref() == saved_policy:
                 return backend
         raise Stop(f"自动路由无法恢复存档中的模型 {saved_policy}")
 
-    def choose(self, gd, disabled, band=None):
-        # Without a briefing (e.g. joining at commander selection), use the generalist.
-        if (disabled is not None and siracusa.BOND not in disabled
-                and siracusa.BOND not in gd.mode_inactive_bonds and gd.band_allowed(siracusa.BAND)
-                and band in (None, siracusa.BAND)):
-            return self.primary
-        return self.fallback
+    @staticmethod
+    def flexible(backend):
+        return len({bond for bonds in backend.profile.choices.values() for bond in bonds}) > 1
+
+    def choose(self, gd, disabled, band=None, level=None):
+        """disabled is None without a briefing, level is None in joint mode."""
+        fits = []
+        for backend in self.backends:
+            low, high = backend.capabilities.regulation
+            openings = backend.profile.openings(gd)
+            bonds = {bond for key, row in openings.items() if band in (None, key) for bond in row}
+            if (level is None or low <= level <= high) and bonds.difference(disabled or ()):
+                fits.append(backend)
+        if disabled is None:
+            # A model tied to one bond may turn out to be disabled. Prefer one that can play any of them.
+            fits.sort(key=lambda backend: not self.flexible(backend))
+        if not fits:
+            raise Stop("自动路由没有找到支持本局规程、盟约和指挥官的模型，请改用手动选择。")
+        return fits[0]
 
     def close(self):
-        self.primary.close()
-        self.fallback.close()
+        for backend in self.backends:
+            backend.close()
 
 
 def create_decision_backend(*, backend: str, mcp_handler=None, mcp_command: str | None = None,

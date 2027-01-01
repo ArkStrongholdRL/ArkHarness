@@ -1,13 +1,10 @@
 <script>
-  import strip from '../../../assets/public/hero-compact.png'
   import Icon from '../components/Icon.svelte'
   import Timeline from '../components/Timeline.svelte'
 
   let { watching, run, facts, decision, forecast, lines, stop } = $props()
   const percent = (p) => (p == null ? '—' : `${Math.round(p * 100)}%`)
 </script>
-
-<img src={strip} alt="ArkHarness" draggable="false" />
 
 <div class="bar">
   <strong class="num">{watching ? '观战中' : facts.round ? `第 ${facts.round} 回合` : '准备开局'}</strong>
@@ -63,7 +60,6 @@
 </div>
 
 <style>
-  img { flex: none; display: block; width: 100%; max-height: 110px; object-fit: cover; object-position: 0 50%; }
   .bar { display: flex; align-items: center; gap: 36px; padding: 14px var(--pad); background: var(--panel); border-bottom: 1px solid var(--line); }
   strong { font-size: 22px; }
   dt { color: var(--muted); }
@@ -81,8 +77,8 @@
   ol span, ol b { position: relative; z-index: 1; }
   ol i { position: absolute; inset: 0 auto 0 0; background: var(--raised); transition: width .25s; }
   .chosen { color: var(--ink); font-size: 15px; font-weight: 600; }
-  .chosen i { background: var(--amber-dim); border-left: 3px solid var(--amber); }
-  .chosen b { color: var(--amber); }
+  .chosen i { background: var(--gold-dim); border-left: 3px solid var(--gold); }
+  .chosen b { color: var(--gold); }
   .empty { margin-top: 14px; color: var(--muted); }
   .outlook { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 22px 0 26px; }
   ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -92,7 +88,6 @@
   .outlook dd { font-size: 18px; font-weight: 600; }
   .outlook .wide { grid-column: 1 / -1; }
   @media (max-height: 640px) {
-    img { max-height: 76px; }
     .bar { padding-block: 10px; }
     section { padding-block: 14px; }
     ol { margin-top: 10px; }

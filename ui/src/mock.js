@@ -45,16 +45,27 @@ const profile = {
   ],
 }
 
+const components = [['alpha', 'AlphaArk 多指挥官', 96], ['alpha040', 'AlphaArk v0.4.0', 41], ['siracusa', 'Siracusa V23', 58], ['solo20', 'Solo20', 34]]
+  .map(([key, name, size]) => ({ key, name, size: size * 1048576, version: '1a2b3c4d', installed: key === 'solo20', ready: key === 'solo20', update: key === 'solo20' }))
+
 export default {
+  async components(action, key) {
+    for (let percent = 0; action === 'install' && percent <= 100; percent += 20) {
+      send({ kind: 'progress', message: `正在下载 ${components.find((c) => c.key === key).name}`, percent })
+      await new Promise((done) => setTimeout(done, 300))
+    }
+    if (key) Object.assign(components.find((c) => c.key === key), { installed: action === 'install', ready: action === 'install', update: false })
+    return components.map((c) => ({ ...c }))
+  },
   async init() {
     if (view === 'opening') await new Promise(() => {})
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
     const profiles = [profile, { name: 'Siracusa V23', commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
-                      { ...profile, name: '自动路由' }]
+                      { name: '自动路由', commanders: [{ key: '', name: '自动', bonds: [] }] }, { ...profile, name: 'AlphaArk v0.4.0' }]
     profiles.push({ ...profile, name: 'Solo20', routes: profile.commanders[1].bonds })
     if (windows) profiles.push({ ...profile, name: 'MCP' })
-    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
-             selected: { model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
+    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
+             selected: { route: ['siracusa', 'alpha', 'solo20'], model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
   listen(f) {
@@ -63,7 +74,7 @@ export default {
     if (view === 'error') {
       line('正在继续对局  ·  ' + profile.name, 'accent')
       line('STOP: 商店读数与账本不一致：第 3 格', 'error')
-      send({ kind: 'report', name: 'ArkHarness-report-20261231-204835.zip', group: '1087240380' })
+      send({ kind: 'report', name: 'ArkHarness-report-20261231-204835.zip' })
       state({ status: '对局停下了', error: '商店读数与账本不一致：第 3 格' })
     }
   },
@@ -90,6 +101,11 @@ export default {
     state({ running: true, stopping: true, status: '正在停止' })
     setTimeout(() => state({ status: '已停止' }), 900)
   },
-  async checkUpdate() { return { latest: 'v0.5.1', url: '#' } },
+  async checkUpdate() {
+    // A patch version is a hot update. ?full shows a version that needs the whole package.
+    if (windows && !query.has('full')) return { latest: 'v0.5.1', url: '#', staged: true, restart: true }
+    return { latest: 'v0.6.0', url: '#', download: '#', package: windows ? 'windows-x64-full' : 'macos-arm64' }
+  },
   async open() {},
+  async restart() {},
 }

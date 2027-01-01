@@ -42,6 +42,27 @@ fn state(app: &AppHandle, running: bool, probing: bool, stopping: bool, status: 
 }
 
 impl Worker {
+    fn idle(&self) -> Result<std::sync::MutexGuard<'_, Option<Match>>, String> {
+        let slot = self.0.try_lock().map_err(|_| "正在管理组件，请稍后再试。")?;
+        if slot.is_some() {
+            return Err("请等当前任务结束后再操作。".into());
+        }
+        Ok(slot)
+    }
+
+    pub fn restart(&self) -> Result<(), String> {
+        let _slot = self.idle()?;
+        if !python::root()?.join("update/pending/version.json").is_file() {
+            return Err("请重新检查更新。".into());
+        }
+        std::process::exit(75) // tools.bootstrap applies the staged version and relaunches us.
+    }
+
+    pub fn components(&self, app: &AppHandle, args: &[&str]) -> Result<Value, String> {
+        let _slot = self.idle()?;
+        python::components(app, args)
+    }
+
     pub fn start(&self, app: AppHandle, flag: &str, selection: &Value) -> Result<(), String> {
         let (probing, status) = match flag {
             "--probe" => (true, "正在检查连接"),
@@ -49,7 +70,7 @@ impl Worker {
             "--new" | "--resume" | "--attach" => (false, "对局中"),
             _ => return Err(format!("未知操作：{flag}")),
         };
-        let mut slot = self.0.lock().unwrap();
+        let mut slot = self.0.try_lock().map_err(|_| "正在管理组件，请稍后再试。")?;
         if slot.is_some() {
             return Ok(());
         }
@@ -96,10 +117,12 @@ impl Worker {
 
     /// Whether the window has to stay open because a match is still stopping.
     pub fn close(&self, app: &AppHandle) -> bool {
-        match self.0.lock().unwrap().as_mut() {
+        let Ok(mut slot) = self.0.try_lock() else { return true };
+        match slot.as_mut() {
             Some(m) => m.closing = true,
             None => return false,
         }
+        drop(slot);
         self.stop(app);
         true
     }
@@ -199,7 +222,7 @@ fn follow(
     if !result.is_null() {
         *app.state::<crate::Shell>().report.lock().unwrap() = result.clone();
         let _ = app.emit("match", json!({
-            "kind": "report", "name": result["name"], "group": result["group"], "error": result["error"]
+            "kind": "report", "name": result["name"], "error": result["error"]
         }));
     }
     state(&app, false, false, false, status, error);

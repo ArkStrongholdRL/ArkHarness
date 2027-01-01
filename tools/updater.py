@@ -1,13 +1,14 @@
-"""Find, download and stage hot updates for the portable build.
+"""Find, download and stage hot updates for the Windows packages.
 
-CNB is asked first, GitHub when CNB fails or has nothing newer.
+CNB is asked first, GitHub when CNB fails or has nothing newer. Files then come from whichever is faster.
 
-A release that supports hot updates carries two assets next to each full package:
-  ArkHarness-<tag>-update.json  {"version", "variant", "base", "files": {path: sha256}}
-  ArkHarness-<tag>-update.zip   every app file listed in the manifest
-The full variant uses ArkHarness-<tag>-update-full.{json,zip}.
+A release that supports hot updates carries two more assets:
+  ArkHarness-<tag>-update.json  {"version", "variant", "base", "files": {path: sha256},
+                                 "archive": {"sha256", "size"}}
+  ArkHarness-<tag>-update.zip   app files except the separate common model archive
+Both the lite and the full package use them.
 A patch applies only to an installation whose version.json has the same base
-fingerprint (runtime, models, engines). tools/bootstrap.py installs the staged
+fingerprint (interpreter ABI and launcher). tools/bootstrap.py installs the staged
 files on the next start.
 """
 
@@ -16,13 +17,11 @@ import json
 import re
 import shutil
 import zipfile
-from pathlib import Path
 from urllib.request import Request, urlopen
 
-from tools.bootstrap import PENDING, UPDATE, VERSION, patchable
+from tools.bootstrap import PENDING, ROOT, UPDATE, VERSION, patchable
+from tools.sources import AGENT, CNB, RELEASES, download as fetch_file, release_urls
 
-AGENT = {"User-Agent": "ArkHarness"}
-CNB = "https://cnb.cool/harcochen/ArkHarness/-/releases"
 GITHUB = "https://api.github.com/repos/ArkStrongholdRL/ArkHarness/releases/latest"
 
 
@@ -84,11 +83,19 @@ def latest(current, token=None):
 
 
 def installed():
-    """The manifest of a portable installation, or None for a source checkout."""
+    """The manifest of a packaged installation, or None for a source checkout."""
     try:
         return json.loads(VERSION.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def edition():
+    """Which package this installation came from: lite or full."""
+    try:
+        return (ROOT / "runtime/edition").read_text(encoding="ascii").strip()
+    except OSError:
+        return "full"
 
 
 def staged():
@@ -103,8 +110,21 @@ def fetch(url, timeout=20, headers=None):
         return response.read()
 
 
-def assets(release, variant="portable"):
-    stem = f"ArkHarness-{release['tag_name']}-update" + ("-full" if variant == "full" else "")
+def package_url(release, platform):
+    """Only offer an exact release asset from one of our two distribution sites."""
+    tag = release["tag_name"]
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
+        return None
+    name = f"ArkHarness-{tag}-{platform}.zip"
+    urls = {f"{source}/download/{tag}/{name}" for source in RELEASES}
+    for asset in release.get("assets", ()):
+        if asset.get("name") == name and asset.get("browser_download_url") in urls:
+            return asset["browser_download_url"]
+    return None
+
+
+def assets(release):
+    stem = f"ArkHarness-{release['tag_name']}-update"
     found = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", ())}
     return found.get(stem + ".json"), found.get(stem + ".zip")
 
@@ -113,16 +133,17 @@ def stage(release):
     """Download the patch for release into update/pending.
 
     Returns the staged manifest, or None when this installation needs the full package
-    (source checkout, no patch assets, or a different runtime/model base).
+    (source checkout, no patch assets, or a different launcher base).
     """
     local = installed()
     if local is None:
         return None
-    manifest_url, archive_url = assets(release, local.get("variant"))
+    manifest_url, archive_url = assets(release)
     if not manifest_url or not archive_url:
         return None
     manifest = json.loads(fetch(manifest_url))
-    if manifest.get("base") != local.get("base"):
+    if (manifest.get("base") != local.get("base") or manifest.get("variant") != local.get("variant")
+            or f"v{manifest.get('version')}" != release["tag_name"]):
         return None
     ready = staged()
     if ready and ready.get("version") == manifest.get("version") and ready.get("files") == manifest["files"]:
@@ -134,17 +155,38 @@ def stage(release):
     shutil.rmtree(PENDING, ignore_errors=True)
     UPDATE.mkdir(exist_ok=True)
     download = UPDATE / "download.zip"
-    with urlopen(Request(archive_url, headers=AGENT), timeout=60) as response, open(download, "wb") as out:
-        shutil.copyfileobj(response, out)
+    fetch_file(release_urls(release["tag_name"], archive_url.rsplit("/", 1)[1]), download, **manifest["archive"])
     try:
+        from tools.components import CATALOG, REQUIREMENTS, extract, fetch_group, sync
+
         with zipfile.ZipFile(download) as bundle:
+            raw = bundle.read(CATALOG.name)
+            if hashlib.sha256(raw).hexdigest() != manifest["files"][CATALOG.name]:
+                raise ValueError("组件清单校验失败")
+            catalog = json.loads(raw)
+            common = catalog["groups"]["common"]
+            if catalog["tag"] != release["tag_name"] or any(
+                manifest["files"].get(name) != sha or not patchable(name) for name, sha in common["files"].items()
+            ):
+                raise ValueError("组件清单与程序版本不符")
+            if changed.keys() & common["files"].keys():
+                model = UPDATE / "common.zip"
+                try:
+                    fetch_group(catalog["tag"], "common", common, model)
+                    extract(model, common, PENDING / "files")
+                finally:
+                    model.unlink(missing_ok=True)
             for name, value in changed.items():
+                if name in common["files"]:
+                    continue
                 data = bundle.read(name)
                 if hashlib.sha256(data).hexdigest() != value:
                     raise ValueError(f"更新文件校验失败：{name}")
                 target = PENDING / "files" / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
+        if REQUIREMENTS in changed:
+            sync(PENDING / "packages", PENDING / "files" / REQUIREMENTS)
         # The marker goes last: bootstrap ignores a pending folder without it.
         pending = PENDING / "version.tmp"
         pending.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")

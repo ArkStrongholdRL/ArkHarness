@@ -1,9 +1,9 @@
 :root {
-  /* Taken from the hero art. Jade marks the program, amber marks what the model chose. */
-  --bg: #0b1118; --panel: #121b24; --field: #0d151d; --raised: #1c2833; --line: #263440;
-  --ink: #eef1ec; --muted: #a3b2bf; --faint: #74838f;
-  --jade: #5fe0c4; --jade-hover: #93f0dc; --jade-dim: #17403b;
-  --amber: #f5b04c; --amber-dim: #46351c; --danger: #ff9d85; --danger-dim: #43262a;
+  /* Reed, as in the README: charcoal, flame and cream. Flame marks the program, gold marks what the model chose. */
+  --bg: #14100d; --panel: #1d1814; --field: #120e0b; --raised: #30271f; --line: #3b3027;
+  --ink: #f5ebd9; --muted: #bfae99; --faint: #928271;
+  --accent: #ff8a34; --accent-hover: #ffa560; --accent-dim: #44270f;
+  --gold: #ffd27a; --gold-dim: #4d3b18; --ok: #a9cf8d; --ok-dim: #28351f; --danger: #ff858c; --danger-dim: #4a2126;
   --pad: 24px;
   color-scheme: dark;
   font: 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei UI", sans-serif;
@@ -17,21 +17,29 @@ button, select, input { font: inherit; color: inherit; border-radius: 0; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; background: none; }
 button:enabled { cursor: pointer; }
 button:disabled { opacity: .45; }
-:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .solid { padding: 0 18px; height: 42px; font-weight: 600; background: var(--raised); }
-.solid:hover:enabled { background: #283846; }
-.solid.primary { color: #06201b; background: var(--jade); }
-.solid.primary:hover:enabled { background: var(--jade-hover); }
+.solid:hover:enabled { background: #3d3228; }
+/* The cut corner of the README headings. */
+.solid.primary { --fill: var(--accent); color: #1f1005; background: linear-gradient(-45deg, transparent 8px, var(--fill) 8.5px); }
+.solid.primary:hover:enabled { --fill: var(--accent-hover); background: linear-gradient(-45deg, transparent 8px, var(--fill) 8.5px); }
 .solid.stop { color: var(--danger); background: var(--danger-dim); }
-.link { padding: 0; color: var(--jade); }
-.link:hover:enabled { color: var(--jade-hover); text-decoration: underline; text-underline-offset: 3px; }
+.link { padding: 0; color: var(--accent); }
+.link:hover:enabled { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 3px; }
 .num { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .caption { display: block; margin-bottom: 6px; color: var(--muted); }
 .note { color: var(--muted); font-size: 12px; }
 .tab-page > .note { margin-top: -6px; }
 .wide { width: 100%; }
+/* A control with its name in front, so a page of them fits the default window. */
+.field { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 12px; align-items: center; }
+.field > .caption { margin: 0; }
+.field.stacked { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+details > summary { width: fit-content; color: var(--muted); cursor: pointer; }
+details > summary:hover { color: var(--ink); }
+details[open] > summary { margin-bottom: 12px; }
 .text { display: block; }
 .text input { width: 100%; height: 38px; padding: 0 12px; background: var(--field); border: 1px solid var(--line); }
-.text input:focus { outline: none; border-color: var(--jade); }
+.text input:focus { outline: none; border-color: var(--accent); }
 hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
