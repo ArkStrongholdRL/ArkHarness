@@ -8,10 +8,10 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from ..planning.commands import CLICK_BANDS
-from . import siracusa_assets as siracusa
-from .solo20_assets import SOLO20
-from . import alpha_v040_assets as alpha_v040
-from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, FORMATION, MULTI_PATH, alpha_source
+from .alpha_ark.assets import ALPHA_MULTI, ALPHA_WEIGHT, FORMATION, MULTI_PATH, alpha_source
+from .alpha_ark_v040 import assets as alpha_v040
+from .siracusa import assets as siracusa
+from .solo20.assets import SOLO20
 
 BAND = "band_bonus"
 ALPHA_NAMES = (ALPHA_WEIGHT, ALPHA_MULTI)

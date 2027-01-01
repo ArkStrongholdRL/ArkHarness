@@ -60,7 +60,9 @@ jobs:
         if: env.TESTSET_SSH_KEY != ''
         uses: actions/cache@v4
         with:
-          path: assets/resource/model/ocr/det.onnx
+          path: |
+            assets/resource/model/ocr/det.onnx
+            assets/resource/model/ocr/digits/rec.onnx
           key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
       - name: Fetch and verify OCR model
         if: env.TESTSET_SSH_KEY != ''

@@ -18,6 +18,7 @@ logs/
 wiztree-c-scan.csv
 debug/
 /.local/
+/assets/alpha-ark/*.onnx
 /models/*
 !/models/README.md
 /models/*/*

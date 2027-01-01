@@ -42,8 +42,8 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。
 ![ArkHarness 架构图](docs/images/architecture.svg)
 
 - **开发插件**　用 `events.subscribe` 订阅决策（`decision`）、阶段变化（`phase`）或结算（`match_result`）事件。[首领录像插件](harness/plugins/recording.py)演示了如何根据对局事件开始和结束录像。
-- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [AlphaArk](harness/adapters/alpha.py) 的实现。
-- **接入大模型**　通过 [MCP 适配器](harness/adapters/mcp.py)读取对局状态、执行操作，配合 [RAG 攻略检索](tools/guide_rag/README.md)查询玩法和策略。
+- **接入本地模型**　按[适配器接口](harness/adapters/contract.py)声明模型需要的输入，再将输出转换为游戏指令。可参考 [AlphaArk](harness/adapters/alpha_ark/backend.py) 的实现。
+- **接入大模型**　通过 [MCP 适配器](harness/adapters/mcp/backend.py)读取对局状态、执行操作，配合 [RAG 攻略检索](tools/guide_rag/README.md)查询玩法和策略。
 
 <img src="docs/images/policies.svg" alt="04 关于模型" width="100%">
 

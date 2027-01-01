@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
-from harness.adapters.alpha_v040_assets import DIGESTS, DIRECTORY, ENGINE, ENGINES, REVISION
+from harness.adapters.alpha_ark_v040.assets import DIGESTS, DIRECTORY, ENGINE, ENGINES, REVISION
 
 URL = f"https://modelscope.cn/models/HarcoChen/ark-field/resolve/{REVISION}/alpha-ark/v0.4.0/"
 

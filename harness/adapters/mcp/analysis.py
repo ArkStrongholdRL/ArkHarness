@@ -1,8 +1,8 @@
 """Read-only native MCP tools. Each evaluation gets a fresh shadow match."""
 
-from ..catalog import load
-from . import alpha_layout
-from .mcp_brief import _bond_line, _traits
+from ...catalog import load
+from .. import layout
+from .brief import _bond_line, _traits
 
 
 TABLES = {
@@ -92,7 +92,7 @@ def evaluate(pending, plans):
     lp = state["self"]["lp"]
     for ids in [[], *plans]:
         try:
-            row = alpha_layout.evaluate(state, [actions[j] for j in ids])
+            row = layout.evaluate(state, [actions[j] for j in ids])
         except RuntimeError as exc:
             results.append(dict(actionIds=ids, error=str(exc)))
             continue

@@ -12,10 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
-from install_alpha_ark import WEIGHTS, install_formation
+from install_alpha_ark import WEIGHTS, install_formation, install_graph
 from install_alpha_v040 import install as install_alpha_v040
-from harness.adapters import alpha_assets as alpha, alpha_v040_assets as alpha_v040, siracusa_assets as siracusa
-from harness.adapters.solo20_assets import SOLO20
+from harness.adapters.alpha_ark import assets as alpha
+from harness.adapters.alpha_ark_v040 import assets as alpha_v040
+from harness.adapters.siracusa import assets as siracusa
+from harness.adapters.solo20.assets import SOLO20
 
 REPO = "HarcoChen/arkharness-models"
 REVISION = "80dfdcb5f13a51c245fc02b063cc77fd7b512b5f"
@@ -58,6 +60,7 @@ def fetch():
     verify(data)
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE.write_bytes(data)
+    install_graph()
     install_formation()
     install_alpha_v040(engines=alpha_v040.ENGINES)  # The content is shared by both packages.
 

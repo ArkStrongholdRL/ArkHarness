@@ -1,7 +1,7 @@
 """Compact, catalog-backed display for MCP clients. IDs always come from this decision."""
 from collections import Counter
 
-from ..core.actions import HAND
+from ...core.actions import HAND
 
 PROFESSIONS = {
     "SNIPER": "狙击", "CASTER": "术师", "TANK": "重装", "PIONEER": "先锋",

@@ -21,6 +21,8 @@ class Net:
     def __init__(self, graph, config, tensors, data):
         """`tensors` lists (name, shape, first value) in `data`, the weights as little-endian float32."""
         path = ASSETS / "alpha-ark" / graph
+        if not path.is_file():
+            raise Stop(f"缺少模型计算图 {path}。源码版请运行 uv run tools/setup_workspace.py，发行版请重新解压。")
         expected = json.loads(path.with_suffix(".json").read_bytes())
         if expected["config"] != config:
             raise Stop(f"The weights do not fit {graph}. Export it again with tools/export_alpha_ark.py")

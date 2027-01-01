@@ -14,7 +14,7 @@
 
 ## 文件
 
-- `guide_mcp.py`：stdio MCP 服务（换行分隔的 JSON-RPC，协议 `2024-11-05`，与 `harness/adapters/mcp.py` 的客户端同一种写法）。
+- `guide_mcp.py`：stdio MCP 服务（换行分隔的 JSON-RPC，协议 `2024-11-05`，与 `harness/adapters/mcp/backend.py` 的客户端同一种写法）。
 - `guide_rag.py`：索引与检索（BM25 加结构化过滤），也可以直接命令行查询。
 - `guide_index.json`：已建好的索引（4.3 MB）。
 

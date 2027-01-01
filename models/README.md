@@ -57,7 +57,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 升级后，旧配置和存档中的默认路径 `models/alpha-ark/econ-v0.3.0` 在读取时映射到 `econ-v0.3.2`，即便旧文件仍在。配置和存档不会被改写。独立的多指挥官权重包继续使用自己的经济权重。
 
-`assets/alpha-ark` 只存经济网络的 ONNX 计算图，不含权重，运行时直接读取上游发布的权重文件。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。
+`assets/alpha-ark/decision.onnx` 是经济网络的计算图，不含权重，运行时直接读取上游发布的权重文件。计算图不进 git，由安装脚本从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 下载，Siracusa V23 也用它。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。导出后上传到 ModelScope，再修改 [`assets.py`](../harness/adapters/alpha_ark/assets.py) 里的地址和校验值。
 
 [上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重，仅供非商业使用。
 
@@ -65,14 +65,14 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 可选模型，不影响默认的 v0.3.2。源码版运行 `uv run tools/install_alpha_v040.py`，从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 下载到 `models/alpha-ark-v040/`，无需令牌。在启动器中选择「AlphaArk v0.4.0」，或设置 `live.policy: models/alpha-ark-v040/alpha-v040.onnx`。指挥官固定复奏，日志在 `logs/live/alpha-ark-v040/`。
 
-- 准备阶段的买卖和上下场由 `alpha-v040.onnx` 决定，候选动作来自 Core。公共池剩余和 300 层以上的层数由 [adapter](../harness/adapters/alpha_v040.py) 补充。
+- 准备阶段的买卖和上下场由 `alpha-v040.onnx` 决定，候选动作来自 Core。公共池剩余和 300 层以上的层数由 [adapter](../harness/adapters/alpha_ark_v040/backend.py) 补充。
 - 回合末的换人、叠层方案、站位和召唤物由上游的 `sh_env prepfin` 决定，作为独立进程运行，使用 V3_1_2 数据。剩余时间不少于 2 秒时开启试打。
 - `prepfin` 只用于规程 20 和终极模拟，上游只提供了这两档的敌方增益和叠层表。其他难度用 Formation V3。
 - `prepfin` 超时、出错或盘面核对不一致时，也改用 Formation V3，原因记在日志的 `adapterLayout.prepfinError`。
 
 画面读不到队友的阵容，因此不传队友输入，也不做依赖队友的搜索。公共池只扣除自己的持有量。上游公布的联合模拟成绩使用了队友输入，不能直接套用。
 
-引擎从上游 v0.4.0 源码加 [`alpha-v040-engine.patch`](../packaging/alpha-v040-engine.patch) 编译，编译 `--bin sh_env`，只提供 Windows x64 和 Apple 芯片 macOS 两个版本。更新时用 `tools/export_alpha_v040.py` 导出经济模型，将文件上传到 ModelScope 后，修改 [`alpha_v040_assets.py`](../harness/adapters/alpha_v040_assets.py) 里的提交号和校验值。
+引擎从上游 v0.4.0 源码加 [`alpha-v040-engine.patch`](../packaging/alpha-v040-engine.patch) 编译，编译 `--bin sh_env`，只提供 Windows x64 和 Apple 芯片 macOS 两个版本。更新时用 `tools/export_alpha_v040.py` 导出经济模型，将文件上传到 ModelScope 后，修改 [`assets.py`](../harness/adapters/alpha_ark_v040/assets.py) 里的提交号和校验值。
 
 ## AlphaArk 多指挥官
 

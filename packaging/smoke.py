@@ -13,7 +13,7 @@ from harness.catalog import GAME_DATA, load
 from harness.config import settings
 from harness.decision import checkpoint_backend
 from harness.engine import SOLO, engine_for, squad
-from harness.adapters.alpha_layout import evaluate, layout, prepare
+from harness.adapters.layout import evaluate, layout, prepare
 from harness.adapters.profiles import AUTO_PROFILE, PROFILES, installed_profiles
 from harness.core.modes import MULTI_MODES
 from harness.live import Live

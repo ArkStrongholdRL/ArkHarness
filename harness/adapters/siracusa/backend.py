@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 
-from ..catalog import load
-from ..core.errors import Stop
-from ..core.opening import group_options
-from .contract import INPUTS, SHOP_COMMANDS, Capabilities
-from .economy import EconomyBackend, command_choice, predict
-from .networks import DecisionNet, read_weight, tensor_offsets
-from .siracusa_assets import BAND, BOND, COMMAND_VOCAB_SHA256, DIGESTS, SPEC, WEIGHT
+from ...catalog import load
+from ...core.errors import Stop
+from ...core.opening import group_options
+from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
+from ..economy import EconomyBackend, command_choice, predict
+from ..networks import DecisionNet, read_weight, tensor_offsets
+from .assets import BAND, BOND, COMMAND_VOCAB_SHA256, DIGESTS, SPEC, WEIGHT
 
 
 class SuzuranNet:

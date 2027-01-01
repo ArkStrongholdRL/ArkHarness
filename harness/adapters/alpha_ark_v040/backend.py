@@ -10,15 +10,15 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from ..core.actions import TEMP
-from ..core.errors import Stop
-from ..core.modes import MULTI_MODES
-from ..core.opening import group_options
-from ..engine import SOURCE, engine_for, engine_view, mode_of
-from .contract import INPUTS, SHOP_COMMANDS, Capabilities
-from .economy import EconomyBackend, predict
+from ...core.actions import TEMP
+from ...core.errors import Stop
+from ...core.modes import MULTI_MODES
+from ...core.opening import group_options
+from ...engine import SOURCE, engine_for, engine_view, mode_of
+from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
+from ..economy import EconomyBackend, predict
+from ..profiles import BAND
 from .prepfin import PrepError, PrepFin, granted, mirrored, request
-from .profiles import BAND
 
 # Position + 1 is the network's bond input.
 BONDS = ("yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip", "siracusaShip", "kazimierzShip", "ursusShip",
