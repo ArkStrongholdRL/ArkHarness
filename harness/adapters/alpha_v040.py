@@ -1,7 +1,7 @@
 """AlphaArk v0.4.0: its own network, its own inputs and upstream's prep end. Nothing here is shared with v0.3.2.
 
-Core lists the candidates and the common inputs. The two inputs only this network has are added here. Teammates cannot
-be read off the screen, so that input is left out, as upstream allows.
+Core lists the candidates and the common inputs. What only this network reads is added here: the pool, layers above 300
+and who faces whom. Teammates cannot be read off the screen, so that input is left out, as upstream allows.
 """
 import json
 import time
@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
+from ..core.actions import TEMP
 from ..core.errors import Stop
 from ..core.modes import MULTI_MODES
 from ..core.opening import group_options
@@ -24,8 +25,9 @@ BONDS = ("yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip", "sir
          "iberiaShip", "lethaniaShip", "preciShip", "swiftShip", "skillfulShip", "steadShip", "deputShip", "visiShip",
          "miraShip", "investShip", "raidShip", "indomShip", "maniShip", "emptyShip", "soloShip", "suntShip", "docShip",
          "arcaneShip")
-UNIT, SHOP, BOND = 1, 2, 3  # Token types
+GLOBAL, UNIT, SHOP, BOND = 0, 1, 2, 3  # Token types
 COLUMNS, LAYERS, SOLD = 12, 3, 5
+LINKS, FACES, FACED = 28, 17, 18  # Links in all, this operator faces another, another faces it
 MIN_SECONDS, TRIAL_SECONDS = 1.0, 2.0
 
 
@@ -58,7 +60,16 @@ class AlphaV040Policy:
             left[i] = min(1, max(0, (cap - own.get(base, 0)) / cap)) if cap > 0 else 0
         return left
 
-    def predict(self, st, phase, gd, **options):
+    @staticmethod
+    def add_links(ti, tf, own, links):
+        """Links of sold operators count too: upstream never drops them and trained on them."""
+        board = sorted(own["board"], key=lambda p: (-p["row"], p["col"]))
+        uids = [p["uid"] for p in (*board, *own["hand"], *(own.get("temp") or [])[TEMP:]) if p and p["kind"] == "chess"]
+        tf[ti[:, 0] == GLOBAL, LINKS] = len(links) / 3
+        for column, side in ((FACES, 0), (FACED, 1)):
+            tf[ti[:, 0] == UNIT, column] = np.isin(uids, [link[side] for link in links])
+
+    def predict(self, st, phase, gd, *, links=(), **options):
         layers = {b.get("bondId"): b.get("layers") or 0 for b in st["self"].get("bonds") or ()}
 
         def extend(inputs, actions):
@@ -66,6 +77,7 @@ class AlphaV040Policy:
             # Core stops at 300 layers, this network reads up to 999.
             for i in np.flatnonzero((ti[:, 0] == BOND) & (tf[:, LAYERS] >= 3)):
                 tf[i, LAYERS] = min(9.99, max(3, layers.get(BONDS[ti[i, 1] - 1], 0) / 100))
+            self.add_links(ti, tf, st["self"], links)
             return {**inputs, "ti": ti, "tf": tf, "tp": self.pool_left(ti, tf, gd, mode_of(st) in MULTI_MODES)}, actions
 
         return predict(self, st, phase, extend=extend, **options)
@@ -106,7 +118,7 @@ class AlphaV040Backend(EconomyBackend):
     def __init__(self, policy):
         super().__init__(policy)
         self.prep = self.multi = None
-        self.stats, self.links, self.round = {}, [], 0
+        self.stats, self.links, self.game = {}, [], None
 
     def process(self, st):
         multi = mode_of(st) in MULTI_MODES
@@ -115,20 +127,22 @@ class AlphaV040Backend(EconomyBackend):
             self.prep, self.multi = PrepFin(self.policy.checkpoint.parent, multi), multi
         return self.prep
 
+    def decide(self, st, kind, *, state, **kwargs):
+        if state.game != self.game:
+            self.game, self.links = state.game, []
+        return super().decide(st, kind, state=state, **kwargs)
+
     def choose(self, st, phase, **options):
         self.stats = options.get("stats") or {}
         try:
             self.process(st)  # It loads its data while the shop is played.
         except OSError:
             pass  # plan_end reports it and falls back.
-        return self.policy.predict(st, phase, self.gd, **options)
+        return self.policy.predict(st, phase, self.gd, links=self.links, **options)
 
     def finish(self, st, seconds):
         """Upstream's swaps, layer plan and placement, as this harness lays out a board."""
-        own, rnd = st["self"], st["match"]["round"]
-        if rnd <= self.round:  # The same round again keeps its links, a new match starts without any.
-            self.links = self.links if rnd == self.round else []
-        self.round = rnd
+        own = st["self"]
         multi = mode_of(st) in MULTI_MODES
         query = request(st, self.gd, "mode_multi_abyss" if multi else "mode_single_20",
                         stats=dict(self.stats, steps=(self.stats.get("steps") or 0) + 1), links=self.links)

@@ -122,7 +122,6 @@ def request(state, gd, mode, *, stats, links):
         cell = p["row"], p["col"], p.get("dir")
         row, col, direction = mirrored(*cell) if right else cell
         board.append([f"{row},{col}", piece(dict(p, dir=direction))])
-    held = {row[1]["u"] for row in board if row[1]} | {p["uid"] for p in own["hand"] if p}
     bonds = [b for b in own.get("bonds") or () if b.get("bondId")]
     seat = dict(
         round=rnd, band=own["bandId"], lp=own["lp"], funds=own.get("funds") or 0, stage=match["stageId"],
@@ -139,7 +138,7 @@ def request(state, gd, mode, *, stats, links):
         bounties=[dict(id=f"bounty:s{i}", card=b.get("card"), roundsLeft=b.get("roundsLeft") or 1)
                   for i, b in enumerate(own.get("bounties") or ())],
         layers={b["bondId"]: b["layers"] for b in bonds if b.get("layers")},
-        econLinks=[link for link in links if held.issuperset(link)],
+        econLinks=links,
         bonds={b["bondId"]: dict(count=b["count"], active=b["active"], tier=b["tier"], layers=b.get("layers") or 0)
                for b in bonds if b.get("count") is not None},
         cap=own["deployCap"])
