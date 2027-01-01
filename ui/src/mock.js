@@ -64,7 +64,7 @@ export default {
                       { name: '自动路由', commanders: [{ key: '', name: '自动', bonds: [] }] }, { ...profile, name: 'AlphaArk v0.4.0' }]
     profiles.push({ ...profile, name: 'Solo20', routes: profile.commanders[1].bonds })
     if (windows) profiles.push({ ...profile, name: 'MCP' })
-    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', profiles, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
+    return { version: 'v0.5.0', system: windows ? 'windows' : 'macos', admin: false, token: '', beta: false, profiles, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
              selected: { route: ['siracusa', 'alpha', 'solo20'], model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
@@ -101,7 +101,8 @@ export default {
     state({ running: true, stopping: true, status: '正在停止' })
     setTimeout(() => state({ status: '已停止' }), 900)
   },
-  async checkUpdate() {
+  async checkUpdate(token, beta) {
+    if (beta) return { latest: 'v0.6.0b1', url: '#', staged: true, restart: true }
     // A patch version is a hot update. ?full shows a version that needs the whole package.
     if (windows && !query.has('full')) return { latest: 'v0.5.1', url: '#', staged: true, restart: true }
     return { latest: 'v0.6.0', url: '#', download: '#', package: windows ? 'windows-x64-full' : 'macos-arm64' }

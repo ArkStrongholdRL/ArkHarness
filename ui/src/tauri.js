@@ -12,6 +12,6 @@ export default {
   stop: () => invoke('stop'),
   restart: () => invoke('restart'),
   components: (action, key) => invoke('components', { action, key }),
-  checkUpdate: (token = null) => invoke('check_update', { token }),
+  checkUpdate: (token = null, beta = null) => invoke('check_update', { token, beta }),
   open: (what) => invoke('open', { what }),
 }

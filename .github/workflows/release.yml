@@ -30,6 +30,11 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match pyproject.toml ($version)"
             exit 1
           fi
+          # The updater only knows these forms. Pre-releases look like v0.8.0b1.
+          if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+            echo "::error::$version is neither a release such as v0.8.0 nor a pre-release such as v0.8.0b1"
+            exit 1
+          fi
       - name: Check that CNB has the pinned Core
         run: |
           url=$(uv export --locked --no-dev --no-emit-project --quiet | grep -o 'https://[^ ]*win_amd64.whl')
@@ -37,7 +42,7 @@ jobs:
           curl -fsIL -o /dev/null "$mirror" || echo "::warning::$mirror is missing, so the lite package can only get Core from GitHub. Run Mirror to CNB in ArkGuardRL-Core."
       - name: Keep patch versions hot-updatable
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version=$(sed -E 's/^v//; s/(a|b|rc)[0-9]+$//' <<< "$GITHUB_REF_NAME")
           [ "${version##*.}" = 0 ] && exit 0
           first="v${version%.*}.0"
           # These two make up the base fingerprint in tools/package_windows.py.
@@ -49,6 +54,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          # A release lists everything since the last release, a pre-release what is new since the tag before it.
+          # With --current, git-cliff starts at the previous tag even if --ignore-tags names it, so drop those tags from this clone.
+          if ! [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]]; then
+            git tag -l | { grep -E '^v[0-9.]+(a|b|rc)[0-9]+$' || true; } | xargs -r git tag -d
+          fi
           uvx git-cliff@2.14.2 --config .github/cliff.toml --current --output notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -152,6 +162,8 @@ jobs:
         run: |
           cd dist
           stem="ArkHarness-$GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          kind=()
+          [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]] && kind=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "${kind[@]}" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "ArkHarness $GITHUB_REF_NAME" --notes-file notes.md \
             ArkHarness-*.zip "$stem-update.json" components.json

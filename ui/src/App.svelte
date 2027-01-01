@@ -24,14 +24,18 @@
   let progress = $state(null)
   let busy = $state(false)
   let componentError = $state('')
-  const update = $state({ release: null, checking: false, message: '', deferred: false })
+  const update = $state({ release: null, checking: false, message: '', deferred: false, beta: false })
 
-  async function checkUpdate(token = null) {
+  async function checkUpdate(token = null, beta = null) {
     if (update.checking) return
+    if (beta !== null) {
+      update.beta = beta
+      update.release = null
+    }
     update.checking = true
     update.message = ''
     try {
-      update.release = await bridge.checkUpdate(token)
+      update.release = await bridge.checkUpdate(token, beta)
       update.deferred = false
       if (!update.release) update.message = '已经是最新版本'
     } catch (error) {
@@ -177,6 +181,7 @@
       saved = await bridge.saved(savedModel(loaded), !!pick.multi)
       progress = null
       info = loaded
+      update.beta = loaded.beta
       bridge.ready()
       search().then(() => {
         // Nothing was saved yet: start on a connection that has something to play on.
