@@ -112,7 +112,8 @@ for profile in profiles.values():
     own["nextEnemies"] = wave["preview"]
     result = backend.choose(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
     assert result["action"]["kind"]
-    assert not backend.plan_end(state)["adapterLayout"]["fallback"]
+    plan = backend.plan_end(state, seconds=10)["adapterLayout"]
+    assert not plan["fallback"] and "prepfinError" not in plan, plan
     assert not layout(state, fill=True)["adapterLayout"]["fallback"]
     assert evaluate(state)["loss"] >= 0
     records, _ = squad(backend.capabilities.squad_picks, SOLO)

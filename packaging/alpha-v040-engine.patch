@@ -1,0 +1,17 @@
+diff --git a/engine/src/version.rs b/engine/src/version.rs
+index a63d509..af743b5 100644
+--- a/engine/src/version.rs
++++ b/engine/src/version.rs
+@@ -19,8 +19,10 @@ pub fn slug() -> String { version().replace('@', "-").to_lowercase() }
+ pub fn tag() -> String { let v = version(); v.split('@').nth(1).unwrap_or(&v).to_lowercase() }
+ /// econPath(name): a version-bound econ table; another version's table must exist
+ pub fn econ_path(name: &str) -> String {
+-    if is_base() { return format!("{}{}", ECON_DIR, name); }
+-    let p = format!("{}versions/{}/{}", ECON_DIR, tag(), name);
++    // SH_ECON_DIR: the tables' directory of a binary that runs away from its checkout
++    let dir = env_nonempty("SH_ECON_DIR").map(|d| format!("{}/", d.trim_end_matches('/'))).unwrap_or_else(|| ECON_DIR.to_string());
++    if is_base() { return format!("{}{}", dir, name); }
++    let p = format!("{}versions/{}/{}", dir, tag(), name);
+     if !std::path::Path::new(&p).exists() { panic!("ECON_VERSION {}: missing {} (node econ/versions/build_version.mjs {})", version(), p, version()); }
+     p
+ }

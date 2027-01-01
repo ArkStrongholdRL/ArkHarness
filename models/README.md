@@ -59,6 +59,18 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 [上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重，仅供非商业使用。
 
+## AlphaArk v0.4.0
+
+可选模型，不影响默认的 v0.3.2。源码版运行 `uv run tools/install_alpha_v040.py`，从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 下载到 `models/alpha-ark-v040/`，无需令牌。在启动器中选择「AlphaArk v0.4.0」，或设置 `live.policy: models/alpha-ark-v040/alpha-v040.onnx`。指挥官固定复奏，日志在 `logs/live/alpha-ark-v040/`。
+
+- 准备阶段的买卖和上下场由 `alpha-v040.onnx` 决定，候选动作来自 Core。公共池剩余和 300 层以上的层数由 [adapter](../harness/adapters/alpha_v040.py) 补充。
+- 回合末的换人、叠层方案、站位和召唤物由上游的 `sh_env prepfin` 决定，作为独立进程运行，使用 V3_1_2 数据。剩余时间不少于 2 秒时开启试打。
+- `prepfin` 超时、出错或盘面核对不一致时，改用 Formation V3，原因记在日志的 `adapterLayout.prepfinError`。
+
+画面读不到队友的阵容，因此不传队友输入，也不做依赖队友的搜索。公共池只扣除自己的持有量。上游公布的联合模拟成绩使用了队友输入，不能直接套用。
+
+引擎从上游 v0.4.0 源码加 [`alpha-v040-engine.patch`](../packaging/alpha-v040-engine.patch) 编译，编译 `--bin sh_env`。更新时用 `tools/export_alpha_v040.py` 导出经济模型，将文件上传到 ModelScope 后，修改 [`alpha_v040_assets.py`](../harness/adapters/alpha_v040_assets.py) 里的提交号和校验值。
+
 ## AlphaArk 多指挥官
 
 发行包同时内置 `models/adapter/alpha-multi.zip`，在启动器中选择「AlphaArk 多指挥官」即可使用。该模型使用公共引擎和 Formation V3。选择铃兰时，每回合由规则从场上和手牌中挑选带「获得时」特质的干员，使用「御守之力」。
