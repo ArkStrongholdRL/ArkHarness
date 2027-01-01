@@ -19,6 +19,7 @@ struct Shell {
     smoke: bool,
     lock: Mutex<Option<File>>,
     release: Mutex<Value>,
+    report: Mutex<Value>,
 }
 
 /// Keeps a folder to one running app. The older launcher takes the same lock.
@@ -125,6 +126,17 @@ fn stop(app: AppHandle, worker: State<Worker>) {
 fn open(shell: State<Shell>, what: String) -> Result<(), String> {
     let target = match what.as_str() {
         "logs" => python::root()?.join("logs").into_os_string(),
+        "report" => {
+            let report = shell.report.lock().unwrap();
+            let file = python::root()?.join("logs/reports").join(report["name"].as_str().ok_or("尚未生成问题包")?);
+            #[cfg(windows)]
+            return std::process::Command::new("explorer.exe").arg("/select,").arg(file).spawn()
+                .map(|_| ()).map_err(|e| e.to_string());
+            #[cfg(not(windows))]
+            return std::process::Command::new("open").arg("-R").arg(file).spawn()
+                .map(|_| ()).map_err(|e| e.to_string());
+        }
+        "qq" | "issues" => shell.report.lock().unwrap()[what.as_str()].as_str().ok_or("尚未生成问题包")?.into(),
         "token" => TOKEN_PAGE.into(),
         "release" | "download" => {
             let key = if what == "release" { "url" } else { "download" };
@@ -188,7 +200,7 @@ pub fn run() -> i32 {
         return 0;
     }
     let result = tauri::Builder::default()
-        .manage(Shell { smoke, lock: Mutex::new(lock), release: Mutex::default() })
+        .manage(Shell { smoke, lock: Mutex::new(lock), release: Mutex::default(), report: Mutex::default() })
         .manage(Worker::default())
         .setup(move |app| {
             if smoke {

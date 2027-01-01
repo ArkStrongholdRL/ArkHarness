@@ -3,6 +3,14 @@
     "anchor": {"Scene.Access": "Scene.BoardAccess", "Scene.Command": "Board.Begin"},
     "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
   },
+  "Board.DeployHand": {
+    "anchor": {"Scene.Access": "Scene.PrepAccess", "Scene.Command": "Board.BeginHand"},
+    "next": ["Scene.Navigate"], "pre_delay": 0, "post_delay": 0
+  },
+  "Board.BeginHand": {
+    "recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"],
+    "pre_delay": 0, "post_delay": 0, "next": ["Board.PickHandOpen", "Board.PickHand"]
+  },
   "Board.Begin": {
     "recognition": "And", "all_of": ["Scene.BoardVisible"],
     "pre_delay": 0, "post_delay": 0, "next": ["Board.PickHand"]

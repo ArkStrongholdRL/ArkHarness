@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "干员详情血量行误读", "controller": "ADB", "resource": "Official_CN", "imageRoot": "preparation"},
+    "cases": [
+        {"image": "board-details-yu-hp-misread.png", "hits": ["Screen.OperatorDetails", "Screen.OperatorDetailsVisible"]},
+        {"image": "board-details-bison-hp-label-cut.png", "hits": ["Screen.OperatorDetails", "Screen.OperatorDetailsVisible"]}
+    ]
+}

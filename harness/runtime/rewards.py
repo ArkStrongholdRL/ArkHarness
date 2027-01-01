@@ -147,10 +147,9 @@ class LiveRewardMixin:
 
     def io_reward_entry(self):
         from ..screen.shop import wait_shop_reward
-        kind = self.facts["rewardKind"] or "chess"
-        self.observed = wait_shop_reward(self.tasker, self.reader, self.observed, self.gd.mode, kind)
+        self.observed = wait_shop_reward(self.tasker, self.reader, self.observed, self.gd.mode)
         if self.observed is None:
-            raise Stop(f"No {kind} reward entry")
+            raise Stop("No readable free reward entry")
         if self.state.reward_input:
             self.observe_trade(self.observed)
             self.facts["rewardDirty"] = self.reward_holdings_dirty()
@@ -166,6 +165,27 @@ class LiveRewardMixin:
                 and not self.state.pending_equipment_reward
                 and bool({"hand", "board"}.intersection(self.state.dirty_areas)))
 
+    def io_reward_encode(self):
+        # Both direct entry and the delayed dialog reach this point before hand-space routing.
+        offer = self.observed["self"]["shop"].get("rewardOffer")
+        if not offer or not offer.get("slots"):
+            raise Stop("No readable free reward slots")
+        self.facts["rewardKind"] = offer["slots"][0]["kind"]
+        self.io_field_window()
+
+    def io_reward_make_room(self):
+        """The game refused the recruit for lack of room. The policy picks a sale or a move instead."""
+        self.add_deploy_tiles(self.model_state)  # the reward view was built without them
+        self.action, self.row = self.decide(self.model_state, "prep", make_room=True)
+        if self.command["name"] == "move":
+            self.bind_move()
+        self.facts.update(command=self.command["name"], moveVisits=0)
+
+    def io_reward_move(self):
+        """A move for the recruit lands at once: a deferred one would leave its hand slot taken."""
+        self.io_move()
+        self.flush_deferred()
+
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 
@@ -173,14 +193,13 @@ class LiveRewardMixin:
             raise Stop("免费奖励与上次提交的选项无法区分，已暂停以免重复提交")
         st = self.model_state = self.screen_state(self.observed)
         shop = st["self"]["shop"]
-        kind = self.facts["rewardKind"] or "chess"
-        choices = shop_reward_choices(shop["slots"], min_cards=1, kind=kind,
-                                      reward_phase=bool(shop.get("rewardPending")))
-        if not choices:
-            raise Stop(f"No readable {kind} reward slots")
+        kind = self.facts["rewardKind"]
+        choices = shop_reward_choices(shop["slots"], reward_phase=bool(shop.get("rewardPending")))
+        if not choices or choices[0][1]["kind"] != kind:
+            raise Stop("No matching free reward slots")
         # The dialog has already freed this slot on screen. Core consumes it with the reward.
         pending = self.state.pending_equipment_reward
-        if kind == "item" and pending:
+        if kind == "item" and pending and pending["kind"] == kind:
             st["self"]["temp"][pending["sourceItem"]["slot"]] = None
         phase, only, screen_slots = self.backend.reward_view(st, choices)
         self.action, self.row = self.decide(st, phase, only=only)
@@ -193,7 +212,9 @@ class LiveRewardMixin:
     def io_reward_submit(self, decision, consume_target):
         from ..screen.shop import pick_reward
         pending = self.state.pending_equipment_reward
-        rnd, reward_kind = self.state.round, self.facts["rewardKind"] or "chess"
+        rnd, reward_kind = self.state.round, self.offer["kind"]
+        if pending and pending["kind"] != reward_kind:
+            pending = None
         row, st = self.row, self.model_state
         slot, offer = self.reward_slot, self.offer
         areas = ("board", "hand", "temp") if consume_target or reward_kind == "chess" else ("temp",)
@@ -215,6 +236,8 @@ class LiveRewardMixin:
                 self.state.pending_equipment_reward = None
                 self.reader.reward_kind_hint = None
         self.log({**row, "decision": decision, "result": {**(pending or {}), "receipt": receipt}})
+        self.facts.update(rewardRefused=reward_kind == "chess" and receipt.get("reason") == "full"
+                          and all(self.track.hand))
         choice = (self.state.game, rnd, slot, offer["id"])
         if missed and self._reward_missed == choice:
             raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")

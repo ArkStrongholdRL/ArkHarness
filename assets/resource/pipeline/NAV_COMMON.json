@@ -10,7 +10,7 @@
     "recognition": "And",
     "all_of": [
       {"recognition": "Or", "any_of": [
-        "Screen.Scene", "Screen.Lifecycle", "Battle.MultiReadyWaiting", "Screen.MatchInfoPanel",
+        "Screen.Scene", "Screen.Lifecycle", "Screen.MatchInfoPanel",
         "Screen.OperatorDetailsVisible", "Board.FacingCancelIcon", "Screen.ObjectiveBanner", "Round.Number"
       ]},
       "Observe.Snapshot"

@@ -39,6 +39,7 @@ PC_RESOURCE = ASSETS / "resource_pc"
 PC_KEYS_RESOURCE = ASSETS / "resource_pc_keys"
 # The iOS client keeps the mobile HUD and only overrides desktop drag timing and routing.
 MACOS_RESOURCE = ASSETS / "resource_macos"
+AVD_RESOURCE = ASSETS / "resource_avd"
 MUMU_PATH = _device.mumu
 
 
@@ -67,7 +68,7 @@ class ScreenSession:
 
 
 def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, *,
-            controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None, read_only=True,
+            controller=None, input_methods=MaaAdbInputMethodEnum.AdbShell, mumu=None, read_only=True, window_input=None,
             catalog=None, slots=None, squad_records=None, log_dir=SAMPLES / "_logs", save_draw=False, save_on_error=False):
     """Build a live or offline screen session with the caller's existing device and logging options."""
     configure_tasker(log_dir, save_draw=save_draw, save_on_error=save_on_error)
@@ -91,11 +92,17 @@ def session(adb_path=ADB_PATH, address=ADB_ADDRESS, resource_path=OCR_RESOURCE, 
             from .device.ipc import connect_game
             controller = connect_game(_device.win32_input)
         else:
-            controller = connect_window(_device.win32_input)
+            controller = connect_window(window_input or _device.win32_input)
     if controller is None:
         controller = connect(adb_path, address, input_methods=input_methods, mumu=mumu)
     tasker = load_ocr(controller, resource_path) if resource_path is not None else None
     return ScreenSession(controller, tasker, reader)
+
+
+def live_session(log_dir: Path, *, use_mumu: bool, read_only: bool = False) -> ScreenSession:
+    """Use the same controller binding for match entry and live play."""
+    return session(input_methods=MaaAdbInputMethodEnum.Maatouch, mumu=MUMU_PATH if use_mumu else None,
+                   read_only=read_only, log_dir=log_dir, save_on_error=True)
 
 
 def mumu_instance(address: str) -> int | None:
@@ -191,6 +198,8 @@ def load_ocr(controller: Controller, resource_path: Path) -> Tasker:
             overlays = (PC_RESOURCE, PC_KEYS_RESOURCE) if _device.win32_input == "seize" else (PC_RESOURCE,)
         elif _device.controller == "macos":
             overlays = (MACOS_RESOURCE,)
+        elif _device.controller == "avd":
+            overlays = (AVD_RESOURCE,)
         for overlay in overlays:
             if not resource.post_bundle(overlay).wait().succeeded:
                 raise RuntimeError(f"Could not load {_device.controller} overrides from {overlay}")

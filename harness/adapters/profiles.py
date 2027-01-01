@@ -10,6 +10,7 @@ from pathlib import Path
 from ..planning.commands import CLICK_BANDS
 from . import siracusa_assets as siracusa
 from .solo20_assets import SOLO20
+from . import alpha_v040_assets as alpha_v040
 from .alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT, FORMATION, MULTI_PATH, alpha_source
 
 BAND = "band_bonus"
@@ -37,6 +38,8 @@ class Profile:
     choices: dict[str, tuple[str, ...]] | None
     # Optional factory for a Core Placement or Formation, loaded only by the worker.
     placement: Callable[[], object] | None = None
+    # Optional models are discovered locally but omitted from the standard package.
+    bundled: bool = True
 
     def openings(self, gd):
         choices = self.choices
@@ -48,14 +51,17 @@ class Profile:
                 for band, bonds in choices.items() if gd.band_allowed(band)}
 
 
+WOLF243 = "wolf6-243.pt"
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
     ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in (*ALPHA_BANDS, *CLICK_BANDS)}),
+    alpha_v040.WEIGHT: Profile("AlphaArk v0.4.0", f"{alpha_v040.DIRECTORY}/{alpha_v040.WEIGHT}", "alpha-ark-v040", {BAND: NATIONS}),
     siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",
                              {siracusa.BAND: (siracusa.BOND,)}),
     **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
        for name, (label, bond, bands, _) in SOLO20.items()},
+    WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}, bundled=False),
 }
 # A launcher choice, never a checkpoint. Its commander setting applies to the fallback.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {key: () for key in ALPHA_BANDS})
@@ -77,6 +83,8 @@ def installed_profiles(root):
         if name == ALPHA_WEIGHT and not (root / path.with_name(name + ".json")).is_file():
             continue
         if name == siracusa.WEIGHT and not (root / path.with_name(siracusa.SPEC)).is_file():
+            continue
+        if name == alpha_v040.WEIGHT and not (root / path.with_name(alpha_v040.ENGINE)).is_file():
             continue
         if (root / path).is_file():
             installed[profile.label] = profile

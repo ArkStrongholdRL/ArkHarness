@@ -368,6 +368,15 @@
              "[JumpBack]Scene.FoldShop"],
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
+  "Scene.BoardReadAccess": {
+    "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0,
+    "next": ["[Anchor]Scene.Command", "Scene.ActionBoundary", "[JumpBack]Scene.CloseMatchInfo",
+             "[JumpBack]Scene.CloseEnemyPreview", "[JumpBack]Scene.CloseEquipmentFull",
+             "[JumpBack]Scene.CloseOperator", "[JumpBack]Scene.CloseBond",
+             "[JumpBack]Scene.FoldForBoardRead"],
+    "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
+  },
   "Scene.RackAccess": {
     "recognition": "And", "all_of": ["Scene.Obstruction"], "inverse": true,
     "pre_delay": 0, "post_delay": 0,
@@ -378,7 +387,8 @@
     "timeout": 2500, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Scene.ReopenHandDetails": {
-    "recognition": "And", "all_of": ["Scene.BoardVisible", "Hand.InspectTarget"], "box_index": 1,
+    "recognition": "And",
+    "all_of": [{"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]}, "Hand.InspectTarget"], "box_index": 1,
     "action": "Click", "max_hit": 1, "pre_delay": 0, "post_delay": 600
   },
   "Scene.BoardVisible": {
@@ -386,7 +396,8 @@
     "pre_delay": 0, "post_delay": 0
   },
   "Scene.ReopenBoardDetails": {
-    "recognition": "And", "all_of": ["Scene.BoardVisible", "BoardRead.OccupiedTarget"],
+    "recognition": "And",
+    "all_of": [{"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]}, "BoardRead.OccupiedTarget"],
     "box_index": 1, "max_hit": 1, "pre_delay": 0, "post_delay": 0,
     "next": ["__ScenePrivate.Board.OpenDetails"]
   },
@@ -399,6 +410,14 @@
   },
   "Scene.FoldShop": {
     "recognition": "And", "all_of": ["Scene.RackVisible"],
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 600
+  },
+  "Scene.FoldForBoardRead": {
+    "recognition": "And", "all_of": ["Scene.RackVisible", "BoardRead.NeedsNormalView"],
+    "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 600
+  },
+  "Scene.FoldForHandRead": {
+    "recognition": "And", "all_of": ["Scene.RackVisible", "Hand.NeedsNormalView"],
     "action": "Click", "target": [1180, 675], "pre_delay": 0, "post_delay": 600
   },
   "Scene.OpenRack": {

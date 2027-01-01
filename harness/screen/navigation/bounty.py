@@ -14,13 +14,21 @@ from ...paths import STATIC
 from ..native import Frame
 
 
-SLOTS = ("Left", "Center", "Right")
-MULTI_SLOTS = 6
 # Elite variants look much like the base enemy. The right portrait leads by about 0.05 on PC and 0.07 on ADB.
 MIN_PORTRAIT_LEAD = 0.02
 MIN_NAME_LEAD = 0.05
 # Text detection cuts off the top and bottom of the stylized title.
 NAME_PADDING = 7
+
+
+def draft_slots(frame: Frame) -> list[dict]:
+    """The layout node supplies the title, portrait and optional taken marker for each visible slot."""
+    layout = frame.first_hit("Draft.Layout")
+    return frame.attach(layout)["slots"] if layout else []
+
+
+def slot_taken(frame: Frame, slot: dict) -> bool:
+    return "taken" in slot and frame.hit(slot["taken"])
 
 
 def text_key(text: str) -> str:
@@ -111,12 +119,8 @@ class BountyCatalog:
         left, top, right, bottom = lines[0]
         return text_key(text), (left, top, right - left, bottom - top)
 
-    def offer(self, frame: Frame, slot: int) -> tuple[dict, tuple] | None:
-        multi = frame.hit("Bounty.MultiTurn")
-        if not multi and slot >= len(SLOTS):
-            return None
-        title = f"Bounty.MultiName{slot}" if multi else f"Bounty.Name{SLOTS[slot]}"
-        portrait = f"Bounty.MultiPortrait{slot}" if multi else f"Bounty.Portrait{SLOTS[slot]}"
+    def offer(self, frame: Frame, position: dict) -> tuple[dict, tuple] | None:
+        title, portrait = position["title"], position["portrait"]
         enemy = self.enemy(frame, portrait)
         if enemy is None:
             return None

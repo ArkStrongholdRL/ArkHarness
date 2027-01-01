@@ -13,12 +13,11 @@ from ..core.board import board_tiles
 from .native import Frame
 from .hand import expanded_hand_center
 from .read import clean, read_json
-from .device.hud import MACOS, PC
 from .session import run as run_task, task_recognition
 
 
 # The down swipe must extend past the bottom of the picker outline.
-FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 235 if PC else 205), "LEFT": (-182, 0)}
+FACING_OFFSETS = {"UP": (0, -182), "RIGHT": (182, 0), "DOWN": (0, 205), "LEFT": (-182, 0)}
 
 
 
@@ -214,10 +213,10 @@ def field_facing(field: str, facing: str) -> str:
     return {"LEFT": "RIGHT", "RIGHT": "LEFT"}.get(facing, facing) if field == "bossRight" else facing
 
 
-def facing_override(facing: str) -> dict:
+def facing_override(facing: str, offsets: dict) -> dict:
     if facing not in FACING_OFFSETS:
         raise ValueError("A valid facing direction is required")
-    dx, dy = FACING_OFFSETS[facing]
+    dx, dy = offsets.get(facing, FACING_OFFSETS[facing])
     return {"begin": True, "end": True, "end_offset": [dx, dy, 0, 0]}
 
 
@@ -225,15 +224,15 @@ def completed_facing_swipes(nodes) -> int:
     return sum(node.name == "Board.ChooseFacing" and node.action is not None and node.action.success for node in nodes)
 
 
-def drag_waypoints(source: tuple[int, int], target: tuple[int, int], *, from_board: bool) -> dict:
+def drag_waypoints(source: tuple[int, int], target: tuple[int, int], *, from_board: bool, nudge_px: int) -> dict:
     sx, sy = source
     dx, dy = target[0] - sx, target[1] - sy
     distance = hypot(dx, dy)
     nudge = {"target": [sx, sy]}
     lift = [sx, sy - 80]
     # Keep the lift for in-place turns, allowing for normal/drag calibration drift.
-    if (PC or MACOS) and from_board and distance >= 32:
-        nudge["target_offset"] = [round(6 * dx / distance), round(6 * dy / distance), 0, 0]
+    if nudge_px and from_board and distance >= 32:
+        nudge["target_offset"] = [round(nudge_px * dx / distance), round(nudge_px * dy / distance), 0, 0]
         lift = [sx + round(dx / 2), sy + round(dy / 2)]
     return {"Board.NudgeHand": nudge, "Board.LiftHand": {"target": lift}}
 
@@ -251,20 +250,23 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
         raise ValueError(f"Tile ({row}, {col}) is outside the {field} deployable area of {stage}")
     x, y = tile_point(board, row, col)
     physical = field_facing(field, facing)
-    direction = facing_override(physical)
+    calibration = tasker.screen_recognizers.calibration("Board.Deploy")
+    direction = facing_override(physical, calibration.get("facing", {}))
+    entry = "Board.DeployHand" if open_source else "Board.Deploy"
     source_x, source_y = source
     recognition = DeployRecognition()
     direction["next"] = []
     with task_recognition(tasker, "ArkDeploy", recognition):
         override = {
             "Board.PickHand": {"target": [source_x, source_y]},
-            **drag_waypoints(source, (x, y), from_board=from_board),
+            **drag_waypoints(source, (x, y), from_board=from_board, nudge_px=calibration.get("moveNudge", 0)),
+            "Board.FacingCancelIcon": {"roi": calibration.get("pickerSearch", picker_icon_roi((x, y)))},
             "Board.CancelMove": {"target": [35, 675] if from_board else [source_x, source_y]},
             "Board.MoveToTile": {"target": [x, y]},
             "Board.ChooseFacing": direction,
             "Board.PlacementWithoutSwipe": {"enabled": summon or swap},
         }
-        turn = not MACOS and from_board and source == tile_point(board, row, col, view_name="normal")
+        turn = from_board and source == tile_point(board, row, col, view_name="normal")
         if turn:
             # Leaving and returning to the same tile must register as a drag, even
             # while the unit is settling after a swap. Use the existing pickup path.
@@ -272,25 +274,17 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
             # A just-closed picker can linger in the frame. Wait before
             # navigation captures it, not between recognition and a retry:
             # a second swipe on the bare tile would move the operator.
-            override["Board.ChooseFacing"] = {**direction, "post_delay": 350}
+            override["Board.ChooseFacing"] = {**direction, "post_delay": calibration.get("turnDelay", 350)}
         if chained:
             # The previous step of one layout sequence left the board open: try the pickup first and fall back
             # to the full navigation (panel recovery included) only when the board is not ready.
-            override["Board.Deploy"] = {"next": ["Board.Begin", "Scene.Navigate"]}
-        if not MACOS:
-            # A full-width search costs about 250 ms per frame, including the frames before the picker is drawn.
-            override["Board.FacingCancelIcon"] = {"roi": picker_icon_roi((x, y))}
+            override[entry] = {"next": ["[Anchor]Scene.Command", "Scene.Navigate"]}
         if open_source:
-            # The bench can be picked up with the shop open, and the game restores that view after the drop.
-            override["Board.Deploy"] = {**override.get("Board.Deploy", {}), "anchor": {
-                "Scene.Access": "Scene.PrepAccess", "Scene.Command": "Board.Begin"}}
-            override["Board.Begin"] = {"all_of": [{"recognition": "Or", "any_of": [
-                "Scene.BoardVisible", "Scene.RackVisible"]}], "next": ["Board.PickHandOpen", "Board.PickHand"]}
             override["Board.PickHandOpen"] = {"enabled": True, "target": list(open_source)}
             override["Board.LiftHandOpen"] = {"target": [open_source[0], open_source[1] - 80]}
         if summon or swap:
             override["Board.ReleaseTarget"] = {"post_delay": 350}
-        job = run_task(tasker, "Board.Deploy", override)
+        job = run_task(tasker, entry, override)
     names = job.names
     swipes = completed_facing_swipes(job.nodes)
     faced = job.finished("Board.ChooseFacing") and swipes
@@ -318,11 +312,9 @@ def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: in
            summon: bool = False, chained: bool = False) -> dict:
     if type(hand_slot) is not int or not 0 <= hand_slot < slots["hand"]["capacity"]:
         raise ValueError("A valid zero-based screen hand slot is required")
-    source = tuple(slots["hand"]["centersByView"]["normal"][hand_slot])
-    if MACOS:
-        # Start on the body of the operator, above the bottom edge of the bench.
-        source = source[0], source[1] - 24
+    x, y = slots["hand"]["centersByView"]["normal"][hand_slot]
+    source = x, y + tasker.screen_recognizers.calibration("Board.Deploy").get("handOffsetY", 0)
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
         summon=summon, chained=chained,
-        open_source=None if MACOS or summon else expanded_hand_center(slots, hand_slot, board.get("deployField")))}
+        open_source=None if summon else expanded_hand_center(slots, hand_slot, board.get("deployField")))}

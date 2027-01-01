@@ -88,7 +88,7 @@ assert find_spec("torch") is None
 assert not list(paths.models.rglob("*.pt"))
 profiles = installed_profiles(root)
 assert profiles.pop(AUTO_PROFILE.label) == AUTO_PROFILE
-assert profiles == {p.label: p for p in PROFILES.values()}, profiles
+assert profiles == {p.label: p for p in PROFILES.values() if p.bundled}, profiles
 assert paths.fallback_policy.resolve() == root / profiles["AlphaArk"].path
 assert config["live"]["policy"] == profiles["AlphaArk"].path
 for profile in profiles.values():
@@ -112,7 +112,8 @@ for profile in profiles.values():
     own["nextEnemies"] = wave["preview"]
     result = backend.choose(state, "econ", stats=dict(steps=0, buys=0, sells=0, refreshes=0))
     assert result["action"]["kind"]
-    assert not backend.plan_end(state)["adapterLayout"]["fallback"]
+    plan = backend.plan_end(state, seconds=10)["adapterLayout"]
+    assert not plan["fallback"] and "prepfinError" not in plan, plan
     assert not layout(state, fill=True)["adapterLayout"]["fallback"]
     assert evaluate(state)["loss"] >= 0
     records, _ = squad(backend.capabilities.squad_picks, SOLO)

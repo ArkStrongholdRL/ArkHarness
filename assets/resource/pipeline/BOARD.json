@@ -38,7 +38,14 @@
          "roi": [110, 281, 91, 44], "threshold": 0.88},
         {"recognition": "OCR", "roi": [110, 281, 91, 44], "expected": "^攻击范围$"}
       ]},
-      {"recognition": "OCR", "roi": [316, 318, 152, 33], "expected": "^生命(?:\\s*[0-9]+\\s*/\\s*[0-9]+)?$|^[0-9]+\\s*/\\s*[0-9]+$"}
+      {"recognition": "OCR", "roi": [316, 318, 152, 33], "expected": "生命|[0-9]+\\s*/\\s*[0-9]+$"}
+    ]
+  },
+  "Screen.StageM01": {
+    "recognition": "Or",
+    "any_of": [
+      {"recognition": "TemplateMatch", "template": "stage/stage-m01-expanded.png", "roi": [633, 302, 171, 89], "threshold": 0.90},
+      {"recognition": "TemplateMatch", "template": "stage/stage-m01-normal.png", "roi": [676, 377, 201, 106], "threshold": 0.90}
     ]
   },
   "Screen.StageM02": {

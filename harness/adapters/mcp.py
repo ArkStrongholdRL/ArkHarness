@@ -58,7 +58,7 @@ def choices(st, kind, only):
                 yield ACT["SELL"] + i, dict(name="sell", uid=piece["uid"])
 
 
-def decode(result, legal, own, prep):
+def decode(result, legal, own, prep, make_room=False):
     data = result if isinstance(result, dict) else {"action": result}
     value = data.get("actionId")
     if value is None:
@@ -67,7 +67,7 @@ def decode(result, legal, own, prep):
         if ((type(value) is int and value == item["id"]) or value == item["name"]
                 or value == item["command"]):
             return item["id"], item["command"]
-    if prep and isinstance(value, dict):
+    if prep and isinstance(value, dict) and (not make_room or value.get("name") == "move"):
         name = value.get("name")
         pieces = {p["uid"]: p for p in owned(own) if p}
         if value == {"name": "ready"}:
@@ -237,10 +237,15 @@ class McpDecisionBackend(DecisionBackend):
     def decide(self, st, kind, *, ctx, only=None, selected_uid=None, **kwargs):
         start = time.perf_counter()
         legal = [dict(id=i, name=action_name(i), command=cmd) for i, cmd in choices(st, kind, only)]
+        make_room = bool(kwargs.get("make_room"))
+        if make_room:
+            legal = [item for item in legal if item["command"]["name"] == "sell"]
         payload = dict(screen=kind, round=st["match"]["round"], state=st,
                        ctx={k: sorted(v) if isinstance(v, set) else v for k, v in vars(ctx).items()},
                        legalActions=legal, selectedUid=selected_uid,
                        only=[only.start, only.stop] if only is not None else None)
+        if make_room:
+            payload["ctx"]["makeRoom"] = "手牌已满，游戏拒绝了免费招募。本次只能出售或移动干员。"
         if getattr(self, "gd", None) is not None and payload["round"]:
             from .guides import recommendations
             from .mcp_brief import decision_brief
@@ -259,7 +264,7 @@ class McpDecisionBackend(DecisionBackend):
             if suggestions:
                 payload["ctx"]["guideRecommendations"] = suggestions
         result = self._request(payload)
-        action, command = decode(result, legal, st["self"], kind == "prep" and only is None)
+        action, command = decode(result, legal, st["self"], kind == "prep" and only is None, make_room)
         label = command["name"] if action >= 200 or command["name"] == "ready" else action_name(action)
         row = dict(screen=kind, round=payload["round"], decision=kind, action=label, actionId=action,
                    itemUid=selected_uid, backend="mcp", legal=[item["name"] for item in legal],

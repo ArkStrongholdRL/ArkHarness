@@ -1,0 +1,9 @@
+{
+    "configs": {"name": "PC 个人模拟简报滚动位置", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "briefing/solo-roster-overscroll.png", "hits": [
+            "Lifecycle.Briefing", {"node": "Briefing.ScrollThumb", "box": [872, 298, 6, 131]}
+        ]},
+        {"image": "entrance/solo-briefing-timeout.png", "hits": ["Lifecycle.Entrance"]}
+    ]
+}

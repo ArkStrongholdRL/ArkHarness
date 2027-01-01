@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "余额牌亮态和暗态", "controller": "ADB", "resource": "Official_CN", "imageRoot": "funds"},
+    "cases": [
+        {"image": "bright-9.png", "hits": ["Screen.Funds", "Screen.FundsDim"]},
+        {"image": "dim-1.png", "hits": ["Screen.FundsDim"]}
+    ]
+}

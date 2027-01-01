@@ -9,7 +9,7 @@ from pathlib import Path
 
 PIPELINE = Path(__file__).resolve().parents[1] / "assets/resource/pipeline"
 # Each overlay inherits the base pipeline or an earlier device profile.
-OVERLAYS = {"resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
+OVERLAYS = {"resource_avd": "resource", "resource_pc": "resource", "resource_pc_keys": "resource_pc", "resource_macos": "resource"}
 PC_CALIBRATION = {
     "roi", "roi_offset", "template", "threshold", "count", "color_filter", "expected", "replace",
     "only_rec", "recognition", "all_of", "any_of", "box_index", "attach",
@@ -31,10 +31,10 @@ LIFECYCLE_INPUTS = {
 FREEZE_ONLY_INPUTS = {"Shop.RefreshKnown", "Shop.ClickRefresh"}
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {
-    "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
+    "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave", "Interrupt.OpenQuit",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
-    "Scene.FoldShop", "Scene.ReopenHandDetails", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
+    "Scene.FoldShop", "Scene.FoldForBoardRead", "Scene.FoldForHandRead", "Scene.ReopenHandDetails", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
 }
 RETRY_GUARDS = {
     "Entry.StartStalled": ("Entry.ClickStart", "Entry.ClickStartAgain", "Entry.StartLeft",
@@ -53,7 +53,8 @@ TIMEOUT_GROUPS = {
         "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
         "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",
         "Panel.WaitMatchInfo", "Panel.WaitBondDetail",
-        "Scene.Navigate", "Scene.ShopChoice", "Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess",
+        "Scene.Navigate", "Scene.ShopChoice", "Scene.PrepAccess", "Scene.BoardAccess", "Scene.BoardReadAccess",
+        "Scene.RackAccess",
         "Screen.ReadPreparation", "Shop.ExpandedAccess", "Shop.SetView", "Shop.ResumeUpgrade", "Shop.WaitRewardOffer",
     },
     (5000, 10000): {
@@ -130,6 +131,8 @@ SHOP_REOPEN = "Scene.ReopenPurchase"
 SHOP_OPEN_SLOT = "__ScenePrivate.Shop.OpenSlot"
 BOARD_REOPEN = "Scene.ReopenBoardDetails"
 BOARD_OPEN_DETAILS = "__ScenePrivate.Board.OpenDetails"
+# Details open from either camera; the business target binds the one its tile points belong to.
+PREP_BOARD = {"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]}
 
 
 def valid_board_reopen(nodes):
@@ -144,7 +147,7 @@ def valid_board_reopen(nodes):
             and initial.get("custom_recognition") == "ArkBoardRead" and initial.get("custom_recognition_param") == "pick"
             and "target" not in initial
             and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
-            and gate.get("all_of") == ["Scene.BoardVisible", "BoardRead.OccupiedTarget"]
+            and gate.get("all_of") == [PREP_BOARD, "BoardRead.OccupiedTarget"]
             and gate.get("box_index") == 1 and gate.get("max_hit") == 1
             and gate.get("next") == [BOARD_OPEN_DETAILS] and not gate.get("on_error")
             and target.get("recognition") == "Custom" and target.get("custom_recognition") == "ArkBoardRead"
@@ -214,7 +217,7 @@ def check_structure(nodes):
                 errors.append(f"{name}: Entry.Navigate requires Entry.Access and Entry.Landing")
         if "Scene.Navigate" in choices or "Scene.Command" in anchors or "Scene.Access" in anchors:
             if (choices[-1:] != ["Scene.Navigate"] or not anchors.get("Scene.Command")
-                    or anchors.get("Scene.Access") not in {"Scene.PrepAccess", "Scene.BoardAccess", "Scene.RackAccess"}):
+                    or anchors.get("Scene.Access") not in {"Scene.PrepAccess", "Scene.BoardAccess", "Scene.BoardReadAccess", "Scene.RackAccess"}):
                 errors.append(f"{name}: Scene.Navigate requires Scene.Access and Scene.Command")
         if "Scene.ShopChoice" in choices or {"Scene.ShopFirst", "Scene.ShopSecond"} & anchors.keys():
             if choices != ["Scene.ShopChoice"] or not all(anchors.get(key) for key in ("Scene.ShopFirst", "Scene.ShopSecond")):
@@ -224,7 +227,7 @@ def check_structure(nodes):
             if target.startswith("__ScenePrivate.") and not name.startswith(("Scene.", "__ScenePrivate.")):
                 errors.append(f"{name}: use a public scene interface for {target}")
             if target == "Scene.ReopenHandDetails" and (name != "Hand.Pick" or ref != "[JumpBack]" + target
-                    or nodes.get(target, {}).get("all_of") != ["Scene.BoardVisible", "Hand.InspectTarget"]
+                    or nodes.get(target, {}).get("all_of") != [PREP_BOARD, "Hand.InspectTarget"]
                     or nodes[target].get("box_index") != 1 or nodes[target].get("max_hit") != 1):
                 errors.append(f"{name}: invalid hand detail navigation")
             if target == READY_RETRY and (name != "Battle.ClickReady" or ref != "[JumpBack]" + target):
@@ -304,6 +307,14 @@ def check_structure(nodes):
                     elif target == BOUNTY_ENTRY:
                         if name != "Bounty.Select" or not valid_bounty_navigation(nodes):
                             errors.append(f"{name}: unsafe bounty selection")
+                    elif target == "Briefing.ScrollToAddons":
+                        if (name != "Briefing.ReadSolo" or nav.get("action") != "Swipe"
+                                or nav.get("custom_recognition") != "ArkBriefing"
+                                or nav.get("custom_recognition_param") != "scrollToAddons"):
+                            errors.append(f"{name}: invalid briefing scroll")
+                    elif target in ("Entry.ShowHigher", "Entry.ShowLower"):
+                        if name != "Entry.SelectRegulation" or nav.get("action") != "Swipe" or nav.get("recognition") != "Custom":
+                            errors.append(f"{name}: invalid regulation list navigation")
                     elif target in RETRY_GUARDS:
                         if not valid_retry(nodes, name, target):
                             errors.append(f"{name}: unsafe lifecycle retry via {target}")
@@ -353,7 +364,9 @@ def check_structure(nodes):
     if "Entry.HomeRoute" in nodes:
         # The home button overlaps task cards during the terminal transition.
         terminal = nodes.get("Entry.OpenTerminal", {})
-        if (terminal.get("max_hit") != 1 or terminal.get("next") != ["Entry.ProtocolCard"]
+        terminal_routes = ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply",
+                           "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"]
+        if (terminal.get("max_hit") != 1 or terminal.get("next") != terminal_routes
                 or terminal.get("on_error") != ["Observe.UnexpectedScreen"]):
             errors.append("Entry.OpenTerminal: click once and wait for the terminal card before returning")
         home = nodes["Entry.HomeRoute"]
@@ -424,7 +437,7 @@ def main() -> int:
                 continue
             for name, node in data.items():
                 overrides += 1
-                if profile in ("resource_pc", "resource_pc_keys"):
+                if profile in ("resource_pc", "resource_pc_keys", "resource_avd"):
                     extra = node.keys() - PC_CALIBRATION
                     if extra:
                         errors.append(f"{profile}: {name} cannot override {sorted(extra)}")

@@ -13,6 +13,7 @@ live:
   mode: auto
   games: 1
   multi: false
+  regulation: null
   loop: false
   restart: false
   policy: models/alpha-ark/econ-v0.3.2

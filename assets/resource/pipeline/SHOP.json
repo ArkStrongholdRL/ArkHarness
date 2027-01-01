@@ -330,14 +330,11 @@
     "recognition": "OCR", "roi": [1150, 417, 92, 29], "only_rec": true,
     "expected": "(?i)^\\s*FREE\\s*[x×]\\s*[1-9][0-9]*\\s*$"
   },
-  "Shop.CardIdentity": {
-    "recognition": "Or", "any_of": ["Shop.Face", "Screen.ShopCardName"]
-  },
   "Screen.ShopCardName": {
     "recognition": "OCR",
+    "attach": {"tightOffset": [0, 3, 0, 0], "lowerOffset": [0, 0, 0, 6]},
     "roi_offset": [0, -9, 0, 9],
-    "only_rec": true,
-    "color_filter": "OCR.LightText"
+    "only_rec": true
   },
   "Screen.ShopCardTier": {"recognition": "OCR", "only_rec": true},
   "Screen.ShopCardPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},

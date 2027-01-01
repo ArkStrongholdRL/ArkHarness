@@ -57,7 +57,7 @@ def replay(context):
     # A blank card must reach OCR even when no model labels are eligible.
     label = Frame(context, image).data("Shop.Face")["recognition"]["param"]["labels"][1]
     for faces in ({}, {label: ["key"]}):
-        assert card_identity(Frame(context, image), [420, 600, 120, 23], ["杰克"],
+        assert card_identity(Frame(context, image), [420, 600, 120, 23],
                              face_roi=[490, 540, 108, 104], faces=faces) == (None, "", None)
 
     def classify_portrait(image, roi):

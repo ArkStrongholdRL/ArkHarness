@@ -26,7 +26,7 @@ CROPS = {
 
 def install_assets(resource: Path, ocr_source: Path, rebuild_images: bool = False) -> None:
     model = resource / "model" / "ocr"
-    names = ("det.onnx", "rec.onnx", "keys.txt")
+    names = ("det.onnx",) if resource.resolve() == OCR_RESOURCE.resolve() else ("det.onnx", "rec.onnx", "keys.txt")
     sources = [ocr_source / name for name in names]
     images = (STATIC / "resource" if resource == OCR_RESOURCE else resource) / "image"
     missing_images = [name for name in CROPS if not (images / f"{name}.png").is_file()]

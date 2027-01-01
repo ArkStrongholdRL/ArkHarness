@@ -8,7 +8,7 @@ from ..engine import engine_for, engine_view, mode_of
 from .alpha_layout import layout
 from .contract import DecisionBackend, Prediction
 
-MOVE, EQUIP, COMMAND = 200, 201, 202
+MOVE, EQUIP, COMMAND, DESTROY = 200, 201, 202, 203
 # Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
 EXCLUDED = ("chess_item_5_06",)
 
@@ -20,9 +20,9 @@ def engine_state(st):
     slots = shop.get("slots")
     if not slots:
         return st
-    # A purchase needs space before the client can merge identical copies.
-    full = {kind for kind, row, size in (("chess", "hand", HAND), ("item", "temp", TEMP))
-            if sum(map(bool, (own.get(row) or [])[:size])) == size}
+    # Operator cards stay visible with a full hand: the engine rules out buying them, and the policy
+    # must see a card that would complete a merge to choose a sale for it.
+    full = {"item"} if sum(map(bool, (own.get("temp") or [])[:TEMP])) == TEMP else set()
     # An unread price is not a free offer. It also produces non-finite native policy features.
     slots = [slot if slot and not slot.get("sold") and slot.get("price") is not None
              and slot.get("kind") not in full else None for slot in slots]
@@ -53,7 +53,16 @@ def full_hand_reward(own):
                 fallback="full hand recruitment")
 
 
-def predict(net, st, phase, *, extend=None, **options):
+def only_moving_pieces(inputs, actions):
+    """Mask every candidate but sales and moves: the game has no room for the pending recruit."""
+    keep = [i for i, action in enumerate(actions) if action["kind"] in ("sell", "field", "bench")]
+    if not keep:
+        raise Stop("手牌已满，游戏拒绝了免费招募，且没有可出售或移动的候选动作")
+    rows = {name: inputs[name][keep] for name in ("ptr", "cd", "ct", "cy", "ca", "cb", "ci")}
+    return {**inputs, **rows}, [actions[i] for i in keep]
+
+
+def predict(net, st, phase, *, extend=None, make_room=False, **options):
     engine = engine_for(mode_of(st))
     view = engine_view(engine_state(st))
     excluded = list(EXCLUDED)
@@ -77,6 +86,8 @@ def predict(net, st, phase, *, extend=None, **options):
         inputs, actions = engine.inputs(view, phase, exclude=excluded, **options)
         if extend is not None:
             inputs, actions = extend(inputs, actions)
+        if make_room:
+            inputs, actions = only_moving_pieces(inputs, actions)
         best, probability, value = net.choose(inputs)
         return dict(value=value, probability=probability, count=len(actions), action=actions[best])
 
@@ -104,7 +115,12 @@ def decode(choice, own):
     if kind in ("field", "bench"):
         return MOVE, dict(name="move", uid=choice["uid"], to=choice["to"], dir="RIGHT")
     if kind == "equip":
-        return EQUIP, dict(name=kind, itemUid=choice["item"], targetUid=choice["target"])
+        command = dict(name=kind, itemUid=choice["item"], targetUid=choice["target"])
+        if choice.get("replace_slot") is not None:
+            command["replaceSlot"] = choice["replace_slot"]
+        return EQUIP, command
+    if kind == "destroy":
+        return DESTROY, dict(name=kind, uid=choice["uid"])
     if kind == "sell":
         i = next(i for i, piece in enumerate(owned(own)) if piece and piece["uid"] == choice["uid"])
         return ACT["SELL"] + i, dict(name=kind, uid=choice["uid"])
@@ -161,7 +177,7 @@ class EconomyBackend(DecisionBackend):
         return self.policy.checkpoint
 
     def action_name(self, action):
-        return {MOVE: "move", EQUIP: "equip", COMMAND: "command"}.get(action) or action_name(action)
+        return {MOVE: "move", EQUIP: "equip", COMMAND: "command", DESTROY: "destroy"}.get(action) or action_name(action)
 
     def choose(self, st, phase, **options):
         raise NotImplementedError
@@ -176,7 +192,8 @@ class EconomyBackend(DecisionBackend):
         view = state.session.view() if state.session else None
         stats = view["stats"] if view and view["state"]["match"]["round"] == rnd else {}
         result = self.choose(st, phase, stats=dict(stats, steps=ctx.actions), frozen=bool(ctx.freezes),
-                             fielded=sorted(self.fielded), benched=sorted(self.benched))
+                             fielded=sorted(self.fielded), benched=sorted(self.benched),
+                             **({"make_room": True} if kwargs.get("make_room") else {}))
         choice = result["action"]
         action, command = decode(choice, own)
         op = choice["kind"]

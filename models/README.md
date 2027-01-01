@@ -1,5 +1,7 @@
 # 决策模型
 
+可选的 [Master-Wolf 6-243](../docs/wolf243/README.md) 需要单独安装。支持复奏、单人 20 与联机终极模拟，使用固定顺序和束宽 16 的站位网络。
+
 `live.policy` 指定权重路径，相对路径从项目根目录解析。默认使用 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
 
 Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。
@@ -29,7 +31,9 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 例如，可设置 `live.policy: models/solo20/solo20-siracusa.onnx` 和 `live.commander: band_gain` 使用叙拉古和铃兰。日志与存档按权重保存在 `logs/live/solo20-*/`。如果简报中两组都禁用了所选主盟约，开局会停止。
 
-权重使用 V3_1_1 数据训练，训练场景为单人规程 20。其他规程和联合模拟使用相同的推理流程，实战表现有待验证。权重仅供非商业使用，叙拉古权重蒸馏自 JayziLi/siracusa-ai V23（CC BY-NC 4.0）。
+除莱塔尼亚外，六份权重在 V3_1_2 数据上续训，并练过第 15 回合的隐藏核心。续训主要使用一位指挥官，推荐组合是维多利亚和乌萨斯配「变形者集群」、炎和谢拉格配复奏、叙拉古配铃兰、萨尔贡配娜仁图亚。其余指挥官仍可选用，模拟器成绩大多低于推荐组合，叙拉古配贾维与铃兰接近。莱塔尼亚沿用 V3_1_1 权重。
+
+训练场景为单人规程 20。其他规程和联合模拟使用相同的推理流程，实战表现有待验证。权重训练用过 [AlphaArk](https://github.com/Archettto/alpha-ark)（CC BY-NC 4.0）的示范，仅供非商业使用。
 
 ## 默认布阵器
 
@@ -56,6 +60,19 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 `assets/alpha-ark` 只存经济网络的 ONNX 计算图，不含权重，运行时直接读取上游发布的权重文件。结构相同的新权重无需转换。上游改动网络结构时，用 `tools/export_alpha_ark.py` 重新导出计算图，用法见文件开头。
 
 [上游项目](https://github.com/Archettto/alpha-ark#许可证) 标注源码采用 GPL-3.0-or-later，模型权重和报告采用 CC BY-NC 4.0。发行包包含原始经济权重，仅供非商业使用。
+
+## AlphaArk v0.4.0
+
+可选模型，不影响默认的 v0.3.2。源码版运行 `uv run tools/install_alpha_v040.py`，从 [ModelScope](https://modelscope.cn/models/HarcoChen/ark-field) 下载到 `models/alpha-ark-v040/`，无需令牌。在启动器中选择「AlphaArk v0.4.0」，或设置 `live.policy: models/alpha-ark-v040/alpha-v040.onnx`。指挥官固定复奏，日志在 `logs/live/alpha-ark-v040/`。
+
+- 准备阶段的买卖和上下场由 `alpha-v040.onnx` 决定，候选动作来自 Core。公共池剩余和 300 层以上的层数由 [adapter](../harness/adapters/alpha_v040.py) 补充。
+- 回合末的换人、叠层方案、站位和召唤物由上游的 `sh_env prepfin` 决定，作为独立进程运行，使用 V3_1_2 数据。剩余时间不少于 2 秒时开启试打。
+- `prepfin` 只用于规程 20 和终极模拟，上游只提供了这两档的敌方增益和叠层表。其他难度用 Formation V3。
+- `prepfin` 超时、出错或盘面核对不一致时，也改用 Formation V3，原因记在日志的 `adapterLayout.prepfinError`。
+
+画面读不到队友的阵容，因此不传队友输入，也不做依赖队友的搜索。公共池只扣除自己的持有量。上游公布的联合模拟成绩使用了队友输入，不能直接套用。
+
+引擎从上游 v0.4.0 源码加 [`alpha-v040-engine.patch`](../packaging/alpha-v040-engine.patch) 编译，编译 `--bin sh_env`，只提供 Windows x64 和 Apple 芯片 macOS 两个版本。更新时用 `tools/export_alpha_v040.py` 导出经济模型，将文件上传到 ModelScope 后，修改 [`alpha_v040_assets.py`](../harness/adapters/alpha_v040_assets.py) 里的提交号和校验值。
 
 ## AlphaArk 多指挥官
 

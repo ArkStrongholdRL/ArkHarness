@@ -7,7 +7,6 @@ from .read import integer
 
 
 INSPECTIONS = {"inspect-info", "inspect-enemies", "inspect-bond"}
-BRIEFING_ACTIONS = ("inspect-briefing", "select-bond-group", "confirm-multi-briefing")
 DRAFT_SCREENS = {"bountySelection", "equipmentSelection", "tacticSelection"}
 RESULT_SCREENS = {"matchInterrupted", "matchCompleted"}
 ENTRY_STATES = {
@@ -24,19 +23,21 @@ ENTRY_STATES = {
     "Lifecycle.Squad": "squadSelection",
     "Lifecycle.LeaveConfirm": "leaveConfirm",
     "Lifecycle.AbandonConfirm": "abandonConfirm",
+    "Lifecycle.QuitConfirm": "quitConfirm",
     "Lifecycle.Interrupted": "matchInterrupted",
     "Lifecycle.Completed": "matchCompleted",
     "Multi.Interrupted": "matchInterrupted",
     "Multi.Completed": "matchCompleted",
     "Multi.PersonalCompleted": "matchCompleted",
     "Multi.StillRunning": "matchInterrupted",  # We are out, teammates are still playing.
+    "Battle.MultiReadyWaiting": "readyWaiting",
 }
 
 LiveScreen = Literal[
     "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
     "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
     "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
-    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "unknown",
+    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "quitConfirm", "unknown",
 ]
 LIVE_SCREENS: dict[str, LiveScreen] = {
     "briefing": "briefing",
@@ -65,6 +66,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
     "gameHome": "gameHome",
     "entrance": "entrance",
     "difficultySelection": "difficultySelection",
+    "quitConfirm": "quitConfirm",
 }
 
 
@@ -85,8 +87,6 @@ def screen_snapshot(frame: Frame) -> dict:
     if screen is None:
         lifecycle = frame.first_hit("Screen.Lifecycle")
         screen = ENTRY_STATES.get(lifecycle)
-    if screen is None and frame.hit("Battle.MultiReadyWaiting"):
-        screen = "readyWaiting"
     current_round = None
     if screen is None or screen in {"preparation", "enemyPreview", "bondDetail", "commandDetails", "drag", "directionPicker",
                                    *DRAFT_SCREENS, "battle", "readyWaiting", "settlement"}:
@@ -105,8 +105,6 @@ def screen_snapshot(frame: Frame) -> dict:
         "round": current_round,
         "canReady": anchored,
     }
-    if screen == "equipmentSelection":
-        snapshot["ownTurn"] = frame.hit("Bounty.MultiTurn")  # Joint supply picks are taken in order.
     if anchored and current_round in (14, 15):
         snapshot["bossRight"] = frame.hit("Screen.BossRight")
     if screen in {"battle", "settlement"} and current_round is None and frame.hit("Battle.LeaderActive"):

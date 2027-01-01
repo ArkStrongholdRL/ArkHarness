@@ -20,9 +20,11 @@ BRIEFING_TEXT_ROIS = ([400, 10, 320, 50], [915, 295, 345, 140], [15, 240, 875, 2
 LOG = logging.getLogger(__name__)
 
 
-def is_multi_roster(frame: Frame, *, overlay: bool = False) -> bool:
-    dy = frame.attach("Briefing.MultiRoster")["overlayDy"] if overlay else 0
-    return frame.hit("Briefing.MultiRoster", roi_offset=[0, dy, 0, 0])
+def read_roster_panel(frame: Frame, reader: Reader) -> dict:
+    roster = read_multi_bonds(frame, reader, overlay=True, mode_id=reader.mode_id_hint)
+    if roster is None:
+        raise RuntimeError("The cooperative bond roster was incomplete or unreadable")
+    return {"match": {"bossId": roster["bossId"], "bondRoster": roster}}
 
 
 def read_multi_bonds(frame: Frame, reader: Reader, *, overlay: bool = False, mode_id: str | None = None) -> dict | None:
@@ -83,7 +85,7 @@ def read_addon_grid(frame: Frame, ids: list[str]) -> dict | None:
     for key in ids:
         label = frame.node("Briefing.Addon." + key)
         if not label or not label.hit:
-            LOG.warning("Missing briefing label %s", key)
+            LOG.debug("Missing briefing label %s", key)
             return None
         left, top, width, height = label.best_result.box
         x, y = left + width // 2, top + height // 2 + grid["emblemDy"]
@@ -109,6 +111,7 @@ class BriefingRecognition(CustomRecognition):
         self.expected_groups = expected_groups
         self.multi_read_error = None
         self.mode_id = None
+        self.last_thumb_y = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg) -> CustomRecognition.AnalyzeResult | None:
         if argv.image.shape != (720, 1280, 3):
@@ -123,8 +126,21 @@ class BriefingRecognition(CustomRecognition):
             return self.AnalyzeResult((0, 0, 1, 1), grid) if grid else None
         if not frame.hit("Lifecycle.Briefing"):
             return None
-        multi_roster = self.group is None and kind in {"read", "multiRead"} and is_multi_roster(frame)
-        if multi_roster:
+        if kind == "scrollToAddons":
+            thumb = frame.node("Briefing.ScrollThumb")
+            if not thumb or not thumb.hit:
+                return None
+            x, y, width, height = thumb.best_result.box
+            # Thumb travel in thumb heights equals the number of viewports scrolled.
+            # Past the addon rows the list shows operator portraits instead.
+            offset = y - frame.roi("Briefing.ScrollThumb")[1]
+            if height <= 0 or offset < 0.8 * height:
+                return None
+            if self.last_thumb_y is not None and y >= self.last_thumb_y - 3:
+                return None
+            self.last_thumb_y = y
+            return (x, y, width, height)
+        if kind == "roster":
             label = clean(frame.text("Briefing.MultiMode"))
             mode = MODE_BY_LABEL.get(label)
             if mode is None:
@@ -136,9 +152,6 @@ class BriefingRecognition(CustomRecognition):
                 return None
             self.multi_read_error = None
             return self.AnalyzeResult((0, 0, 1, 1), {**roster, "modeId": mode})
-        if kind == "multiRead":
-            self.multi_read_error = "Joint briefing roster header was not recognized"
-            return None
         frame.text_rois = BRIEFING_TEXT_ROIS
         observed = self.reader.read(frame)
         state = observed["match"]
@@ -160,7 +173,7 @@ class BriefingRecognition(CustomRecognition):
             # Verified on device: the unselected group has no text button; tapping inside its panel selects it.
             x, y, width, height = GROUP_REGIONS[self.group]
             hit = (x + width // 2 - 20, y + height // 2 - 20, 40, 40)
-        elif kind in {"read", "solo"} or (kind == "current" and selected == self.group):
+        elif kind == "read" or (kind == "current" and selected == self.group):
             hit = (0, 0, 1, 1)
         else:
             return None
@@ -213,16 +226,15 @@ def choose_bond_group(tasker: Tasker, reader: Reader, group: int, *,
 def run_briefing(tasker: Tasker, reader: Reader, *, group: int | None,
                  expected_groups: list[list[str]] | None) -> dict:
     recognition = BriefingRecognition(reader, group, expected_groups)
-    entry, terminal = ("Briefing.Inspect", "Briefing.Read") if group is None else (
-        "Briefing.Select", "Briefing.Confirm")
+    entry = "Briefing.Inspect" if group is None else "Briefing.Select"
     with task_recognition(tasker, "ArkBriefing", recognition):
         job = run_task(tasker, entry)
     nodes = job.nodes
     steps = [node.name for node in nodes]
-    result = completed_data(nodes, "Briefing.Read", "Briefing.Current", "Briefing.Switch")
-    if job.finished(terminal) and result is not None:
-        if group is None:
-            return result
+    result = completed_data(nodes, "Briefing.ReadGroups", "Briefing.MultiRead", "Briefing.Current", "Briefing.Switch")
+    if job.finished("Briefing.ReadGroups", "Briefing.MultiRead") and result is not None:
+        return result
+    if job.finished("Briefing.Confirm") and result is not None:
         return {**result, "bondChoice": {"groups": result["groups"], "picked": group},
                 "after": "strategySelection", "steps": steps}
     if any(node.name == "Briefing.Switch" and node.action is not None for node in nodes):

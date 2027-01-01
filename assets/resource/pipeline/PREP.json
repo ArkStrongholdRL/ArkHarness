@@ -4,10 +4,6 @@
     "custom_recognition": "ArkNavigation",
     "custom_recognition_param": "preparation"
   },
-  "Screen.PrepSeconds": {
-    "recognition": "OCR", "roi": [1095, 12, 104, 68], "only_rec": true,
-    "model": "digits", "expected": "^[0-9]{1,3}$"
-  },
   "Screen.PrepHud": {
     "recognition": "And",
     "all_of": ["Rest.Text", {
@@ -91,6 +87,14 @@
     "color_filter": "OCR.LightText"
   },
   "Screen.Funds": {
+    "recognition": "OCR",
+    "roi": [1185, 514, 33, 27],
+    "only_rec": true,
+    "expected": "^[0-9]+$",
+    "model": "digits",
+    "color_filter": "OCR.IlluminatedGoldText"
+  },
+  "Screen.FundsDim": {
     "recognition": "OCR",
     "roi": [1185, 514, 33, 27],
     "only_rec": true,

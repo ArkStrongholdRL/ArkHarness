@@ -19,11 +19,13 @@ $run = '.\.venv\Scripts\python.exe'
 
 uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识别模型、AlphaArk 和 Siracusa V23，并生成 `config.yaml`。更新代码后可以重新运行，已完成的步骤会跳过，已有的模型和配置不会被覆盖。
 
-已有自行安装的依赖需要保留时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
+已有可用的虚拟环境，只想更新资源并保留本地安装的依赖时，使用 `uv run --no-sync tools/setup_workspace.py`。需要同步项目依赖并保留额外安装的包时，使用 `uv run --inexact tools/setup_workspace.py`。训练脚本需要的 PyTorch 用 `uv sync --group torch` 安装。
 
 ### 从工作区启动
 
-Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run tools/setup_workspace.py` 后双击 `ArkHarness.exe`。已有 Python 环境时，可以单独编译启动器。
+准备和更新工作区无需 Node.js 或 Rust，也不会编译或替换启动器。已有启动器可以直接双击 `ArkHarness.exe`。只有源码时，可用 `& $run -m harness.live --help` 查看命令行用法。需要现成的桌面程序可下载上面的 Windows 便携包。
+
+仅在自行构建 Windows 启动器时，才需要准备 Node.js、Rust MSVC 和 WebView2，关闭启动器后运行下列命令。
 
 ```powershell
 & $run -B tools/package_windows.py --launcher-only
@@ -31,7 +33,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 启动器在有随包运行环境时优先使用 `runtime`，否则使用仓库的 `.venv`。两者同时存在时，在根目录 `.env` 单独写一行 `ARK_HARNESS_DEV=1` 可指定开发环境。窗口标题会显示「开发版」。
 
-启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改启动器界面后请关闭窗口再打开。只有修改 C# 入口或 EXE 图标时才需要重新编译入口。
+启动器的「检查连接」只检查设备、截图和界面识别，完整模型检查可用命令行 `--probe`。开始或继续时才读取对局代码、模型和 Pipeline，修改后重新启动对局即可。修改桌面界面、C# 入口或 EXE 图标后，使用上面的独立构建命令更新启动器。
 
 ### 2. 配置设备和模型
 
@@ -63,7 +65,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | --- | --- |
 | `device.mumu`、`device.adb`、`device.address` | MuMu 安装目录、ADB 程序和实例地址 |
 | `paths.models`、`live.policy` | 模型目录和本次使用的权重文件 |
-| `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
+| `live.multi` | `false` 为个人模拟，`true` 为联合模拟。个人模拟的「新局难度」对应 `live.regulation`，默认 `null` 沿用游戏选择，`highest` 每局选当前最高已解锁规程，也可指定模型支持的等级。未解锁或无法确定时会停止。 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
@@ -76,9 +78,9 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 3. 识别资源
 
-准备脚本从 MaaCommonAssets 下载 PP-OCRv6 small 到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录、AlphaArk 实战用表和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
+准备脚本从 `assets/static/ocr/` 安装按游戏字符集裁剪的识别模型和字典，从 MaaCommonAssets 下载 PP-OCRv6 small 文字检测模型到 `assets/resource/model/ocr/`，从 ModelScope 下载棋盘、手牌和装备模型，并逐个校验。游戏数据目录、AlphaArk 实战用表和指挥官头像在子模块 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static) 里。
 
-游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录。按 [Core 的数据准备说明](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/blob/v0.4.2/docs/commander.md#准备训练数据) 生成同版数据，把游戏表和 `SOURCE_FILES` 列出的实战资源分别同步到子模块的 `data/` 和 `alpha-ark/` 并提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新 Small 时保留 `digits/`。
+游戏更新后，用 `node tools/export_catalog.mjs <引擎目录> --version <数据版本>` 从 JS 引擎重新导出目录。按 [Core 的数据准备说明](https://github.com/ArkStrongholdRL/ArkGuardRL-Core/blob/v0.4.2/docs/commander.md#准备训练数据) 生成同版数据，把游戏表和 `SOURCE_FILES` 列出的实战资源分别同步到子模块的 `data/` 和 `alpha-ark/` 并提交，再更新主仓库的子模块指向。只有这一步需要 Node.js，运行和打包 Windows 版都不需要。仓库自带的 `assets/resource/model/ocr/digits/` 包含自训 v4 识别器和数字字典，仅用于 `only_rec: true`。需要检测文字位置时使用默认的 Small 模型。更新游戏字符集时，运行 `uv run --group ocr -m tools.build_global_ocr` 在静态子模块中重新生成识别模型和字典，先提交静态资源，再更新子模块指针和 `tools/fetch_ocr.py` 的 SHA-256，保留 `digits/`。
 
 ## 启动
 
@@ -97,7 +99,7 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 检查通过后，建议先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
 
 ```powershell
-# 开新局，个人模拟可直接从模拟器桌面启动
+# 开新局，个人模拟可直接从模拟器桌面启动，可加 --regulation highest 或 --regulation 2 指定难度
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
 # 继续对局，入口明确显示没有进度时自动开新局
@@ -156,11 +158,12 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 | 模型 | 对局记录 |
 | --- | --- |
 | AlphaArk | `logs/live/alpha-ark/game*/` |
+| Solo20 | `logs/live/solo20-<盟约>/game*/`，例如 `solo20-yan` |
 | MCP | `logs/live/mcp/game*/` |
 
 每局的 `state.json` 保存续跑状态，`decisions.jsonl` 记录观测、决策和执行结果。`screen read` 记录本次读屏的生命、余额及覆盖前同回合的 Core 余额。快速刷新沿用上一帧生命时会标记 `lpCarried: true`，不能作为独立测量。`prep` 和 `starting battle` 保留决策时的待补读项、扫描状态和计数。开战记录的最终盘面来自执行账本，不能当作战后实测。设置 `live.save_battle_layout: true` 后，`deployment` 还会保存每次部署、移位或撤回后的截图和同名 JSON。
 
-问题包保留完整的本局决策日志。可选的 `live.bench_frames: true` 将准备期入口已有的原帧保存为同目录下的 `prep-<frameId>.png`，随问题包一起导出。默认关闭，不会额外截图或点击。分享前检查画面和日志是否含个人信息。找不到对应帧时不能用停机图代替。
+桌面启动器在对局异常停止且本次已写入决策日志时，自动将问题包保存到 `logs/reports/`，弹窗可打开文件位置。文件不会自动上传。主动停止、检查连接和观战不会生成问题包。问题包保留完整的本局决策日志。可选的 `live.bench_frames: true` 将准备期入口已有的原帧保存为同目录下的 `prep-<frameId>.png`，随问题包一起导出。默认关闭，不会额外截图或点击。分享前检查画面和日志是否含个人信息。找不到对应帧时不能用停机图代替。
 
 训练 field 装备栏识别时，使用部署截图和同名 JSON 的 `equipment` 字段。五格从左到右排列，空位为 `null`，非空格记录 `screenSlot`、`kind`、`id`、`name`、`tier` 和 `isGolden`。标签来自记账，只包含独立装备栏，排除已穿戴装备和隐藏队列。裁剪时使用与截图视图对应的坐标。
 
@@ -175,12 +178,15 @@ Windows 桌面程序需要 Node.js、Rust MSVC 和 WebView2。运行 `uv run too
 
 ### 单人开局
 
+**低规程个人模拟**可在游戏中选好规程等级，停在「请选择模拟难度」界面。启动器选择已安装的 Solo20 模型，关闭「联合模拟」后开局。命令行可配置 `live.multi: false` 和 `live.policy: models/solo20/solo20-yan.onnx`，再用 `--new` 启动。Solo20 支持规程 1–20，模型名称中的 20 不限制游戏内的规程选择。自动路由当前只在 Siracusa 和 AlphaArk 之间选择。
+
 启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
 
 | 决策方式 | 可指定的指挥官 | 盟约选择 |
 | --- | --- | --- |
 | AlphaArk 多指挥官 | 自动优先复奏，也可指定其他支持的指挥官 | 简报时保留指定盟约 |
 | Siracusa V23 | 铃兰 | 叙拉古 |
+| Solo20 | 由所选模型决定 | 保留模型对应的核心盟约 |
 | 自动路由 | 铃兰，可指定 AlphaArk 的备选指挥官 | 优先叙拉古，被禁时切换到 AlphaArk 多指挥官 |
 | MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
 
@@ -275,6 +281,8 @@ doctor:
 | `agent: codex` 和 `auto_fix: true` | 允许 Codex 在当前工作区修改代码并运行离线测试 |
 
 启动对局初始化失败、对局 STOP 或未处理异常时，查看启动器日志中的 `logs/doctor/<时间-编号>/`。打开 `incident.json` 查看异常栈、Git 版本和运行选项。对局中还会记录当前记账、手牌、棋盘、最近最多 30 条决策、MaaFramework 日志末尾和已有的停机截图。手动停止、检查连接和启动前的 ADB 离线检查不会触发修复。
+
+开启 Doctor 后，不停机的异常也会保留现场：提交被设备拒绝、同一回合内同一指令连续提交 3 次时，整屏截图和同名 JSON 存到当局目录的 `failures/`，每局每类最多 5 张。商店识别告警图同时改存整屏。问题包会带上本次运行的这两类图，各取最新 8 张。
 
 调用 Codex 需要 Git 开发仓库和已登录、可从 PATH 启动的 Codex CLI。每次故障会启动独立的后台任务，无需打开聊天。已有任务运行时，新现场只归档。查看 `status.json` 了解进度，结束后阅读 `report.md` 并检查 `git diff`。失败时查看 `doctor.log`。Doctor 不自动提交或恢复对局。
 

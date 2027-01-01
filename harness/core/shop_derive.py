@@ -42,16 +42,23 @@ def _upgrade_price(mode: dict, level: int | None, level_round: int | None, round
     return max(0, base - (round_no - level_round))
 
 
+def known_level_round(state: "GameState | None", level: int | None) -> int | None:
+    """Only carry pricing history attributable to the displayed tier."""
+    if level == 1:
+        return 1
+    if state is None or level is None:
+        return None
+    if level == state.shop_level:
+        return state.shop_level_round
+    if state.shop_level_uncertain and state.shop_level and level == state.shop_level + 1:
+        return state.pending_upgrade_round
+    return None
+
+
 def known_upgrade_price(mode: dict, state: "GameState | None", level: int | None,
                         round_no: int | None) -> int | None:
     """Use the acquisition round of the displayed level, including a pending level-up."""
-    reached = 1 if level == 1 else None
-    if state is not None and level != 1:
-        if level == state.shop_level:
-            reached = state.shop_level_round
-        elif state.shop_level_uncertain and state.shop_level and level == state.shop_level + 1:
-            reached = state.pending_upgrade_round
-    price = _upgrade_price(mode, level, reached, round_no)
+    price = _upgrade_price(mode, level, known_level_round(state, level), round_no)
     # A command can reduce the price after three Sargon gains at this level.
     if price and (state is None or state.command_price_unknown
                   or state.band_id in {None, "band_random", "band_sargon"}):

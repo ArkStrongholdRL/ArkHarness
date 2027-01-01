@@ -9,6 +9,9 @@ ArkHarness 随附的第三方资源声明
      MIT License，Copyright (c) 2023 MAA。许可证全文见 licenses/MIT-MaaCommonAssets.txt。
      https://github.com/MaaXYZ/MaaCommonAssets
    - 文件：det.onnx、rec.onnx、keys.txt。
+   - ArkHarness 修改了 rec.onnx 和 keys.txt，按游戏字符集裁剪识别输出层和字典，
+     在 Softmax 前增加可选的字符掩码。检测器 det.onnx 保持上游版本。
+     https://github.com/MaaXYZ/MaaCommonAssets/tree/dabcd4681ac990dc4361de26416d986abd80e4aa/OCR/ppocr_v6/small
 
 2. 数字识别模型 resource/model/ocr/digits/rec.onnx 与 digits/keys.txt
    - ArkHarness 自训数字识别器 v4，使用游戏画面裁片和合成数字从头训练，未使用 PaddleOCR 权重。
@@ -36,13 +39,25 @@ ArkHarness 随附的第三方资源声明
 
 7. Solo20
    - models/solo20/ 下的七份 ONNX 权重仅供非商业使用。
-   - 叙拉古权重由上述 JayziLi/siracusa-ai V23 蒸馏而来，适用 CC BY-NC 4.0。
+   - 训练用过 AlphaArk（https://github.com/Archettto/alpha-ark）的示范，适用 CC BY-NC 4.0。
      https://creativecommons.org/licenses/by-nc/4.0/
 
 8. Formation V3
    - models/alpha-ark/formation-v3.genrs 由 ArkGuardRL-Core 原生加载。
    - https://modelscope.cn/models/HarcoChen/ark-field/resolve/d331c965cda172627dac0396209c4c3c4def14b2/placement/v3_1_2/formation-v3.genrs
 
-9. uv
+9. AlphaArk v0.4.0
+   - 作者 Archettto，https://github.com/Archettto/alpha-ark/releases/tag/v0.4.0
+   - models/alpha-ark-v040/ 下的 econ-v0.4.0、econ-v0.4.0.json 和两张叠层表为上游原始文件。
+     alpha-v040.onnx 由同一份经济权重导出。placement-v0.3.0-v3_1_2.genrs 只把上游文件的规则版本标记改为 V3_1_2。
+   - 权重许可 CC BY-NC 4.0，仅供非商业使用。https://creativecommons.org/licenses/by-nc/4.0/
+   - sh_env 由上游源码编译，作为独立进程运行，GPL-3.0-or-later。
+     只打了一个补丁，用 SH_ECON_DIR 指定数据表目录：
+     https://modelscope.cn/models/HarcoChen/ark-field/resolve/46921968f238075a6cfab003de72502300f55ae7/alpha-ark/v0.4.0/alpha-v040-engine.patch
+     源码版本 74913c77c39fb62aa1d7f22954b843c08bc1e6d1：
+     https://github.com/Archettto/alpha-ark/tree/74913c77c39fb62aa1d7f22954b843c08bc1e6d1
+     两份 enemy_buffs 和 bossrules 数据表来自同一版本。
+
+10. uv
    - Windows 发行包内的 runtime/uv.exe 来自 https://github.com/astral-sh/uv
    - MIT License，Copyright (c) 2025 Astral Software Inc. 许可证全文见 licenses/MIT-uv.txt。

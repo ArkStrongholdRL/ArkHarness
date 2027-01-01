@@ -2,6 +2,7 @@
 
 uv installs the locked dependencies first. Finished steps are skipped, so it is safe to run again after an update.
 Your own models and config.yaml are never replaced. Models installed by an earlier run are upgraded.
+Desktop builds are separate. This script never builds or replaces the launcher.
 """
 
 import shutil
@@ -11,6 +12,7 @@ import sys
 import fetch_field_models
 import fetch_ocr
 import install_alpha_ark
+import install_alpha_v040
 import install_siracusa
 from build_content import ROOT, write_config
 
@@ -28,6 +30,7 @@ def recognition_models():
 
 def alpha_ark():
     install_alpha_ark.install()
+    install_alpha_v040.install()
     if (ROOT / "engines/alpha-ark").is_dir():
         print("注意：engines/alpha-ark 会优先于 assets/static/alpha-ark。如果是旧版本，请移走它。")
 
@@ -43,27 +46,15 @@ def config():
     print("created  config.yaml")
 
 
-def desktop_app():
-    if sys.platform == "win32":
-        from package_windows import build_launcher
-        return build_launcher(ROOT)
-    subprocess.run(["npm", "ci"], cwd=ROOT / "ui", check=True)
-    subprocess.run(["npx", "tauri", "build", "--no-bundle"], cwd=ROOT / "ui", check=True)
-
-
 def main():
-    mac = sys.platform == "darwin"
-    missing = [name for name in ("git", "npm", "cargo") if not shutil.which(name)]
-    if missing:
-        sys.exit(f"请先安装：{', '.join(missing)}")
+    if not shutil.which("git"):
+        sys.exit("请先安装 Git。")
     steps = [("目录数据和头像", static_data), ("识别模型", recognition_models), ("AlphaArk", alpha_ark),
              ("Siracusa V23", install_siracusa.install), ("配置", config)]
-    steps.append(("桌面程序", desktop_app))
     for number, (title, step) in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {title}", flush=True)
         step()
-    start = "ui/src-tauri/target/release/arkharness" if mac else "ArkHarness.exe"
-    print(f"\n准备完成。启动：{start}")
+    print("\n工作区准备完成。可运行 uv run --no-sync -m harness.live --help 查看命令行用法。")
 
 
 if __name__ == "__main__":

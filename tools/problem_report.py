@@ -11,6 +11,7 @@ GROUP_URL = "https://qm.qq.com/q/UStKTtlhGa"
 ISSUES_URL = "https://github.com/ArkStrongholdRL/ArkHarness/issues"
 LIVE_KEYS = ("policy", "commander", "bond", "multi", "room", "loop", "backend", "use_mumu")
 TAIL_BYTES = 2 * 1024 * 1024
+DIAGNOSTIC_SHOTS = 8  # newest of each kind, so a long loop still makes a sendable zip
 # The account name in Windows paths, including paths escaped inside JSON.
 USER_FOLDER = re.compile(r"(?i)([\\/]+Users[\\/]+)[^\\/\"'\r\n]+")
 
@@ -63,6 +64,15 @@ def build(root, *, version, settings, console, since, secrets=()):
                 for frame in path.parent.glob("prep-*.png"):
                     if frame.is_file() and frame.stat().st_mtime >= since:
                         bundle.write(frame, frame.relative_to(root).as_posix())
+        # Diagnostic mode keeps these for refusals, loops and shop warnings that never stopped the run.
+        for pattern in ("live/*/game*/failures/*.png", "live/*/game*/shop-issues/*.png"):
+            kept = sorted(recent(root, pattern, since), key=lambda p: p.stat().st_mtime)[-DIAGNOSTIC_SHOTS:]
+            for shot in kept:
+                bundle.write(shot, shot.relative_to(root).as_posix())
+                detail = shot.with_suffix(".json")
+                if detail.is_file():
+                    bundle.writestr(detail.relative_to(root).as_posix(),
+                                    scrub(detail.read_text(encoding="utf-8"), secrets))
         shots = recent(root, "**/on_error/*.png", since)
         # MaaFramework leaves tiny placeholders for nodes that captured nothing.
         shots = [p for p in shots if p.stat().st_size > 1024]

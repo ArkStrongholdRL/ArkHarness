@@ -10,17 +10,16 @@ from maa.tasker import Tasker
 
 from ..core.errors import CardNotConfirmed, Stop
 from ..core.wave import match_preview
-from .navigation.bounty import MULTI_SLOTS, SLOTS as BOUNTY_SLOTS
+from .navigation.bounty import draft_slots, slot_taken
 from .navigation.boss_timing import BossTiming
-from .navigation.briefing import (choose_bond_group, confirm_multi_briefing, inspect_briefing, is_multi_roster,
-                                  read_multi_bonds)
+from .navigation.briefing import choose_bond_group, confirm_multi_briefing, inspect_briefing, read_roster_panel
 from .commander import select as select_commander
 from .live_bridge import dispatch
 from .native import MIN_NAME_SCORE, Frame, recognition_data
 from .recognition.names import match_name
 from .read import Reader, clean, integer, read_screen
 from .session import run as run_task, task_recognition
-from .state import BRIEFING_ACTIONS, INSPECTIONS, screen_snapshot
+from .state import INSPECTIONS, screen_snapshot
 
 
 ENTRIES = {
@@ -44,20 +43,23 @@ ENTRIES = {
     "recover-match": "Recovery.Route",
 }
 DRAFT_ACTIONS = {"select-bounty", "select-equipment", "select-tactic"}
-MULTI_DRAFT_ENTRIES = ("Bounty.MultiSelect", "Tactic.MultiSelect", "Supply.Submit")
+BRIEFING_ACTIONS = {"inspect-briefing": inspect_briefing, "confirm-multi-briefing": confirm_multi_briefing}
 
 
+PHASE_ERRORS = {"Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知"}
 ENTRANCE_ERRORS = {
+    **PHASE_ERRORS,
     "Entry.SavedMatch": "个人模拟尚未结束，联合模拟入口已锁定。请先重连继续或手动结束个人模拟。",
-    "Scene.MultiRestrictionNotice": "游戏提示将限制联合模拟，已停止匹配，请查看游戏内通知",
 }
 
 
-def navigate_event_entrance(tasker: Tasker, entry: str, *, multiplayer: bool) -> None:
-    terminal = "Lifecycle.MultiEntrance" if multiplayer else "Lifecycle.Entrance"
-    job = run_task(tasker, entry)
-    if not job.finished(terminal):
-        raise Stop(ENTRANCE_ERRORS.get(job.last, f"Event entrance navigation stopped at {job.last or entry}"))
+def navigate_event_entrance(tasker: Tasker, *, multiplayer: bool) -> None:
+    def enter(entry, terminal):
+        job = run_task(tasker, entry)
+        if not job.finished(terminal):
+            raise Stop(ENTRANCE_ERRORS.get(job.last, f"Event entrance navigation stopped at {job.last or entry}"))
+
+    dispatch(SimpleNamespace(tasker=tasker, io_enter=enter), "Session.Entrance", {"multi": multiplayer})
 
 
 ERRORS = {
@@ -73,9 +75,9 @@ ERRORS = {
 ENTRY_CHECKPOINTS = ("briefing", "squadSelection")
 
 
-def multi_confirm_roi(slot):
-    row, col = divmod(slot, len(BOUNTY_SLOTS))
-    return [173 + 342 * col, 307 + 297 * row, 289, 62]
+def draft_positions(tasker: Tasker, entry: str) -> list[dict]:
+    calibration = tasker.screen_recognizers.calibration
+    return calibration(calibration(entry)["layout"])["slots"]
 
 
 class NavigationRecognition(CustomRecognition):
@@ -96,22 +98,81 @@ class NavigationRecognition(CustomRecognition):
         self.inspection_error = None
         self.steps = []
         self.boss_timing = None
+        self.regulation: int | str | None = None
+        self.regulation_range = (1, 20)
+        self.regulation_error = None
+        self.scroll_edges = {}
+        self.top_stalls = 0
+
+    def regulation_row(self, frame: Frame, kind: str):
+        """Levels increase upwards. Only scroll while the visible range approaches the requested row."""
+        target = self.regulation
+        if target is None or not frame.hit("Lifecycle.Difficulty"):
+            return None
+        rows = []
+        for row in frame.rows("Entry.RegulationRows"):
+            level = integer(row.text, r"规程等级([1-9]|1[0-9]|20)")
+            if level is not None and row.score >= 0.9:
+                rows.append((level, list(row.box)))
+        rows.sort(reverse=True)
+        if not rows or any(a != b + 1 or first[1] >= second[1]
+                           for (a, first), (b, second) in zip(rows, rows[1:])):
+            return None
+        self.regulation_error = None
+        # The list is a wheel: rows above the selected one are drawn grey whether or not they are unlocked,
+        # so the colour says nothing about how far it can be dragged.
+        if target == "highest":
+            if rows[0][0] < 20 and self.top_stalls < 2:
+                return self.seek_top(rows, kind)
+            # Only a list that will not move any further can hold locked rows above the highest unlocked one.
+            for level, box in rows:
+                if frame.hit("Entry.RegulationInk", roi=box):
+                    target = level
+                    break
+                if not frame.hit("Entry.LockedRegulationInk", roi=box):
+                    return None
+            else:
+                return self.scroll_regulations(rows, kind, higher=False)
+        for level, box in rows:
+            if level == target:
+                low, high = self.regulation_range
+                if not low <= level <= high:
+                    supported = str(low) if low == high else f"{low}–{high}"
+                    self.regulation_error = f"已识别到规程 {level}，当前模型仅支持规程 {supported}，请更换模型。"
+                    return None
+                # Only bind a coloured label. A grey one above the selection is reached by dragging on.
+                if frame.hit("Entry.RegulationInk", roi=box):
+                    return tuple(box) if kind == "pickRegulation" else None
+                return self.scroll_regulations(rows, kind, higher=True)
+        return self.scroll_regulations(rows, kind, higher=target > rows[0][0])
+
+    def seek_top(self, rows, kind):
+        """Drag upwards until two drags in a row show nothing higher."""
+        if len(rows) < 2 or kind != "higherRegulation":
+            return None
+        level, edge = rows[0]
+        self.top_stalls = self.top_stalls + 1 if level <= self.scroll_edges.get(kind, 0) else 0
+        self.scroll_edges[kind] = level
+        return tuple(edge) if self.top_stalls < 2 else None
+
+    def scroll_regulations(self, rows, kind, *, higher):
+        if len(rows) < 2 or kind != ("higherRegulation" if higher else "lowerRegulation"):
+            return None
+        level, edge = rows[0 if higher else -1]
+        progress = level if higher else -level
+        if kind in self.scroll_edges and progress <= self.scroll_edges[kind]:
+            return None
+        self.scroll_edges[kind] = progress
+        return tuple(edge)
 
     def point(self, name: str) -> tuple[int, int, int, int]:
         x, y = self.buttons[name]["center"]
         return x, y, 1, 1
 
-    def panel_result(self, frame: Frame, action: str, target: tuple):
+    def panel_result(self, frame: Frame, action: str, target: tuple, *, read=None):
         if self.action == action and self.reader is not None:
             try:
-                if action == "inspect-info" and is_multi_roster(frame, overlay=True):
-                    roster = read_multi_bonds(frame, self.reader, overlay=True,
-                                              mode_id=getattr(self.reader, "mode_id_hint", None))
-                    if roster is None:
-                        raise RuntimeError("The cooperative bond roster was incomplete or unreadable")
-                    inspection = {"match": {"bossId": roster["bossId"], "bondRoster": roster}}
-                else:
-                    inspection = self.reader.read(frame)
+                inspection = read(frame, self.reader) if read else self.reader.read(frame)
                 return self.AnalyzeResult(target, {"inspection": inspection})
             except (OSError, RuntimeError, ValueError) as error:
                 return self.AnalyzeResult(target, {"inspectionError": str(error)})
@@ -162,6 +223,8 @@ class NavigationRecognition(CustomRecognition):
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
         hit = (0, 0, 1, 1)
+        if kind in ("pickRegulation", "higherRegulation", "lowerRegulation"):
+            return self.regulation_row(frame, kind)
         if kind == "bossTiming":
             if self.boss_timing is not None:
                 self.boss_timing.sample(frame)
@@ -190,23 +253,26 @@ class NavigationRecognition(CustomRecognition):
             return self.AnalyzeResult(hit, {"snapshot": snapshot})
         if kind == "bountyConfirm" and self.bounty is not None:
             slot, _ = self.bounty
-            if not 0 <= slot < len(BOUNTY_SLOTS):
+            positions = draft_slots(frame)
+            if not 0 <= slot < len(positions) or "confirm" not in positions[slot]:
                 return None
-            labels = frame.rows(f"Bounty.Confirm{BOUNTY_SLOTS[slot]}")
+            labels = frame.rows(positions[slot]["confirm"])
             return tuple(labels[0].box) if len(labels) == 1 else None
         if kind == "bountyTarget" and self.reader is not None and self.bounty is not None:
             slot, card_id = self.bounty
             equipment = self.action == "select-equipment"
-            if frame.hit("Bounty.MultiTurn"):
-                # A teammate's pick can finish fading out after the decision frame.
-                if not 0 <= slot < MULTI_SLOTS or frame.hit(f"Bounty.MultiTaken{slot}"):
-                    return None
+            positions = draft_slots(frame)
+            if not 0 <= slot < len(positions):
+                return None
+            position = positions[slot]
             if equipment:
-                offer = self.reader.equipment_offer(frame, slot)
+                offer = self.reader.equipment_offer(frame, slot, position)
+            elif slot_taken(frame, position):
+                return None
             elif self.action == "select-tactic":
-                offer = self.reader.tactic_offer(frame, slot)
+                offer = self.reader.tactic_offer(frame, position)
             else:
-                offer = self.reader.bounties.offer(frame, slot)
+                offer = self.reader.bounties.offer(frame, position)
             if offer is None or offer[0]["id" if equipment else "effectId"] != card_id:
                 return None
             return offer[1]
@@ -214,9 +280,9 @@ class NavigationRecognition(CustomRecognition):
             return self.point(kind) if frame.hit("Screen.MatchInfoButton") else None
         if kind == "enemyPreviewButton":
             return self.point("enemyPreview") if frame.hit("Screen.EnemyPreviewButton") else None
+        if kind == "closeRoster":
+            return self.panel_result(frame, "inspect-info", self.point("closeMatchInfo"), read=read_roster_panel)
         if kind == "closeMatchInfo":
-            if not frame.hit("Screen.MatchInfoCross"):
-                return None
             return self.panel_result(frame, "inspect-info", self.point(kind))
         if kind == "sameReadyRound":
             if not self.expected_round or self.ready_round != self.expected_round:
@@ -248,8 +314,6 @@ class NavigationRecognition(CustomRecognition):
             stage = None
             if snapshot["screen"] == "preparation":
                 stage = (self.reader.stage_hint if self.reader else None) or frame.stage_id()
-                if self.action == "observe":
-                    snapshot["prepSeconds"] = integer(frame.text("Screen.PrepSeconds", min_score=0.95))
             return self.AnalyzeResult(hit, {"snapshot": snapshot, "stageId": stage})
         if kind == "preparation":
             return hit if frame.hit("Rest.Text") and frame.in_preparation() else None
@@ -265,41 +329,22 @@ class NavigationRecognition(CustomRecognition):
 
 
 def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_ms: int | None = None, *,
-                   entry: str | None = None, scroll_preview: bool = False, retry_ready: bool = False,
-                   solo: bool = False) -> None:
+                   entry: str | None = None, scroll_preview: bool = False, retry_ready: bool = False) -> None:
     entry = entry or ENTRIES[recognition.action]
     if recognition.action == "inspect-enemies" and scroll_preview:
         entry = "Panel.InspectEnemiesScrolled"
     override = {}
+    if recognition.regulation is not None:
+        override["Entry.RouteBriefing"] = {"anchor": {"Entry.DifficultyAction": "Entry.SelectRegulation"}}
     if recognition.action == "ready-battle" and retry_ready:
         override["Battle.ClickReady"] = {"post_delay": 900}
         # A known round allows only the guarded same-round retry.
         override["Scene.RetryReady"] = {"enabled": True}
         override["Battle.ReadyStalled"] = {"enabled": False}
-        from .device.hud import AVD
-        if AVD:
-            # A short tap at the edge of the OCR box can miss the prompt.
-            for node in ("Battle.ConfirmReady", "Battle.ResumeReady"):
-                override[node] = {"action": "LongPress", "target": [960, 485], "duration": 150}
-    if recognition.action == "wait-battle":
-        if timeout_ms is not None:
-            override["Battle.WaitBattle"] = {"timeout": timeout_ms}
-        if solo:
-            # Scope these overrides to this wait. Unknown modes, spectators and
-            # match recovery still need the complete set of scene transitions.
-            for node in ("Multi.Spectating", "Battle.JointDefense", "Battle.WaitingForTeam"):
-                override[node] = {"enabled": False}
-            override["Result.EndPanel"] = {"any_of": ["Lifecycle.Completed", "Lifecycle.Interrupted"]}
-            override["Result.HomeButton"] = {"any_of": ["Interrupt.HomeText"]}
-            if recognition.boss_timing is None:
-                override["Battle.Wave"] = {"rate_limit": 2500}
-    if entry in MULTI_DRAFT_ENTRIES:
-        override["Bounty.MultiConfirm"] = {"roi": multi_confirm_roi(recognition.bounty[0])}
-    if entry == "Bounty.Select":
-        # The raised card no longer has its top edge in this strip (ADB and PC).
-        override["InScene.BountyUnselected"] = {"roi": [341 + 311 * recognition.bounty[0], 239, 95, 20]}
-    if recognition.action == "select-equipment" and entry == "Supply.Select":
-        override["Supply.SendConfirm"] = {"target": [317 + 342 * recognition.bounty[0], 483]}
+    if recognition.action == "wait-battle" and timeout_ms is not None:
+        override["Battle.WaitBattle"] = {"timeout": timeout_ms}
+    if recognition.action in DRAFT_ACTIONS:
+        override.update(draft_positions(tasker, entry)[recognition.bounty[0]]["bind"])
     if recognition.boss_timing is not None:
         override["Battle.BossTiming"] = {"enabled": True}
         # The boss clock samples short-lived result text on these same frames.
@@ -314,15 +359,20 @@ def run_navigation(tasker: Tasker, recognition: NavigationRecognition, timeout_m
     recognition.steps = job.names
     if job.finished("Live.StopRequested"):
         return
+    if job.finished("Entry.RegulationUnavailable"):
+        if recognition.regulation_error:
+            raise Stop(recognition.regulation_error)
+        if recognition.regulation == "highest":
+            raise Stop("无法确定当前最高难度，请检查规程列表或手动指定难度。")
+        raise Stop(f"未找到可选的规程等级 {recognition.regulation}，请确认游戏内已解锁并停在难度选择界面。")
     message = job.failure(ERRORS)
     if message:
         raise RuntimeError(message)
     if recognition.action in DRAFT_ACTIONS:
         if job.finished("Draft.Submitted"):
             return
-        # A teammate can take the card between the read and the click; its confirm button then never appears.
-        if entry in ("Bounty.MultiSelect", "Tactic.MultiSelect") and not any(n.endswith("Confirm") for n in job.names):
-            raise CardNotConfirmed(f"The clicked card was not confirmed after {last or entry}")
+        if last == "Draft.NotConfirmed":
+            raise CardNotConfirmed(f"No confirmation was sent for {entry}")
         if any(node.action is not None and node.action.action != "DoNothing" for node in steps):
             raise RuntimeError(f"Card selection interrupted after {last or entry}")
         raise RuntimeError("The card slot and ID did not match again; no input was sent")
@@ -413,12 +463,12 @@ def enter_layout(tasker: Tasker, slots: dict, catalog: Path, timeout_ms: int, *,
     return result
 
 
-def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing, *, solo=False):
+def wait_battle_result(tasker, buttons, battle_round, timeout_ms, boss_timing):
     """Enter the native result wait with the round from the ready receipt or battle entry."""
     recognition = NavigationRecognition(buttons, "wait-battle", None, None)
     recognition.started_round = battle_round
     recognition.boss_timing = boss_timing
-    run_navigation(tasker, recognition, timeout_ms, solo=solo)
+    run_navigation(tasker, recognition, timeout_ms)
     if recognition.steps[-1:] == ["Live.StopRequested"]:
         return None
     if boss_timing is not None:
@@ -480,16 +530,13 @@ def execute(tasker: Tasker, slots: dict, action: str, catalog: Path, bond: str |
         run_navigation(tasker, recognition, timeout_ms)
         return {"before": before, "after": recognition.snapshot, "steps": recognition.steps}
     if action in BRIEFING_ACTIONS:
-        reader = Reader(catalog, slots)
-        if action == "inspect-briefing":
-            return inspect_briefing(tasker, reader)
-        if action == "confirm-multi-briefing":
-            return confirm_multi_briefing(tasker, reader)
+        return BRIEFING_ACTIONS[action](tasker, Reader(catalog, slots))
+    if action == "select-bond-group":
         if bond_group is None:
             raise ValueError("select-bond-group requires group 0 or 1")
-        return choose_bond_group(tasker, reader, bond_group)
+        return choose_bond_group(tasker, Reader(catalog, slots), bond_group)
     if action in DRAFT_ACTIONS:
-        capacity = MULTI_SLOTS if draft_entry in MULTI_DRAFT_ENTRIES else len(BOUNTY_SLOTS)
+        capacity = len(draft_positions(tasker, draft_entry or ENTRIES[action]))
         if type(slot) is not int or not 0 <= slot < capacity:
             raise ValueError(f"Card selection requires a slot in 0..{capacity - 1}")
         if expected_round is not None:

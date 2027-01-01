@@ -110,7 +110,8 @@
       {"recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"}
     ],
     "action": "Click", "target": [961, 164], "pre_delay": 0, "post_delay": 350,
-    "next": ["Entry.ProtocolCard"], "timeout": 10000, "rate_limit": 300, "on_error": ["Observe.UnexpectedScreen"]
+    "next": ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "timeout": 10000, "rate_limit": 300, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.ProtocolCard": {
     "recognition": "TemplateMatch", "template": "entry/protocol.png", "threshold": 0.85,
@@ -234,8 +235,9 @@
     "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.RouteBriefing": {
+    "anchor": {"Entry.DifficultyAction": "Entry.ClickStart"},
     "next": ["Entry.BriefingCheckpoint", "Entry.BriefingPassed", "Entry.SavedMatch",
-      "Entry.ClickNewSolo", "Entry.ClickStart", "[JumpBack]Entry.SwitchToSolo"],
+      "Entry.ClickNewSolo", "[Anchor]Entry.DifficultyAction", "[JumpBack]Entry.SwitchToSolo"],
     "rate_limit": 350, "timeout": 45000, "on_error": ["Observe.UnexpectedScreen"]
   },
   "Entry.RouteSquad": {
@@ -334,6 +336,40 @@
     "roi": [978, 597, 291, 107],
     "expected": "独立模拟|当前回合\\s*[0-9]+"
   },
+  "Entry.SelectRegulation": {
+    "recognition": "And", "all_of": ["Lifecycle.Difficulty", "Entry.StartButton"],
+    "pre_delay": 0, "post_delay": 350,
+    "next": ["Entry.PickRegulation", "[JumpBack]Entry.ShowHigher", "[JumpBack]Entry.ShowLower"],
+    "timeout": 2500, "rate_limit": 300, "on_error": ["Entry.RegulationUnavailable"]
+  },
+  "Entry.RegulationRows": {
+    "recognition": "OCR", "roi": [982, 160, 283, 370],
+    "expected": "^规程等级([1-9]|1[0-9]|20)$"
+  },
+  "Entry.RegulationInk": {
+    "recognition": "ColorMatch", "method": 40, "lower": [0, 85, 145], "upper": [180, 255, 255],
+    "count": 900
+  },
+  "Entry.LockedRegulationInk": {
+    "recognition": "ColorMatch", "method": 40, "lower": [0, 0, 43], "upper": [180, 255, 85],
+    "count": 1400
+  },
+  "Entry.PickRegulation": {
+    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "pickRegulation",
+    "action": "Click", "pre_delay": 0, "post_delay": 400,
+    "next": ["Entry.ClickStart"], "timeout": 2000, "on_error": ["Entry.RegulationUnavailable"]
+  },
+  "Entry.ShowHigher": {
+    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "higherRegulation",
+    "action": "Swipe", "begin": [1120, 200], "end": [1120, 470],
+    "duration": 350, "end_hold": [100], "pre_delay": 0, "post_delay": 400
+  },
+  "Entry.ShowLower": {
+    "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "lowerRegulation",
+    "action": "Swipe", "begin": [1120, 470], "end": [1120, 200],
+    "duration": 350, "end_hold": [100], "pre_delay": 0, "post_delay": 400
+  },
+  "Entry.RegulationUnavailable": {},
   "Entry.ClickStart": {
     "recognition": "And",
     "all_of": ["Lifecycle.Difficulty", "Entry.StartButton"],

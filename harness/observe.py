@@ -258,13 +258,8 @@ class Observer:
         self.events.emit(kind, self.game, self.round, None, **data)
 
     def _connect(self):
-        from .screen.capture import ADB_ADDRESS, ADB_PATH, session
-        device = settings("device")
-        controller = None
-        if device.controller == "win32" and not device.win32_ipc:
-            from .screen.device.win32 import connect_window
-            controller = connect_window("observe")  # Screenshots only: no mouse or keyboard method.
-        screen = session(ADB_PATH, ADB_ADDRESS, controller=controller, catalog=GAME_DATA, log_dir=LOGS / "maa")
+        from .screen.capture import session
+        screen = session(window_input="observe", catalog=GAME_DATA, log_dir=LOGS / "maa")
         return screen.tasker, screen.reader
 
     def read(self, *, manual=False):

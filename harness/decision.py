@@ -1,9 +1,9 @@
 """Adapter factory and public compatibility imports."""
-from .adapters import siracusa_assets as siracusa
+from .adapters import alpha_v040_assets as alpha_v040, siracusa_assets as siracusa
 from .adapters.alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
-from .adapters.profiles import ALPHA_NAMES, PROFILES, checkpoint_name
+from .adapters.profiles import ALPHA_NAMES, PROFILES, WOLF243, checkpoint_name
 from .adapters.solo20_assets import SOLO20
 from .core.errors import Stop
 
@@ -26,12 +26,18 @@ def checkpoint_backend(path):
     if path is None:
         from .config import settings
         path = default_policy(settings("paths"))
+    if checkpoint_name(path) == WOLF243:
+        from .adapters.wolf243 import WolfBackend
+        return WolfBackend(path)
     if checkpoint_name(path) in SOLO20:
         from .adapters.solo20 import Solo20Backend, Solo20Policy
         return Solo20Backend(Solo20Policy(path))
     if checkpoint_name(path) == siracusa.WEIGHT:
         from .adapters.siracusa import SiracusaBackend, SiracusaPolicy
         return SiracusaBackend(SiracusaPolicy(path))
+    if checkpoint_name(path) == alpha_v040.WEIGHT:
+        from .adapters.alpha_v040 import AlphaV040Backend, AlphaV040Policy
+        return AlphaV040Backend(AlphaV040Policy(path))
     if checkpoint_name(path) not in ALPHA_NAMES:
         raise Stop(f"不支持的模型 {path}。旧模型（Lifted、复奏、R4、Strong）已移除，请在 live.policy 中改用 AlphaArk。")
     from .adapters.alpha import AlphaBackend, AlphaPolicy
