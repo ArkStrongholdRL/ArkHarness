@@ -1236,6 +1236,9 @@ class Reader:
                     item = self.templates.identify(frame.image, face_roi, "item", self.stand_ins)
                     if item and item.accepted:
                         artwork = item
+        elif not paid_mode and reward_kind in (None, "item"):
+            # An icon can identify an offer, never its price or the reward phase.
+            artwork = self.templates.item_card(frame.image, face_roi, reward_phase)
         kind_hint = reward_kind or position.get("kind")
         matched = artwork is not None and artwork.accepted
         if matched:
@@ -1284,6 +1287,8 @@ class Reader:
                 evidence.update(source="model", confidence=score, price=price)
             if artwork and artwork.key == key:
                 evidence.update(similarity=artwork.similarity, margin=artwork.margin)
+                if artwork.feature:
+                    evidence["template"] = "item_" + artwork.feature
         elif name in self.stand_in_slots:
             # Similar portraits can represent distinct stand-ins. Prefer an
             # exact, confident title when available, then resolve the slot.
@@ -1330,6 +1335,16 @@ class Reader:
                 evidence.update(source="bonds", rejectedText=evidence.pop("text"),
                                 tier=self.shop_catalog["chess"][key]["tier"])
                 return {"kind": "chess", "id": key, "price": 0, "sold": False, "frozen": None}
+        # Resolve a missing title only after the existing classifier, exact OCR
+        # and reward bonds have had their chance. Never infer a price from art.
+        if (not candidates and reward_kind in (None, "chess")
+                and (reward_phase or (paid_mode and position.get("kind") == "chess"))):
+            portrait = self.templates.portrait(frame.image, face_roi, reward_phase,
+                                               self.stand_ins, self.stand_in_faces)
+            if portrait:
+                candidates = [(portrait.key, self.shop_catalog["chess"][portrait.key])]
+                evidence.update(source="template", template="portrait", rejectedText=evidence.pop("text"),
+                                similarity=portrait.similarity, margin=portrait.margin)
         if paid_mode and not candidates and name:
             price = shop_card_price(frame, price_roi)
         fuzzy = not candidates and price is not None and bool(name)
