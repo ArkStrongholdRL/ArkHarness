@@ -4,6 +4,7 @@
   import hero from '../../docs/images/hero.webp'
   import ProblemReport from './components/ProblemReport.svelte'
   import Home from './screens/Home.svelte'
+  import Progress from './components/Progress.svelte'
   import Match from './screens/Match.svelte'
 
   let report = $state(null)
@@ -19,7 +20,7 @@
   let saved = $state(false)
   let tab = $state('play')
   let devices = $state(null)
-  let progress = $state('')
+  let progress = $state(null)
   let busy = $state(false)
   let componentError = $state('')
   const update = $state({ release: null, checking: false, message: '', deferred: false })
@@ -42,7 +43,7 @@
   const playing = $derived(run.running && !run.probing)
 
   const on = {
-    progress(event) { progress = event.message },
+    progress(event) { progress = event },
     state({ kind, ...next }) {
       run = next
       if (!next.running) refresh().catch(() => {})
@@ -105,13 +106,13 @@
 
   function required(name) {
     return (info.components ?? []).filter((item) => item.name === name ||
-      (name === '自动路由' && ['alpha', 'siracusa'].includes(item.key)))
+      (name === '自动路由' && pick.route.includes(item.key)))
   }
 
   async function manage(action, key = '') {
     if (busy || run.running) return
     busy = true
-    progress = action === 'refresh' ? '正在检查模型更新…' : action === 'remove' ? '正在删除模型…' : '正在准备下载…'
+    progress = { message: action === 'refresh' ? '正在检查模型更新…' : action === 'remove' ? '正在删除模型…' : '正在准备下载…' }
     componentError = ''
     try {
       info.components = await bridge.components(action, key)
@@ -125,7 +126,7 @@
       return false
     } finally {
       busy = false
-      progress = ''
+      progress = null
     }
   }
 
@@ -162,12 +163,12 @@
 
   async function initialize() {
     failure = ''
-    progress = ''
+    progress = null
     try {
       const loaded = await bridge.init()
       pick = loaded.selected
       saved = await bridge.saved(savedModel(loaded), !!pick.multi)
-      progress = ''
+      progress = null
       info = loaded
       bridge.ready()
       search().then(() => {
@@ -195,19 +196,23 @@
 </script>
 
 {#if failure || !info}
-  <img src={hero} alt="ArkHarness" draggable="false" />
-  {#if failure}
-    <p class="opening" role="alert"><b>启动失败</b>{failure} <button class="link" onclick={initialize}>重试</button></p>
-  {:else}
-    <p class="opening" role="status">{progress || '正在准备。第一次打开时，系统要检查程序文件，需要多等一会儿。'}</p>
-  {/if}
+  <div class="splash">
+    <img src={hero} alt="ArkHarness" draggable="false" />
+    {#if failure}
+      <p class="opening" role="alert"><b>启动失败</b>{failure} <button class="link" onclick={initialize}>重试</button></p>
+    {:else if progress}
+      <div class="opening"><Progress {progress} /></div>
+    {:else}
+      <p class="opening" role="status">正在准备。第一次打开时，系统要检查程序文件，需要多等一会儿。</p>
+    {/if}
+  </div>
 {:else}
   <main>
     {#if playing}
       <Match {watching} {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
     {:else}
       <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
-        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {ensureModel} {busy} {progress} {componentError} />
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {busy} {progress} {componentError} />
     {/if}
   </main>
   {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />{/if}
@@ -216,7 +221,9 @@
 <style>
   main { height: 100%; display: flex; flex-direction: column; }
   main > :global(.home) { flex: 1; min-height: 0; }
-  img { display: block; width: 100%; height: calc(100% - 90px); object-fit: cover; object-position: 50% 30%; }
-  .opening { position: absolute; inset: auto var(--pad) var(--pad); color: var(--muted); user-select: text; white-space: pre-wrap; }
+  /* Whole, so that its title is not cut. */
+  img { display: block; width: 100%; min-height: 0; object-fit: contain; mask-image: linear-gradient(transparent, #000 12%, #000 82%, transparent); }
+  .splash { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+  .opening { flex: none; margin: 14px 5.5% 0; color: var(--muted); user-select: text; white-space: pre-wrap; }
   .opening b { display: block; margin-bottom: 6px; font-size: 17px; color: var(--danger); }
 </style>

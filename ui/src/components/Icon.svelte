@@ -7,6 +7,8 @@
     link: '<path d="M3 4h18v13H3zM12 17v4M7 21h10"/>',
     log: '<path d="m3 5 7 7-7 7M12 19h9"/>',
     settings: '<path d="M2 5h20M2 12h20M2 19h20"/><circle class="fill" cx="8" cy="5" r="2.5"/><circle class="fill" cx="16" cy="12" r="2.5"/><circle class="fill" cx="10" cy="19" r="2.5"/>',
+    download: '<path d="M12 3v12M6 10l6 6 6-6M4 21h16"/>',
+    grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
     check: '<path d="m4 12 6 6L21 6"/>',
     refresh: '<path d="M18.5 6A8.8 8.8 0 1 0 20.8 12.8M19 1v6h-6"/>',
     signal: '<path d="M4 20v-4M9 20v-8M14 20V8M19 20V4"/>',

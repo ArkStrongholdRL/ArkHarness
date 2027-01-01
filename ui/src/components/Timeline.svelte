@@ -25,10 +25,10 @@
 
 <style>
   .timeline { height: 100%; overflow-y: auto; user-select: text; cursor: text; }
-  h3 { position: sticky; top: 0; padding: 10px 0 6px; font-size: 13px; color: var(--jade); background: var(--bg); }
+  h3 { position: sticky; top: 0; padding: 10px 0 6px; font-size: 13px; color: var(--ink); background: var(--bg); }
   p { display: flex; gap: 14px; padding: 4px 0; }
   time { flex: none; color: var(--faint); }
   span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .accent span { color: var(--jade); }
+  .accent span { color: var(--accent); }
   .error span { color: var(--danger); }
 </style>

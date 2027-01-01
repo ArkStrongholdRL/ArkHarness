@@ -222,7 +222,7 @@ fn follow(
     if !result.is_null() {
         *app.state::<crate::Shell>().report.lock().unwrap() = result.clone();
         let _ = app.emit("match", json!({
-            "kind": "report", "name": result["name"], "group": result["group"], "error": result["error"]
+            "kind": "report", "name": result["name"], "error": result["error"]
         }));
     }
     state(&app, false, false, false, status, error);

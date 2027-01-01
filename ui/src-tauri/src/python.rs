@@ -115,7 +115,7 @@ pub fn components(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
         let line = line.map_err(|e| e.to_string())?;
         let event: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
         if let Some(message) = event["progress"].as_str() {
-            let _ = app.emit("match", serde_json::json!({"kind": "progress", "message": message}));
+            let _ = app.emit("match", serde_json::json!({"kind": "progress", "message": message, "percent": event["percent"]}));
         } else {
             result = Some(event);
         }

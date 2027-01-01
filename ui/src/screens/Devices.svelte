@@ -7,15 +7,15 @@
 
   const INPUTS = [{ key: 'seize', name: '前台（推荐）' }, { key: 'anchored_touch', name: '后台触控' }, { key: 'window_pos', name: '后台（实验）' }]
   const HINTS = {
-    win32: '直接控制《明日方舟》PC 客户端，需要管理员权限。请用 16:9 窗口，运行时不要最小化。',
-    macos: '直接控制 Mac 上的《明日方舟》，需要「屏幕录制」和「辅助功能」权限。请用 16:9 窗口，运行时不要最小化或切换桌面。',
-    avd: 'Google 安卓模拟器，通过共享内存截图，用 MaaTouch 点击。请用横屏 1280 × 720。',
-    mumu: 'MuMu 模拟器，用它自带的方式截图。请用 16:9 横屏。',
-    adb: '其他模拟器或手机，通过 ADB 连接。请用 16:9 横屏。',
-    modavd: 'ModAVD 模拟器，用它自带的方式截图和点击。请用 16:9 横屏。',
-    seize: '会接管鼠标，运行时请勿移动，按 F12 可强制停止。',
-    anchored_touch: '不移动鼠标和窗口，被遮挡时可能短暂置顶。',
-    window_pos: '不占用鼠标，点击时游戏窗口会短暂移动。',
+    win32: '需要管理员权限，16:9 窗口，不要最小化。',
+    macos: '需要屏幕录制和辅助功能权限，16:9 窗口，不要最小化。',
+    avd: '横屏 1280 × 720。',
+    mumu: '16:9 横屏。',
+    adb: '模拟器或手机，16:9 横屏。',
+    modavd: '16:9 横屏。',
+    seize: '运行时请勿移动鼠标，F12 强制停止。',
+    anchored_touch: '不占用鼠标，窗口可能短暂置顶。',
+    window_pos: '不占用鼠标，窗口会短暂移动。',
   }
 
   const found = $derived(devices?.filter((d) => d.via.includes(pick.via)) ?? [])
@@ -41,15 +41,15 @@
 
 {#if pick.via !== 'macos'}
 <div class="found">
-  <Select label={pick.via === 'win32' ? '游戏窗口' : '设备'} choices={found}
-    placeholder={devices === null ? '正在搜索…' : found.length ? '请选择' : pick.via === 'win32' ? '没有找到，请先打开游戏' : '没有找到，请在下面填写'}
+  <Select stacked label={pick.via === 'win32' ? '游戏窗口' : '设备'} choices={found}
+    placeholder={devices === null ? '正在搜索…' : found.length ? '请选择' : pick.via === 'win32' ? '没有找到' : '没有找到'}
     bind:value={() => current, (key) => use(found.find((d) => d.key === key))} />
   <button class="solid" disabled={devices === null} onclick={() => search()}><Icon name="refresh" size={15} />搜索</button>
 </div>
 {/if}
 
 {#if pick.via === 'win32'}
-  <Choice label="输入方式" choices={INPUTS} bind:value={pick.input} />
+  <Choice stacked label="输入方式" choices={INPUTS} bind:value={pick.input} />
   <p class="note">{HINTS[pick.input]}</p>
 {:else if pick.via !== 'macos'}
   {#if !typed}<button class="link" onclick={() => (opened = !opened)}>{opened ? '收起' : '手动填写'}</button>{/if}
@@ -66,6 +66,6 @@
 
 <style>
   .found { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
-  .found .solid { height: 40px; padding: 0 14px; }
+  .found .solid { height: 38px; padding: 0 14px; }
   .link { align-self: flex-start; }
 </style>
