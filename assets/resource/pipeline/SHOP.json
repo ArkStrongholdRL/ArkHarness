@@ -335,9 +335,9 @@
   },
   "Screen.ShopCardName": {
     "recognition": "OCR",
+    "attach": {"tightOffset": [0, 3, 0, 0]},
     "roi_offset": [0, -9, 0, 9],
-    "only_rec": true,
-    "color_filter": "OCR.LightText"
+    "only_rec": true
   },
   "Screen.ShopCardTier": {"recognition": "OCR", "only_rec": true},
   "Screen.ShopCardPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[0-9]+$", "model": "digits"},

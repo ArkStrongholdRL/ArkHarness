@@ -1,4 +1,4 @@
-"""Download the PP-OCRv6 small model from a pinned MaaCommonAssets commit. Files already in place are kept."""
+"""Install the static recognizer and fetch the PP-OCRv6 detector into the ignored runtime cache."""
 
 import hashlib
 import os
@@ -8,12 +8,19 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 URL = "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/dabcd4681ac990dc4361de26416d986abd80e4aa/OCR/ppocr_v6/small/"
-TARGET = Path(__file__).resolve().parents[1] / "assets/resource/model/ocr"
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+TARGET = ASSETS / "resource/model/ocr"
+STATIC_OCR = ASSETS / "static/ocr"
+# Only upgrade files installed by the old downloader.
+UPSTREAM = {
+    "rec.onnx": "7dcf6298d77d2a6eb44c1ebeed990826ca895a9c68d955a3eace00763d052949",
+    "keys.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+}
 # The same bytes ship in the Windows packages.
 FILES = {
     "det.onnx": "66c0f34caaf432553710fd9973a7134d8cf924db7109310c3d2562dcc39b209d",
-    "rec.onnx": "7dcf6298d77d2a6eb44c1ebeed990826ca895a9c68d955a3eace00763d052949",
-    "keys.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+    "rec.onnx": "42b3b90a2717b731ebbfb17b42a8df6566c60759fdfbd5b30d6948be37a9544e",
+    "keys.txt": "187cd956b33f1b6d81d81f727463cf1874fe934292edcbae7f20b504aedc4cc8",
 }
 
 
@@ -33,21 +40,32 @@ def download(url, attempts=5):
 
 def main():
     TARGET.mkdir(parents=True, exist_ok=True)
+    pending = {}
     for name, digest in FILES.items():
         path = TARGET / name
         if path.is_file():
-            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                # Never replace a model someone put there on purpose.
-                sys.exit(f"{path} differs from the pinned model. Remove it to download again.")
-            print(f"ok       {name}")
-            continue
-        data = download(URL + name)
+            current = hashlib.sha256(path.read_bytes()).hexdigest()
+            if current == digest:
+                print(f"ok       {name}")
+                continue
+            if current != UPSTREAM.get(name):
+                sys.exit(f"{path} differs from the pinned model. Check its source before continuing.")
+        if name == "det.onnx":
+            data = download(URL + name)
+        else:
+            source = STATIC_OCR / name
+            if not source.is_file():
+                sys.exit(f"Missing {source}. Run git submodule update --init assets/static")
+            data = source.read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
-            sys.exit(f"Checksum mismatch: {URL + name}")
-        pending = path.with_suffix(".tmp")
-        pending.write_bytes(data)
-        pending.replace(path)
-        print(f"fetched  {name}  {len(data)}")
+            sys.exit(f"Checksum mismatch: {name}")
+        pending[path] = data
+
+    for path, data in pending.items():
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(path)
+        print(f"installed {path.name}  {len(data)}")
 
 
 if __name__ == "__main__":

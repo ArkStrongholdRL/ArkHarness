@@ -14,7 +14,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from .navigation.bounty import BountyCatalog, draft_slots, slot_taken
-from ..catalog import GAME_DATA
+from ..catalog import GAME_DATA, operator_names
 from ..core.shop_derive import known_upgrade_price
 from ..paths import ASSETS
 from .capture import save_board_sample
@@ -23,6 +23,7 @@ from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame,
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
 from .recognition.shop_memory import PaidShop
+from .recognition.shop_ocr import recover_operator
 from .recognition.shop_templates import ShopTemplates
 from .session import run as run_task, task_recognition
 from .recognition.shop_faces import aligned_shop_positions, card_identity
@@ -1201,6 +1202,12 @@ class Reader:
         self._index_stand_in(name, key)
         return key
 
+    def shop_card_name(self, frame: Frame, roi: list[int], raw_name: str) -> str:
+        name = clean(raw_name)
+        if name in self.offer_names or name in self.stand_in_slots or name in operator_names():
+            return name
+        return recover_operator(frame, roi) or name
+
     def read_shop_slot(self, frame: Frame, position: dict, *, reward_kind: str | None = None,
                        reward_phase: bool = False, paid_mode: dict | None = None,
                        positions: list[dict] | None = None) -> dict | None:
@@ -1260,7 +1267,14 @@ class Reader:
                                 and matches[0][0] != key)
                     if displayed and (conflict or displayed in self.stand_in_slots or mismatch):
                         key, raw_name, score = None, rows[0].text.strip(), None
-        name = clean(raw_name)
+        # A portrait can yield a stand-in title without a key. Only retry OCR-only reads.
+        if not key and score is None and reward_kind != "item" and position.get("kind") != "item":
+            name = self.shop_card_name(frame, position["nameROI"], raw_name)
+            if name != clean(raw_name):
+                evidence["rejectedText"] = raw_name
+                raw_name = name
+        else:
+            name = clean(raw_name)
         if (not key and name and self.stand_in_slots and name not in self.stand_in_slots
                 and name not in self.offer_names and position.get("kind") == "chess"):
             # Long stand-in titles can lose the last stroke on dim cards.
