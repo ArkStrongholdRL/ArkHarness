@@ -131,8 +131,9 @@ def request(state, gd, mode, *, stats, links):
         picks=[None] * rnd + [find_pick(mode, rnd, leader, {e["enemyKey"] for e in own.get("nextEnemies") or ()})],
         shop=dict(level=shop["level"], upgradePrice=shop.get("upgradePrice") or 0, frozen=bool(shop.get("frozen")),
                   freeRefreshes=shop.get("freeRefreshes") or 0,
-                  slots=[dict(kind=s["kind"], id=s["id"], basePrice=s["price"], frozen=bool(s.get("frozen")), sold=False)
-                         if s and s.get("id") and not s.get("sold") and s.get("price") is not None else None
+                  slots=[dict(kind=s["kind"], id=s["id"], basePrice=s["price"], frozen=bool(s.get("frozen")),
+                              sold=bool(s.get("sold")))
+                         if s and s.get("id") and s.get("price") is not None else None
                          for s in shop.get("slots") or ()]),
         hand=[piece(p) for p in own["hand"]], temp=[piece(p) for p in own.get("temp") or ()], board=board,
         bounties=[dict(id=f"bounty:s{i}", card=b.get("card"), roundsLeft=b.get("roundsLeft") or 1)

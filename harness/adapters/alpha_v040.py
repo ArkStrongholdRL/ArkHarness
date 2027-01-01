@@ -1,7 +1,7 @@
 """AlphaArk v0.4.0: its own network, its own inputs and upstream's prep end. Nothing here is shared with v0.3.2.
 
-Core lists the candidates and the common inputs. What only this network reads is added here: the pool, layers above 300
-and who faces whom. Teammates cannot be read off the screen, so that input is left out, as upstream allows.
+Core lists the candidates and the common inputs. What only this network reads is added here: the pool, layers above 300,
+who faces whom and which cards were bought. Teammates cannot be read off the screen, so that input is left out, as upstream allows.
 """
 import json
 import time
@@ -14,9 +14,9 @@ from ..core.actions import TEMP
 from ..core.errors import Stop
 from ..core.modes import MULTI_MODES
 from ..core.opening import group_options
-from ..engine import SOURCE, mode_of
+from ..engine import SOURCE, engine_for, engine_view, mode_of
 from .contract import INPUTS, SHOP_COMMANDS, Capabilities
-from .economy import EconomyBackend, engine_state, predict
+from .economy import EconomyBackend, predict
 from .prepfin import PrepError, PrepFin, granted, mirrored, request
 from .profiles import BAND
 
@@ -26,7 +26,7 @@ BONDS = ("yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip", "sir
          "miraShip", "investShip", "raidShip", "indomShip", "maniShip", "emptyShip", "soloShip", "suntShip", "docShip",
          "arcaneShip")
 GLOBAL, UNIT, SHOP, BOND = 0, 1, 2, 3  # Token types
-COLUMNS, LAYERS, SOLD = 12, 3, 5
+COLUMNS, LAYERS, SOLD, SLOT = 12, 3, 5, 5
 LINKS, FACES, FACED = 28, 17, 18  # Links in all, this operator faces another, another faces it
 MIN_SECONDS, TRIAL_SECONDS = 1.0, 2.0
 
@@ -69,18 +69,33 @@ class AlphaV040Policy:
         for column, side in ((FACES, 0), (FACED, 1)):
             tf[ti[:, 0] == UNIT, column] = np.isin(uids, [link[side] for link in links])
 
-    def predict(self, st, phase, gd, *, links=(), **options):
+    @staticmethod
+    def add_sold(ti, tf, st, phase, options):
+        """Describe the bought cards, which Core takes as empty slots. Its candidates stay as they are, so none can be bought."""
+        slots = (st["self"].get("shop") or {}).get("slots") or []
+        sold = [i for i, slot in enumerate(slots) if slot and slot.get("sold") and slot.get("id")]
+        if not sold:
+            return
+        slots = [dict(slot, sold=False) if i in sold else slot for i, slot in enumerate(slots)]
+        view = engine_view({**st, "self": {**st["self"], "shop": {**st["self"]["shop"], "slots": slots}}})
+        shown, _ = engine_for(mode_of(st)).inputs(view, phase, **options)
+        rows = (ti[:, 0] == SHOP) & np.isin(ti[:, SLOT] - 1, sold)
+        ti[rows], tf[rows] = shown["ti"][rows, :COLUMNS], shown["tf"][rows]
+        tf[rows, SOLD] = 1
+
+    def predict(self, st, phase, gd, *, links=(), make_room=False, **options):
         layers = {b.get("bondId"): b.get("layers") or 0 for b in st["self"].get("bonds") or ()}
 
         def extend(inputs, actions):
-            ti, tf = inputs["ti"][:, :COLUMNS], np.array(inputs["tf"], np.float32)
+            ti, tf = np.array(inputs["ti"][:, :COLUMNS]), np.array(inputs["tf"], np.float32)
             # Core stops at 300 layers, this network reads up to 999.
             for i in np.flatnonzero((ti[:, 0] == BOND) & (tf[:, LAYERS] >= 3)):
                 tf[i, LAYERS] = min(9.99, max(3, layers.get(BONDS[ti[i, 1] - 1], 0) / 100))
             self.add_links(ti, tf, st["self"], links)
+            self.add_sold(ti, tf, st, phase, options)
             return {**inputs, "ti": ti, "tf": tf, "tp": self.pool_left(ti, tf, gd, mode_of(st) in MULTI_MODES)}, actions
 
-        return predict(self, st, phase, extend=extend, **options)
+        return predict(self, st, phase, extend=extend, make_room=make_room, **options)
 
     def choose(self, inputs):
         logits, value = self.session.run(None, {k: np.asarray(inputs[k], kind) for k, kind in self.types.items()})
@@ -118,7 +133,7 @@ class AlphaV040Backend(EconomyBackend):
     def __init__(self, policy):
         super().__init__(policy)
         self.prep = self.multi = None
-        self.stats, self.links, self.game = {}, [], None
+        self.stats, self.links, self.shop, self.game = {}, [], {}, None
 
     def process(self, st):
         multi = mode_of(st) in MULTI_MODES
@@ -129,8 +144,22 @@ class AlphaV040Backend(EconomyBackend):
 
     def decide(self, st, kind, *, state, **kwargs):
         if state.game != self.game:
-            self.game, self.links = state.game, []
+            self.game, self.links, self.shop = state.game, [], {}
         return super().decide(st, kind, state=state, **kwargs)
+
+    def recall(self, st):
+        """The screen shows that a card was bought, not which one. It is the card last seen in that slot."""
+        shop = st["self"].get("shop") or {}
+        if not shop.get("slots"):
+            return st
+        slots = []
+        for i, slot in enumerate(shop["slots"]):
+            if slot and slot.get("sold"):
+                slot = dict(self.shop[i], sold=True) if self.shop.get(i) else slot
+            else:
+                self.shop[i] = slot if slot and slot.get("id") and slot.get("price") is not None else None
+            slots.append(slot)
+        return {**st, "self": {**st["self"], "shop": {**shop, "slots": slots}}}
 
     def choose(self, st, phase, **options):
         self.stats = options.get("stats") or {}
@@ -138,7 +167,7 @@ class AlphaV040Backend(EconomyBackend):
             self.process(st)  # It loads its data while the shop is played.
         except OSError:
             pass  # plan_end reports it and falls back.
-        return self.policy.predict(st, phase, self.gd, links=self.links, **options)
+        return self.policy.predict(self.recall(st), phase, self.gd, links=self.links, **options)
 
     def finish(self, st, seconds):
         """Upstream's swaps, layer plan and placement, as this harness lays out a board."""
@@ -170,10 +199,9 @@ class AlphaV040Backend(EconomyBackend):
                                                             links=self.links, trial=trial, ms=answer["ms"]))
 
     def plan_end(self, st, *, seconds=1.0):
-        st = engine_state(st)
         started = time.monotonic()
         try:
-            return self.finish(st, seconds)
+            return self.finish(self.recall(st), seconds)
         except (PrepError, OSError, KeyError, TypeError, ValueError) as error:
             result = super().plan_end(st, seconds=max(0, seconds - (time.monotonic() - started)))
             result["adapterLayout"]["prepfinError"] = f"{type(error).__name__}: {error}"
