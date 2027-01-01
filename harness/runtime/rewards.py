@@ -173,6 +173,13 @@ class LiveRewardMixin:
         self.facts["rewardKind"] = offer["slots"][0]["kind"]
         self.io_field_window()
 
+    def io_reward_make_room(self):
+        """The game refused the recruit for lack of room. The policy picks a sale or a move instead."""
+        self.action, self.row = self.decide(self.model_state, "prep", make_room=True)
+        if self.command["name"] == "move":
+            self.bind_move()
+        self.facts.update(command=self.command["name"], moveVisits=0)
+
     def io_reward_decide(self):
         from ..screen.read import shop_reward_choices
 
@@ -223,6 +230,8 @@ class LiveRewardMixin:
                 self.state.pending_equipment_reward = None
                 self.reader.reward_kind_hint = None
         self.log({**row, "decision": decision, "result": {**(pending or {}), "receipt": receipt}})
+        self.facts.update(rewardRefused=reward_kind == "chess" and receipt.get("reason") == "full"
+                          and all(self.track.hand))
         choice = (self.state.game, rnd, slot, offer["id"])
         if missed and self._reward_missed == choice:
             raise Stop(f"Reward slot {slot} did not show {offer['id']} on two reads")

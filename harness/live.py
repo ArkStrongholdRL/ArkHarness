@@ -156,6 +156,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
+        self.reader.shop_full_frames = settings("doctor").enabled
         self.reader.board_summons = lambda: {tuple(map(int, key.split(","))) for key, piece in self.track.board.items()
                                              if piece.kind == "token"}
         if self.a.save_battle_layout:
@@ -245,6 +246,8 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             row["gameData"] = self.gd.raw["config"]["version"]["id"]
         with open(self.game_dir() / "decisions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+        if "result" in row and self.events.wants("step_frame"):
+            self.publish_step_frame(row)
         if "commandId" in row and "result" in row:
             self.events.emit("receipt", self.state.game, row.get("round", self.state.round), row["commandId"],
                              action=row.get("actionId"), result=row["result"])
@@ -252,6 +255,15 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             self.publish("diagnostic", row=row)
         print(json.dumps({k: row[k] for k in row if k in ("screen", "round", "decision", "action", "result", "error", "fieldCheck", "screenshot")},
                          ensure_ascii=False, default=str), flush=True)
+
+    def publish_step_frame(self, row):
+        """A finished step with the last frame the device already captured."""
+        from base64 import b64encode
+
+        image = self.controller.cached_image
+        step = {key: row[key] for key in ("decision", "screen", "action", "command", "result") if key in row}
+        self.events.emit("step_frame", self.state.game, row.get("round", self.state.round), row=step,
+                         shape=image.shape, bgr=b64encode(image.tobytes()).decode("ascii"))
 
     def save(self):
         save_checkpoint(self.game_dir() / "state.json", self.state, self.track, self.backend.checkpoint_ref())
@@ -681,7 +693,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
     def policy_action_name(self, action):
         return self.backend.action_name(action)
 
-    def decide(self, st, kind, *, only: slice | None = None, selected_uid=None):
+    def decide(self, st, kind, *, only: slice | None = None, selected_uid=None, make_room=False):
         command_id = uuid4().hex
         rnd = st["match"].get("round")
         self.events.emit("observation", self.state.game, rnd, command_id, state=st, phase=kind)
@@ -692,6 +704,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             save=self.save, telemetry=telemetry,
             overrides=bool(getattr(self.a, "overrides", False)),
             preferred_fn=self.preferred_prep_action, only=only, selected_uid=selected_uid,
+            **({"make_room": True} if make_room else {}),
         )
         action, row = prediction
         self.command = prediction.command
@@ -911,16 +924,19 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if history and history[-1]["round"] != self.state.round:
             history.clear()
         if name in ("move", "g.move"):
-            loc = self.track._loc_by_uid(self.command["uid"])
-            self._move_request = {"round": self.state.round, "position": self.track.move_position(),
-                                  "from": position(loc) if loc else None, "to": self.command["to"],
-                                  "dir": self.command.get("dir")}
-            self._move_request["deferred"] = sorted([slot, *tile] for slot, tile in self.deferred().items())
+            self.bind_move()
             visits = history.count(self._move_request)
         else:
             history.clear()
             visits = 0
         self.facts.update(command=name, moveVisits=visits)
+
+    def bind_move(self):
+        loc = self.track._loc_by_uid(self.command["uid"])
+        self._move_request = {"round": self.state.round, "position": self.track.move_position(),
+                              "from": position(loc) if loc else None, "to": self.command["to"],
+                              "dir": self.command.get("dir"),
+                              "deferred": sorted([slot, *tile] for slot, tile in self.deferred().items())}
 
     def io_move_cycle(self):
         self.command = {"name": "ready"}

@@ -109,7 +109,8 @@ def report_shop(reader, result, image=None, *, missing_reward=False):
                 folder = reader.shop_log_dir() / "shop-issues"
                 folder.mkdir(exist_ok=True)
                 path = folder / f"r{rnd}-{time_ns()}.png"
-                Image.fromarray(image[410:720, :, ::-1]).save(path, compress_level=1)
+                kept = image if reader.shop_full_frames else image[410:720]
+                Image.fromarray(kept[:, :, ::-1]).save(path, compress_level=1)
                 detail["image"] = str(path)
             except OSError as error:
                 detail["imageError"] = str(error)
