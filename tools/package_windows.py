@@ -190,6 +190,30 @@ def check(out):
     )
 
 
+def check_update(out):
+    """Install one working and one broken update through the real ArkHarness.exe."""
+    def start(name, data):
+        pending, manifest = out / "update/pending", json.loads((out / "version.json").read_text(encoding="utf-8"))
+        target = pending / "files" / name
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
+        manifest["files"][name] = sha256(target)
+        manifest["version"] += "+test"
+        (pending / "version.json").write_text(json.dumps(manifest), encoding="utf-8")
+        subprocess.run([out / "ArkHarness.exe", "--smoke"], check=True, timeout=300)
+        assert not pending.exists() and not (out / "update/applying").exists() and not (out / "update/trial").exists()
+        return manifest, json.loads((out / "version.json").read_text(encoding="utf-8"))
+
+    wanted, good = start("packaging/README.md", b"updated")
+    assert good == wanted and (out / "packaging/README.md").read_bytes() == b"updated"
+    desktop = out / "tools/ArkHarnessDesktop.exe"
+    before = sha256(desktop)
+    _, kept = start("tools/ArkHarnessDesktop.exe", b"broken")
+    assert kept == good and sha256(desktop) == before
+    assert list(json.loads((out / "update/rejected.json").read_text(encoding="utf-8")).values()) == [1]
+    print("OK hot update and rollback", flush=True)
+
+
 def archive(stage, target, seven_zip=None, *, release=False):
     root = stage.parent
     pending = root / target.name
@@ -217,6 +241,7 @@ def archive(stage, target, seven_zip=None, *, release=False):
             with zipfile.ZipFile(pending) as bundle:
                 bundle.extractall(destination)
         check(destination / "ArkHarness")
+        check_update(destination / "ArkHarness")
     pending.replace(target)
     print(target, target.stat().st_size, sha256(target), flush=True)
 

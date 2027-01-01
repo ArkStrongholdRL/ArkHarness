@@ -156,6 +156,8 @@ fn ready(shell: State<Shell>, error: Option<String>) {
         if std::env::var("ARK_HARNESS_UPDATED").as_deref() == Ok("1") {
             exit(76);
         }
+    } else if let Ok(root) = python::root() {
+        let _ = fs::remove_file(root.join("update/trial")); // Tells tools/bootstrap.py that the update works.
     }
     if shell.smoke {
         exit(error.is_some().into());

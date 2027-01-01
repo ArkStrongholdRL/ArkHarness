@@ -3,6 +3,19 @@
 This file belongs to the base package and is never hot-patched, so a broken
 update can always be rolled back. tools/updater.py downloads and stages patches
 into update/pending; the launcher exits with RESTART to have them applied.
+
+Any change here, even to a comment, changes the base fingerprint and costs every user a full
+download. So this file only installs, restores and records what happened. Which version to offer,
+and whether to try one again, is decided in tools/updater.py, which can be patched.
+
+What patched code relies on, and must keep working with:
+  tools/ArkHarnessDesktop.exe   started with our arguments. Exit code 75 asks for the staged update
+                                and a new start, 76 says that the program cannot open.
+  ARK_HARNESS_UPDATED           "1" until an update is confirmed, otherwise "0".
+  update/trial                  there until the first page has opened; the program deletes it.
+  update/rejected.json          {identity(manifest): how often it was rolled back}
+  config/launcher.lock          held by the running program.
+  The names that tools/updater.py, tools/components.py, tools/sources.py and the packaging import.
 """
 
 import hashlib
@@ -21,8 +34,13 @@ UPDATE = ROOT / "update"
 PENDING = UPDATE / "pending"
 ROLLBACK = UPDATE / "rollback"
 RESTART = 75
-# A launcher that dies this soon after an update is treated as broken by it.
+BROKEN = 76
+# A launcher that dies this soon after an update is treated as broken by it, even if its page opened.
 EARLY_FAILURE = 20
+# Starts that may end normally before the page opened. The first one is slow, and the user may close it.
+TRIAL_STARTS = 2
+TRIAL = UPDATE / "trial"
+REJECTED = UPDATE / "rejected.json"
 # Base files are covered by the fingerprint and must never come from a patch.
 PROTECTED_DIRS = ("runtime", "models", "update", "logs", "config", "debug", "samples")
 PROTECTED_FILES = {"arkharness.exe", "version.json", "config.yaml", "tools/bootstrap.py", "packaging/launcher.cs"}
@@ -59,6 +77,20 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def identity(manifest):
+    return hashlib.sha256(json.dumps(manifest["files"], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def patiently(action, *args):
+    """Virus scanners and programs that are just closing hold files on Windows for a moment."""
+    for _ in range(20):
+        try:
+            return action(*args)
+        except PermissionError:
+            time.sleep(0.25)
+    return action(*args)
+
+
 def discard(reason):
     log(f"discard staged update: {reason}")
     shutil.rmtree(PENDING, ignore_errors=True)
@@ -91,7 +123,7 @@ def apply():
             return discard("incomplete dependency sync")
     # Back up everything we are about to touch; the marker is written last.
     if ROLLBACK.exists():
-        shutil.rmtree(ROLLBACK)
+        patiently(shutil.rmtree, ROLLBACK)
     for name in changed + removed:
         if (ROOT / name).is_file():
             target = ROLLBACK / "files" / name
@@ -104,15 +136,16 @@ def apply():
     APPLYING.touch()
     try:
         if REQUIREMENTS in changed:
-            SITE.rename(ROLLBACK / "packages")
-            packages.rename(SITE)
+            patiently(SITE.rename, ROLLBACK / "packages")
+            patiently(packages.rename, SITE)
         for name in changed:
             target = ROOT / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(PENDING / "files" / name, target)
+            patiently(os.replace, PENDING / "files" / name, target)
         for name in removed:
-            (ROOT / name).unlink(missing_ok=True)
-        os.replace(marker, VERSION)
+            patiently((ROOT / name).unlink, True)
+        patiently(os.replace, marker, VERSION)
+        TRIAL.write_text("0", encoding="ascii")
         APPLYING.unlink()
     except OSError as error:
         log(f"apply failed, restoring: {error!r}")
@@ -124,32 +157,71 @@ def apply():
 
 
 def restore():
-    """Undo the last applied update. Returns True when something was restored."""
+    """Undo the last applied update. Returns True when something was restored.
+
+    Can be repeated: when it is interrupted or a file stays locked, the next start finds APPLYING and does it again.
+    """
     marker = ROLLBACK / "version.json"
     if not marker.is_file():
+        APPLYING.unlink(missing_ok=True)
+        TRIAL.unlink(missing_ok=True)
         return False
+    APPLYING.touch()
     if (ROLLBACK / "packages").exists():
         if SITE.exists():
-            SITE.rename(ROLLBACK / "failed")
-        (ROLLBACK / "packages").rename(SITE)
+            patiently(SITE.rename, ROLLBACK / "failed")
+        patiently((ROLLBACK / "packages").rename, SITE)
     for name in read(ROLLBACK / "added.json"):
         if patchable(name):
-            (ROOT / name).unlink(missing_ok=True)
+            patiently((ROOT / name).unlink, True)
     saved = ROLLBACK / "files"
     for source in saved.rglob("*") if saved.exists() else ():
         if source.is_file():
             target = ROOT / source.relative_to(saved)
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-    shutil.copyfile(marker, VERSION)
+            patiently(shutil.copy2, source, target)
+    patiently(shutil.copyfile, marker, VERSION)
+    TRIAL.unlink(missing_ok=True)
     APPLYING.unlink(missing_ok=True)
     shutil.rmtree(ROLLBACK, ignore_errors=True)
     log(f"rolled back to {read(VERSION).get('version')}")
     return True
 
 
+def reject(reason):
+    """Undo an update that does not start, and leave a record so that it is not offered forever."""
+    if not (ROLLBACK / "version.json").is_file():
+        return False
+    log(f"rejected: {reason}")
+    try:
+        counts = read(REJECTED)
+    except (OSError, ValueError):
+        counts = {}
+    try:
+        failed = identity(read(VERSION))
+        REJECTED.write_text(json.dumps({**counts, failed: counts.get(failed, 0) + 1}), encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        log(f"rejection not recorded: {error!r}")
+    return restore()
+
+
+def trial():
+    """Count this start of an update whose page has not opened yet. False when there is none, or it was given up."""
+    if not TRIAL.exists():
+        return False
+    try:
+        starts = int(TRIAL.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        starts = 0
+    if starts >= TRIAL_STARTS:
+        reject(f"its page did not open in {starts} starts")
+        return False
+    patiently(TRIAL.write_text, str(starts + 1), "ascii")
+    return True
+
+
 @contextmanager
-def exclusive():
+def exclusive(patience=0):
     """A second launch must not apply or discard files while Tauri owns this directory."""
     if sys.platform != "win32" or not VERSION.exists():
         yield True
@@ -159,29 +231,36 @@ def exclusive():
     lock = ROOT / "config/launcher.lock"
     lock.parent.mkdir(exist_ok=True)
     with lock.open("a+b") as stream:
-        stream.seek(0)
-        try:
-            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            yield False
-            return
+        deadline = time.monotonic() + patience
+        while True:
+            stream.seek(0)
+            try:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    yield False
+                    return
+            time.sleep(0.1)
         yield True
 
 
 def main():
-    fresh = False
+    patience = 0
     while True:
-        with exclusive() as idle:
+        fresh = False
+        with exclusive(patience) as idle:
             if idle:
                 if APPLYING.exists():
                     restore()
                     discard("interrupted installation")
                 try:
-                    fresh = apply() or fresh
+                    apply()
                 except Exception as error:
                     if APPLYING.exists():
                         restore()
                     discard(f"apply crashed: {error!r}")
+                fresh = trial()
         started = time.monotonic()
         env = dict(os.environ, ARK_HARNESS_UPDATED="1" if fresh else "0")
         try:
@@ -189,13 +268,13 @@ def main():
         except OSError:
             if not fresh:
                 raise
-            code = 1
+            code = BROKEN
+        patience = 10  # Windows can release the lock of a process a moment after its end.
         if code == RESTART:
             continue
-        if fresh and code and (code == 76 or time.monotonic() - started < EARLY_FAILURE):
-            with exclusive() as idle:
-                if idle and restore():
-                    fresh = False
+        if fresh and code and (code == BROKEN or TRIAL.exists() or time.monotonic() - started < EARLY_FAILURE):
+            with exclusive(patience) as idle:
+                if idle and reject(f"exit code {code}"):
                     continue
         return code
 

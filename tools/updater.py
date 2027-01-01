@@ -14,15 +14,17 @@ files on the next start.
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import zipfile
 from urllib.request import Request, urlopen
 
-from tools.bootstrap import PENDING, ROOT, UPDATE, VERSION, patchable
+from tools.bootstrap import PENDING, REJECTED, ROLLBACK, ROOT, UPDATE, VERSION, identity, patchable
 from tools.sources import AGENT, CNB, RELEASES, download as fetch_file, release_urls
 
 GITHUB = "https://api.github.com/repos/ArkStrongholdRL/ArkHarness/releases"
+ATTEMPTS = 2  # An update rolled back this often is not staged again. The full package is offered instead.
 TAG = re.compile(r"v(\d+)[.](\d+)[.](\d+)(?:(a|b|rc)(\d+))?")  # As PEP 440 writes them: v0.8.0b1, v0.8.0.
 
 
@@ -62,6 +64,8 @@ def check(current, token=None, beta=False):
 
     A source that cannot be reached, or whose patch fails to download or verify, falls through to the next one.
     """
+    if os.environ.get("ARK_HARNESS_UPDATED") != "1":
+        shutil.rmtree(ROLLBACK, ignore_errors=True)  # This version has proved itself in an earlier start.
     found = error = None
     answered = False
     for source in (cnb_release, github_release):
@@ -145,11 +149,18 @@ def assets(release):
     return found.get(stem + ".json"), found.get(stem + ".zip")
 
 
+def rejected(manifest):
+    try:
+        return json.loads(REJECTED.read_text(encoding="utf-8")).get(identity(manifest), 0) >= ATTEMPTS
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
 def stage(release):
     """Download the patch for release into update/pending.
 
     Returns the staged manifest, or None when this installation needs the full package
-    (source checkout, no patch assets, or a different launcher base).
+    (source checkout, no patch assets, a different launcher base, or a patch that failed before).
     """
     local = installed()
     if local is None:
@@ -159,7 +170,7 @@ def stage(release):
         return None
     manifest = json.loads(fetch(manifest_url))
     if (manifest.get("base") != local.get("base") or manifest.get("variant") != local.get("variant")
-            or f"v{manifest.get('version')}" != release["tag_name"]):
+            or f"v{manifest.get('version')}" != release["tag_name"] or rejected(manifest)):
         return None
     ready = staged()
     if ready and ready.get("version") == manifest.get("version") and ready.get("files") == manifest["files"]:
