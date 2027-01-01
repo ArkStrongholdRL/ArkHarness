@@ -1,5 +1,7 @@
 # 决策模型
 
+可选的 [Master-Wolf 6-243](../docs/wolf243/README.md) 需要单独安装。支持复奏、单人 20 与联机终极模拟，使用固定顺序和束宽 16 的站位网络。
+
 `live.policy` 指定权重路径，相对路径从项目根目录解析。默认使用 [AlphaArk v0.3.2](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.2)，路径是 `models/alpha-ark/econ-v0.3.2`。发行包已内置，源码版需准备权重。设置 `live.policy: null` 时也使用它。自动选择模式下续跑沿用最近更新的存档权重。
 
 Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，程序会提示改用 AlphaArk。它们的旧存档不能再用本地模型续跑。需要旧模型时请使用 v0.5.0 或更早的源码。

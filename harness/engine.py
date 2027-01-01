@@ -104,6 +104,8 @@ def squad(names, mode):
     if not names:
         return {}, {}
     pool = {row["name"]: row for row in json.loads((SOURCE / "data/pool/diy_pool.json").read_bytes())["pool"]}
+    # The bundled AlphaArk pool omits this Wolf243 pick.
+    pool.setdefault("维什戴尔", dict(charId="char_1035_wisdel", skill=2, module="uniequip_002_wisdel"))
     picks = {f"chess_char_5_diy{i}_a": dict(charId=row["charId"], skillIndex=row["skill"] - 1, uniEquipId=row["module"])
              for i, row in enumerate((pool[name] for name in names), 1)}
     return engine_for(mode).squad(picks), picks

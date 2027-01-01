@@ -48,8 +48,10 @@ class Profile:
                 for band, bonds in choices.items() if gd.band_allowed(band)}
 
 
+WOLF243 = "wolf6-243.pt"
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
+    WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}),
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
     ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in (*ALPHA_BANDS, *CLICK_BANDS)}),
     siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",

@@ -8,7 +8,7 @@ from ..engine import engine_for, engine_view, mode_of
 from .alpha_layout import layout
 from .contract import DecisionBackend, Prediction
 
-MOVE, EQUIP, COMMAND = 200, 201, 202
+MOVE, EQUIP, COMMAND, DESTROY = 200, 201, 202, 203
 # Equipping 投机骰子 forces an unsupported command draft. Skip acquisition too.
 EXCLUDED = ("chess_item_5_06",)
 
@@ -104,7 +104,12 @@ def decode(choice, own):
     if kind in ("field", "bench"):
         return MOVE, dict(name="move", uid=choice["uid"], to=choice["to"], dir="RIGHT")
     if kind == "equip":
-        return EQUIP, dict(name=kind, itemUid=choice["item"], targetUid=choice["target"])
+        command = dict(name=kind, itemUid=choice["item"], targetUid=choice["target"])
+        if choice.get("replace_slot") is not None:
+            command["replaceSlot"] = choice["replace_slot"]
+        return EQUIP, command
+    if kind == "destroy":
+        return DESTROY, dict(name=kind, uid=choice["uid"])
     if kind == "sell":
         i = next(i for i, piece in enumerate(owned(own)) if piece and piece["uid"] == choice["uid"])
         return ACT["SELL"] + i, dict(name=kind, uid=choice["uid"])
@@ -161,7 +166,7 @@ class EconomyBackend(DecisionBackend):
         return self.policy.checkpoint
 
     def action_name(self, action):
-        return {MOVE: "move", EQUIP: "equip", COMMAND: "command"}.get(action) or action_name(action)
+        return {MOVE: "move", EQUIP: "equip", COMMAND: "command", DESTROY: "destroy"}.get(action) or action_name(action)
 
     def choose(self, st, phase, **options):
         raise NotImplementedError
