@@ -22,26 +22,40 @@ from urllib.request import Request, urlopen
 from tools.bootstrap import PENDING, ROOT, UPDATE, VERSION, patchable
 from tools.sources import AGENT, CNB, RELEASES, download as fetch_file, release_urls
 
-GITHUB = "https://api.github.com/repos/ArkStrongholdRL/ArkHarness/releases/latest"
+GITHUB = "https://api.github.com/repos/ArkStrongholdRL/ArkHarness/releases"
+TAG = re.compile(r"v(\d+)[.](\d+)[.](\d+)(?:(a|b|rc)(\d+))?")  # As PEP 440 writes them: v0.8.0b1, v0.8.0.
 
 
 def version_key(tag):
-    return tuple(int(n) for n in re.findall(r"\d+", tag)[:3])
+    """Sorts a pre-release before its final release. Anything that is not one of our versions comes first."""
+    match = TAG.fullmatch(tag)
+    return (*map(int, match.group(1, 2, 3)), match[4] or "release", int(match[5] or 0)) if match else ()
 
 
-def cnb_release(token=None):
+def prerelease(tag):
+    match = TAG.fullmatch(tag)
+    return bool(match and match[4])
+
+
+def newest(releases, current):
+    """Pre-releases are only for those who already run one."""
+    return max((r for r in releases if not r["draft"] and (prerelease(current) or not r["prerelease"])),
+               key=lambda r: version_key(r["tag_name"]), default=None)
+
+
+def cnb_release(current, token=None):
     """The newest published CNB release, or None. The page answers JSON without a login; its API needs one."""
-    releases = [r for r in json.loads(fetch(CNB, timeout=8, headers={"Accept": "application/json"}))
-                if not r["draft"] and not r["prerelease"]]
-    release = max(releases, key=lambda r: version_key(r["tag_name"]), default=None)
+    release = newest(json.loads(fetch(CNB, timeout=8, headers={"Accept": "application/json"})), current)
     return release and {**release, "html_url": f"{CNB}/tag/{release['tag_name']}"}
 
 
-def github_release(token=None):
+def github_release(current, token=None):
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    return json.loads(fetch(GITHUB, timeout=8, headers=headers))
+    if prerelease(current):
+        return newest(json.loads(fetch(GITHUB, timeout=8, headers=headers)), current)
+    return json.loads(fetch(GITHUB + "/latest", timeout=8, headers=headers))
 
 
 def check(current, token=None):
@@ -53,7 +67,7 @@ def check(current, token=None):
     answered = False
     for source in (cnb_release, github_release):
         try:
-            release = source(token)
+            release = source(current, token)
             answered = True
             if release and version_key(release["tag_name"]) > version_key(current):
                 found = found or release
@@ -71,7 +85,7 @@ def latest(current, token=None):
     answered = False
     for source in (cnb_release, github_release):
         try:
-            release = source(token)
+            release = source(current, token)
             answered = True
             if release and version_key(release["tag_name"]) > version_key(current):
                 return release
@@ -113,7 +127,7 @@ def fetch(url, timeout=20, headers=None):
 def package_url(release, platform):
     """Only offer an exact release asset from one of our two distribution sites."""
     tag = release["tag_name"]
-    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
+    if not TAG.fullmatch(tag):
         return None
     name = f"ArkHarness-{tag}-{platform}.zip"
     urls = {f"{source}/download/{tag}/{name}" for source in RELEASES}
