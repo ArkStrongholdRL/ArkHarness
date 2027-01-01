@@ -98,7 +98,7 @@ def round_hand_slots(reader, image, track):
 
 
 def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), round_start=False,
-                     field="normal", hand_probes: set[int] | None = None):
+                     field="normal", hand_probes: set[int] | None = None, why: list | None = None):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
     A random grant also needs the expected formation in place.
@@ -129,6 +129,10 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
                     return not stable_hand_gold(track, piece, identity["id"])
                 return row["confidence"] >= .95
         return False
+
+    def note(reason, key=None, piece=None, row=None):
+        if why is not None:
+            why.append(dict(reason=reason, key=key, ledger=piece and piece.id, row=row))
 
     state, image = getattr(reader, "preparation_frame", (None, None))
     if state is not observation or image is None:
@@ -164,17 +168,22 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
                     uncertain = (not track.gd.is_golden(piece.id) and row.get("operator")
                                  and (row.get("tier_confidence") or 0) < FIELD_CONFIDENCE)
                     if not piece.dir or uncertain:
+                        note("unsettled variant", key, piece, row)
                         conflicts.add("board")
             # A swap or a failed turn can preserve the total deployment count.
             if (round_start and piece and piece.kind == "chess" and piece.dir and row.get("dir")
                     and row["dir"] != piece.dir and not row.get("fusedFrames")
                     and (row.get("dir_confidence") or 0) >= .95 and confident_operator(row, .95)):
+                note("facing", key, piece, row)
                 conflicts.add("board")
             if contradicts(row, piece):
+                note("board cell", key, piece, row)
                 conflicts.add("board")
         if expected:
+            note("ledger tiles unseen", sorted(expected))
             conflicts.add("board")
     elif "board" in areas and skip_hand_slots and track.board:
+        note("no field read on this frame")
         conflicts.add("board")
     if "hand" in areas:
         rows = bench_rows(reader, image, "shopExpanded", field=field)
@@ -185,6 +194,7 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
                     hand_probes.remove(slot)
                 continue
             if slot not in skip_hand_slots and contradicts(row, track.hand[slot]):
+                note("hand slot", slot, track.hand[slot], row)
                 conflicts.add("hand")
     return conflicts
 
