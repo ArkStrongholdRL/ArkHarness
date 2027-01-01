@@ -54,6 +54,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
     SEED = 0
     _fresh_opening = False
     _prep_timer = None
+    _presale_counts = None  # (round, HUD counts a sale from the expanded shop may leave on screen)
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
 
     def __init__(self, a):
@@ -816,12 +817,13 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         rnd = self.state.round
         if rnd is not None and self.state.end_round != rnd:
             self.state.end_round = None
-        # The game can leave the HUD count stale after a sale. Within a preparation
-        # the ledger already holds our own actions, so it wins over that number.
-        if (self.reader.count_from_hud and rnd is not None and self.state.prep_round == rnd
-                and not self.state.device_recovery):
-            self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
         deployed = self.observed["self"].get("deployCount")
+        if self.reader.count_from_hud and self._presale_counts and not self.state.device_recovery:
+            sold_round, counts = self._presale_counts
+            if deployed == self.track.deployed_chess_count():
+                self._presale_counts = None  # the HUD caught up
+            elif sold_round == rnd and deployed in counts:
+                deployed = self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
         self.facts.update(ending=rnd is not None and self.state.end_round == rnd,
                           started=rnd is not None and self.state.prep_round == rnd,
                           previewed=rnd is not None and self.state.preview_round == rnd, noBand=not self.state.band_id,
