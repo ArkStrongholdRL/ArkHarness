@@ -1240,9 +1240,9 @@ class Reader:
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
         rewards = self.reward_templates
         if reward_phase and rewards.banks and rewards.roi and reward_kind in (None, "chess"):
-            # Decide the visual family once per frame. A weak sibling in an operator
-            # row stays unknown instead of switching to an unrelated OCR prediction.
-            if rewards.visible(frame) or reward_kind == "chess" or rewards.operator_row(frame, positions or [position]):
+            # Use the same row evidence for discovery and pre-click verification.
+            # An expected kind cannot turn a weak row into a template row.
+            if rewards.visible(frame) or rewards.operator_row(frame, positions or [position]):
                 if rewards.empty(frame, position):
                     return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
                 return self.template_reward_card(frame, position, evidence)
