@@ -148,7 +148,7 @@ def selected_profile(selection):
 
 
 def options():
-    from harness.adapters.profiles import PROFILES, WOLF243, routes_for
+    from harness.adapters.profiles import routes_for
     from harness.catalog import load
     from harness.screen.commander import available_portraits
 
@@ -178,7 +178,8 @@ def options():
         rows.insert(next((i for i, row in enumerate(rows) if row["name"] == "MCP"), len(rows)),
                     dict(name="Solo20", commanders=list(commanders.values()), routes=commanders[""]["bonds"]))
     # Solo20 and automatic routing are added after model discovery. Preserve their fallback order too.
-    rows.sort(key=lambda row: row["name"] == PROFILES[WOLF243].label)
+    optional = {name for name, profile in installed.items() if not profile.bundled}
+    rows.sort(key=lambda row: row["name"] in optional)
     cfg = load_config()
     live = cfg["live"]
     policy = Path(live["policy"] or "").name

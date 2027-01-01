@@ -37,6 +37,8 @@ class Profile:
     choices: dict[str, tuple[str, ...]] | None
     # Optional factory for a Core Placement or Formation, loaded only by the worker.
     placement: Callable[[], object] | None = None
+    # Optional models are discovered locally but omitted from the standard package.
+    bundled: bool = True
 
     def openings(self, gd):
         choices = self.choices
@@ -57,7 +59,7 @@ PROFILES = {
                              {siracusa.BAND: (siracusa.BOND,)}),
     **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
        for name, (label, bond, bands, _) in SOLO20.items()},
-    WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}),
+    WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}, bundled=False),
 }
 # A launcher choice, never a checkpoint. Its commander setting applies to the fallback.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {key: () for key in ALPHA_BANDS})
