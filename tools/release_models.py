@@ -17,8 +17,8 @@ from harness.adapters import alpha_assets as alpha, siracusa_assets as siracusa
 from harness.adapters.solo20_assets import SOLO20
 
 REPO = "HarcoChen/arkharness-models"
-REVISION = "63bfeca83d029b750177b63667ff55201fb2afda"
-SHA256 = "fdc3e52e7c2d0b9b3e01819704834f36b410e2cdb4a8a41442070256a1c124b5"
+REVISION = "80dfdcb5f13a51c245fc02b063cc77fd7b512b5f"
+SHA256 = "8c22b09b8079af239e9c1c85076b0a3d96e179efeebefc15f1a50565d05cf70b"
 ARCHIVE = ROOT / "build/models.zip"
 FILES = {
     **{f"models/alpha-ark/{name}": digest for name, digest in alpha.DIGESTS.items()},
