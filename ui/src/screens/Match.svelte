@@ -3,7 +3,7 @@
   import Icon from '../components/Icon.svelte'
   import Timeline from '../components/Timeline.svelte'
 
-  let { watching, run, facts, decision, forecast, lines, stop } = $props()
+  let { watching, run, facts, decision, forecast, latency, lines, stop } = $props()
   const percent = (p) => (p == null ? '—' : `${Math.round(p * 100)}%`)
 </script>
 
@@ -20,6 +20,7 @@
     <div><dt>商店</dt><dd class="num">{decision?.level ? `${decision.level} 级` : '—'}</dd></div>
     <div><dt>指挥官</dt><dd>{facts.band ?? '—'}</dd></div>
     <div><dt>主盟约</dt><dd>{facts.bond ?? '—'}</dd></div>
+    <div><dt>截图延迟</dt><dd class="num" class:warn={latency?.level === 'warn'} class:bad={latency?.level === 'bad'}>{latency ? `${latency.ms} ms` : '—'}</dd></div>
   </dl>
   {/if}
   <button class="solid stop" onclick={stop}><Icon name="stop" size={14} />{run.stopping ? '强制停止' : watching ? '停止观战' : '停止'}</button>
@@ -71,6 +72,8 @@
   .columns.watching { grid-template-columns: 1fr; }
   .bar dl { flex: 1; display: flex; gap: 32px; }
   .bar dd { font-size: 15px; font-weight: 600; }
+  .bar dd.warn { color: var(--amber); }
+  .bar dd.bad { color: var(--danger); }
   .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
   section { min-height: 0; padding: 20px var(--pad); }
   .thinking { overflow-y: auto; background: var(--panel); }

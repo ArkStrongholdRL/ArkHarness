@@ -325,6 +325,17 @@ def feed(stream):
     return Feed()
 
 
+def latency_feed(stream):
+    class Latency:
+        def on_event(self, event):
+            stream.send("latency", **event.data())
+
+        def close(self):
+            pass
+
+    return Latency()
+
+
 def require_permissions(control):
     """Let macOS ask for missing permissions. It lists the app that started this process, not Python."""
     from maa.define import MaaMacOSPermissionEnum as Permission
@@ -464,6 +475,7 @@ def run(flag):
     def session(settings):
         match = live.Live(settings)
         match.events.subscribe(feed(stream), "capabilities", "decision")
+        match.events.subscribe(latency_feed(stream), "capture_latency", capacity=2)
         return match
 
     if sys.platform == "win32":

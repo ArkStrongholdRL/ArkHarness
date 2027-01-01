@@ -12,6 +12,12 @@ LOG = logging.getLogger(__name__)
 
 def attach(events, log_dir, primary_routes=(), *, recognition_overlay=False, hooks=None):
     doctor = settings("doctor")
+    if hooks is not None:
+        try:
+            from .capture_latency import CaptureLatency
+            hooks.add_node_sink(CaptureLatency(hooks.publish))
+        except Exception:
+            LOG.exception("Screenshot timing unavailable")
     if getattr(settings("live"), "bench_frames", False):
         from .ledger_samples import PrepFrames
         events.subscribe(PrepFrames(log_dir), "prep_frame", capacity=4, shutdown_timeout=8)
