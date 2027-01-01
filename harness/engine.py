@@ -99,13 +99,13 @@ def engine_view(state):
     return {**state, "self": {**state["self"], "shop": {**shop, "slots": slots}}}
 
 
-def squad(names, mode):
-    """The self-picked operators in their policy slots, as AlphaArk trained them: (records, picks)."""
+def squad(names, mode, *, extra_pool=None):
+    """Build records and picks in policy order, filling missing pool entries from the adapter."""
     if not names:
         return {}, {}
     pool = {row["name"]: row for row in json.loads((SOURCE / "data/pool/diy_pool.json").read_bytes())["pool"]}
-    # The bundled AlphaArk pool omits this Wolf243 pick.
-    pool.setdefault("维什戴尔", dict(charId="char_1035_wisdel", skill=2, module="uniequip_002_wisdel"))
+    for name, row in (extra_pool or {}).items():
+        pool.setdefault(name, row)
     picks = {f"chess_char_5_diy{i}_a": dict(charId=row["charId"], skillIndex=row["skill"] - 1, uniEquipId=row["module"])
              for i, row in enumerate((pool[name] for name in names), 1)}
     return engine_for(mode).squad(picks), picks

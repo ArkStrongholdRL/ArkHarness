@@ -78,7 +78,8 @@ class WolfBackend(EconomyBackend):
     capabilities = Capabilities(
         "wolf6-243", INPUTS + ("deployTiles",), (), SHOP_COMMANDS + ("move", "equip", "destroy", "end"),
         commander="fixed", bond_group="rules", reward_slots=6, supply="model", regulation=(20, 20),
-        squad_picks=("莫菲丝", "维什戴尔"))
+        squad_picks=("莫菲丝", "维什戴尔"),
+        extra_squad_pool={"维什戴尔": dict(charId="char_1035_wisdel", skill=2, module="uniequip_002_wisdel")})
 
     def __init__(self, path):
         super().__init__(SimpleNamespace(checkpoint=Path(path).resolve()))

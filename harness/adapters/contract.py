@@ -22,6 +22,7 @@ class Capabilities:
     squad_picks: tuple[str, ...] = ()
     solo_draft: bool = False
     targets: dict[str, tuple[str, ...]] | None = None
+    extra_squad_pool: dict[str, dict] | None = None
 
     def validate_opening(self, commander, bond):
         if self.targets is None:
