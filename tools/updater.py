@@ -3,7 +3,8 @@
 CNB is asked first, GitHub when CNB fails or has nothing newer. Files then come from whichever is faster.
 
 A release that supports hot updates carries two more assets:
-  ArkHarness-<tag>-update.json  {"version", "variant", "base", "files": {path: sha256}}
+  ArkHarness-<tag>-update.json  {"version", "variant", "base", "files": {path: sha256},
+                                 "archive": {"sha256", "size"}}
   ArkHarness-<tag>-update.zip   app files except the separate common model archive
 Both the lite and the full package use them.
 A patch applies only to an installation whose version.json has the same base
@@ -154,7 +155,7 @@ def stage(release):
     shutil.rmtree(PENDING, ignore_errors=True)
     UPDATE.mkdir(exist_ok=True)
     download = UPDATE / "download.zip"
-    fetch_file(release_urls(release["tag_name"], archive_url.rsplit("/", 1)[1]), download)
+    fetch_file(release_urls(release["tag_name"], archive_url.rsplit("/", 1)[1]), download, **manifest["archive"])
     try:
         from tools.components import CATALOG, REQUIREMENTS, extract, fetch_group, sync
 

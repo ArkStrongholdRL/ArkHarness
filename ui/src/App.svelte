@@ -139,7 +139,12 @@
 
   async function start(flag) {
     if (busy) return
-    if (!['--probe', '--observe'].includes(flag) && !await ensureModel(pick.model)) return
+    if (!['--probe', '--observe'].includes(flag)) {
+      // The page stays editable during a download. Never start with something other than what was asked for.
+      const asked = JSON.stringify(pick)
+      if (!await ensureModel(pick.model)) return
+      if (JSON.stringify(pick) !== asked) return (run = { ...run, status: '下载完成，选项已改，请重新开始', error: null })
+    }
     if (pick.via !== 'macos') {
       const missing = pick.via === 'win32' ? !pick.window && '请先选择游戏窗口。没有找到时，打开游戏后点「搜索」。'
         : !pick.address.trim() && '请先选择设备，或手动填写设备地址。'

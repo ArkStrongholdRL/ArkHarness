@@ -170,7 +170,8 @@ def patch(out, manifest, catalog):
         for name in manifest["files"]:
             if name not in catalog["groups"]["common"]["files"]:
                 bundle.write(out / name, name)
-    (DIST / f"{stem}.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    whole = dict(sha256=sha256(archive), size=archive.stat().st_size)
+    (DIST / f"{stem}.json").write_text(json.dumps({**manifest, "archive": whole}, ensure_ascii=False), encoding="utf-8")
     print(archive, archive.stat().st_size, len(manifest["files"]), "files", "base", manifest["base"], flush=True)
 
 
