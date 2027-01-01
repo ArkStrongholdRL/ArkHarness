@@ -80,8 +80,11 @@ def integer(text: str, pattern: str = r"([0-9]+)") -> int | None:
 
 def screen_integer(frame: Frame, node: str, pattern: str = r"([0-9]+)", **override) -> int | None:
     text = frame.text(node, min_score=MIN_NUMBER_SCORE, confirm_below=CHECK_NUMBER_BELOW, **override)
-    if not text and node == "Screen.Funds" and not override and frame.hit("Screen.FundsZero"):
-        text = "0"
+    if not text and node == "Screen.Funds" and not override:
+        # The badge pulses. Bright digits are pale and dim ones saturated, so each state has its own filter.
+        text = frame.text("Screen.FundsDim", min_score=MIN_NUMBER_SCORE, confirm_below=CHECK_NUMBER_BELOW)
+        if not text and frame.hit("Screen.FundsZero"):
+            text = "0"
     return integer(text, pattern)
 
 
@@ -462,6 +465,7 @@ class Reader:
     save_board_samples = True
     shop_report = None
     shop_log_dir = None
+    shop_full_frames = False  # diagnostic mode keeps the whole screen behind a shop warning
     mode_id_hint: str | None = None
     stage_hint: str | None = None
     shop_level_hint: int | None = None

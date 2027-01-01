@@ -310,7 +310,7 @@ class EndpointDecisionBackend(McpDecisionBackend):
                         raise ValueError("参数必须是 JSON 对象")
                     if name in decision_names:
                         action = json.loads(call(None, name, args))
-                        decode(action, legal, own, prep)
+                        decode(action, legal, own, prep, "makeRoom" in payload["ctx"])
                         self._history.append(f"R{payload['round']} {name} {json.dumps(args, ensure_ascii=False)}")
                         if trace:
                             trace["outcome"] = {"action": action}

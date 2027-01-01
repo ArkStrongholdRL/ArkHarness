@@ -92,6 +92,14 @@
     "only_rec": true,
     "expected": "^[0-9]+$",
     "model": "digits",
+    "color_filter": "OCR.IlluminatedGoldText"
+  },
+  "Screen.FundsDim": {
+    "recognition": "OCR",
+    "roi": [1185, 514, 33, 27],
+    "only_rec": true,
+    "expected": "^[0-9]+$",
+    "model": "digits",
     "color_filter": "OCR.GoldText"
   },
   "Screen.FundsZero": {

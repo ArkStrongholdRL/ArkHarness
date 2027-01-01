@@ -86,7 +86,22 @@
   "Reward.Submit": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardKind":"chess"},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_submit","recruitment reward",false],
-    "pre_delay":0,"post_delay":0,"next":["Prep.PurchaseAnimation","Prep.ShopNext"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Reward.MakeRoom","Prep.PurchaseAnimation","Prep.ShopNext"],"timeout":300
+  },
+  "Reward.MakeRoom": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"rewardRefused":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_make_room"],
+    "pre_delay":0,"post_delay":0,"next":["Reward.ConfirmMakeRoom","Prep.Sell","Reward.Move"],"timeout":300
+  },
+  "Reward.ConfirmMakeRoom": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"confirm":true},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["confirm"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.Sell","Reward.Move"],"timeout":300
+  },
+  "Reward.Move": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"command":["move","g.move"]},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["reward_move"],
+    "pre_delay":0,"post_delay":0,"next":["Prep.ShopNext"],"timeout":300
   },
   "Prep.State": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["ledger"],

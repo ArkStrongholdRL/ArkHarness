@@ -17,5 +17,6 @@
   "Rest.TextOCR": {"roi": [620, 15, 78, 25]},
   "Round.Number": {"roi": [458, 18, 74, 24]},
   "Screen.Life": {"roi": [782, 17, 27, 26]},
-  "Screen.Funds": {"roi": [1192, 537, 30, 21], "color_filter": "OCR.IlluminatedGoldText"}
+  "Screen.Funds": {"roi": [1192, 537, 30, 21], "color_filter": "OCR.IlluminatedGoldText"},
+  "Screen.FundsDim": {"roi": [1192, 537, 30, 21], "color_filter": "OCR.IlluminatedGoldText"}
 }
