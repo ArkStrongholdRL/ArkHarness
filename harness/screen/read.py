@@ -477,6 +477,7 @@ class Reader:
     board_summons = None
     ledger_ids = {}  # "board:row,col" and "hand:slot" -> the id the ledger holds there, during a holdings scan
     deploy_cap_floor: int = 0
+    count_from_hud = False  # the last deployCount came from the HUD, not the field model
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
     visi_disabled_hint: bool = False
@@ -784,7 +785,8 @@ class Reader:
             field = "bossRight" if right or (key is not None and self.right_field_at == key) else "bossLeft"
         own["deployField"] = field
         own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
-        if own["deployCount"] is None:
+        self.count_from_hud = own["deployCount"] is None
+        if self.count_from_hud:
             remaining = remaining_deployments(frame, expanded=expanded)
             if remaining is not None and 0 <= remaining <= cap:
                 own["deployCount"] = cap - remaining

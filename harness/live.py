@@ -816,6 +816,11 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         rnd = self.state.round
         if rnd is not None and self.state.end_round != rnd:
             self.state.end_round = None
+        # The game can leave the HUD count stale after a sale. Within a preparation
+        # the ledger already holds our own actions, so it wins over that number.
+        if (self.reader.count_from_hud and rnd is not None and self.state.prep_round == rnd
+                and not self.state.device_recovery):
+            self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
         deployed = self.observed["self"].get("deployCount")
         self.facts.update(ending=rnd is not None and self.state.end_round == rnd,
                           started=rnd is not None and self.state.prep_round == rnd,
