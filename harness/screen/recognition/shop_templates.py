@@ -110,6 +110,27 @@ def portrait_features(patches):
     return normalize(detail.transpose(0, 2, 3, 1).reshape(len(colors), -1, 3))
 
 
+def portrait_edges(patches):
+    """Opposite diagonal gradients retain fine facial features under a gold flash."""
+    c = patches.astype(np.float32).reshape(-1, 15, 15, 3)
+    diff = np.stack((c[:, 1:, 1:] - c[:, :-1, :-1], c[:, 1:, :-1] - c[:, :-1, 1:]), axis=1)
+    flat = diff.reshape(len(c), -1)
+    return flat / np.maximum(1, np.linalg.norm(flat, axis=1, keepdims=True))
+
+
+def portrait_upper(vectors):
+    # A rising gold band often wipes out the colors and lower third first.
+    grey = vectors.reshape(-1, 15, 15, 3)[:, :10].mean(axis=3).reshape(len(vectors), -1)
+    return grey / np.maximum(1e-6, np.linalg.norm(grey, axis=1, keepdims=True))
+
+
+@lru_cache(maxsize=2)
+def portrait_grid(rising):
+    y, x = np.rint(GEOMETRY["chess"].grid() * .88).astype(int)
+    dy, dx = np.mgrid[-3:(32 if rising else 2), -5:6].reshape(2, -1, 1)
+    return y + dy, x + dx
+
+
 @lru_cache(maxsize=1)
 def card_artwork():
     """An old or incomplete extension must not disable the original mobile or rack templates."""
@@ -124,7 +145,8 @@ def card_artwork():
                 labels, patches = data["portrait_ids"], data["portrait_cards"]
                 if (labels.ndim == 1 and labels.dtype.kind == "U" and len(set(labels)) >= 2
                         and patches.shape == (len(labels), 225, 3) and patches.dtype == np.uint8):
-                    portraits = labels, portrait_features(patches)
+                    colors = portrait_features(patches)
+                    portraits = labels, colors, portrait_edges(patches), portrait_upper(colors)
     except (OSError, ValueError, KeyError, TypeError, IndexError, BadZipFile, EOFError):
         pass
     return icons, portraits
@@ -175,17 +197,41 @@ class ShopTemplates:
         left, top, w, h = roi
         if (w, h) != (97, 94) or left < 0 or top < 0 or left + w > 1280 or top + h > 720:
             return None
-        y, x = np.rint(GEOMETRY["chess"].grid() * .88).astype(int)
-        dy, dx = np.mgrid[-3:2, -5:6].reshape(2, -1, 1)
-        patches = image[top + 62 - (7 if reward else 0) + y + dy, left + 62 + x + dx]
-        labels, vectors = self.portraits
-        scores = (portrait_features(patches) @ vectors.T).max(0)
-        i = int(scores.argmax())
-        label, score = str(labels[i]), float(scores[i])
-        gap = score - float(scores[labels != label].max())
+        labels, vectors, gradients, upper = self.portraits
+        cy, cx = top + 62 - (7 if reward else 0), left + 62
+        y, x = portrait_grid(False)
+        patches = image[cy + y, cx + x]
+        features = portrait_features(patches)
+        scores = features @ vectors.T
+        # Only free offers can be entering from below. Keep competitors at
+        # the settled position in the same comparison.
+        if reward and scores.max() < .55:
+            y, x = portrait_grid(True)
+            if cy + y.max() < image.shape[0]:
+                patches = image[cy + y, cx + x]
+                features = portrait_features(patches)
+                scores = features @ vectors.T
+        shift, i = np.unravel_index(scores.argmax(), scores.shape)
+        label, score = str(labels[i]), float(scores[shift, i])
+        other = labels != label
+        gap = score - float(scores[:, other].max())
         key = self.keys.get(("chess", label))
-        if key and key not in stand_ins and label not in stand_in_faces and score >= .75 and gap >= .12:
-            return Candidate(key, score, gap, True)
+        if not key or key in stand_ins or label in stand_in_faces:
+            return None
+        if score >= .75 and gap >= .12:
+            return Candidate(key, score, gap, True, "portrait")
+        if score >= .55 and gap >= .11:
+            fine = portrait_edges(patches) @ gradients.T
+            value = float(fine[shift, i])
+            margin = value - float(fine[:, other].max())
+            if value >= .58 and margin >= .11:
+                return Candidate(key, value, margin, True, "portrait_edges")
+        if reward and score >= .45 and gap >= .10:
+            detail = portrait_upper(features) @ upper.T
+            value = float(detail[shift, i])
+            margin = value - float(detail[:, other].max())
+            if value >= .65 and margin >= .12:
+                return Candidate(key, value, margin, True, "portrait_upper")
         return None
 
     def identify(self, image, roi, kind, stand_ins):

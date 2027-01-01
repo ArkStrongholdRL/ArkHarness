@@ -22,6 +22,7 @@ from .vision import Observation, recognize, shop_reward_phase
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, completed_data
 from .recognition.names import match_name
 from .recognition.shop_audit import report_shop
+from .recognition.shop_controls import shop_controls
 from .recognition.shop_memory import PaidShop
 from .recognition.shop_ocr import card_name
 from .recognition.shop_templates import ShopTemplates
@@ -158,6 +159,8 @@ def expanded_shop_level(frame: Frame) -> int | None:
     if level := SHOP_LEVEL_BADGES.get(frame.first_hit("Shop.LevelBadge")):
         return level
     index = shop_upgrade_index(frame)
+    if level := shop_controls(frame).level:
+        return level
     if index is None:
         return None
     # An upgrade flashes the whole card white: no template matches, and every stroke does, so II would read as III.
@@ -1239,6 +1242,9 @@ class Reader:
         elif not paid_mode and reward_kind in (None, "item"):
             # An icon can identify an offer, never its price or the reward phase.
             artwork = self.templates.item_card(frame.image, face_roi, reward_phase)
+        if reward_phase and not artwork and reward_kind in (None, "chess"):
+            artwork = self.templates.portrait(frame.image, face_roi, True,
+                                              self.stand_ins, self.stand_in_faces)
         kind_hint = reward_kind or position.get("kind")
         matched = artwork is not None and artwork.accepted
         if matched:
@@ -1256,6 +1262,10 @@ class Reader:
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
             need_name = bool(self.stand_in_slots and kind == "chess")
+            if reward_phase and kind == "item" and self.templates.item_icons:
+                # Gold flashes can classify as equipment. When artwork did
+                # not confirm it, allow the same exact-name check as above.
+                need_name = True
             if (need_name and not conflict and paid_mode and not reward_phase
                     and score is not None and score >= .95 and self.faces_tell_stand_ins(frame)):
                 # Only a readable price matching a known quote can corroborate a portrait.
@@ -1288,7 +1298,7 @@ class Reader:
             if artwork and artwork.key == key:
                 evidence.update(similarity=artwork.similarity, margin=artwork.margin)
                 if artwork.feature:
-                    evidence["template"] = "item_" + artwork.feature
+                    evidence["template"] = ("item_" if self.offer_kinds[key] == "item" else "") + artwork.feature
         elif name in self.stand_in_slots:
             # Similar portraits can represent distinct stand-ins. Prefer an
             # exact, confident title when available, then resolve the slot.
@@ -1335,15 +1345,15 @@ class Reader:
                 evidence.update(source="bonds", rejectedText=evidence.pop("text"),
                                 tier=self.shop_catalog["chess"][key]["tier"])
                 return {"kind": "chess", "id": key, "price": 0, "sold": False, "frozen": None}
-        # Resolve a missing title only after the existing classifier, exact OCR
-        # and reward bonds have had their chance. Never infer a price from art.
-        if (not candidates and reward_kind in (None, "chess")
-                and (reward_phase or (paid_mode and position.get("kind") == "chess"))):
-            portrait = self.templates.portrait(frame.image, face_roi, reward_phase,
+        # Outside confirmed rewards, preserve the classifier and exact OCR.
+        # Never infer a price from art.
+        if (not candidates and not reward_phase and reward_kind in (None, "chess")
+                and position.get("kind") == "chess"):
+            portrait = self.templates.portrait(frame.image, face_roi, False,
                                                self.stand_ins, self.stand_in_faces)
             if portrait:
                 candidates = [(portrait.key, self.shop_catalog["chess"][portrait.key])]
-                evidence.update(source="template", template="portrait", rejectedText=evidence.pop("text"),
+                evidence.update(source="template", template=portrait.feature, rejectedText=evidence.pop("text"),
                                 similarity=portrait.similarity, margin=portrait.margin)
         if paid_mode and not candidates and name:
             price = shop_card_price(frame, price_roi)

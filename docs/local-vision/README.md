@@ -6,10 +6,10 @@
 
 ```sh
 python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
-python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets --library /path/to/bank.json
+python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets --library /path/to/bank.json --controls /path/to/canonical
 ```
 
-两条命令任选其一，都会重建 `.local/shop-templates.npz`。第一条需要 `item/*.png` 和 `char/portrait/*.png`。第二条额外读取清单中的 `portraits`，路径相对于清单，图片为 180 × 360 的透明立绘。使用游戏目录中的 `charId`，同一干员可有多张图。至少包含两名干员，建议覆盖完整候选集，避免缺少相似的竞争项。
+两条命令任选其一，都会重建 `.local/shop-templates.npz`。资源目录需要 `item/*.png` 和 `char/portrait/*.png`。`--library` 和 `--controls` 可以分开提供。立绘清单只读取 `portraits`，路径相对于清单。使用游戏目录中的 `charId` 和 180 × 360 的透明立绘，同一干员可有多张图。至少包含两名干员，建议覆盖完整候选集，避免缺少相似的竞争项。
 
 ```json
 {
@@ -22,8 +22,14 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets 
 
 - 新索引保留旧版本的移动端卡面和装备栏数据。旧索引可继续使用，重建后才有新的装备图标特征。
 - 在已有的付费装备候选位及未排除装备的奖励位，比较透明图标叠在明暗底色上的效果。近似图标还要用同一位置的颜色或边缘复核。只能采用当前目录中唯一的 `iconId`。
-- PC 干员立绘在模型、精确名字和可用的奖励盟约仍未给出候选时尝试。多个皮肤按干员归组，使用不同干员之间的分差。跳过替补和不唯一的 ID。
-- `shopEvidence` 记录命中的模板类型、相关系数和分差。模板只提供身份，奖励阶段、价格、售出状态仍由原有流程读取。无法分辨时沿用原流程，可能返回空值。
+- PC 免费奖励可在卡面分类前匹配干员立绘，金光遮挡时再核对同一皮肤同一位置的边缘或上半脸。普通商店在模型和精确名字未给出候选时尝试立绘。按干员归组计算分差，跳过替补和不唯一的 ID。自选干员需要当前编队提供对应的商店 ID。
+- `shopEvidence` 记录命中的模板类型、相关系数和分差。卡面只提供身份，价格、售出状态仍由原有流程读取。无法分辨时沿用原流程，可能返回空值。
+
+### PC 蓝色冻结按钮皮肤
+
+可选的 `--controls` 使用本地 VOD 控件库的 `canonical` 目录。需要 `levels/tier_1.png` 至 `levels/tier_6.png`，以及 `shop/` 下的 `level.png`、`max_level.png`、`zero_cost.png`、`empty.png`、`freeze.png` 和 `unfreeze.png`。位置在 `assets/calib/pc/slots.json` 的 `shopControls` 中校准。
+
+只在展开的商店中复核。等级字形和 LEVEL 标题必须出现在对应位置，六级还需“已满级”。原有冻结按钮颜色读数不明时，灰色按钮、空位底纹和对齐的零费徽标一起确认奖励。普通商店需要可用按钮的独立证据。不会从干员立绘、价格或上一帧推断阶段。遇到其他主题时可省略 `--controls` 重建索引。
 
 ## 棋盘和备战区
 

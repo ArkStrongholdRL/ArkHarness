@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from harness.screen.recognition.item_icons import sample_icon
+from harness.screen.recognition.shop_controls import CONTROLS
 from harness.screen.recognition.shop_templates import GEOMETRY, INDEX
 
 
@@ -44,6 +45,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assets", type=Path)
     parser.add_argument("--library", type=Path, help="Optional JSON with local portrait variants keyed by charId")
+    parser.add_argument("--controls", type=Path, help="Optional canonical PC shop and level template directory")
     args = parser.parse_args()
     items = {p.stem: p for p in sorted((args.assets / "item").glob("*.png"))}
     # Prefer the promoted portrait used in the shop, retaining characters with only one skin.
@@ -67,6 +69,11 @@ def main():
         output["portrait_ids"] = labels
         output["portrait_cards"] = np.stack([portrait_card(args.library.parent / row["file"]) for row in entries])
         print("portraits", len(entries))
+    if args.controls:
+        for key in CONTROLS:
+            path = args.controls / ("levels" if key.startswith("tier_") else "shop") / (key + ".png")
+            with Image.open(path) as image:
+                output["ui_" + key] = np.asarray(image.convert("L"))
     INDEX.parent.mkdir(exist_ok=True)
     temp = INDEX.with_suffix(".tmp")
     with temp.open("wb") as stream:
