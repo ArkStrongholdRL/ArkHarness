@@ -9,10 +9,12 @@ import subprocess
 import threading
 from types import SimpleNamespace
 
-from ..core.actions import HAND, TEMP
+from ..core.actions import HAND, TEMP, owned
 from ..core.errors import Stop
+from ..core.execution import equipment_execution
 from .contract import INPUTS, SHOP_COMMANDS, Capabilities
-from .economy import EconomyBackend, engine_state, full_hand_reward
+from .economy import EXCLUDED, EconomyBackend, engine_state, full_hand_reward
+from .profiles import BAND
 
 DIGEST = "7240b7a474ff1e6635cb95e078fd13cb40af58d195c235a9dd6b995d8ff86d98"
 MODES = {"mode_single_20": "solo", "mode_multi_abyss": "pressure"}
@@ -86,6 +88,11 @@ class WolfBackend(EconomyBackend):
     def configure(self, gd):
         super().configure(gd)
         self.ensure(gd.mode_id)
+
+    def commander_options(self, state, game, rules, seed):
+        if not self.gd.band_allowed(BAND):
+            raise Stop("Wolf243 仅支持复奏，当前模式不可选")
+        return BAND, {self.gd.band(BAND)["name"]: BAND}, {"source": self.log_subdir}
 
     def probe_info(self):
         return dict(backend=self.log_subdir, checkpoint=str(self.checkpoint_ref()), device=self.device)
@@ -172,7 +179,7 @@ class WolfBackend(EconomyBackend):
         self.ensure(mode)
         match, own = st["match"], st["self"]
         shop = own.get("shop") or {}
-        if own.get("bandId") not in (None, "", "band_bonus"):
+        if own.get("bandId") not in (None, "", BAND):
             raise Stop("Wolf243 仅支持复奏")
         rnd = match["round"]
         enemies = wave(self.gd.raw, own, match, mode)
@@ -186,7 +193,7 @@ class WolfBackend(EconomyBackend):
                          if b and b.get("bondId") and b.get("layers") is not None},
                  frozen=bool(shop.get("frozen")), free=shop.get("freeRefreshes") or int(shop.get("refreshPrice") == 0),
                  upgrade=shop["upgradePrice"] if shop.get("upgradePrice") is not None else 999,
-                 cap=own.get("deployCap") or 8, band="band_bonus", fielded=opts.get("fielded", []),
+                 cap=own.get("deployCap") or 8, band=BAND, fielded=opts.get("fielded", []),
                  benched=[], froze=opts.get("frozen", False), bench=[], bag=[], board=[], summons=[],
                  unknown_bench=[], unknown_bag=[], shop=[], promo=phase == "offer", **stats)
         if own.get("deployTiles") is not None:
@@ -227,23 +234,47 @@ class WolfBackend(EconomyBackend):
             q["cards"] = [cards[i] for i in q["refs"]]
         return q
 
+    def can_replace(self, own, action):
+        # LiveRewardMixin currently selects the old item by display name, not by rarity.
+        # Remove the name check when the dialog can address the requested slot directly.
+        slot = action.get("replace_slot")
+        if slot is None:
+            return True
+        pieces = {p["uid"]: p for p in owned(own) if p and p.get("uid") is not None}
+        source, target = pieces.get(action["item"]), pieces.get(action["target"])
+        if not source or not target:
+            return False
+        if equipment_execution(self.gd.item(source["id"])).consumes:
+            return True
+        names = [self.gd.item(i)["name"] for i in target.get("items") or () if i]
+        return 0 <= slot < len(names) and names.count(names[slot]) == 1
+
     def choose(self, st, phase, **opts):
         q = self.encode(engine_state(st) if phase == "econ" else st, phase, opts)
-        hand = (st["self"].get("hand") or [])[:HAND]
+        own = st["self"]
+        hand = (own.get("hand") or [])[:HAND]
         if phase == "offer" and len(hand) == HAND and all(hand):
-            forced = full_hand_reward(st["self"])
+            forced = full_hand_reward(own)
             if forced:
                 return forced
         result = self.call("card" if phase == "card" else "rank", q)
+        mandatory = None
         for row in result["ranked"]:
             action = row.copy()
             kind = action["kind"]
-            if phase == "offer" and kind != "offer":
+            if phase in ("offer", "card") and kind != phase:
                 continue
+            card = None
             if kind in ("offer", "buy"):
                 action["idx"] = q["shop"][action["idx"]]["physical"]
+                shop = own["shop"]
+                card = (shop["rewardOffer"] if kind == "offer" else shop)["slots"][action["idx"]]
             elif kind == "card":
+                card = q["cards"][action["idx"]]
                 action["idx"] = q["refs"][action["idx"]]
+            elif kind == "equip":
+                if not self.can_replace(own, action):
+                    continue
             elif kind == "field":
                 pos = self.call("layout", dict(q, field_uid=action["uid"]))["plan"][0]["cell"]
                 action["to"] = dict(area="board", **position(pos))
@@ -258,11 +289,20 @@ class WolfBackend(EconomyBackend):
                 if slot is None:
                     raise Stop("待部署区没有空位")
                 action["to"] = dict(area="hand", idx=slot)
-            elif kind not in ("refresh", "level", "sell", "end", "freeze", "equip", "destroy"):
+            elif kind not in ("refresh", "level", "sell", "end", "freeze", "destroy"):
                 continue
-            return dict(value=result["value"], action=action, count=len(result["ranked"]), probability=None,
-                        decisionSource=self.log_subdir)
-        raise Stop(f"Wolf243 {phase} 没有可执行的动作")
+            # A compulsory free choice may leave only a die. Never buy it or change slot numbers.
+            if card and (card.get("id") or "").startswith(EXCLUDED):
+                if kind != "buy" and mandatory is None:
+                    mandatory = action
+                continue
+            break
+        else:
+            if mandatory is None:
+                raise Stop(f"Wolf243 {phase} 没有可执行的动作")
+            action = mandatory
+        return dict(value=result["value"], action=action, count=len(result["ranked"]), probability=None,
+                    decisionSource=self.log_subdir)
 
     def plan_end(self, st, *, seconds=1.0):
         q = self.encode(st, "layout", {})
