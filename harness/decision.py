@@ -1,5 +1,5 @@
 """Adapter factory and public compatibility imports."""
-from .adapters import siracusa_assets as siracusa
+from .adapters import alpha_v040_assets as alpha_v040, siracusa_assets as siracusa
 from .adapters.alpha_assets import ALPHA_MULTI, ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp import McpDecisionBackend
@@ -35,6 +35,9 @@ def checkpoint_backend(path):
     if checkpoint_name(path) == siracusa.WEIGHT:
         from .adapters.siracusa import SiracusaBackend, SiracusaPolicy
         return SiracusaBackend(SiracusaPolicy(path))
+    if checkpoint_name(path) == alpha_v040.WEIGHT:
+        from .adapters.alpha_v040 import AlphaV040Backend, AlphaV040Policy
+        return AlphaV040Backend(AlphaV040Policy(path))
     if checkpoint_name(path) not in ALPHA_NAMES:
         raise Stop(f"不支持的模型 {path}。旧模型（Lifted、复奏、R4、Strong）已移除，请在 live.policy 中改用 AlphaArk。")
     from .adapters.alpha import AlphaBackend, AlphaPolicy

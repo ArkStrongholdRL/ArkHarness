@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
 from install_alpha_ark import WEIGHTS, install_formation
-from harness.adapters import alpha_assets as alpha, siracusa_assets as siracusa
+from install_alpha_v040 import install as install_alpha_v040
+from harness.adapters import alpha_assets as alpha, alpha_v040_assets as alpha_v040, siracusa_assets as siracusa
 from harness.adapters.solo20_assets import SOLO20
 
 REPO = "HarcoChen/arkharness-models"
@@ -58,6 +59,7 @@ def fetch():
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE.write_bytes(data)
     install_formation()
+    install_alpha_v040(engines=alpha_v040.ENGINES)  # The content is shared by both packages.
 
 
 def unpack(out):
@@ -67,6 +69,10 @@ def unpack(out):
             for name in FILES:
                 archive.extract(name, out)
     shutil.copyfile(WEIGHTS / alpha.FORMATION, out / "models/alpha-ark" / alpha.FORMATION)
+    for name in alpha_v040.DIGESTS:
+        path = out / alpha_v040.DIRECTORY / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / alpha_v040.DIRECTORY / name, path)
 
 
 if __name__ == "__main__":

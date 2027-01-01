@@ -12,6 +12,7 @@ import sys
 import fetch_field_models
 import fetch_ocr
 import install_alpha_ark
+import install_alpha_v040
 import install_siracusa
 from build_content import ROOT, write_config
 
@@ -29,6 +30,7 @@ def recognition_models():
 
 def alpha_ark():
     install_alpha_ark.install()
+    install_alpha_v040.install()
     if (ROOT / "engines/alpha-ark").is_dir():
         print("注意：engines/alpha-ark 会优先于 assets/static/alpha-ark。如果是旧版本，请移走它。")
 
