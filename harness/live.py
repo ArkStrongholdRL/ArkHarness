@@ -564,12 +564,14 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 if offer and offer.get("kind") == ("item" if row == "temp" else "chess"):
                     offer["sold"] = True
         if loadouts := getattr(self, "squad_loadouts", None):
-            # Core builds the recruit pool at session creation, before a DIY card may first appear.
-            if self.state.session is None:
-                S["diy"] = {key: pick for i, (key, pick) in enumerate(loadouts.items(), 1)
-                            if i in self.state.pending_squad_clicks}
-            else:
+            # Pool configuration is independent of the operators visible in this frame.
+            clicks = self.state.pending_squad_clicks
+            if self.state.session is not None:
                 S["diy"] = self.state.simulated_seat.get("diy") or {}
+            elif clicks is None:
+                S["diy"] = dict(loadouts)
+            else:
+                S["diy"] = {key: pick for i, (key, pick) in enumerate(loadouts.items(), 1) if i in clicks}
         if shop.get("upgradePrice") is None:
             shop["upgradePrice"] = known_upgrade_price(self.gd.mode, self.state, shop.get("level"), M.get("round"))
         if shop.get("refreshPrice") is None:

@@ -61,7 +61,8 @@ class GameState:
     device_recovery: list[str] = field(default_factory=list)
     reconnecting: bool = False
     pending_opening: dict | None = None
-    pending_squad_clicks: list[int] = field(default_factory=list)  # One-based device picks until Core starts.
+    # No receipt on attach. An empty receipt means the selection was confirmed with zero picks.
+    pending_squad_clicks: list[int] | None = None
     stand_ins: dict[str, str] = field(default_factory=dict)  # base chess ID -> displayed name for this match
 
     # Only the wall-clock expiry goes into asdict. Use monotonic time while running.
