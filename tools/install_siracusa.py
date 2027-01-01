@@ -8,11 +8,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
+from install_alpha_ark import install_graph
 
-from harness.adapters.siracusa_assets import DIGESTS, DIRECTORY, REVISION
+from harness.adapters.siracusa.assets import DIGESTS, DIRECTORY, REVISION
 
 
 def install():
+    install_graph()
     dest = ROOT / DIRECTORY
     dest.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest) as temp:

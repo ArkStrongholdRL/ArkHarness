@@ -15,9 +15,9 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-from ..core.errors import Stop
-from .mcp import McpDecisionBackend, decode
-from .mcp_analysis import ANALYSIS_TOOLS, evaluate, inspect_catalog
+from ...core.errors import Stop
+from .backend import McpDecisionBackend, decode
+from .analysis import ANALYSIS_TOOLS, evaluate, inspect_catalog
 
 MAX_TURNS = 10
 MAX_TOOL_TEXT = 8000

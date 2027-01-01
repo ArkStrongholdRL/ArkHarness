@@ -3,7 +3,7 @@ from functools import cache
 
 from ..config import settings
 from ..engine import check_files, engine_for, engine_view, mode_of
-from .alpha_assets import FORMATION
+from .alpha_ark.assets import FORMATION
 
 
 @cache

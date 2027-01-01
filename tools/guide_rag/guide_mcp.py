@@ -1,5 +1,5 @@
 """stdio MCP server exposing the guide index (newline-delimited JSON-RPC 2.0, protocol 2024-11-05, same framing as ArkHarness'
-harness/adapters/mcp.py client). Standard library only.
+harness/adapters/mcp/backend.py client). Standard library only.
 
   python guide_mcp.py INDEX_JSON
 

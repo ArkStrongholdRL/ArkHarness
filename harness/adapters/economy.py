@@ -5,7 +5,7 @@ from ..catalog import load
 from ..core.actions import ACT, HAND, TEMP, action_name, owned
 from ..core.errors import Stop
 from ..engine import engine_for, engine_view, mode_of
-from .alpha_layout import layout
+from .layout import layout
 from .contract import DecisionBackend, Prediction
 
 MOVE, EQUIP, COMMAND, DESTROY = 200, 201, 202, 203

@@ -1,5 +1,5 @@
 """Pinned upstream inference inputs shared by setup, packaging and runtime."""
-from ..paths import assets
+from ...paths import assets
 
 RELEASE = "v0.3.2"
 ALPHA_WEIGHT = f"econ-{RELEASE}"
@@ -8,6 +8,11 @@ MULTI_PATH = f"models/adapter/{ALPHA_MULTI}"
 MULTI_SHA256 = "42f7fae50f1253305689c295d2b2287660ab0b8c1e8bdeec5194dc8477cfa8f1"
 REVISION = "7fe74d65d6de1d714be5e34b2bdf54d84c04758b"
 FORMATION = "formation-v3.genrs"
+# The weightless graph Siracusa shares. decision.json beside it lists what it expects of the weights.
+GRAPH = "assets/alpha-ark/decision.onnx"
+GRAPH_URL = ("https://modelscope.cn/models/HarcoChen/ark-field/resolve/8b3252c0c02ff67f00647421f96924a0622562c5"
+             "/alpha-ark/v0.3.2/decision.onnx")
+GRAPH_SHA256 = "9416cd9d5b246bac2bb8fa5a153d0d3ea6c06317eb00997e9d4c8bf7bd7e347b"
 DIGESTS = {
     ALPHA_WEIGHT: "2e51dfd217980aad5158dc97c5221c68218aa0aa0d561cb1267a8db8915aa41c",
     ALPHA_WEIGHT + ".json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",

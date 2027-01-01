@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from threading import local
 
-from .adapters.alpha_assets import alpha_source
+from .adapters.alpha_ark.assets import alpha_source
 from .catalog import GAME_DATA
 from .config import ROOT
 from .core.errors import Stop

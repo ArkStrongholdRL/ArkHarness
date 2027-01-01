@@ -5,10 +5,10 @@ import subprocess
 import time
 import urllib.request
 
-from ..core.actions import ACT, HAND, TEMP, action_name, owned, purchase_space
-from ..core.errors import Stop
-from .profiles import MCP_PROFILE
-from .contract import (
+from ...core.actions import ACT, HAND, TEMP, action_name, owned, purchase_space
+from ...core.errors import Stop
+from ..profiles import MCP_PROFILE
+from ..contract import (
     INPUTS,
     SHOP_COMMANDS,
     Capabilities,
@@ -170,7 +170,7 @@ class McpDecisionBackend(DecisionBackend):
         if self.handler is not None:
             result = self.handler(payload)
             while isinstance(result, dict) and "lineupRequest" in result:
-                from .mcp_analysis import evaluate
+                from .analysis import evaluate
 
                 reply = {"lineupReply": result["lineupRequest"]}
                 try:
@@ -221,7 +221,7 @@ class McpDecisionBackend(DecisionBackend):
     def choose_opening(self, phase, state, options):
         self._prep_lp.clear()
         from .guides import opening_recommendations
-        from .mcp_brief import opening_brief
+        from .brief import opening_brief
 
         legal = [dict(id=i, name=f"{phase}{i}", command=cmd) for i, cmd in enumerate(options)]
         try:
@@ -248,7 +248,7 @@ class McpDecisionBackend(DecisionBackend):
             payload["ctx"]["makeRoom"] = "手牌已满，游戏拒绝了免费招募。本次只能出售或移动干员。"
         if getattr(self, "gd", None) is not None and payload["round"]:
             from .guides import recommendations
-            from .mcp_brief import decision_brief
+            from .brief import decision_brief
 
             rnd, lp = payload["round"], st["self"].get("lp")
             if self._prep_lp and rnd < max(self._prep_lp):

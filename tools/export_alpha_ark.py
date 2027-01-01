@@ -18,7 +18,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from harness.adapters.alpha_assets import ALPHA_WEIGHT
+from harness.adapters.alpha_ark.assets import ALPHA_WEIGHT
 
 OUTPUT = ROOT / "assets/alpha-ark"
 

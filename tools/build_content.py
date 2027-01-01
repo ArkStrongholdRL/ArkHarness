@@ -44,7 +44,7 @@ def sha256(path):
 
 def bundle_models(out):
     sys.path.insert(0, str(ROOT))
-    from harness.adapters.alpha_assets import ALPHA_WEIGHT, SOURCE_FILES
+    from harness.adapters.alpha_ark.assets import ALPHA_WEIGHT, SOURCE_FILES
     from release_models import unpack
 
     src = ASSETS / "static/alpha-ark"

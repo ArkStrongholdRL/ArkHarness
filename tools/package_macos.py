@@ -92,7 +92,7 @@ def check(package):
     subprocess.run(["codesign", "--verify", "--strict", package / "ArkHarness.app"], check=True)
     out = package / "app"
     code = ("from harness.config import settings; from harness.decision import checkpoint_backend; "
-            "from harness.adapters.alpha_layout import prepare; from harness.engine import SOLO, engine_for; import maa.tasker; "
+            "from harness.adapters.layout import prepare; from harness.engine import SOLO, engine_for; import maa.tasker; "
             "checkpoint_backend(settings('live').policy); prepare(); engine_for(SOLO)")
     env["PATH"] = f"{out / 'runtime/bin'}:/usr/bin:/bin"
     subprocess.run([out / "runtime/bin/python3.12", "-B", "-X", "utf8", "-c", code], cwd=out, env=env, check=True,

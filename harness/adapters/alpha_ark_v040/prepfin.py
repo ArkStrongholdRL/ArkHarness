@@ -12,9 +12,9 @@ import time
 from functools import cache
 from queue import Empty, Queue
 
-from ..catalog import GAME_DATA
-from ..engine import SOURCE
-from .alpha_v040_assets import BOSS_RULES, BUFFS, ECON, ENGINE, LAYERS, PLACEMENT
+from ...catalog import GAME_DATA
+from ...engine import SOURCE
+from .assets import BOSS_RULES, BUFFS, ECON, ENGINE, LAYERS, PLACEMENT
 
 ITEM_UIDS = 1_000_000  # Equipment the screen shows without a UID.
 MIRROR = {"LEFT": "RIGHT", "RIGHT": "LEFT"}

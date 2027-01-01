@@ -116,7 +116,7 @@ def main():
         print(f"skip: test set not checked out ({FETCH})")
         return int(args.require)
     # Without the model every OCR node reports a miss, which reads like a recognition bug.
-    if not all((OCR / name).is_file() for name in ("det.onnx", "rec.onnx", "keys.txt")):
+    if not all((OCR / name).is_file() for name in ("det.onnx", "rec.onnx", "keys.txt", "digits/rec.onnx")):
         print("skip: OCR model missing (python tools/fetch_ocr.py)")
         return int(args.require)
     runtimes, count, failures = {}, 0, []
