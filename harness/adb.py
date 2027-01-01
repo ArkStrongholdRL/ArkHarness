@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import subprocess
+import tempfile
 
 
 @contextmanager
@@ -58,7 +59,8 @@ def require_online(device):
     def adb(*args):
         try:
             result = subprocess.run(
-                [device.adb, *args],
+                [os.path.abspath(device.adb) if os.path.dirname(device.adb) else device.adb, *args],
+                cwd=tempfile.gettempdir(),  # See tools/adb_discovery.py.
                 capture_output=True,
                 encoding="utf8",
                 errors="replace",
