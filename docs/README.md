@@ -65,7 +65,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 | --- | --- |
 | `device.mumu`、`device.adb`、`device.address` | MuMu 安装目录、ADB 程序和实例地址 |
 | `paths.models`、`live.policy` | 模型目录和本次使用的权重文件 |
-| `live.multi` | `false` 为个人模拟，`true` 为联合模拟 |
+| `live.multi` | `false` 为个人模拟，`true` 为联合模拟。个人模拟的「新局难度」对应 `live.regulation`，默认 `null` 沿用游戏选择，`highest` 每局选当前最高已解锁规程，也可指定模型支持的等级。未解锁或无法确定时会停止。 |
 | `live.games`、`live.loop` | 指定对局数，或开启连续运行 |
 | `live.overrides` | 启用额外的指挥官、经济和朝向规则，默认关闭 |
 | `live.save_battle_layout` | 记录部署和开战前的布局，所有地图均采集部署截图和同名 JSON |
@@ -99,7 +99,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 检查通过后，建议先用 `games: 1`、`loop: false` 跑一局。下面三条命令按需要选一条。
 
 ```powershell
-# 开新局，个人模拟可直接从模拟器桌面启动
+# 开新局，个人模拟可直接从模拟器桌面启动，可加 --regulation highest 或 --regulation 2 指定难度
 & ./.venv/Scripts/python.exe -B -m harness.live --new
 
 # 继续对局，入口明确显示没有进度时自动开新局
@@ -176,10 +176,6 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 - **Win32** 直接绑定启动器选中的游戏窗口，按 16:9 客户区定位，无需手动校准。
 
 ### 单人开局
-
-在「对局」中选择个人模拟，用「新局难度」指定已解锁的规程，默认沿用游戏选择。「当前最高难度」会在每次新局选择游戏内已解锁的最高规程。无法确定最高等级或模型不支持时会在开始模拟前停止。Solo20 和 MCP 可选规程 1–20，自动路由、AlphaArk 和 Siracusa V23 只提供规程 20。选择只在新局进入「请选择模拟难度」时生效，联合模拟和已有对局不受影响。指定等级未解锁或无法定位时会停止。
-
-源码运行可在 `config.yaml` 中设置 `live.regulation`，填 `null` 沿用游戏选择，填 `highest` 选择当前最高难度（命令行用 `--regulation highest`）。也可以在已配置兼容模型的前提下，用 `uv run --no-sync -m harness.live --new --regulation 2` 临时选择规程 2。
 
 启动器按已安装的决策模型显示指挥官和盟约。切换模型或模拟模式会重置选择。选择「自动」沿用适配器的开局策略，此时盟约列表只显示所有候选指挥官都支持的选项。指定目标后，启动器把 ID 写入 `live.commander` 和 `live.bond`，新局生效。
 
