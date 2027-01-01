@@ -31,7 +31,7 @@ LIFECYCLE_INPUTS = {
 FREEZE_ONLY_INPUTS = {"Shop.RefreshKnown", "Shop.ClickRefresh"}
 # Opening a prompt is reversible. Confirming a transaction never belongs here.
 PANEL_INPUTS = {
-    "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave",
+    "Hand.CloseToken", "Interrupt.OpenAbandon", "Interrupt.OpenLeave", "Interrupt.OpenQuit",
     "Panel.OpenBondDetail", "Panel.OpenEnemyPreview", "Panel.OpenMatchInfo",
     "Scene.CloseBond", "Scene.CloseEnemyPreview", "Scene.CloseEquipmentFull", "Scene.CloseMatchInfo", "Scene.CloseOperator",
     "Scene.FoldShop", "Scene.FoldForBoardRead", "Scene.FoldForHandRead", "Scene.ReopenHandDetails", "Scene.OpenRack", "Scene.ResumeFacing", "Scene.ReturnToField",
