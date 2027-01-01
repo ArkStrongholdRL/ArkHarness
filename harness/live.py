@@ -462,7 +462,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         return execute(tasker, self.slots, action, self.catalog_dir, kw.pop("bond", None), TIMEOUT_MS, **kw)
 
     def configure_squad(self, catalog, mode_hint=None):
-        self.squad_records, self.squad_loadouts = squad(self.backend.capabilities.squad_picks, mode_hint or catalog.mode_id)
+        caps = self.backend.capabilities
+        self.squad_records, self.squad_loadouts = squad(
+            caps.squad_picks, mode_hint or catalog.mode_id, extra_pool=caps.extra_squad_pool)
         self.configure_catalog(catalog.with_squad(self.squad_records))
 
     def configure_catalog(self, gd):

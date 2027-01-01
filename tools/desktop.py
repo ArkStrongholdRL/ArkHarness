@@ -178,6 +178,9 @@ def options():
                     commanders.setdefault(key, dict(key=key, name=name, bonds=[]))["bonds"].append(route)
         rows.insert(next((i for i, row in enumerate(rows) if row["name"] == "MCP"), len(rows)),
                     dict(name="Solo20", commanders=list(commanders.values()), routes=commanders[""]["bonds"]))
+    # Solo20 and automatic routing are added after model discovery. Preserve their fallback order too.
+    optional = {name for name, profile in installed.items() if not profile.bundled}
+    rows.sort(key=lambda row: row["name"] in optional)
     cfg = load_config()
     live = cfg["live"]
     policy = Path(live["policy"] or "").name
