@@ -1,13 +1,13 @@
 <script>
   import { Switch } from 'bits-ui'
 
-  let { label, hint = '', checked = $bindable() } = $props()
+  let { label, hint = '', disabled = false, checked = $bindable() } = $props()
   const id = $props.id()
 </script>
 
 <div>
   <label for={id}>{label}{#if hint}<small>{hint}</small>{/if}</label>
-  <Switch.Root {id} class="switch" bind:checked><Switch.Thumb class="thumb" /></Switch.Root>
+  <Switch.Root {id} class="switch" {disabled} bind:checked><Switch.Thumb class="thumb" /></Switch.Root>
 </div>
 
 <style>

@@ -20,6 +20,7 @@ def is_admin():
 
 
 TOKEN_FILE = ROOT / "config/github_token"
+BETA_FILE = ROOT / "config/beta"
 
 
 def saved_match(profile, multi):
@@ -44,6 +45,16 @@ def local_version():
     import tomllib
 
     return "v" + tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def beta_channel():
+    """Whether to offer pre-releases. Until the user decides, only to those who run one."""
+    from tools.updater import prerelease
+
+    try:
+        return BETA_FILE.read_text(encoding="ascii").strip() == "1"
+    except (OSError, ValueError):
+        return prerelease(local_version())
 
 
 def github_token():

@@ -37,28 +37,27 @@ def prerelease(tag):
     return bool(match and match[4])
 
 
-def newest(releases, current):
-    """Pre-releases are only for those who already run one."""
-    return max((r for r in releases if not r["draft"] and (prerelease(current) or not r["prerelease"])),
+def newest(releases, beta):
+    return max((r for r in releases if not r["draft"] and (beta or not r["prerelease"])),
                key=lambda r: version_key(r["tag_name"]), default=None)
 
 
-def cnb_release(current, token=None):
+def cnb_release(beta, token=None):
     """The newest published CNB release, or None. The page answers JSON without a login; its API needs one."""
-    release = newest(json.loads(fetch(CNB, timeout=8, headers={"Accept": "application/json"})), current)
+    release = newest(json.loads(fetch(CNB, timeout=8, headers={"Accept": "application/json"})), beta)
     return release and {**release, "html_url": f"{CNB}/tag/{release['tag_name']}"}
 
 
-def github_release(current, token=None):
+def github_release(beta, token=None):
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    if prerelease(current):
-        return newest(json.loads(fetch(GITHUB, timeout=8, headers=headers)), current)
+    if beta:
+        return newest(json.loads(fetch(GITHUB, timeout=8, headers=headers)), beta)
     return json.loads(fetch(GITHUB + "/latest", timeout=8, headers=headers))
 
 
-def check(current, token=None):
+def check(current, token=None, beta=False):
     """Find a release newer than current and stage its patch. Returns (release, manifest), either may be None.
 
     A source that cannot be reached, or whose patch fails to download or verify, falls through to the next one.
@@ -67,7 +66,7 @@ def check(current, token=None):
     answered = False
     for source in (cnb_release, github_release):
         try:
-            release = source(current, token)
+            release = source(beta, token)
             answered = True
             if release and version_key(release["tag_name"]) > version_key(current):
                 found = found or release
@@ -76,16 +75,19 @@ def check(current, token=None):
             error = problem
     if error and (found or not answered):
         raise error
+    ready = staged()
+    if ready and not beta and prerelease(f"v{ready['version']}"):
+        shutil.rmtree(PENDING)  # Downloaded before the user left the beta channel.
     return None, None
 
 
-def latest(current, token=None):
+def latest(current, token=None, beta=False):
     """The newest release above current without staging anything, or None. For builds without hot updates."""
     error = None
     answered = False
     for source in (cnb_release, github_release):
         try:
-            release = source(current, token)
+            release = source(beta, token)
             answered = True
             if release and version_key(release["tag_name"]) > version_key(current):
                 return release

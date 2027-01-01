@@ -92,8 +92,8 @@ fn saved(model: String, multi: bool) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
-fn check_update(shell: State<Shell>, token: Option<String>) -> Result<Value, String> {
-    let release = python::query(&["update"], Some(json!({ "token": token })))?;
+fn check_update(shell: State<Shell>, token: Option<String>, beta: Option<bool>) -> Result<Value, String> {
+    let release = python::query(&["update"], Some(json!({ "token": token, "beta": beta })))?;
     *shell.release.lock().unwrap() = release.clone();
     Ok(release)
 }

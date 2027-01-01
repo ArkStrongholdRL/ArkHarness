@@ -27,6 +27,7 @@
   <hr />
 {/if}
 <div class="row"><div><h2>程序更新</h2><p class="note">当前版本 {info.version}</p></div><button class="solid" disabled={update.checking} onclick={() => checkUpdate(token)}><Icon name="refresh" size={15} />检查更新</button></div>
+<Toggle label="接收测试版" disabled={disabled || update.checking} bind:checked={() => update.beta, (on) => checkUpdate(null, on)} />
 {#if update.checking || update.message}
   <p class="note" role="status">{update.checking ? '正在检查更新…' : update.message}</p>
 {/if}
