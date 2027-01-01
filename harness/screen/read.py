@@ -51,19 +51,15 @@ def shop_frozen(frame: Frame) -> bool | None:
     return {"冻结": False, "解冻": True, "解除冻结": True}.get(clean(frame.text("Shop.FreezeText")))
 
 
-def shop_reward_choices(slots: list[dict | None], *, min_cards: int = 3,
-                        kind: str = "chess", reward_phase: bool = False) -> list[tuple[int, dict]]:
-    """Identify free rewards of the expected kind and their engine slots."""
+def shop_reward_choices(slots: list[dict | None], *, reward_phase: bool) -> list[tuple[int, dict]]:
+    """Keep original indices. A free row must identify one unambiguous reward kind."""
     if not reward_phase and any(slot is None for slot in slots):
         return []
     choices = [(index, slot) for index, slot in enumerate(slots) if slot is not None and not slot["sold"]]
-    if reward_phase:
-        if any((card["price"] or 0) > 0 or (card["kind"] == kind and card["price"] is None)
-               for _, card in choices):
-            return []
-        choices = [(index, card) for index, card in choices if card["kind"] == kind and card["price"] == 0]
-    if not min_cards <= len(choices) <= 3 or any(card["kind"] != kind or card["price"] != 0
-                                                 for _, card in choices):
+    if not (1 if reward_phase else 3) <= len(choices) <= 3:
+        return []
+    kind = choices[0][1]["kind"]
+    if kind not in ("item", "chess") or any(card["kind"] != kind or card["price"] != 0 for _, card in choices):
         return []
     identified = [(index, card) for index, card in choices if card["id"]]
     return identified if len({card["id"] for _, card in identified}) == len(identified) else []
@@ -973,8 +969,7 @@ class Reader:
         if any(value is None for value in output):
             incomplete.add("self.shop.slots")
         shop["slots"] = output
-        choices = shop_reward_choices(output, min_cards=1 if phase else 3, kind=self.reward_kind_hint or "chess",
-                                      reward_phase=phase is True)
+        choices = shop_reward_choices(output, reward_phase=phase is True)
         if choices:
             shop["rewardOffer"] = {"slots": [card for _, card in choices]}
         return True
@@ -988,10 +983,10 @@ class Reader:
             return None
         if not positions:
             return None
-        paid = phase is False and self.reward_kind_hint is None
+        paid = phase is False
         row = getattr(frame, "paid_shop", None)
         known = row.project(self, frame, mode, round_no, level, positions) if paid and row else {}
-        return self.read_shop_slots(frame, positions, reward_kind=self.reward_kind_hint, reward_phase=phase is True,
+        return self.read_shop_slots(frame, positions, reward_phase=phase is True,
                                     paid_mode=mode if paid else None, known=known)
 
     def read_shop_slots(self, frame: Frame, positions: list[dict], *, reward_kind: str | None = None,

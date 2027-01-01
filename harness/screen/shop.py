@@ -14,7 +14,7 @@ from .recognition.shop_memory import PaidShop
 from .vision import recognize
 from .session import run as run_task, task_recognition
 from .read import (Reader, ScreenRecognition, expanded_shop_level, screen_integer, shop_card_price, shop_frozen,
-                   shop_confirm_box, shop_reward_choices, shop_reward_phase, shop_upgrade_index, shop_upgrade_pending,
+                   shop_confirm_box, shop_reward_phase, shop_upgrade_index, shop_upgrade_pending,
                    upgrade_index)
 
 
@@ -33,11 +33,10 @@ def receipt(result: dict) -> CustomRecognition.AnalyzeResult:
 
 
 class ShopRewardObservation(ScreenRecognition):
-    def __init__(self, reader: Reader, previous: dict, mode: dict, kind: str):
+    def __init__(self, reader: Reader, previous: dict, mode: dict):
         super().__init__(reader)
         self.previous = previous
         self.mode = mode
-        self.kind = kind
         self.last_offer = None
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
@@ -52,17 +51,14 @@ class ShopRewardObservation(ScreenRecognition):
         if state is None:
             return None
         shop = state["self"]["shop"]
-        phase = bool(shop.get("rewardPending"))
-        cards = shop["slots"]
-        choices = shop_reward_choices(cards, min_cards=1, kind=self.kind, reward_phase=phase)
         self.last_offer = self.observation(frame, observation)
-        if not choices:
+        if not shop.get("rewardOffer"):
             return None
         return self.AnalyzeResult((0, 0, 1, 1), self.last_offer)
 
 
-def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict, kind: str) -> dict | None:
-    recognition = ShopRewardObservation(reader, previous, mode, kind)
+def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict) -> dict | None:
+    recognition = ShopRewardObservation(reader, previous, mode)
     with task_recognition(tasker, "ArkReadScreen", recognition):
         job = run_task(tasker, "Shop.WaitRewardOffer")
     result = completed_data(job.nodes, "Shop.RewardObservation")
