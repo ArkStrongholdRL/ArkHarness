@@ -23,6 +23,7 @@ ENTRY_STATES = {
     "Lifecycle.Squad": "squadSelection",
     "Lifecycle.LeaveConfirm": "leaveConfirm",
     "Lifecycle.AbandonConfirm": "abandonConfirm",
+    "Lifecycle.QuitConfirm": "quitConfirm",
     "Lifecycle.Interrupted": "matchInterrupted",
     "Lifecycle.Completed": "matchCompleted",
     "Multi.Interrupted": "matchInterrupted",
@@ -36,7 +37,7 @@ LiveScreen = Literal[
     "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
     "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
     "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
-    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "unknown",
+    "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "quitConfirm", "unknown",
 ]
 LIVE_SCREENS: dict[str, LiveScreen] = {
     "briefing": "briefing",
@@ -65,6 +66,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
     "gameHome": "gameHome",
     "entrance": "entrance",
     "difficultySelection": "difficultySelection",
+    "quitConfirm": "quitConfirm",
 }
 
 
