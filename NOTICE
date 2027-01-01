@@ -36,7 +36,7 @@ ArkHarness 随附的第三方资源声明
 
 7. Solo20
    - models/solo20/ 下的七份 ONNX 权重仅供非商业使用。
-   - 叙拉古权重由上述 JayziLi/siracusa-ai V23 蒸馏而来，适用 CC BY-NC 4.0。
+   - 训练用过 AlphaArk（https://github.com/Archettto/alpha-ark）的示范，适用 CC BY-NC 4.0。
      https://creativecommons.org/licenses/by-nc/4.0/
 
 8. Formation V3
