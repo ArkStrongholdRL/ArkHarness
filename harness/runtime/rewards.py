@@ -175,6 +175,7 @@ class LiveRewardMixin:
 
     def io_reward_make_room(self):
         """The game refused the recruit for lack of room. The policy picks a sale or a move instead."""
+        self.add_deploy_tiles(self.model_state)  # the reward view was built without them
         self.action, self.row = self.decide(self.model_state, "prep", make_room=True)
         if self.command["name"] == "move":
             self.bind_move()

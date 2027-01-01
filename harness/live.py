@@ -872,6 +872,11 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         st = self.screen_state(self.observed, preparation=True, holdings_changed=holdings_changed)
         if "activeCommand" in self.backend.capabilities.inputs and (offer := self.active_command(st)):
             st["self"]["activeCommand"] = offer
+        self.add_deploy_tiles(st)
+        return st
+
+    def add_deploy_tiles(self, st):
+        """The tiles a move may name, for the backends that choose coordinates."""
         if "deployTiles" in self.backend.capabilities.inputs:
             from .planning.layout import calibrated_layout_tiles, layout_tiles, tile_key
             stage = st["match"]["stageId"]
@@ -880,7 +885,6 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             tiles = layout_tiles(self.stages[stage], st["self"]["deployField"])
             calibrated = {tile_key(tile) for tile in calibrated_layout_tiles(board)}
             st["self"]["deployTiles"] = {key: kind for key, kind in tiles.items() if key in calibrated}
-        return st
 
     def active_command(self, st):
         """Offer a tap or legal target UIDs. The pipeline binds the portrait when submitting."""
