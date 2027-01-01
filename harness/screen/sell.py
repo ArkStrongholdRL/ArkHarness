@@ -7,10 +7,14 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
-from .deploy import tile_point
+from .deploy import expanded_tile_point, tile_point
 from .native import MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
 from .read import clean, detail_name, integer, screen_integer, single_operator_matches
+
+
+# The shop-open and shop-folded ways into a board operator's details.
+OPEN_DETAILS = ("Board.OpenSellDetails", "Board.OpenSellDetailsExpanded")
 
 
 class SellRecognition(CustomRecognition):
@@ -33,7 +37,7 @@ class SellRecognition(CustomRecognition):
         if json.loads(argv.custom_recognition_param) != "quote" or not frame.hit("Rest.Text"):
             return None
         # Board.OpenSellDetails opened this panel; otherwise it was already open on the board.
-        opened = any(node.name == "Board.OpenSellDetails" and node.completed for node in argv.task_detail.nodes)
+        opened = any(node.name in OPEN_DETAILS and node.completed for node in argv.task_detail.nodes)
         if not opened and (not frame.in_preparation() or frame.hit("Shop.Expanded")):
             return None
         # Round and balance only fill the receipt; neither one gates the sale.
@@ -83,8 +87,11 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
         override = {"Board.OpenSellDetails": {"target": list(source)}}
+        if opened := expanded_tile_point(board, row, col):
+            override["Board.OpenSellDetailsExpanded"] = {"enabled": True, "target": list(opened)}
         if inspect:
-            override["Board.OpenSellDetails"]["next"] = ["Board.ReadSaleQuote"]
+            for node in override.values():
+                node["next"] = ["Board.ReadSaleQuote"]
         job = run_task(tasker, entry, override)
     target = {"stageId": stage, "name": name, "row": row, "col": col}
     terminal = "Board.ReadSaleQuote" if inspect else "Board.ClickSell"
@@ -93,10 +100,10 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
         if not inspect:
             result["after"] = {**result["before"], "funds": None}
             result["estimated"] = True
-        return {**target, **result}
+        return {**target, **result, "expanded": "Board.OpenSellDetailsExpanded" in job.names}
     if "Board.ClickSell" in job.names:
         raise RuntimeError(f"Sale input did not complete: {recognition.reason}")
     # An empty tile opens no panel at all. Rebuild the roster before another decision.
-    unresolved = "Board.OpenSellDetails" in job.names and not recognition.identity_matched
+    unresolved = any(node in job.names for node in OPEN_DETAILS) and not recognition.identity_matched
     raise SaleNotSent(f"No sale click was sent at ({row}, {col}) for {name}: {recognition.reason}",
                       stale_area="board" if unresolved else None)

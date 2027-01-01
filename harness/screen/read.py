@@ -477,6 +477,7 @@ class Reader:
     board_summons = None
     ledger_ids = {}  # "board:row,col" and "hand:slot" -> the id the ledger holds there, during a holdings scan
     deploy_cap_floor: int = 0
+    count_from_hud = False  # the last deployCount came from the HUD, not the field model
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
     visi_disabled_hint: bool = False
@@ -633,11 +634,13 @@ class Reader:
                 self.read_deployment(frame, own, match["stageId"], expanded, match["round"], mode)
                 if self.save_board_samples:
                     save_board_sample(frame, match["stageId"])
-            # No remembered bond value is included in the observation. A different
-            # round or deployment count on this very frame requires a fresh read.
-            if (scene != "preparation" or not expanded or shop.get("rewardPhase") is not False
-                    or shop.get("rewardPending") or shop.get("levelPreview")
-                    or frame.bond_baseline != (match["round"], match["stageId"], own.get("deployCount"))):
+            # No remembered bond value is included in the observation: Core holds them. A different
+            # round or settled deployment count on this very frame requires a fresh read.
+            # A pending recruitment reward changes nothing about that.
+            baseline = frame.bond_baseline
+            if (scene != "preparation" or not expanded or shop.get("levelPreview") or baseline is None
+                    or baseline[:2] != (match["round"], match["stageId"])
+                    or baseline[2] not in (None, own.get("deployCount"))):
                 leader = match["round"] is not None and match["round"] in (config["bossRound"], config["hiddenRound"])
                 own["bonds"] = self.read_bonds(frame, scene, leader=leader)
                 if own["bonds"] is not None:
@@ -782,7 +785,8 @@ class Reader:
             field = "bossRight" if right or (key is not None and self.right_field_at == key) else "bossLeft"
         own["deployField"] = field
         own["deployCount"] = self.count_field(frame, stage_id, cap, expanded, field)
-        if own["deployCount"] is None:
+        self.count_from_hud = own["deployCount"] is None
+        if self.count_from_hud:
             remaining = remaining_deployments(frame, expanded=expanded)
             if remaining is not None and 0 <= remaining <= cap:
                 own["deployCount"] = cap - remaining
@@ -1354,7 +1358,7 @@ class Reader:
 class ScreenRecognition(CustomRecognition):
     def __init__(self, reader: Reader, *, rack_visible: bool = False,
                  shop_update: tuple[dict, dict] | None = None, paid_shop: PaidShop | None = None,
-                 bond_baseline: tuple[int, str, int] | None = None):
+                 bond_baseline: tuple[int, str, int | None] | None = None):
         super().__init__()
         self.reader = reader
         self.rack_visible = rack_visible
@@ -1407,7 +1411,7 @@ class ScreenRecognition(CustomRecognition):
 
 def read_screen(tasker: Tasker, reader: Reader, *, shop_update: tuple[dict, dict] | None = None,
                 entry: str = "ReadScreen", paid_shop: PaidShop | None = None,
-                bond_baseline: tuple[int, str, int] | None = None) -> dict:
+                bond_baseline: tuple[int, str, int | None] | None = None) -> dict:
     reader.preparation_frame = (None, None)
     reader.bench_frame = None
     # Screen.PrepObservation evaluates Scene.RackVisible on this very image before Screen.PrepState.

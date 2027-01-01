@@ -54,6 +54,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
     SEED = 0
     _fresh_opening = False
     _prep_timer = None
+    _presale_counts = None  # (round, HUD counts a sale from the expanded shop may leave on screen)
     _match_start_owed = False  # the match end was logged and the next match start has not completed yet
 
     def __init__(self, a):
@@ -377,18 +378,23 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         return state
 
     def bond_baseline(self):
-        """Only an uninterrupted physical roster can supply this round's bond projection."""
+        """Core's bonds stand for this round: (round, stage, deployed count). None means read them from the screen.
+
+        Positions Core still needs, like where a merge landed, do not make its bonds unknown. They do leave the
+        deployed count unsettled, so the count is then not compared.
+        """
         state = self.state
         if (not state.session or not state.stage_id or not state.round
                 or state.round != state.prep_round or state.round != state.holdings_round
                 or state.reconnecting or state.pending_action or state.layout_before or state.layout_step
-                or state.reward_input or state.pending_equipment_reward or state.dirty_areas):
+                or state.reward_input or state.pending_equipment_reward or state.device_recovery):
             return None
         view = state.session.view()
         if (view["state"]["match"]["round"] != state.round or view["state"]["self"].get("bonds") is None
                 or any(k == "/self/bonds" or k.startswith("/self/bonds/") for k in view["needs"])):
             return None
-        return state.round, state.stage_id, self.track.deployed_chess_count()
+        count = None if "board" in state.holding_needs else self.track.deployed_chess_count()
+        return state.round, state.stage_id, count
 
     def read_observation(self, *, screen_tasks=None, entry="ReadScreen"):
         tasker = self.tasker if screen_tasks is None else screen_tasks
@@ -420,7 +426,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             # A reroll can use the compact HUD path when the physical roster is settled.
             own = self.observed["self"]
             if (not self.facts.get("movedSinceRead") and not self.state.shop_level_uncertain
-                    and own.get("deployCount") == baseline[2]
+                    and baseline[2] is not None and own.get("deployCount") == baseline[2]
                     and own["shop"].get("rewardPhase") is False):
                 update = (self.observed, self.gd.mode)
         state = read_screen(tasker, self.reader, entry=entry, shop_update=update, paid_shop=row,
@@ -622,7 +628,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         projection = self.state.session.view()["state"] if self.state.session else None
         projected_bonds = None
         if (projection and not holdings and projection["match"]["round"] == M.get("round")
-                and not self.state.dirty_areas):
+                and not self.state.device_recovery):
             projected_bonds = projection["self"].get("bonds")
         if projected_bonds is not None and not virtual:
             S["bonds"] = [dict(bond) for bond in projected_bonds]
@@ -817,6 +823,12 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if rnd is not None and self.state.end_round != rnd:
             self.state.end_round = None
         deployed = self.observed["self"].get("deployCount")
+        if self.reader.count_from_hud and self._presale_counts and not self.state.device_recovery:
+            sold_round, counts = self._presale_counts
+            if deployed == self.track.deployed_chess_count():
+                self._presale_counts = None  # the HUD caught up
+            elif sold_round == rnd and deployed in counts:
+                deployed = self.observed["self"]["deployCount"] = self.track.deployed_chess_count()
         self.facts.update(ending=rnd is not None and self.state.end_round == rnd,
                           started=rnd is not None and self.state.prep_round == rnd,
                           previewed=rnd is not None and self.state.preview_round == rnd, noBand=not self.state.band_id,
@@ -1053,8 +1065,9 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         if self.defer_move():
             receipt = {"deferred": True, "uid": self.command["uid"], "to": self.command["to"]}
         else:
-            # Resolve swaps, occupied targets and summon effects against real slots.
-            self.flush_deferred()
+            # Queued operators stay in the hand unless this move would touch them.
+            if self.disturbs_queue():
+                self.flush_deferred()
             receipt = self.execute_move(self.command)
         self.state.move_history.append(self._move_request)
         del self.state.move_history[:-12]
@@ -1066,7 +1079,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         with device_action(self.state, self.save, "layout", ("hand", "board")):
             receipt = execute_model_move(self.tasker, self.reader, board, self.track, command, self.state.round,
                                          on_placement=self.log_placement)
-            self._shop_open = self.facts["expanded"] = False
+            self._shop_open = self.facts["expanded"] = receipt.get("expanded", False)
         return receipt
 
     # ---------- deferred fielding ----------
@@ -1087,6 +1100,31 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         # Move queued operators earlier without ending the turn or shortening the input deadline.
         return left <= DEPLOY_RESERVE_SECONDS + 3 * pending
 
+    def move_keeps(self, loc, to, slots, *, vacates=False) -> bool:
+        """Ask Core whether a hand move leaves temp and these other hand slots alone."""
+        preview = self.state.session.fork()
+        before = preview.view()["state"]["self"]
+        result = preview.issue({"op": "move", "from": position(loc), "to": to,
+                                "dir": self.command.get("dir") or "RIGHT"})
+        after = preview.view()["state"]["self"]
+        return (result["applied"] and before["temp"] == after["temp"]
+                and not (vacates and after["hand"][loc["idx"]] is not None)
+                and all(after["hand"][i] == before["hand"][i] for i in slots if i != loc["idx"]))
+
+    def disturbs_queue(self) -> bool:
+        """Whether a real move would touch an operator that is only fielded on paper."""
+        virtual = self.deferred()
+        if not virtual:
+            return False
+        to = self.command.get("to") or {}
+        loc = self.track._loc_by_uid(self.command["uid"])
+        if (not loc or loc["area"] != "hand" or loc["idx"] in virtual or to.get("area") != "board"
+                or f"{to['row']},{to['col']}" in self.track.board
+                or any((row, col) == (to["row"], to["col"]) for row, col, _ in virtual.values())
+                or self.low_prep_time(len(virtual))):
+            return True
+        return not self.move_keeps(loc, to, virtual)
+
     def defer_move(self) -> bool:
         """Apply a move to the policy's view only, when nothing on screen has to change for it."""
         uid, to = self.command["uid"], self.command.get("to") or {}
@@ -1104,14 +1142,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                 if self.low_prep_time(len(virtual)) or not (self.gd.chess(loc["piece"].id) or {}).get("bonds"):
                     return False
                 # A deferred drag must leave all other physical slots untouched.
-                preview = self.state.session.fork()
-                before = preview.view()["state"]["self"]
-                result = preview.issue({"op": "move", "from": position(loc), "to": to,
-                                        "dir": self.command.get("dir") or "RIGHT"})
-                after = preview.view()["state"]["self"]
-                if (not result["applied"] or before["temp"] != after["temp"]
-                        or any(p != (None if i == loc["idx"] else before["hand"][i])
-                               for i, p in enumerate(after["hand"]))):
+                if not self.move_keeps(loc, to, range(len(self.track.hand)), vacates=True):
                     return False
             target = (to["row"], to["col"])
             holder = next((other for other, (row, col, _) in virtual.items()

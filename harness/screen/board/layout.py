@@ -72,7 +72,7 @@ class Motion:
         self.op = "deploy"
 
     def io_shift(self, release=None):
-        from ..deploy import place_operator, tile_point
+        from ..deploy import expanded_tile_point, place_operator, tile_point
 
         tile = self.to["row"], self.to["col"]
         row, col = as_tile(self.loc["key"])
@@ -82,7 +82,8 @@ class Motion:
         if swap and self.direction not in FACING_OFFSETS:
             self.direction = previous
         self.receipt = place_operator(self.tasker, self.board, self.reader.stages, source, self.name,
-                                      *tile, self.direction, from_board=True, swap=swap, **self.options)
+                                      *tile, self.direction, from_board=True, swap=swap, **self.options,
+                                      open_source=expanded_tile_point(self.board, row, col))
         self.receipt.update(fromRow=row, fromCol=col)
         if swap and self.receipt["facing"] is None:
             self.direction = previous

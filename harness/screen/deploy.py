@@ -148,8 +148,15 @@ def tile_point(board: dict, row: int, col: int, *, view_name: str = "drag") -> t
     return round(point[0] + correction.get("dx", 0)), round(point[1] + correction.get("dy", 0))
 
 
-def deployment_tiles(stage: dict, field: str, *, include_changed: bool = True) -> set[tuple[int, int]]:
-    return {tile for tile, _ in board_tiles(stage, field, include_changed=include_changed)}
+def expanded_tile_point(board: dict, row: int, col: int) -> tuple[int, int] | None:
+    """The tile while the shop stays open, when this field has that camera calibrated."""
+    if board.get("deployField", "normal") != "normal" or not board["views"].get("shopExpanded"):
+        return None
+    return tile_point(board, row, col, view_name="shopExpanded")
+
+
+def deployment_tiles(stage: dict, field: str) -> set[tuple[int, int]]:
+    return {tile for tile, _ in board_tiles(stage, field)}
 
 
 class DirectionPickerMissing(RuntimeError):
@@ -246,7 +253,7 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     field = board.get("deployField", "normal")
-    if (row, col) not in deployment_tiles(stages[stage], field, include_changed=False):
+    if (row, col) not in deployment_tiles(stages[stage], field):
         raise ValueError(f"Tile ({row}, {col}) is outside the {field} deployable area of {stage}")
     x, y = tile_point(board, row, col)
     physical = field_facing(field, facing)
@@ -293,7 +300,9 @@ def place_operator(tasker: Tasker, board: dict, stages: dict, source: tuple[int,
         if faced:
             retry = {**direction, "pre_delay": 0} if turn else direction
             tasker.screen_recognizers.pending_facing = (recognition, retry)
+        # The game returns to the camera the drag started from.
         return {"name": name, "stageId": stage, "row": row, "col": col, "round": expected_round,
+                "expanded": "Board.PickHandOpen" in names,
                 "facing": facing if faced else None, "facingSwipes": swipes, "submitted": True}
     if "Board.ReleaseTarget" in names:
         released = any(node.name == "Board.ReleaseTarget" and node.action is not None and node.action.success
@@ -317,4 +326,4 @@ def deploy(tasker: Tasker, slots: dict, board: dict, stages: dict, hand_slot: in
     return {"handSlot": hand_slot, **place_operator(
         tasker, board, stages, source, name, row, col, facing, expected_round=expected_round,
         summon=summon, chained=chained,
-        open_source=None if summon else expanded_hand_center(slots, hand_slot, board.get("deployField")))}
+        open_source=expanded_hand_center(slots, hand_slot, board.get("deployField")))}

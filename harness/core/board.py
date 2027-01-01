@@ -2,11 +2,10 @@
 from collections.abc import Iterator
 
 
-def board_tiles(stage: dict, field: str, *, include_changed: bool = False) -> Iterator[tuple[tuple[int, int], str]]:
-    """Keep device-affected cells for observation only. They can overlap a deployable tile."""
+def board_tiles(stage: dict, field: str) -> Iterator[tuple[tuple[int, int], str]]:
+    """The deployable tiles. Device-blocked cells are neither deployed to nor read."""
     groups = stage["deployTiles"][field]
-    kinds = groups if include_changed else ("melee", "rangedOnly")
-    for kind in kinds:
+    for kind in ("melee", "rangedOnly"):
         for row, col in groups[kind]:
             if field == "normal":
                 yield (row, col), kind

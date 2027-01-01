@@ -17,10 +17,13 @@ from ..screen.native import recognition_data
 
 LOG = logging.getLogger(__name__)
 SHOP_BUTTONS = {"Scene.OpenRack": True, "Scene.FoldShop": False}
+# The pickup node tells which camera a drag started from; the game returns to it.
+PICKUPS = {"Board.PickHand": "normal", "Board.PickHandOpen": "shopExpanded"}
 # Recognitions on the frame after a drop; the picker covers part of the board, never the hand.
 DROPPED = {"Board.ChooseFacing", "Board.PlacementWithoutSwipe"}
 # Clicks that open an operator's detail panel, and actions after which it is gone again.
-PANEL_OPENERS = {"BoardRead.Pick", "Hand.Pick", "HandSale.Open", "Board.OpenSellDetails", "Withdraw.Pick"}
+PANEL_OPENERS = {"BoardRead.Pick", "Hand.Pick", "HandSale.Open", "Board.OpenSellDetails", "Withdraw.Pick",
+                 "Board.OpenSellDetailsExpanded", "Withdraw.PickExpanded"}
 PANEL_CLOSERS = {"Scene.CloseOperator", "BoardRead.ReadDetails", "Hand.ReadDetails", "Hand.CloseToken",
                  "HandSale.Dismiss", "HandSale.Click", "Board.ClickSell", "Withdraw.Click"}
 
@@ -30,6 +33,7 @@ class OverlayWatch(ContextEventSink):
         super().__init__()
         self.reader, self.publish, self.board_of = reader, publish, board_of
         self.frames = Queue(maxsize=3)
+        self.view = "normal"
         Thread(target=self._preview, name="deploy-preview", daemon=True).start()
 
     def on_raw_notification(self, context, msg, details):
@@ -37,6 +41,9 @@ class OverlayWatch(ContextEventSink):
             name = details.get("name")
             if msg == "Node.Action.Starting" and name in PANEL_OPENERS:
                 self.publish("inspect", open=True)  # Hide before the panel covers the board.
+            elif msg == "Node.Action.Succeeded" and name in PICKUPS:
+                self.view = PICKUPS[name]
+                self.publish("view", expanded=self.view == "shopExpanded")
             elif msg == "Node.Action.Succeeded" and name in PANEL_CLOSERS:
                 self.publish("inspect", open=False)
             elif msg == "Node.Action.Succeeded":
@@ -48,12 +55,13 @@ class OverlayWatch(ContextEventSink):
                     self.publish("view", expanded=expanded)
             elif msg == "Node.Recognition.Succeeded" and (name == "Board.Begin" or name in DROPPED):
                 # The newest screenshot is the one this recognition just matched.
-                params = None
+                params, view = None, self.view
                 if name == "Board.Begin":
                     params = context.get_node_data("BoardRead.Anchor")["recognition"]["param"]["custom_recognition_param"]
+                    view = "normal"
                     self.publish("view", expanded=False)
                 try:
-                    self.frames.put_nowait((context.tasker.controller.cached_image, params))
+                    self.frames.put_nowait((context.tasker.controller.cached_image, params, view))
                 except Full:
                     pass  # Earlier frames are still being read; skip this one.
         except Exception:
@@ -66,7 +74,7 @@ class OverlayWatch(ContextEventSink):
             except Exception:
                 LOG.debug("Deployment preview skipped", exc_info=True)
 
-    def read(self, image, params):
+    def read(self, image, params, view):
         """Read the hand, and the field too when board thresholds are given."""
         from ..screen.board.field import field_rows, recognizer, report_field
         from ..screen.board_read import board_points
@@ -78,7 +86,7 @@ class OverlayWatch(ContextEventSink):
         if image.shape != (720, 1280, 3):
             from ..screen.device.win32 import normalize_frame  # Win32 captures can be a few rows off.
             image = normalize_frame(image)
-        report_bench(self.reader, model.recognize_bench(image[:, :, ::-1], include_empty=True))
+        report_bench(self.reader, model.recognize_bench(image[:, :, ::-1], include_empty=True, view=view), view)
         board = self.board_of() if params is not None else None
         if board is None:
             return

@@ -16,6 +16,7 @@
   let facts = $state({})
   let decision = $state(null)
   let forecast = $state(null)
+  let latency = $state(null)
   let lines = $state.raw([])
   let saved = $state(false)
   let tab = $state('play')
@@ -61,6 +62,7 @@
     line({ kind, ...next }) { lines = [...lines, next].slice(-450) },
     decision(next) { decision = next },
     forecast(next) { forecast = next },
+    latency(next) { latency = next },
   }
 
   // Only the answer to the latest question counts: the model may change while one is on its way.
@@ -158,7 +160,7 @@
         return (run = { ...run, status: '无法启动', error: String(error) })
       }
     }
-    if (flag !== '--probe') [facts, decision, forecast, lines] = [{}, null, null, []]
+    if (flag !== '--probe') [facts, decision, forecast, latency, lines] = [{}, null, null, null, []]
     const selection = { ...pick }
     watching = flag === '--observe'
     if (flag !== '--probe') pick.alliance = ''
@@ -214,7 +216,7 @@
 {:else}
   <main>
     {#if playing}
-      <Match {watching} {run} {facts} {decision} {forecast} {lines} stop={() => bridge.stop()} />
+      <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} stop={() => bridge.stop()} />
     {:else}
       <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
         defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {busy} {progress} {componentError} />

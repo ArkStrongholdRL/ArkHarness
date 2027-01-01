@@ -10,15 +10,21 @@
         {"image": "strategy-selection/restart-during-strategy.png", "hits": ["Lifecycle.Strategy", "Commander.ListEnd"]},
         {"image": "strategy-selection/quit-confirm.png", "hits": ["Lifecycle.QuitConfirm"]},
         {"image": "preparation/vacant-summon-pr65.png", "hits": ["Scene.BoardVisible"]},
-        {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator"]},
+        {"image": "preparation/board-sale-icon-over-crate.png", "hits": ["Scene.BoardVisible", "Scene.CloseOperator", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Withdraw.Icon", "Board.SellButtonText"]},
+        {"image": "preparation/board-sale-button-shop-open.png", "hits": ["Scene.BoardVisible", "Scene.CloseOperator", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Withdraw.Icon", "Board.SellButtonText"]},
+        {"image": "preparation/attach-unknown-map-shop-open.png", "hits": ["Scene.RackVisible"]},
+        {"image": "preparation/board-read-crate-details.png", "hits": ["Scene.BoardVisible", "Scene.CloseOperator", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible"]},
+        {"image": "preparation/unsupported-commander-stop.png", "hits": []},
+        {"image": "preparation/board-read-stale-count-after-sale.png", "hits": ["Scene.RackVisible", "Screen.StageM03", "Screen.StageM03Crates"]},
+        {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"]},
         {"image": "preparation/recruitment-after-merge-pr67.png", "hits": ["Scene.RackVisible", "InScene.RecruitmentReward"]},
         {"image": "preparation/shop-card-misread-pr68.png", "hits": ["Scene.RackVisible"]},
         {"image": "preparation/hand-sale-empty-pr69.png", "hits": ["Scene.RackVisible"]},
         {"image": "preparation/board-inspect-touch-failed.png", "hits": [
-            "Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator"
+            "Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"
         ]},
         {"image": "preparation/operator-details-merged-hp.png", "hits": [
-            "Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator"
+            "Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"
         ]}
     ]
 }

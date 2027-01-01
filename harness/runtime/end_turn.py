@@ -280,10 +280,10 @@ class LiveEndTurnMixin:
                                                 operator_names={p["uid"]: self.name(p["id"]) for p in final},
                                                 before_step=remember_step, on_step=commit_step,
                                                 on_placement=self.log_placement)
-            # The first motion enters Scene.BoardAccess, which folds the shop.
+            # Each motion reports the camera it leaves behind.
             # An empty plan sends no motion and leaves the current view unchanged.
-            if receipts["layout"]["actions"]:
-                self._shop_open = False
+            if actions := receipts["layout"]["actions"]:
+                self._shop_open = actions[-1]["receipt"].get("expanded", False)
             self.state.layout_before = None
             self.state.deferred_field = None
 
@@ -330,7 +330,7 @@ class LiveEndTurnMixin:
         device = next((d["name"] for d in stage.get("devices", []) if field == "normal"
                        and d.get("active", True) and not d.get("hidden") and d.get("name")
                        and tuple(d.get("pos") or ()) == tile), None)
-        valid = tile in deployment_tiles(stage, field, include_changed=False) and all(
+        valid = tile in deployment_tiles(stage, field) and all(
             any(tuple(cell[:2]) == tile for cell in board["views"][view]["groundCenters"])
             for view in ("normal", "drag"))
         self.facts.update(tokenDevice=bool(device), tokenValid=valid, tokenStack=stack is not None,
@@ -357,7 +357,7 @@ class LiveEndTurnMixin:
             issue_move(self.track, dict(area="hand", slot=slot), dict(area="board", row=tile[0], col=tile[1]),
                        receipt["facing"] or target["dir"], submitted=True)
             self.state.layout_step = None
-            self._shop_open = False
+            self._shop_open = receipt.get("expanded", False)
         self.log_placement({**receipt, "op": "deploy"})
         e.receipts.setdefault("summons", []).append({**receipt, "ownerUid": target.get("ownerUid")})
 

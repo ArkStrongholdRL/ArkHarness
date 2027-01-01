@@ -71,6 +71,12 @@ class ShopCommands:
         self._shop_open = False
         r.receipt = sell_board(r.tasker, self.slots, self.board_calibration(r.stage), r.name, row, col,
                                reader=self.reader, expected_round=r.rnd, base_price=self.gd.sell_price(r.piece.id))
+        self._shop_open = r.receipt.get("expanded", False)
+        if self._shop_open and r.piece.kind == "chess":
+            # The game may keep showing the count from before this sale.
+            rnd, counts = self._presale_counts or (None, frozenset())
+            self._presale_counts = (r.rnd, (counts if rnd == r.rnd else frozenset())
+                                    | {self.track.deployed_chess_count()})
 
     def io_sold(self):
         r = self._removal
