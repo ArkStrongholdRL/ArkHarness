@@ -69,7 +69,7 @@ Lifted、复奏、R4 和 Strong 已移除。旧配置仍指向这些权重时，
 
 画面读不到队友的阵容，因此不传队友输入，也不做依赖队友的搜索。公共池只扣除自己的持有量。上游公布的联合模拟成绩使用了队友输入，不能直接套用。
 
-引擎从上游 v0.4.0 源码加 [`alpha-v040-engine.patch`](../packaging/alpha-v040-engine.patch) 编译，编译 `--bin sh_env`。更新时用 `tools/export_alpha_v040.py` 导出经济模型，将文件上传到 ModelScope 后，修改 [`alpha_v040_assets.py`](../harness/adapters/alpha_v040_assets.py) 里的提交号和校验值。
+引擎从上游 v0.4.0 源码加 [`alpha-v040-engine.patch`](../packaging/alpha-v040-engine.patch) 编译，编译 `--bin sh_env`，只提供 Windows x64 和 Apple 芯片 macOS 两个版本。更新时用 `tools/export_alpha_v040.py` 导出经济模型，将文件上传到 ModelScope 后，修改 [`alpha_v040_assets.py`](../harness/adapters/alpha_v040_assets.py) 里的提交号和校验值。
 
 ## AlphaArk 多指挥官
 

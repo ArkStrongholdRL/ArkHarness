@@ -52,7 +52,8 @@ ArkHarness 随附的第三方资源声明
      alpha-v040.onnx 由同一份经济权重导出。placement-v0.3.0-v3_1_2.genrs 只把上游文件的规则版本标记改为 V3_1_2。
    - 权重许可 CC BY-NC 4.0，仅供非商业使用。https://creativecommons.org/licenses/by-nc/4.0/
    - sh_env 由上游源码编译，作为独立进程运行，GPL-3.0-or-later。
-     只打了 packaging/alpha-v040-engine.patch，用 SH_ECON_DIR 指定数据表目录。
+     只打了一个补丁，用 SH_ECON_DIR 指定数据表目录：
+     https://modelscope.cn/models/HarcoChen/ark-field/resolve/46921968f238075a6cfab003de72502300f55ae7/alpha-ark/v0.4.0/alpha-v040-engine.patch
      源码版本 74913c77c39fb62aa1d7f22954b843c08bc1e6d1：
      https://github.com/Archettto/alpha-ark/tree/74913c77c39fb62aa1d7f22954b843c08bc1e6d1
      两份 enemy_buffs 和 bossrules 数据表来自同一版本。
