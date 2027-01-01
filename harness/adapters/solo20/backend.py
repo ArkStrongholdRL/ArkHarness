@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from ..core.errors import Stop
-from ..core.opening import group_options
-from .economy import EconomyBackend, predict
-from .contract import Capabilities, INPUTS, SHOP_COMMANDS
-from .solo20_assets import SOLO20
+from ...core.errors import Stop
+from ...core.opening import group_options
+from ..economy import EconomyBackend, predict
+from ..contract import Capabilities, INPUTS, SHOP_COMMANDS
+from .assets import SOLO20
 
 # Position + 1 in Core's BONDS is the network's bond input.
 CORES = ("yanShip", "sargonShip", "victoriaShip", "kjeragShip", "egirShip", "siracusaShip", "kazimierzShip", "ursusShip",

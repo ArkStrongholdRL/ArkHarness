@@ -194,6 +194,8 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 指定的指挥官不会被替换。账号没有解锁时脚本停止，提示解锁条件和可改选的指挥官，已开始的对局需手动处理。选择「自动」时，AlphaArk 多指挥官模型先找复奏，找不到再改用其他支持的指挥官。`live.mode: confirm` 只找复奏，开启 `live.overrides` 时除外。
 
+`harness/adapters/` 按模型分文件夹：`alpha_ark`（v0.3.2）、`alpha_ark_v040`、`siracusa`、`solo20`、`wolf243`，以及大模型用的 `mcp`。每个文件夹的 `backend.py` 是适配器，`assets.py` 记录文件名、下载版本和校验值。接口、经济决策、布阵和模型列表等公用代码在外层。
+
 适配器在 `harness/adapters/profiles.py` 声明指挥官 ID 到有序盟约 ID 的映射。启动器据此生成选项，运行时在 `Capabilities.describe()` 的 `opening.commanders` 中公布映射，并在单人开局校验指定组合。
 
 ### 自选编队
@@ -238,7 +240,7 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 
 如果已有提供 `decide_action` 的服务，可以从命令行启动对局。在 `config.yaml` 的 `live` 段设置 `backend: mcp`，HTTP 服务填写 `mcp_url`，stdio 服务填写 `mcp_command`。
 
-[适配器](../harness/adapters/mcp.py)会把对局状态和候选动作 `legalActions` 发给决策服务。服务可从中选一个动作，将它的 `id` 作为 `actionId` 返回。也可先请求本地攻略，收到 `ctx.guideResult` 后再返回动作。详见[攻略与布局工具](../tools/guide_rag/README.md)。
+[适配器](../harness/adapters/mcp/backend.py)会把对局状态和候选动作 `legalActions` 发给决策服务。服务可从中选一个动作，将它的 `id` 作为 `actionId` 返回。也可先请求本地攻略，收到 `ctx.guideResult` 后再返回动作。详见[攻略与布局工具](../tools/guide_rag/README.md)。
 
 ## 直播与录像
 

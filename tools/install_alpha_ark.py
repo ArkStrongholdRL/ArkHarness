@@ -12,12 +12,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fetch_field_models import download
-from harness.adapters.alpha_assets import ALPHA_WEIGHT, DIGESTS, FORMATION, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION
+from harness.adapters.alpha_ark.assets import (
+    ALPHA_WEIGHT, DIGESTS, FORMATION, GRAPH, GRAPH_SHA256, GRAPH_URL, MULTI_PATH, MULTI_SHA256, RELEASE, REVISION,
+)
 
 REPO = "Archettto/alpha-ark"
 SOURCE = ROOT / ".local/alpha-ark"
 WEIGHTS = ROOT / "models/alpha-ark"
 MULTI_REVISION = "d3f8859d072a821777386d62e01ee8a4fe287605"
+
+
+def install_graph():
+    """The graph in the source tree. A changed one is kept: tools/export_alpha_ark.py writes there too."""
+    path = ROOT / GRAPH
+    if not path.exists():
+        data = download(GRAPH_URL)
+        if hashlib.sha256(data).hexdigest() != GRAPH_SHA256:
+            raise SystemExit(f"Invalid download for {path.name}")
+        pending = path.with_suffix(".tmp")
+        pending.write_bytes(data)
+        pending.replace(path)
+    elif hashlib.sha256(path.read_bytes()).hexdigest() != GRAPH_SHA256:
+        raise SystemExit(f"Unexpected digest for {path}. Existing file preserved.")
 
 
 def install_formation():
@@ -57,6 +73,7 @@ def install_multi():
 
 
 def install():
+    install_graph()
     install_formation()
     if not SOURCE.exists():
         SOURCE.parent.mkdir(exist_ok=True)

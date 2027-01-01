@@ -23,9 +23,9 @@ from .core.bond_derive import can_derive_bonds, derive_bonds, fill_unread_bonds
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_level_round, known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_device, save_checkpoint
-from .adapters.alpha_layout import prepare
+from .adapters.layout import prepare
 from .adapters.profiles import AUTO_PROFILE, LOG_DIRS
-from .adapters.mcp import McpDecisionBackend
+from .adapters.mcp.backend import McpDecisionBackend
 from .decision import OpeningRouter, checkpoint_backend, create_decision_backend, default_policy, resolve_policy
 from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed

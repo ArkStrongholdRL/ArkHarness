@@ -4,7 +4,7 @@ import logging
 
 from ..catalog import load
 from ..core.actions import ACT
-from ..adapters.alpha_layout import evaluate
+from ..adapters.layout import evaluate
 
 LOG = logging.getLogger(__name__)
 LABELS = {"battle": "开战", "readyWaiting": "等待队友", "settlement": "结算"}

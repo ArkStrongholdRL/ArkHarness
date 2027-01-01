@@ -131,7 +131,7 @@ def attach_maps(gd):
 
 
 def solo_weights(installed):
-    from harness.adapters.solo20_assets import SOLO20
+    from harness.adapters.solo20.assets import SOLO20
 
     return {SOLO20[key][1]: p for p in installed.values() if (key := Path(p.path or "").name) in SOLO20}
 

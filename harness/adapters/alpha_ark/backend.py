@@ -3,15 +3,15 @@ import hashlib
 import zipfile
 from pathlib import Path
 
-from ..core.errors import Stop
-from ..core.opening import group_options
-from ..planning.commands import CLICK_BANDS
-from ..planning.rules import chess_command_target
-from .alpha_assets import DIGESTS, RELEASE
-from .contract import INPUTS, SHOP_COMMANDS, Capabilities
-from .economy import EconomyBackend, command_choice, predict
-from .networks import DecisionNet, read_weight
-from .profiles import ALPHA_BANDS, ALPHA_MULTI, BAND
+from ...core.errors import Stop
+from ...core.opening import group_options
+from ...planning.commands import CLICK_BANDS
+from ...planning.rules import chess_command_target
+from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
+from ..economy import EconomyBackend, command_choice, predict
+from ..networks import DecisionNet, read_weight
+from ..profiles import ALPHA_BANDS, ALPHA_MULTI, BAND
+from .assets import DIGESTS, RELEASE
 
 
 class AlphaPolicy:

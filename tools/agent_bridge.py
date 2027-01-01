@@ -9,8 +9,8 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from harness.adapters.mcp import decode
-from harness.adapters.mcp_analysis import ANALYSIS_TOOLS, inspect_catalog
+from harness.adapters.mcp.backend import decode
+from harness.adapters.mcp.analysis import ANALYSIS_TOOLS, inspect_catalog
 from harness.core.errors import Stop
 from tools.guide_rag.guide_mcp import DECISIONS, PLAYBOOK, TOOLS, call, local_index
 

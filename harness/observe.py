@@ -22,7 +22,7 @@ from queue import Empty, SimpleQueue
 from maa.custom_recognition import CustomRecognition
 
 from . import engine
-from .adapters import alpha_layout
+from .adapters import layout
 from .catalog import GAME_DATA, load
 from .config import settings
 from .core.errors import Stop
@@ -237,7 +237,7 @@ class Observer:
     asking = 0  # Chips on screen that take corrections.
 
     def __init__(self, events, *, stop_event=None, review=None, samples=None):
-        alpha_layout.prepare()
+        layout.prepare()
         self.events, self.stop_event = events, stop_event
         self.gd = load()
         self.stage = self.round = self.band = None
@@ -547,7 +547,7 @@ class Observer:
                    "hand": held["hand"], "temp": held["temp"], "board": held["board"], "nextEnemies": self.preview[1],
                    "bonds": derive_bonds(held["board"], self.gd, held["hand"])}
             state = {"config": config, "self": own, "match": match}
-            row = alpha_layout.evaluate(state)
+            row = layout.evaluate(state)
         except RuntimeError as error:
             return [f"扣血预测失败：{error}"]
         lp = own["lp"]
@@ -557,7 +557,7 @@ class Observer:
 
     def guides(self):
         """Guides matching the top-1 lineup and the commander: title, matched bonds and missing operators."""
-        from .adapters.guides import recommendations
+        from .adapters.mcp.guides import recommendations
         from .core.bond_derive import derive_bonds
         if self.round is None or not (self.board_pieces or self.hand_pieces or self.band):
             return []
