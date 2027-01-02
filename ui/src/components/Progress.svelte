@@ -16,12 +16,13 @@
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
     const image = new Image()
     image.src = reed
-    let x = 0, speed = 0, last = 0, due = 0, sparks = [], frame
+    // She darts in, so that even a short start shows her.
+    let x = -W, speed = known ? 0 : 1100, last = 0, due = 0, sparks = [], frame
 
     function fly(dt) {
       if (!known) {
         // Without a percentage she flies past again and again.
-        speed += (190 - speed) * Math.min(1, dt * 3)
+        speed += (190 - speed) * Math.min(1, dt * 1.2)
         x += speed * dt
         if (x > width + 220) x = -W
         return

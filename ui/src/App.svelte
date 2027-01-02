@@ -251,10 +251,8 @@
     <img src={hero} alt="ArkHarness" draggable="false" />
     {#if failure}
       <p class="opening" role="alert"><b>启动失败</b>{failure} <button class="link" onclick={initialize}>重试</button></p>
-    {:else if progress}
-      <div class="opening"><Progress {progress} /></div>
     {:else}
-      <p class="opening" role="status">正在准备（第一次会久一点）</p>
+      <div class="opening"><Progress progress={progress ?? { message: '正在准备（第一次会久一点）' }} /></div>
     {/if}
   </div>
 {:else}

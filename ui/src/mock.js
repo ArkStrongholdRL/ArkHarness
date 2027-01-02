@@ -1,4 +1,4 @@
-// Recorded-looking data for designing in a browser. ?view=match|error|resume|opening|broken|rollback picks a starting point.
+// Recorded-looking data for designing in a browser. ?view=match|error|resume|opening|broken|rollback picks a starting point, ?start=1200 takes that many ms to open.
 import { hints } from '../../assets/hints.json'
 
 const query = new URLSearchParams(location.search)
@@ -62,6 +62,7 @@ export default {
   },
   async init() {
     if (view === 'opening') await new Promise(() => {})
+    if (query.has('start')) await new Promise((done) => setTimeout(done, +query.get('start') || 1200))
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
     const profiles = [profile, { name: 'Siracusa V23', commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
                       { name: '自动路由', commanders: [{ key: '', name: '自动', bonds: [] }] }, { ...profile, name: 'AlphaArk v0.4.0' }]
