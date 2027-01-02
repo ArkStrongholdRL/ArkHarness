@@ -30,6 +30,15 @@ def merge_disabled_bonds(core, addon) -> list[str]:
     return list(dict.fromkeys([*(core or []), *(addon or [])]))
 
 
+def unavailable_bonds(gd: GameData, disabled) -> list[str]:
+    """Bonds unavailable for activation. Keep disabledBonds intact for pool construction."""
+    off = set(disabled or ())
+    if gd.regulation_bond_draw and gd.mode.get("type") == "SINGLE":
+        # The add-on draw restricts recruitment, but eligible operators still count.
+        off = {key for key in off if (gd.bond(key) or {}).get("isCore")}
+    return sorted(gd.mode_inactive_bonds | off)
+
+
 def can_derive_bonds(board, hand, gd: GameData) -> bool:
     """False when a chess piece on the board or in the hand cannot be derived: its catalog `bonds` is empty or unknown.
 

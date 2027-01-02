@@ -558,13 +558,14 @@ class Observer:
     def guides(self):
         """Guides matching the top-1 lineup and the commander: title, matched bonds and missing operators."""
         from .adapters.mcp.guides import recommendations
-        from .core.bond_derive import derive_bonds
+        from .core.bond_derive import derive_bonds, unavailable_bonds
         if self.round is None or not (self.board_pieces or self.hand_pieces or self.band):
             return []
         own = {"board": self.board_pieces, "hand": self.hand_pieces, "temp": [], "bandId": self.band,
                "bonds": derive_bonds(self.board_pieces, self.gd, self.hand_pieces)}
+        match = {"round": self.round, "unavailableBonds": unavailable_bonds(self.gd, ())}
         return [{"title": guide["title"], "bonds": list(guide["matchedBonds"]), "missing": list(guide["missing"])}
-                for guide in recommendations({"self": own, "match": {"round": self.round, "disabledBonds": []}}, self.gd)]
+                for guide in recommendations({"self": own, "match": match}, self.gd)]
 
     def board(self, stage=None, *, rnd=None):
         from .screen.deploy import read_board

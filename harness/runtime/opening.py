@@ -3,7 +3,7 @@
 import re
 from functools import lru_cache
 
-from ..core.bond_derive import disabled_bonds_from_choice, merge_disabled_bonds
+from ..core.bond_derive import disabled_bonds_from_choice, merge_disabled_bonds, unavailable_bonds
 from ..core.checkpoint import GameState
 from ..core.execution import device_action
 from ..core.errors import CommanderMissing, Retry, Stop
@@ -100,8 +100,11 @@ class LiveOpeningMixin:
         if target:
             match["priorityBond"] = target
         match["disabledBonds"], options = group_options(match, target)
+        for view in (match, *options):
+            view["unavailableBonds"] = unavailable_bonds(self.gd, view["disabledBonds"])
         group = select_option(self.backend, "bondGroup", state, options)
         state = {**state, "match": {**match, "disabledBonds": group["disabledBonds"],
+                                    "unavailableBonds": group["unavailableBonds"],
                                     "bondChoice": {**match["bondChoice"], "picked": group["group"]}}}
         if not band:
             names = (self.gd.band(key)["name"] for key in self.gd.band_ids())
@@ -231,11 +234,13 @@ class LiveOpeningMixin:
         if page is None:
             raise Stop("Squad candidates missing from the opening receipt")
         catalog = squad_catalog(self.catalog_dir)
+        unavailable = unavailable_bonds(self.gd, off)
         candidates = [dict(name=name, profession=catalog[name].get("profession"),
-                           bonds=[b for b in catalog[name].get("bonds") or [] if b not in off])
+                           bonds=[b for b in catalog[name].get("bonds") or [] if b not in unavailable])
                       for name in page["positions"]]
         state = solo_view(self.gd, dict(groups=pending["groups"], bossId=pending.get("bossId"),
                                         disabledAddonBonds=sorted(off)))
+        state["match"]["unavailableBonds"] = unavailable
         state["match"]["bondChoice"]["picked"] = pending["group"]
         state["match"]["priorityBond"] = pending.get("priorityBond")
         state["self"].update(bandId=self.state.band_id or pending["band"], squadCandidates=candidates)

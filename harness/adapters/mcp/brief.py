@@ -112,7 +112,7 @@ def decision_brief(state, gd, legal, previous_lp=None):
     band_id = me.get("bandId")
     band = gd.band(band_id) or {}
     economy = gd.raw.get("config", {}).get("economy", {})
-    disabled = gd.mode_inactive_bonds.union(match.get("disabledBonds") or ())
+    disabled = match["unavailableBonds"]
     progress = {b["bondId"]: b for b in me.get("bonds") or ()
                 if b and b.get("bondId") and b["bondId"] not in disabled}
     relevant = dict.fromkeys(progress)
@@ -283,7 +283,7 @@ def opening_brief(state, gd, legal):
     def names(keys):
         return "、".join((gd.bond(k) or {}).get("name", k) for k in keys) or "无"
 
-    lines = ["R0 单人开局", _objective(state, gd), "禁用盟约 " + names(match["disabledBonds"])]
+    lines = ["R0 单人开局", _objective(state, gd), "禁用盟约 " + names(match["unavailableBonds"])]
     relevant = {}
     if choice["picked"] is not None:
         group = choice["groups"][choice["picked"]]

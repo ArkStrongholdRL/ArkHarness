@@ -19,7 +19,7 @@ if __name__ == "__main__":
 
 from .adb import claim_device, require_online
 from .catalog import GAME_DATA, load
-from .core.bond_derive import can_derive_bonds, derive_bonds, fill_unread_bonds
+from .core.bond_derive import can_derive_bonds, derive_bonds, fill_unread_bonds, unavailable_bonds
 from .runtime.shop_commands import ShopCommands
 from .core.shop_derive import known_level_round, known_upgrade_price, refresh_price
 from .core.checkpoint import GameState, latest_session, load_checkpoint, match_ended, restore_device, save_checkpoint
@@ -579,6 +579,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         S["bandId"] = S.get("bandId") or self.state.band_id
         S["playerId"] = S.get("playerId") or "ai_0"
         self._match_bonds(M)
+        M["unavailableBonds"] = unavailable_bonds(self.gd, M.get("disabledBonds"))
         M["bossId"] = M.get("bossId") or self.state.boss_id
         M["hiddenBossId"] = M.get("hiddenBossId") or self.state.hidden_boss_id
         M["spRound"] = bool(M.get("spRound"))

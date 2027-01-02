@@ -20,7 +20,7 @@ def recommendations(st, gd):
 
     board = names("board")
     bench = (names("hand") | names("temp")) - board
-    disabled = frozenset(bonds[key]["name"] for key in match.get("disabledBonds") or [] if key in bonds)
+    disabled = frozenset(bonds[key]["name"] for key in match["unavailableBonds"] if key in bonds)
     core = (
         frozenset(
             bond["name"]
@@ -85,11 +85,11 @@ def opening_recommendations(state, gd, options):
     match = state["match"]
     groups = match["bondChoice"]["groups"]
     picked = match["bondChoice"]["picked"]
-    choices = options if picked is None else [{"group": picked, "disabledBonds": match["disabledBonds"]}]
+    choices = options if picked is None else [{"group": picked, "unavailableBonds": match["unavailableBonds"]}]
     suggestions = []
     for option in choices:
         group = option["group"]
-        disabled = frozenset(gd.bond(k)["name"] for k in option["disabledBonds"] if gd.bond(k))
+        disabled = frozenset(gd.bond(k)["name"] for k in option["unavailableBonds"] if gd.bond(k))
         available = frozenset(gd.bond(k)["name"] for k in groups[group] if gd.bond(k)) - disabled
         hits = rank(local_index(), 1, state["self"].get("bandId"), frozenset(), frozenset(), available, disabled)
         for hit in hits[:1 if picked is None else 2]:
