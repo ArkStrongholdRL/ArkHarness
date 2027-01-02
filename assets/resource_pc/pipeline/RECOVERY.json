@@ -1,4 +1,4 @@
 {
-  "Recovery.Acknowledge": {"post_delay": 1000},
-  "Recovery.ResumeStalled": {"post_delay": 5000}
+  "Recovery.Acknowledge": {"max_hit": 5, "post_delay": 1000},
+  "Recovery.ResumeStalled": {"max_hit": 4, "post_delay": 5000}
 }

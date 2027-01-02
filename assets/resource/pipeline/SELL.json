@@ -20,7 +20,7 @@
     "enabled": false,
     "recognition": "And", "all_of": ["Scene.RackVisible"],
     "action": "Click", "pre_delay": 0, "max_hit": 1, "post_delay": 600,
-    "next": ["Board.ClickSell"], "timeout": 4000, "on_error": ["Scene.CloseOperator"]
+    "next": ["Board.ClickSell", "[JumpBack]Scene.ReopenSaleDetails"], "timeout": 4000, "on_error": ["Scene.CloseOperator"]
   },
   "Board.OpenSellDetails": {
     "recognition": "And", "all_of": ["Scene.BoardVisible"],
@@ -29,7 +29,8 @@
     "max_hit": 1,
     "post_delay": 400,
     "next": [
-      "Board.ClickSell"
+      "Board.ClickSell",
+      "[JumpBack]Scene.ReopenSaleDetails"
     ],
     "timeout": 4000,
     "on_error": [
@@ -45,6 +46,10 @@
     "post_delay": 200,
     "max_hit": 1,
     "timeout": 2000
+  },
+  "Board.SaleTargetOccupied": {
+    "recognition": "Custom", "custom_recognition": "ArkSell",
+    "custom_recognition_param": {"kind": "occupiedTarget", "occupancy": 0.5}
   },
   "Board.SellButtonText": {"recognition": "OCR", "expected": "^出售$"},
   "Board.SellButtonPrice": {"recognition": "OCR", "only_rec": true, "expected": "^[+＋]?\\s*[0-9]+$"}

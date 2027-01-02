@@ -1,5 +1,5 @@
 {
-  "Interrupt.ReturnHome": {"post_delay": 1000},
+  "Interrupt.ReturnHome": {"max_hit": 5, "post_delay": 1000},
   "Interrupt.OpenAbandon": {
     "action": "LongPress", "target": [907, 659], "duration": 180
   }

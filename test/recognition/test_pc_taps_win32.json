@@ -1,0 +1,8 @@
+{
+    "configs": {"name": "PC 丢点后的补点条件", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "game-home/terminal-click-stop.png", "hits": ["Scene.GameHome", "Entry.HomeRoute", "Entry.TerminalButton", "Entry.OpenTerminal", "Entry.OpenTerminalAgain", "Entry.TerminalStalled"]},
+        {"image": "game-home/terminal-swallowed-by-announcement-stop.png", "hits": ["Scene.GameHome", "Entry.HomeRoute", "Entry.TerminalButton", "Entry.OpenTerminal", "Entry.OpenTerminalAgain", "Entry.TerminalStalled"]},
+        {"image": "preparation/board-sale-details-not-opened-stop.png", "hits": ["Scene.RackVisible"]}
+    ]
+}

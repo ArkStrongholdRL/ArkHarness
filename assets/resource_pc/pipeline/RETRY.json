@@ -1,0 +1,15 @@
+{
+  "Multi.LaunchStalled": {"max_hit": 4},
+  "Battle.ReadyStalled": {"max_hit": 4},
+  "Entry.TerminalStalled": {"max_hit": 4},
+  "Scene.ReopenPurchase": {"max_hit": 4},
+  "Scene.ReopenBoardDetails": {"max_hit": 4},
+  "Scene.ReopenSaleDetails": {"max_hit": 4},
+  "Scene.ReopenHandDetails": {"max_hit": 4},
+  "Scene.RetryCloseMatchInfo": {"max_hit": 4},
+  "Scene.RetryConfirmReady": {"max_hit": 4},
+  "HandSale.Reopen": {"max_hit": 4},
+  "Entry.OpenRequestedEvent": {"max_hit": 5},
+  "Scene.OpenAlliance": {"max_hit": 5},
+  "Scene.EnterBountyConfirmation": {"max_hit": 5}
+}

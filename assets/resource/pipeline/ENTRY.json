@@ -103,15 +103,32 @@
     ], "box_index": 1,
     "action": "Click", "post_delay": 1200
   },
-  "Entry.OpenTerminal": {
-    "max_hit": 1,
+  "Entry.TerminalButton": {
     "recognition": "Or", "any_of": [
       {"recognition": "TemplateMatch", "template": "entry/terminal.png", "threshold": 0.84, "roi": [870, 86, 190, 145]},
       {"recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"}
-    ],
+    ]
+  },
+  "Entry.OpenTerminal": {
+    "max_hit": 1,
+    "recognition": "And", "all_of": ["Scene.GameHome", "Entry.TerminalButton"], "box_index": 1,
     "action": "Click", "target": [961, 164], "pre_delay": 0, "post_delay": 350,
-    "next": ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"],
+    "next": ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply", "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement",
+             "[JumpBack]Entry.TerminalStalled"],
     "timeout": 10000, "rate_limit": 300, "on_error": ["Observe.UnexpectedScreen"]
+  },
+  "Entry.TerminalStalled": {
+    "recognition": "And", "all_of": ["Scene.GameHome", "Entry.TerminalButton"],
+    "pre_delay": 0, "post_delay": 4000, "max_hit": 2,
+    "next": ["Entry.OpenTerminalAgain", "Entry.TerminalLeft"], "timeout": 0
+  },
+  "Entry.OpenTerminalAgain": {
+    "recognition": "And", "all_of": ["Scene.GameHome", "Entry.TerminalButton"],
+    "action": "Click", "target": [961, 164], "pre_delay": 0, "post_delay": 350
+  },
+  "Entry.TerminalLeft": {
+    "recognition": "And", "all_of": ["Scene.GameHome", "Entry.TerminalButton"], "inverse": true,
+    "pre_delay": 0, "post_delay": 0
   },
   "Entry.ProtocolCard": {
     "recognition": "TemplateMatch", "template": "entry/protocol.png", "threshold": 0.85,

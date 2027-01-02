@@ -1,5 +1,9 @@
 {
+  "Scene.GameHome": {"all_of": [
+    {"recognition": "OCR", "roi": [888, 112, 165, 102], "expected": "^终端$"},
+    {"recognition": "OCR", "roi": [691, 305, 154, 68], "expected": "^编队$"}
+  ]},
   "Scene.EquipmentCloseIcon": {"roi": [1221, 191, 30, 30], "count": 200},
   "Scene.CloseEquipmentFull": {"target": [1235, 205]},
-  "Scene.ReturnFromResult": {"post_delay": 1000}
+  "Scene.ReturnFromResult": {"max_hit": 5, "post_delay": 1000}
 }

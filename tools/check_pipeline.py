@@ -44,11 +44,14 @@ RETRY_GUARDS = {
                               ["Lifecycle.Entrance", "Recovery.ResumeButton"], {"Recovery.Resume"}),
     "Multi.LaunchStalled": ("Multi.LaunchPrivate", "Multi.LaunchAgain", "Multi.LaunchLeft",
                             ["Multi.HostRoom", "Multi.PrivateEnabled", "Multi.PrivateButton"], {"Multi.AfterLaunch"}),
+    "Entry.TerminalStalled": ("Entry.OpenTerminal", "Entry.OpenTerminalAgain", "Entry.TerminalLeft",
+                              ["Scene.GameHome", "Entry.TerminalButton"], {"Entry.OpenTerminal"}),
     "Battle.ReadyStalled": ("Battle.ClickReady", "Battle.ReadyAgain", "Battle.ReadyLeft",
                             ["Rest.Active", "Prep.ReadyText"], {"Battle.ClickReady"}),
 }
 TIMEOUT_GROUPS = {
-    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled", "Multi.LaunchStalled", "Battle.ReadyStalled"},
+    (0, 300): {"Entry.StartStalled", "Recovery.ResumeStalled", "Multi.LaunchStalled", "Battle.ReadyStalled",
+               "Entry.TerminalStalled"},
     (2000, 3000): {
         "BoardRead.Inspect", "BoardRead.Pick", "Hand.ScanBare", "Hand.Inspect", "Hand.Pick",
         "Panel.WaitEnemyPreview", "Panel.WaitEnemyPreviewForScroll", "Panel.ScrollEnemyPreview",
@@ -134,6 +137,34 @@ SHOP_REOPEN = "Scene.ReopenPurchase"
 SHOP_OPEN_SLOT = "__ScenePrivate.Shop.OpenSlot"
 BOARD_REOPEN = "Scene.ReopenBoardDetails"
 BOARD_OPEN_DETAILS = "__ScenePrivate.Board.OpenDetails"
+SALE_REOPEN = "Scene.ReopenSaleDetails"
+SALE_OPEN_DETAILS = "__ScenePrivate.Board.OpenSaleDetails"
+SALE_TAPS = {"Board.OpenSellDetails", "Board.OpenSellDetailsExpanded"}
+# The PC client drops taps more often. Its overlay may raise only these registered budgets, to five inputs in all.
+PC_RETRY_BUDGET = {
+    **dict.fromkeys(("Entry.StartStalled", "Recovery.ResumeStalled", "Multi.LaunchStalled", "Battle.ReadyStalled",
+                     "Entry.TerminalStalled", "Scene.ReopenPurchase", "Scene.ReopenBoardDetails",
+                     "Scene.ReopenSaleDetails", "Scene.ReopenHandDetails", "Scene.RetryCloseMatchInfo",
+                     "Scene.RetryConfirmReady", "Scene.RetryReady", "HandSale.Reopen"), 4),
+    **dict.fromkeys(("Entry.StartScreen", "Entry.WakeForEntrance", "Entry.DailySupply", "Entry.Calendar",
+                     "Entry.Announcement", "Entry.OpenRequestedEvent", "Entry.SwitchToSolo", "Entry.SwitchToMulti",
+                     "Multi.OpenSearch", "Recovery.Acknowledge", "Scene.OpenAlliance", "Scene.ReturnFromResult",
+                     "Interrupt.ReturnHome", "Scene.EnterBountyConfirmation"), 5),
+}
+
+
+def valid_sale_reopen(nodes, parent):
+    initial, gate, tap = (nodes.get(key, {}) for key in (parent, SALE_REOPEN, SALE_OPEN_DETAILS))
+    target = nodes.get("Board.SaleTargetOccupied", {})
+    return (initial.get("next") == ["Board.ClickSell", "[JumpBack]" + SALE_REOPEN]
+            and initial.get("action") == "Click" and initial.get("post_delay", 0) >= 350
+            and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
+            and gate.get("all_of") == [PREP_BOARD, "Board.SaleTargetOccupied"]
+            and gate.get("box_index") == 1 and gate.get("max_hit") == 2
+            and gate.get("next") == [SALE_OPEN_DETAILS] and not gate.get("on_error")
+            and target.get("custom_recognition") == "ArkSell" and not target.get("inverse")
+            and tap.get("action") == "Click" and tap.get("target") == SALE_REOPEN
+            and tap.get("post_delay", 0) >= 400 and not tap.get("next") and not tap.get("on_error"))
 # Details open from either camera; the business target binds the one its tile points belong to.
 PREP_BOARD = {"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]}
 
@@ -262,6 +293,10 @@ def check_structure(nodes):
                 errors.append(f"{name}: board input requires {BOARD_REOPEN}")
             if target == BOARD_REOPEN and (name != "BoardRead.Pick" or ref != "[JumpBack]" + target):
                 errors.append(f"{name}: reopening board details requires JumpBack from BoardRead.Pick")
+            if target == SALE_OPEN_DETAILS and name != SALE_REOPEN:
+                errors.append(f"{name}: sale input requires {SALE_REOPEN}")
+            if target == SALE_REOPEN and (name not in SALE_TAPS or ref != "[JumpBack]" + target):
+                errors.append(f"{name}: reopening sale details requires JumpBack from the opening tap")
             if target in retry_owners and name != retry_owners[target]:
                 errors.append(f"{name}: {target} may only be reached through {retry_owners[target]}")
             if target in RETRY_GUARDS and ref != "[JumpBack]" + target:
@@ -279,7 +314,7 @@ def check_structure(nodes):
         if name in LIFECYCLE_INPUTS and "max_hit" not in node:
             errors.append(f"{name}: lifecycle input requires explicit max_hit")
         ceiling = 3 if name in LIFECYCLE_INPUTS or name == BOUNTY_ENTRY else 1
-        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY, BOARD_REOPEN, CONFIRM_RETRY):
+        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY, BOARD_REOPEN, SALE_REOPEN, CONFIRM_RETRY):
             ceiling = 2
         if type(limit) is not int or not 1 <= limit <= ceiling:
             errors.append(f"{name}: max_hit must be in 1..{ceiling}")
@@ -316,6 +351,9 @@ def check_structure(nodes):
                                 or (nav.get("action") == "Click" and nav.get("target") != [1185, 114])
                                 or nav.get("next") or nav.get("on_error")):
                             errors.append(f"{name}: unsafe ready retry")
+                    elif target == SALE_REOPEN:
+                        if not valid_sale_reopen(nodes, name):
+                            errors.append(f"{name}: unsafe sale details retry")
                     elif target == CONFIRM_RETRY:
                         if not valid_confirm_retry(nodes, name):
                             errors.append(f"{name}: unsafe ready confirmation retry")
@@ -386,10 +424,10 @@ def check_structure(nodes):
         # The home button overlaps task cards during the terminal transition.
         terminal = nodes.get("Entry.OpenTerminal", {})
         terminal_routes = ["Entry.ProtocolCard", "[JumpBack]Entry.DailySupply",
-                           "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement"]
+                           "[JumpBack]Entry.Calendar", "[JumpBack]Entry.Announcement", "[JumpBack]Entry.TerminalStalled"]
         if (terminal.get("max_hit") != 1 or terminal.get("next") != terminal_routes
                 or terminal.get("on_error") != ["Observe.UnexpectedScreen"]):
-            errors.append("Entry.OpenTerminal: click once and wait for the terminal card before returning")
+            errors.append("Entry.OpenTerminal: wait for the terminal card and repeat only through Entry.TerminalStalled")
         home = nodes["Entry.HomeRoute"]
         routes = [f"[JumpBack]{name}" for name in home.get("any_of", [])]
         if not routes or home.get("next") != ["[Anchor]Entry.Access", "Entry.AnnouncementLoading", *routes]:
@@ -460,8 +498,14 @@ def main() -> int:
                 overrides += 1
                 if profile in ("resource_pc", "resource_pc_keys", "resource_avd"):
                     extra = node.keys() - PC_CALIBRATION
-                    if extra:
+                    if extra - ({"max_hit"} if name in PC_RETRY_BUDGET and profile != "resource_avd" else set()):
                         errors.append(f"{profile}: {name} cannot override {sorted(extra)}")
+                    if "max_hit" in node and profile in ("resource_pc", "resource_pc_keys"):
+                        if node["max_hit"] != PC_RETRY_BUDGET.get(name):
+                            errors.append(f"{profile}: {name} is not a registered retry budget")
+                        # Structure is checked with the shared budget; the overlay changes nothing else here.
+                        node = {key: value for key, value in node.items() if key != "max_hit"}
+                        extra -= {"max_hit"}
                     if "action" in node:
                         # A PC window already exists when the controller connects.
                         allowed = {"DoNothing"} if name == "Entry.StartGame" else {"Click", "LongPress", "LongPressKey"}

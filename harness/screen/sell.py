@@ -7,6 +7,7 @@ from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
 from ..core.execution import SaleNotSent
+from .board.field import deployment_count, field_rows, recognizer
 from .deploy import expanded_tile_point, tile_point
 from .native import MIN_NAME_SCORE, Frame, completed_data
 from .session import run as run_task, task_recognition
@@ -19,8 +20,9 @@ OPEN_DETAILS = ("Board.OpenSellDetails", "Board.OpenSellDetailsExpanded")
 
 class SellRecognition(CustomRecognition):
     def __init__(self, layout: dict, name: str, base_price: int | None = None, *,
-                 expected_round: int | None = None, inspect: bool = False, reader=None):
+                 expected_round: int | None = None, inspect: bool = False, reader=None, target=None):
         super().__init__()
+        self.target = target  # (stage, field, tile, {view: point}) of the board operator being opened
         self.reader = reader
         self.layout = layout
         self.name = name
@@ -34,7 +36,10 @@ class SellRecognition(CustomRecognition):
         if argv.image.shape != (720, 1280, 3):
             return None
         frame = Frame(context, argv.image)
-        if json.loads(argv.custom_recognition_param) != "quote" or not frame.hit("Rest.Text"):
+        param = json.loads(argv.custom_recognition_param)
+        if isinstance(param, dict) and param.get("kind") == "occupiedTarget":
+            return self.occupied_target(frame, argv.image, param)
+        if param != "quote" or not frame.hit("Rest.Text"):
             return None
         # Board.OpenSellDetails opened this panel; otherwise it was already open on the board.
         opened = any(node.name in OPEN_DETAILS and node.completed for node in argv.task_detail.nodes)
@@ -45,6 +50,20 @@ class SellRecognition(CustomRecognition):
         state = {"round": self.expected_round if current_round is None else current_round,
                  "funds": screen_integer(frame, "Screen.Funds")}
         return self.quote(frame, state)
+
+    def occupied_target(self, frame: Frame, image, param: dict) -> tuple | None:
+        """The operator still stands on the tile, so the tap that opens their details may be sent again."""
+        if self.target is None or frame.hit("Screen.OperatorDetailsVisible") or (model := recognizer()) is None:
+            return None
+        stage, field, tile, points = self.target
+        view = "shopExpanded" if frame.hit("Shop.Expanded") else "normal"
+        if (point := points.get(view)) is None:
+            return None
+        rows = field_rows(model, image, stage, {tile: point}, param, view=view, field=field,
+                          all_points=True, include_empty=True)
+        if deployment_count(rows, {tile}, 1, occupancy=param["occupancy"]) != 1:
+            return None
+        return (*point, 1, 1)
 
     def quote(self, frame: Frame, state: dict) -> CustomRecognition.AnalyzeResult | None:
         if not frame.hit("Withdraw.Icon"):
@@ -82,16 +101,19 @@ def sell_board(tasker: Tasker, slots: dict, board: dict, name: str, row: int, co
         raise ValueError("An exact displayed operator name is required")
     stage = board["stageId"]
     source = tile_point(board, row, col, view_name="normal")
+    opened = expanded_tile_point(board, row, col)
+    points = {"normal": source, **({"shopExpanded": opened} if opened else {})}
     recognition = SellRecognition(slots["sale"], name, base_price, expected_round=expected_round,
-                                  inspect=inspect, reader=reader)
+                                  inspect=inspect, reader=reader,
+                                  target=(stage, board.get("deployField", "normal"), (row, col), points))
     with task_recognition(tasker, "ArkSell", recognition):
         entry = "Board.InspectSale" if inspect else "Board.Sell"
         override = {"Board.OpenSellDetails": {"target": list(source)}}
-        if opened := expanded_tile_point(board, row, col):
+        if opened:
             override["Board.OpenSellDetailsExpanded"] = {"enabled": True, "target": list(opened)}
         if inspect:
             for node in override.values():
-                node["next"] = ["Board.ReadSaleQuote"]
+                node["next"] = ["Board.ReadSaleQuote", "[JumpBack]Scene.ReopenSaleDetails"]
         job = run_task(tasker, entry, override)
     target = {"stageId": stage, "name": name, "row": row, "col": col}
     terminal = "Board.ReadSaleQuote" if inspect else "Board.ClickSell"
