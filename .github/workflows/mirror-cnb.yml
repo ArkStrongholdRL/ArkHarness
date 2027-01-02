@@ -2,7 +2,8 @@ name: Mirror to CNB
 
 on:
   release:
-    types: [released]
+    # Also covers pre-releases. GitHub sends no prereleased event for one that was a draft.
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:

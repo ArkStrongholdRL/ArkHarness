@@ -62,6 +62,16 @@ def only_moving_pieces(inputs, actions):
     return {**inputs, **rows}, [actions[i] for i in keep]
 
 
+def cap_layers(inputs):
+    """Core encodes bond layers up to 999; these networks were trained with a cap of 300."""
+    import numpy as np
+
+    tf = np.array(inputs["tf"], np.float32)
+    bonds = np.asarray(inputs["ti"])[:, 0] == 3  # bond tokens; column 3 is layers / 100
+    tf[bonds, 3] = np.minimum(tf[bonds, 3], 3)
+    return {**inputs, "tf": tf}
+
+
 def predict(net, st, phase, *, extend=None, make_room=False, **options):
     engine = engine_for(mode_of(st))
     view = engine_view(engine_state(st))
@@ -84,6 +94,7 @@ def predict(net, st, phase, *, extend=None, make_room=False, **options):
 
     def decide():
         inputs, actions = engine.inputs(view, phase, exclude=excluded, **options)
+        inputs = cap_layers(inputs)
         if extend is not None:
             inputs, actions = extend(inputs, actions)
         if make_room:

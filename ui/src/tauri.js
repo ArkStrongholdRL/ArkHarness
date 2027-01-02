@@ -8,10 +8,12 @@ export default {
   devices: () => invoke('devices'),
   elevate: (flag, selection) => invoke('elevate', { flag, selection }),
   saved: (model, multi) => invoke('saved', { model, multi }),
+  hints: () => invoke('hints'),
+  see: (id) => invoke('see', { id }),
   start: (flag, selection) => invoke('start', { flag, selection }),
   stop: () => invoke('stop'),
   restart: () => invoke('restart'),
   components: (action, key) => invoke('components', { action, key }),
-  checkUpdate: (token = null) => invoke('check_update', { token }),
+  checkUpdate: (token = null, beta = null) => invoke('check_update', { token, beta }),
   open: (what) => invoke('open', { what }),
 }

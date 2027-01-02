@@ -50,12 +50,19 @@ def make_latest(tag):
     return "true" if tag == latest else "false"
 
 
+def is_prerelease(tag):
+    """A pre-release copied without its mark would be offered to everyone."""
+    return json.loads(subprocess.check_output(
+        ["gh", "release", "view", tag, "--repo", os.environ["GITHUB_REPOSITORY"], "--json", "isPrerelease"]))["isPrerelease"]
+
+
 def mirror(tag, files, notes, token, api=API):
     base = f"{api}/{REPO}/-/releases"
+    prerelease = is_prerelease(tag)
     release = next((r for r in call("GET", base, token) or () if r["tag_name"] == tag), None)
     if release is None:
         release = call("POST", base, token, {"tag_name": tag, "target_commitish": "main", "name": f"ArkHarness {tag}",
-                                             "body": notes, "draft": True, "prerelease": False})
+                                             "body": notes, "draft": True, "prerelease": prerelease})
     url = f"{base}/{release['id']}"
     for path in files:
         size = path.stat().st_size
@@ -67,7 +74,7 @@ def mirror(tag, files, notes, token, api=API):
     missing = [path.name for path in files if stored.get(path.name) != path.stat().st_size]
     if missing:
         raise RuntimeError(f"Missing or incomplete on CNB: {missing}")
-    call("PATCH", url, token, {"name": f"ArkHarness {tag}", "body": notes, "draft": False,
+    call("PATCH", url, token, {"name": f"ArkHarness {tag}", "body": notes, "draft": False, "prerelease": prerelease,
                                "make_latest": make_latest(tag)})
 
 

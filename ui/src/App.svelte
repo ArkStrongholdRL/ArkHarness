@@ -2,12 +2,15 @@
   import { onMount, untrack } from 'svelte'
   import { bridge } from './bridge.js'
   import hero from '../../docs/images/hero.webp'
+  import Notice from './components/Notice.svelte'
   import ProblemReport from './components/ProblemReport.svelte'
   import Home from './screens/Home.svelte'
   import Progress from './components/Progress.svelte'
   import Match from './screens/Match.svelte'
 
   let report = $state(null)
+  let notice = $state(null)
+  let reading = $state(false)
   let info = $state(null)
   let failure = $state('')
   let pick = $state({ model: '', commander: '', bond: '' })
@@ -24,14 +27,18 @@
   let progress = $state(null)
   let busy = $state(false)
   let componentError = $state('')
-  const update = $state({ release: null, checking: false, message: '', deferred: false })
+  const update = $state({ release: null, checking: false, message: '', deferred: false, beta: false })
 
-  async function checkUpdate(token = null) {
+  async function checkUpdate(token = null, beta = null) {
     if (update.checking) return
+    if (beta !== null) {
+      update.beta = beta
+      update.release = null
+    }
     update.checking = true
     update.message = ''
     try {
-      update.release = await bridge.checkUpdate(token)
+      update.release = await bridge.checkUpdate(token, beta)
       update.deferred = false
       if (!update.release) update.message = '已经是最新版本'
     } catch (error) {
@@ -111,6 +118,25 @@
       (name === '自动路由' && pick.route.includes(item.key)))
   }
 
+  // What fits the current choices. A condition this version does not know never fits.
+  function hints(at) {
+    const choices = { ...pick, multi: !!pick.multi, system: info.system }
+    return info.hints.filter((h) => h.at === at && Object.entries(h.when).every(([key, values]) => values.includes(choices[key])))
+  }
+
+  async function refreshHints() {
+    const newest = await bridge.hints().catch(() => null)
+    if (!newest || !info) return
+    info.hints = newest.hints
+    notice = newest.notice
+    reading = !!notice && !notice.seen && !run.running // Left for the next start when a match has begun.
+  }
+
+  function closeNotice() {
+    reading = false
+    bridge.see(notice.id).catch(() => {})
+  }
+
   async function manage(action, key = '') {
     if (busy || run.running) return
     busy = true
@@ -168,6 +194,22 @@
     return bridge.start(flag, selection).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
   }
 
+  // Tells the shell whether this version works. An error makes it close and undo a new version,
+  // so Home confirms only once it is on screen.
+  let confirmed = false
+  function ready(error) {
+    if (confirmed && !error) return
+    bridge.ready(error)
+    confirmed = !error
+  }
+
+  function broken(error) {
+    console.error(error)
+    info = null
+    failure = '页面出错：' + (error?.message ?? error)
+    if (!run.running) ready(failure) // Never end a match for it.
+  }
+
   async function initialize() {
     failure = ''
     progress = null
@@ -177,17 +219,19 @@
       saved = await bridge.saved(savedModel(loaded), !!pick.multi)
       progress = null
       info = loaded
-      bridge.ready()
+      update.beta = loaded.beta
+      if (loaded.rolledBack) run = { ...run, status: `v${loaded.rolledBack} 打不开，已退回` }
       search().then(() => {
         // Nothing was saved yet: start on a connection that has something to play on.
         if (pick.address || ['win32', 'macos'].includes(pick.via) || !devices.length || devices.some((d) => d.via.includes(pick.via))) return
         pick.via = devices[0].via.at(-1)
         use()
       })
+      refreshHints()
       await checkUpdate()
     } catch (error) {
       failure = String(error)
-      bridge.ready(failure)
+      ready(failure)
     }
   }
 
@@ -197,7 +241,7 @@
       await initialize()
     } catch (error) {
       failure = String(error)
-      bridge.ready(failure)
+      ready(failure)
     }
   })
 </script>
@@ -207,22 +251,23 @@
     <img src={hero} alt="ArkHarness" draggable="false" />
     {#if failure}
       <p class="opening" role="alert"><b>启动失败</b>{failure} <button class="link" onclick={initialize}>重试</button></p>
-    {:else if progress}
-      <div class="opening"><Progress {progress} /></div>
     {:else}
-      <p class="opening" role="status">正在准备。第一次打开时，系统要检查程序文件，需要多等一会儿。</p>
+      <div class="opening"><Progress progress={progress ?? { message: '正在准备（第一次会久一点）' }} /></div>
     {/if}
   </div>
 {:else}
+  <svelte:boundary onerror={broken}>
   <main>
     {#if playing}
       <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} stop={() => bridge.stop()} />
     {:else}
-      <Home {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
-        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {busy} {progress} {componentError} />
+      <Home {ready} {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {hints} {notice} readNotice={() => (reading = true)} {busy} {progress} {componentError} />
     {/if}
   </main>
-  {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />{/if}
+  </svelte:boundary>
+  {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />
+  {:else if reading}<Notice {notice} dismiss={closeNotice} />{/if}
 {/if}
 
 <style>

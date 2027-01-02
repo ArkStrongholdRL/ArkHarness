@@ -4,6 +4,8 @@ mod python;
 mod worker;
 
 use std::fs::{self, File, TryLockError};
+use std::io::{ErrorKind, Write};
+use std::path::Path;
 use std::process::exit;
 use std::sync::Mutex;
 use std::thread;
@@ -92,8 +94,18 @@ fn saved(model: String, multi: bool) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
-fn check_update(shell: State<Shell>, token: Option<String>) -> Result<Value, String> {
-    let release = python::query(&["update"], Some(json!({ "token": token })))?;
+fn hints() -> Result<Value, String> {
+    python::query(&["hints"], None)
+}
+
+#[tauri::command(async)]
+fn see(id: String) -> Result<(), String> {
+    python::query(&["see", &id], None).map(|_| ())
+}
+
+#[tauri::command(async)]
+fn check_update(shell: State<Shell>, token: Option<String>, beta: Option<bool>) -> Result<Value, String> {
+    let release = python::query(&["update"], Some(json!({ "token": token, "beta": beta })))?;
     *shell.release.lock().unwrap() = release.clone();
     Ok(release)
 }
@@ -148,14 +160,37 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
     open::that_detached(target).map_err(|e| e.to_string())
 }
 
+/// Tells tools/bootstrap.py that the update works. A mark left behind could undo a good version, and Windows refuses
+/// to delete a file while a virus scanner reads it, so try for five seconds.
+fn confirm_update(root: &Path) {
+    let mark = root.join("update/trial");
+    for attempt in 1.. {
+        match fs::remove_file(&mark) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                if attempt == 20 {
+                    let text = format!("update works, but {} could not be deleted: {error}", mark.display());
+                    eprintln!("{text}");
+                    let log = File::options().create(true).append(true).open(root.join("logs/update.log"));
+                    let _ = log.and_then(|mut file| writeln!(file, "{text}"));
+                    return;
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+            _ => return,
+        }
+    }
+}
+
 /// The page has drawn its first screen, or shows why it cannot.
-#[tauri::command]
+#[tauri::command(async)]
 fn ready(shell: State<Shell>, error: Option<String>) {
     if let Some(error) = &error {
         eprintln!("{error}");
         if std::env::var("ARK_HARNESS_UPDATED").as_deref() == Ok("1") {
             exit(76);
         }
+    } else if let Ok(root) = python::root() {
+        confirm_update(&root);
     }
     if shell.smoke {
         exit(error.is_some().into());
@@ -223,7 +258,7 @@ pub fn run() -> i32 {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, check_update, components, restart, start, stop, open, ready])
+        .invoke_handler(tauri::generate_handler![init, devices, elevate, saved, hints, see, check_update, components, restart, start, stop, open, ready])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => 0,

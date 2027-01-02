@@ -1,14 +1,23 @@
 """Run MaaToolkit discovery in a short-lived process, away from Tk."""
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
 def discover(configured):
+    """The first adb command leaves a server running. Windows would not let anyone delete the folder it started in."""
+    configured = configured and os.path.abspath(configured)
+    with contextlib.chdir(tempfile.gettempdir()):
+        return find(configured)
+
+
+def find(configured):
     from maa.toolkit import Toolkit
 
     devices = {}

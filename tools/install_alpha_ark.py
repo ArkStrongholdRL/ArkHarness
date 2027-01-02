@@ -40,7 +40,7 @@ def install_formation():
     path = WEIGHTS / FORMATION
     if not path.exists():
         WEIGHTS.mkdir(parents=True, exist_ok=True)
-        revision = "d331c965cda172627dac0396209c4c3c4def14b2"
+        revision = "1763ff9c9a8b61258004e8b05c5058303124074a"
         url = f"https://modelscope.cn/models/HarcoChen/ark-field/resolve/{revision}/placement/v3_1_2/{FORMATION}"
         with TemporaryDirectory(dir=WEIGHTS) as temp:
             pending = Path(temp) / FORMATION

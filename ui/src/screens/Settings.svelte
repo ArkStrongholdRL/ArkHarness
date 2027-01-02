@@ -5,7 +5,7 @@
   import Update from '../components/Update.svelte'
   import Toggle from '../components/Toggle.svelte'
 
-  let { info, pick = $bindable(), update, checkUpdate, manage, disabled } = $props()
+  let { info, pick = $bindable(), update, checkUpdate, manage, disabled, notice, readNotice } = $props()
   let removing = $state('')
   let token = $state(untrack(() => info.token))
 </script>
@@ -27,6 +27,7 @@
   <hr />
 {/if}
 <div class="row"><div><h2>程序更新</h2><p class="note">当前版本 {info.version}</p></div><button class="solid" disabled={update.checking} onclick={() => checkUpdate(token)}><Icon name="refresh" size={15} />检查更新</button></div>
+<Toggle label="接收测试版" disabled={disabled || update.checking} bind:checked={() => update.beta, (on) => checkUpdate(null, on)} />
 {#if update.checking || update.message}
   <p class="note" role="status">{update.checking ? '正在检查更新…' : update.message}</p>
 {/if}
@@ -46,6 +47,7 @@
   <p class="note">允许屏幕录制和辅助功能权限后，请重新打开本程序。</p>
   <hr />
 {/if}
+{#if notice}<div class="row"><span>公告</span><button class="solid" onclick={readNotice}>查看</button></div>{/if}
 <div class="row"><span>运行日志</span><button class="solid" onclick={() => bridge.open('logs')}><Icon name="folder" size={15} />打开目录</button></div>
 
 <style>

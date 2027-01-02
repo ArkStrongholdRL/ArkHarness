@@ -3,20 +3,9 @@
   import Icon from '../components/Icon.svelte'
   import Select from '../components/Select.svelte'
 
-  let { info, pick = $bindable(), devices, search, use } = $props()
+  let { info, pick = $bindable(), devices, search, use, hints } = $props()
 
   const INPUTS = [{ key: 'seize', name: '前台（推荐）' }, { key: 'anchored_touch', name: '后台触控' }, { key: 'window_pos', name: '后台（实验）' }]
-  const HINTS = {
-    win32: '需要管理员权限，16:9 窗口，不要最小化。',
-    macos: '需要屏幕录制和辅助功能权限，16:9 窗口，不要最小化。',
-    avd: '横屏 1280 × 720。',
-    mumu: '16:9 横屏。',
-    adb: '模拟器或手机，16:9 横屏。',
-    modavd: '16:9 横屏。',
-    seize: '运行时请勿移动鼠标，F12 强制停止。',
-    anchored_touch: '不占用鼠标，窗口可能短暂置顶。',
-    window_pos: '不占用鼠标，窗口会短暂移动。',
-  }
 
   const found = $derived(devices?.filter((d) => d.via.includes(pick.via)) ?? [])
   const current = $derived(found.find((d) => d.key === (pick.via === 'win32' ? pick.window : pick.address))?.key ?? '')
@@ -37,7 +26,7 @@
 </script>
 
 <Select label="连接方式" choices={info.connections} bind:value={pick.via} onchange={change} />
-<p class="note">{HINTS[pick.via]}</p>
+{#each hints('device') as hint}<p class="note">{hint.text}</p>{/each}
 
 {#if pick.via !== 'macos'}
 <div class="found">
@@ -50,7 +39,7 @@
 
 {#if pick.via === 'win32'}
   <Choice stacked label="输入方式" choices={INPUTS} bind:value={pick.input} />
-  <p class="note">{HINTS[pick.input]}</p>
+  {#each hints('input') as hint}<p class="note">{hint.text}</p>{/each}
 {:else if pick.via !== 'macos'}
   {#if !typed}<button class="link" onclick={() => (opened = !opened)}>{opened ? '收起' : '手动填写'}</button>{/if}
   {#if opened || typed}

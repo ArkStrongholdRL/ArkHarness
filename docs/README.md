@@ -202,7 +202,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 自选编队
 
-使用 AlphaArk 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+使用 AlphaArk、Solo20 或自动路由时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
 
 适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
@@ -307,13 +307,21 @@ uv sync --locked
 
 默认生成 lite 包、full 包、`components.json` 和五个按内容哈希命名的组件包。加 `--update` 同时生成程序更新包。两个版本共用更新清单。Python 3.12 解释器保持不变。构建时从 `uv.lock` 导出带哈希的 `tools/runtime.txt`，清单变化后用内置 uv 同步依赖副本，下次启动切换。固定启动器、引导脚本或 Python 主次版本变化仍需要重新安装。按约定，`v0.y.z` 都能从 `v0.y.0` 热更新，所以这些文件只在 `y` 变化时修改，发版工作流会检查。v0.7.0 没有内置 uv，首次升级到此机制需另行解压。
 
+新版首次打开主页后才算更新成功。启动报错、异常退出，或连续两次没能打开主页时，引导脚本会退回上一版，并记入 `update/rejected.json`。同一更新失败两次后不再自动安装，改为提供完整包。引导脚本只负责安装、恢复和记录，更新策略都在可热更新的 `tools/updater.py`。它与程序之间的约定写在 [bootstrap.py](../tools/bootstrap.py) 开头，修改前先读。打包时会用真实的 `ArkHarness.exe` 各演练一次成功和失败的更新。
+
 同一版本独立更新 Solo20 时，使用原版本的 Core、适配器和相同的文件名重新构建模型组件。在原标签下先上传新的 `ArkHarness-solo20-<SHA256>.zip`，再把原发布资产 `components.json` 的 `groups.solo20` 替换成新生成的条目，递增 `revision`，同步到 CNB。保留旧压缩包供未刷新清单的用户下载。客户端仅接收对应标签和 Core 版本的兼容清单。AlphaArk 和 Siracusa 适配器还会核对内部权重，修改这些权重须随适配器发版。
 
 打包分两步。`build_content.py` 从校验过的 `build/models.zip` 提取决策模型，选取本地资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
 
+### 启动器提示
+
+「开局前」和「设备」页的提示写在 [hints.json](../assets/hints.json)，格式见 [hints.py](../tools/hints.py)。发行包先显示自带的提示，再从 CNB 的 `main` 读取最新版本，失败时改读 GitHub。改动合并到 `main` 后，[Sync hints](../.github/workflows/sync-hints.yml) 会推送到 CNB，已安装的启动器下次打开时生效，不用发版。同一文件的 `notice` 是公告，如 `{"title": "游戏更新", "text": "请等新版。"}`，不用时写 `null`。仅在打开启动器时检查，标题或正文变化就弹出。关闭后不再弹出，可在设置页重看。只对部分版本有效的提示或公告要写 `since` 或 `before`。源码运行时只读本地文件。
+
 ### GitHub Actions 自动打包
 
 [Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时提供 Windows x64 的 lite 包、full 包、组件包、热更新包及对应清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
+
+预发布版按 PEP 440 命名，如 `v0.8.0b1`、`v0.8.0rc1`，用 `uv version --bump minor --bump beta` 改版本号，之后每次用 `uv version --bump beta`，转正用 `uv version --bump stable`。草稿会自动标为 Pre-release，公开时保留这个标记，并照常同步到 CNB。只有在设置页打开「接收测试版」的用户会收到预发布版，正式版发布后再升到正式版。没有设置过时，装着预发布版就算打开。关闭后不会降级，等下一个正式版。正式版的更新内容从上一个正式版算起。
 
 更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
