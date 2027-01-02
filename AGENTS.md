@@ -57,6 +57,8 @@
 
 - 标题必须符合 Conventional Commits：`类型(范围): 说明`，范围可省略。类型为 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`，另允许 `model`、`release` 和 `hotfix`。只改版本号的发版 PR 用 `release: vX.Y.Z`。
 - 新增模型或更新模型权重时用 `model: 说明` 或 `model(范围): 说明`，例如 `model(solo20): 更新六份 Solo20 权重`。发版说明将这些改动列在「新模型」下。
+- 手动发版在 Actions → Release 选择 `main`，填写 `patch`、`minor`、`major` 或目标版本号。保留生成的 `release/vX.Y.Z` 分支和 `release: vX.Y.Z` 标题，维护者合并后工作流自动打标签并生成草稿。
+- 禁止长时间监控 GitHub Actions 工作流状态。按需查询一次并提供运行链接，不持续轮询或使用 `gh run watch`。
 - AI 不得合并 PR，包括开启自动合并或直接推送到 `main`。发版等后续步骤需要合并时，停下来交给用户。
 
 ## 提交检查

@@ -65,7 +65,7 @@ jobs:
           path: |
             assets/resource/model/ocr/det.onnx
             assets/resource/model/ocr/digits/rec.onnx
-          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py', 'tools/recognition.json') }}
       - name: Fetch and verify OCR model
         if: env.TESTSET_SSH_KEY != ''
         env:
