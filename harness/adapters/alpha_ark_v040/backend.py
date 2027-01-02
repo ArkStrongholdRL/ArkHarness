@@ -29,8 +29,9 @@ GLOBAL, UNIT, SHOP, BOND = 0, 1, 2, 3  # Token types
 COLUMNS, LAYERS, SOLD, SLOT = 12, 3, 5, 5
 LINKS, FACES, FACED = 28, 17, 18  # Links in all, this operator faces another, another faces it
 MIN_SECONDS, TRIAL_SECONDS = 1.0, 2.0
-# The modes upstream publishes enemy buffs and layer tables for.
-PREP_MODES = ("mode_single_20", "mode_multi_abyss")
+# Upstream publishes enemy buffs and layer tables for solo 20 and co-op abyss only. Solo 15-19 run the same waves with
+# weaker enemies, so they are rehearsed against those of 20.
+PREP_MODES = (*(f"mode_single_{level}" for level in range(15, 21)), "mode_multi_abyss")
 
 
 class AlphaV040Policy:
@@ -133,7 +134,7 @@ class AlphaV040Backend(EconomyBackend):
     capabilities = Capabilities(
         "alpha-ark-v040", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
         SHOP_COMMANDS + ("move", "equip", "end"), commander="fixed", bond_group="model",
-        reward_slots=6, supply="model", regulation=(20, 20), squad_picks=("赤刃明霄陈", "莫菲丝"))
+        reward_slots=6, supply="model", regulation=(15, 20), squad_picks=("赤刃明霄陈", "莫菲丝"))
 
     def __init__(self, policy):
         super().__init__(policy)
