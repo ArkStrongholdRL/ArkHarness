@@ -252,7 +252,8 @@ class LiveEndTurnMixin:
         """The planned formation, checked against the calibrated board before any motion."""
         from ..planning.layout import build_layout_state
 
-        result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final]}
+        result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final],
+                  "summons": [p for p in plan["board"] if p["kind"] == "token"]}
         state = build_layout_state(self.track, st, [p["uid"] for p in final],
                                    side="R" if board.get("deployField") == "bossRight" else None)
         return state, result

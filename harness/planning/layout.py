@@ -78,10 +78,8 @@ def build_layout_state(track: Track, screen: dict, selected_uids: list[int], *,
         pieces.append({"uid": uid, "id": piece.id, "golden": track.gd.is_golden(piece.id),
                        "items": [item.id for item in piece.items], **piece_features(record),
                        "key": loc.get("key"), "dir": piece.dir if loc["area"] == "board" else None})
+    # Terrain is static. Occupancy, including summons, comes from each Core preview below.
     tiles = layout_tiles(stage, view)
-    for key, piece in track.board.items():
-        if piece.id == MONSTR_PROSTHESIS and piece.owner in selected_uids:
-            tiles.pop(key, None)
     return {"pieces": pieces, "map": tiles, "lp": lp, "deployCap": cap, "side": side}
 
 
@@ -165,6 +163,10 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                 simulate(shadow, steps, uid, target, direction)
                 break
         else:
+            # Moving the owner may already have freed the tile. If the summon stayed,
+            # drag it to its planned destination instead of trying to open its details.
+            if move_blocking_summon(shadow, steps, targets, result.get("summons", ()), tiles, calibrated):
+                continue
             for uid in pending:
                 loc = shadow._loc_by_uid(uid)
                 if loc["area"] != "board" or uid in staged:
@@ -205,6 +207,24 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                     raise ValueError("The layout needs a compatible empty board tile or a free hand slot")
                 uid, tile = swap
                 simulate(shadow, steps, uid, tile, targets[uid][1])
+
+
+def move_blocking_summon(shadow: Track, steps: list[LayoutStep], targets: dict, summons, tiles: dict,
+                         calibrated: set[tuple[int, int]]) -> bool:
+    for dest in summons:
+        owner = dest.get("ownerUid")
+        tile = dest["row"], dest["col"]
+        if (owner not in targets or not in_place(shadow, targets, owner)
+                or tile not in calibrated or tile_key(tile) not in tiles or tile_key(tile) in shadow.board
+                or dest.get("dir") not in DIRECTIONS or any(goal == tile for goal, _ in targets.values())):
+            continue
+        for goal, _ in targets.values():
+            blocker = shadow.board.get(tile_key(goal))
+            if (blocker and blocker.kind == "token" and blocker.uid is not None
+                    and blocker.owner == owner and blocker.id == dest["id"]):
+                simulate(shadow, steps, blocker.uid, tile, dest["dir"])
+                return True
+    return False
 
 
 def in_place(shadow: Track, targets: dict, uid: int) -> bool:
