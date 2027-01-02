@@ -2,6 +2,7 @@
     "configs": {"name": "接管、选人和备战故障现场分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": ""},
     "misses": ["EquipChoice.ReplaceTitle", "Screen.StageM03Expanded"],
     "cases": [
+        {"image": "ready-waiting/confirm-unused-command-dropped-tap.png", "hits": ["Battle.ReadyPrompt"]},
         {"image": "preparation/board-details-level-one-faint.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"]},
         {"image": "preparation/holdings-unresolved-after-sale.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Board.SellButtonText"]},
         {"image": "preparation/holdings-unresolved-after-resume.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon"]},
@@ -20,6 +21,7 @@
         {"image": "preparation/unsupported-commander-stop.png", "hits": []},
         {"image": "preparation/briefing-round-zero-stop.png", "hits": []},
         {"image": "strategy-selection/regulation-15-commander-locked.png", "hits": ["Lifecycle.Strategy", "Commander.ListEnd"]},
+        {"image": "strategy-selection/fuzou-locked-list-end.png", "hits": ["Lifecycle.Strategy", "Commander.ListEnd"]},
         {"image": "preparation/board-reopen-low-occupancy.png", "hits": ["Scene.RackVisible"]},
         {"image": "preparation/board-read-stale-count-after-sale.png", "hits": ["Scene.RackVisible", "Screen.StageM03", "Screen.StageM03Crates"]},
         {"image": "preparation/withdraw-mismatch-pr66.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"]},

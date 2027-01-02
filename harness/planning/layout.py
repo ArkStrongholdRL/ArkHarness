@@ -128,7 +128,21 @@ def keep_identical(track: Track, final: list[dict], reserved=()) -> None:
             entry["uid"] = kept[i] if i in kept else next(rest)
 
 
-def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
+def settled_summons(track: Track, summons: list[dict], final: list[dict]) -> frozenset[int]:
+    """Summons already where the plan wants them, beside an owner that does not move. They are left alone."""
+    stays = {p["uid"] for p in final
+             if (loc := track._loc_by_uid(p["uid"])) and loc.get("key") == tile_key((p["row"], p["col"]))}
+    settled = set()
+    for wanted in summons:
+        piece = track.board.get(tile_key((wanted["row"], wanted["col"])))
+        if (piece and piece.kind == "token" and piece.id == wanted["id"] and piece.owner == wanted.get("ownerUid")
+                and piece.owner in stays and piece.dir in (None, wanted.get("dir"))):
+            settled.add(piece.uid)
+    return frozenset(settled)
+
+
+def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[int, int]],
+                keep: frozenset[int] = frozenset()) -> list[LayoutStep]:
     """Preflight the entire board before any MFW movement, including temporary moves."""
     profiles = {piece["uid"]: piece for piece in state["pieces"]}
     targets = {row["uid"]: (tuple(row["to"]), row["dir"]) for row in result["board"]}
@@ -187,7 +201,7 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
         # Benching an outgoing operator frees deployment capacity. Taking a summon
         # first can consume the last hand slot while the incoming operator is blocked.
         excess = [piece.uid for piece in sorted(shadow.board.values(), key=lambda p: p.kind != "chess")
-                  if piece.uid not in targets and piece.id != MONSTR_PROSTHESIS
+                  if piece.uid not in targets and piece.uid not in keep and piece.id != MONSTR_PROSTHESIS
                   and (piece.kind != "token" or piece.owner not in leaving_owners)]
         pending = [uid for uid in remaining if not at_destination(shadow._loc_by_uid(uid), targets[uid])]
         if not pending and not excess:

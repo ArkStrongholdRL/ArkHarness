@@ -53,6 +53,7 @@ class OpeningRouter:
 
     def __init__(self, models, order=None):
         self.backends = []
+        self.locked = set()  # Commanders the account turned out not to have.
         for route in route_order(order):
             paths = [models / PROFILES[key].path.removeprefix("models/") for key in ROUTES[route]]
             found = [checkpoint_backend(path) for path in paths if path.is_file()]
@@ -82,7 +83,7 @@ class OpeningRouter:
         for backend in self.backends:
             low, high = backend.capabilities.regulation
             openings = backend.profile.openings(gd)
-            bonds = {bond for key, row in openings.items() if band in (None, key) for bond in row}
+            bonds = {bond for key, row in openings.items() if band in (None, key) and key not in self.locked for bond in row}
             if (level is None or low <= level <= high) and bonds.difference(disabled or ()):
                 fits.append(backend)
         if disabled is None:

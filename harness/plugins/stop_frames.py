@@ -30,7 +30,8 @@ class StopFrames(ContextEventSink):
         self.written = 0
 
     def on_node_recognition(self, context, noti_type, detail):
-        if noti_type != NotificationType.Succeeded:
+        # Nested recognitions are named "recognition\\Or\\<uuid>" and read the same frame as their node.
+        if noti_type != NotificationType.Succeeded or not detail.name.replace(".", "").isalnum():
             return
         try:
             image = context.tasker.controller.cached_image

@@ -119,16 +119,44 @@ class LiveOpeningMixin:
 
     def io_solo_commander(self, resume=False):
         from ..screen.commander import select
-        opening = self.state.pending_opening
-        fallbacks = self.opening_commander_fallbacks(opening["passive"])
-        try:
-            choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
-        except CommanderMissing as error:
-            raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
+        while True:
+            opening = self.state.pending_opening
+            fallbacks = self.opening_commander_fallbacks(opening["passive"])
+            try:
+                choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
+                break
+            except CommanderMissing as error:
+                if not self.reroute_opening():
+                    raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
+                resume = True  # The grid was left at its end.
         selected = choice["commander"]
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
         self.facts["noBand"] = False
         self.save()
+
+    def reroute_opening(self):
+        """None of this model's commanders is unlocked. Let the router pick another one for the same bond group."""
+        if not self.router or self.mode != "auto":
+            return False
+        opening, previous = self.state.pending_opening, self.backend
+        self.router.locked.update((opening["band"], *opening["passive"].values()))
+        groups = opening["groups"]
+        disabled = merge_disabled_bonds(groups[1 - opening["group"]], opening.get("addonDisabled"))
+        try:
+            self.route_opening(disabled)
+        except Stop:
+            return False
+        if self.backend is previous:
+            return False
+        state = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
+                 "match": {"round": 0, "bossId": opening.get("bossId"), "disabledBonds": disabled},
+                 "self": opening_view(self.gd)}
+        band, passive, weights = self.opening_commander_options(state, self.state.game)
+        self.log({"screen": "strategySelection", "decision": "reroute",
+                  "result": {"locked": opening["name"], "model": self.backend.checkpoint_ref().name}})
+        opening.update(band=band, name=self.gd.band(band)["name"], passive=passive, weights=weights)
+        self.save()
+        return True
 
     def commander_missing(self, *names, note=""):
         """Explain why none of these commanders was found in the grid, and what can be picked instead."""

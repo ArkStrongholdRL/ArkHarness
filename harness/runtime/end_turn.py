@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from ..core.actions import TEMP
 from ..core.execution import device_action
 from ..core.errors import Unsupported
-from ..engine import engine_for, mode_of
 
 
 DEPLOY_RESERVE_SECONDS = 25
@@ -237,7 +236,12 @@ class LiveEndTurnMixin:
         e.receipts["adapterLayout"] = e.plan["adapterLayout"]
         e.receipts["rosterSource"] = e.plan["adapterLayout"]["source"]
         e.receipts["rosterUids"] = [entry["uid"] for entry in layout["board"]]
-        self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts)
+        from ..planning.layout import settled_summons
+
+        keep = settled_summons(self.track, list(e.tokens), e.final)
+        self.execute_end_layout(e.st, e.board, e.final, state, layout, e.receipts, keep)
+        e.tokens = deque(p for p in e.tokens
+                         if (standing := self.track.board.get(f"{p['row']},{p['col']}")) is None or standing.uid not in keep)
 
     def after_preparation_actions(self, st, receipts, *, include_overflow=False):
         """Read the latest Core view and carry forward verified funds."""
@@ -259,7 +263,7 @@ class LiveEndTurnMixin:
                                    side="R" if board.get("deployField") == "bossRight" else None)
         return state, result
 
-    def execute_end_layout(self, st, board, final, state, layout, receipts):
+    def execute_end_layout(self, st, board, final, state, layout, receipts, keep=frozenset()):
         """Submit preparation operations and persist each completed placement."""
         from ..screen.board.layout import execute_layout
 
@@ -280,7 +284,7 @@ class LiveEndTurnMixin:
             self.state.layout_before = {"round": rnd, "stageId": board["stageId"]}
             receipts["layout"] = execute_layout(self.tasker, self.reader, board, self.track, st, state, layout,
                                                 operator_names={p["uid"]: self.name(p["id"]) for p in final},
-                                                before_step=remember_step, on_step=commit_step,
+                                                before_step=remember_step, on_step=commit_step, keep=keep,
                                                 on_placement=self.log_placement)
             # Each motion reports the camera it leaves behind.
             # An empty plan sends no motion and leaves the current view unchanged.
@@ -363,36 +367,12 @@ class LiveEndTurnMixin:
         self.log_placement({**receipt, "op": "deploy"})
         e.receipts.setdefault("summons", []).append({**receipt, "ownerUid": target.get("ownerUid")})
 
-    def io_end_temp(self):
-        e = self.end
-        e.st = self.after_preparation_actions(e.st, e.receipts.get("equipment", []), include_overflow=True)
-        e.queue = deque(self.rules.resolve_temp(e.st) or ())
-
-    def io_end_tail(self):
-        e = self.end
-        full = all(e.st["self"]["hand"])
-        uid = engine_for(mode_of(e.st)).weakest(e.st) if full else None
-        e.queue = deque([] if uid is None else [("sell", uid)])
-
-    def io_end_head(self):
-        self.facts.update(endOp=self.end.queue[0][0] if self.end.queue else None)
-
-    def io_end_refill(self):
-        _, uid, area, index = self.end.queue.popleft()
-        loc = self.track._loc_by_uid(uid)
-        if not loc or (loc["area"], loc.get("idx")) != (area, index):
-            raise Unsupported(f"Untracked overflow refill for UID {uid}")
-
-    def io_end_remove(self, key):
-        e = self.end
-        op, uid = e.queue.popleft()
-        action = self.remove_visible(op, uid, e.rnd, e.stage)
-        e.receipts.setdefault(key, []).append(action)
-        self.end_pending()
-
     def io_end_ready(self):
         self.end.receipts["ready"] = self.ready_battle(self.end.st)
         self.state.end_round = None
+        # The game settles the overflow queue itself. Read what it left instead of choosing what to give up.
+        if any(self.track.temp[TEMP:]):
+            self.mark_holdings_dirty("hand", "temp", why="overflow left to the game")
         self.save()
 
     def io_end_report(self):

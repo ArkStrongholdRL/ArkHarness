@@ -444,6 +444,13 @@
   "Scene.EquipmentFull": {
     "recognition": "And", "all_of": ["Scene.EquipmentCloseIcon", "EquipChoice.ReplaceTitle"]
   },
+  "Scene.RetryConfirmReady": {
+    "recognition": "And", "all_of": ["Battle.ReadyPrompt"], "max_hit": 2,
+    "pre_delay": 0, "post_delay": 0, "next": ["__ScenePrivate.Battle.ConfirmReady"]
+  },
+  "__ScenePrivate.Battle.ConfirmReady": {
+    "action": "Click", "target": "Scene.RetryConfirmReady", "pre_delay": 0, "post_delay": 600
+  },
   "Scene.CloseEquipmentFull": {
     "recognition": "And", "all_of": ["Scene.EquipmentFull", "Rest.Text"],
     "action": "Click", "target": [1231, 189], "pre_delay": 0, "post_delay": 350
