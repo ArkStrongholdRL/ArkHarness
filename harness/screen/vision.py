@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .native import Frame
+from .recognition.shop_controls import shop_controls
 from .recognition.shop_memory import PaidShop
 
 if TYPE_CHECKING:
@@ -22,6 +23,11 @@ class Observation:
 
 def shop_reward_phase(frame: Frame, reader: "Reader | None" = None) -> bool | None:
     """Classify the freeze button on an already verified expanded shop."""
+    if (phase := shop_controls(frame).reward) is not None:
+        # A calibrated native reading still takes precedence on either theme.
+        opposite = "Shop.FreezeEnabledColor" if phase else "Shop.FreezeDisabledColor"
+        if not frame.hit(opposite):
+            return phase
     if frame.hit("Shop.FreezeDisabledColor"):
         return True
     if frame.hit("Shop.FreezeEnabledColor"):

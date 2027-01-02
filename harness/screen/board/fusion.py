@@ -7,11 +7,13 @@ MAX_AGE = 12.0
 BUFFERS = 4
 # One read's naming. These travel together, so a fused row never mixes two units.
 IDENTITY_KEYS = ("operator", "summon", "summon_id", "owner_missing", "substitute", "candidates",
-                 "confidence", "top", "tier", "gold", "tier_confidence")
+                 "confidence", "top", "tier", "gold", "tier_confidence", "templateIdentity")
 
 
 def label(row):
-    """The top-1 name even when the model withheld `operator` for a low score."""
+    """Vote with the verified name when available, retaining the unmodified model top-k."""
+    if row.get("templateIdentity"):
+        return row["operator"]
     top = row.get("top")
     return top[0][0] if top else None
 

@@ -13,6 +13,7 @@ from ...core.track import DetailReview
 from ...paths import ASSETS, ROOT
 from ..device.hud import load_slots
 from ..read import clean, read_json
+from ..recognition.pose_templates import load_poses
 from .fusion import FieldFusion
 
 
@@ -152,7 +153,9 @@ def recognizer():
     spec = importlib.util.spec_from_file_location("field_infer", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.FieldRecognizer(str(weights), field_geometry())
+    model = module.FieldRecognizer(str(weights), field_geometry())
+    model.identity_review = load_poses(model, IDENTITY_CONFIDENCE, FIELD_CONFIDENCE)
+    return model
 
 
 def token_identity(reader, row, key):
@@ -314,6 +317,23 @@ def reviewed_identity(reader, row, reviewed, key, image, view, point):
     return None
 
 
+def template_review(reader, row, reviewed, key, image, view, point):
+    """A name template cannot decide a variant. Only reuse an agreeing detail read."""
+    proof = row.get("templateIdentity")
+    if (not reviewed or not proof or not row.get("operator")
+            or row.get("fusedFrames", 1) > 1 or not row.get("tier") or type(row.get("gold")) is not bool
+            or not FIELD_CONFIDENCE <= proof.get("variantSupport", 0) <= 1
+            or not 0 <= row.get("tier_confidence", 1) < FIELD_CONFIDENCE):
+        return None
+    held = reader.ledger_ids.get(key)
+    if not held:
+        return None
+    cached = reviewed_identity(reader, row, reviewed, key, image, view, point)
+    if not cached or cached["id"] != held or cached["name"] != clean(row["operator"]):
+        return None
+    return cached
+
+
 def field_rows(model, image, stage, points, params, *, view="normal", field="normal", include_empty=False,
                all_points=False):
     """Rows of the occupied tiles; include_empty also returns the empty ones with their p_empty."""
@@ -450,6 +470,8 @@ def field_observation(model, reader, image, stage, points, saved_ids, expected, 
             continue
         key = f"board:{tile[0]},{tile[1]}"
         identity = field_identity(reader, row, key)
+        if not identity:
+            identity = template_review(reader, row, reviewed, key, image, view, points[tile])
         if not identity or other_operator(identity, carriers.get(tile)):
             continue
         if isinstance(reviewed, ReviewHints) and reviewed.golden_bases.get(tile) == identity["id"]:

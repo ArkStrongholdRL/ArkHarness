@@ -14,7 +14,7 @@ from .session import run as run_task, run_sequence, task_recognition
 from .read import DetailReads, Reader, chess_identity, screen_integer
 from .recognition.slot_scan import empty_slot_row, empty_slots
 from .board.field import (CAMERA_VIEWS, FIELD_CONFIDENCE, ReviewHints, confident_identity, field_identity, recognizer,
-                          reviewed_identity, token_identity)
+                          reviewed_identity, template_review, token_identity)
 
 
 def report_bench(reader, rows, view="normal"):
@@ -83,6 +83,9 @@ def bench_matches(reader, image, *, view="normal", reviewed=None, variants=None,
             read = token_identity if row.get("summon") else field_identity
             if identity := read(reader, row, f"hand:{slot}"):
                 matches.append(dict(screenSlot=slot, status="occupied", source="bench", **identity))
+            elif identity := template_review(reader, row, reviewed, f"hand:{slot}", image, view,
+                                             centers[slot] if centers else None):
+                matches.append(dict(screenSlot=slot, status="occupied", **identity))
         elif identity := reviewed_identity(reader, row, reviewed, f"hand:{slot}", image, view,
                                            centers[slot] if centers else None):
             matches.append(dict(screenSlot=slot, status="occupied", **identity))

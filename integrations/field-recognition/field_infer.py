@@ -29,6 +29,7 @@ def _softmax(x): e=np.exp(x-x.max(1,keepdims=True)); return e/e.sum(1,keepdims=T
 class FieldRecognizer:
     def __init__(self,model_path,geom_path,threshold=0.5,threads=None):
         self.threshold=threshold; self._gold=None
+        self.identity_review = None  # Optional verifier on the same crop, after summon and substitute checks.
         if model_path.endswith('.onnx'):
             import onnxruntime as ort
             meta=json.load(open(os.path.join(os.path.dirname(os.path.abspath(model_path)),'field_meta.json'),encoding='utf-8')); self.vocab=meta['vocab']; self.summons=set(meta.get('summons',[])); self.substitutes=meta.get('substitutes') or {}; self.dirs=meta['dirs']; self.validated=set(meta.get('validated_stages',[]))
@@ -90,6 +91,14 @@ class FieldRecognizer:
     def _name(self,n,conf):   # 召唤物单独放在 summon，operator 只会是干员
         if conf<self.threshold: return {'operator':None}
         return {'operator':None,'summon':n,'summon_id':SUMMON_ID.get(n)} if n in self.summons else {'operator':n}
+    def _review_identity(self, row, crop, probabilities, tiers):
+        self.identity_review(row, crop, probabilities)
+        if row.get('templateIdentity'):
+            # Retain the main head's joint probability for precisely the selected
+            # tier and variant. The optional gold head can disagree with it.
+            index = row['tier'] - 1 + 6 * int(row['gold'])
+            row['templateIdentity']['variantSupport'] = float(tiers[index])
+
     def recognize(self,image,stage,include_empty=False,cells=None,view='normal'):
         st=self._stage(stage) if stage else None
         if st is not None and st not in self.stages: raise ValueError(f'不支持的地图 {stage}，可用: {sorted(self.stages)}')
@@ -111,7 +120,10 @@ class FieldRecognizer:
                 p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]]
                 row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=top,
                     dir=self.dirs[int(pd[i].argmax())],dir_confidence=round(float(pd[i].max()),4),tier=tiers[i][0],gold=tiers[i][1],tier_confidence=round(tiers[i][2],4))
-            out.append(self._check_substitute(self._check_owner(row,seen)))
+            row = self._check_substitute(self._check_owner(row,seen))
+            if occ and self.identity_review is not None:
+                self._review_identity(row, crops[i], pc[i, 1:], pt[i])
+            out.append(row)
         return out
     def recognize_bench(self,image,include_empty=False,view="normal"):
         """整备区 10 个槽位（从左到右，槽位 i 对应日志里的 hand[i]）。"""
@@ -129,7 +141,10 @@ class FieldRecognizer:
             row={'slot':i,'occupied':occ,'p_empty':round(pe,4)}
             if occ:
                 p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=tiers[i][0],gold=tiers[i][1],tier_confidence=round(tiers[i][2],4))
-            out.append(self._check_substitute(row))
+            row = self._check_substitute(row)
+            if occ and self.identity_review is not None:
+                self._review_identity(row, crops[i], pc[i, 1:], pt[i])
+            out.append(row)
         return out
     def _check_substitute(self,row):
         """替补干员（玩家没有原干员时出场）：名字放在 substitute，operator 置空；candidates 是 {阶级: [可能的棋子]}，要靠账本或盟约确定是哪枚。"""

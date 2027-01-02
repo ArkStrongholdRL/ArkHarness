@@ -23,6 +23,7 @@ from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame,
 from .recognition.names import match_name
 from .recognition.reward_templates import RewardTemplates
 from .recognition.shop_audit import report_shop
+from .recognition.shop_controls import shop_controls
 from .recognition.shop_memory import PaidShop
 from .recognition.shop_ocr import card_name
 from .recognition.shop_templates import ShopTemplates
@@ -142,6 +143,11 @@ def shop_upgrade_pending(frame: Frame) -> bool:
 
 
 def shop_upgrade_index(frame: Frame) -> int | None:
+    # A verified free row already matched LEVEL at the appropriate location.
+    # Keep the ordinary upgrade confirmation path independent.
+    controls = shop_controls(frame)
+    if controls.reward is True and controls.level is not None:
+        return upgrade_index(controls.level)
     headings = frame.rows("Shop.LevelHeading")
     if len(headings) == 1:
         x, _, width, _ = headings[0].box
@@ -162,6 +168,8 @@ def expanded_shop_level(frame: Frame, reader: "Reader | None" = None) -> int | N
             and shop_reward_phase(frame, reader) is True):
         return level
     index = shop_upgrade_index(frame)
+    if level := shop_controls(frame).level:
+        return level
     if index is None:
         return None
     # An upgrade flashes the whole card white: no template matches, and every stroke does, so II would read as III.
@@ -1236,7 +1244,25 @@ class Reader:
         if hasattr(frame, "shop_evidence"):
             frame.shop_evidence[str(position["engineIndex"])] = evidence
         price_roi = position["priceROI"]
-        if position.get("soldROI") and frame.shop_sold(position["soldROI"]):
+        # A cursor on a blank tile can look like equipment. Ignore the empty
+        # prefix only after verifying the right-aligned reward layout.
+        controls = shop_controls(frame) if reward_phase else None
+        count = controls.reward_slots if controls else 0
+        if count and positions and position["screenIndex"] < len(positions) - count:
+            evidence.update(source="reward_layout")
+            sold = True
+        else:
+            sold = position.get("soldROI") and frame.shop_sold(position["soldROI"])
+        if not sold and controls is not None and reward_kind in (None, "chess"):
+            # Gold animation can hide the face while leaving the name visible.
+            hit = self.templates.operator_card(frame.image, self.shop_face_roi(position, reward=True),
+                                               position, self.stand_ins, self.stand_in_faces,
+                                               reward=True, offset=controls.offset)
+            if hit:
+                evidence.update(source="template", template=hit.feature, price=0,
+                                similarity=hit.similarity, margin=hit.margin)
+                return {"kind": "chess", "id": hit.key, "price": 0, "sold": False, "frozen": None}
+        if sold:
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
         rewards = self.reward_templates
         if reward_phase and rewards.banks and rewards.roi and reward_kind in (None, "chess"):
@@ -1264,6 +1290,9 @@ class Reader:
                     item = self.templates.identify(frame.image, face_roi, "item", self.stand_ins)
                     if item and item.accepted:
                         artwork = item
+        elif not paid_mode and reward_kind in (None, "item"):
+            # An icon can identify an offer, never its price or the reward phase.
+            artwork = self.templates.item_card(frame.image, face_roi, reward_phase)
         kind_hint = reward_kind or position.get("kind")
         matched = artwork is not None and artwork.accepted
         if matched:
@@ -1281,6 +1310,10 @@ class Reader:
             kind = self.offer_kinds[key]
             conflict = paid_mode is not None and position.get("kind") not in (None, kind)
             need_name = bool(self.stand_in_slots and kind == "chess")
+            if reward_phase and kind == "item" and self.templates.item_icons:
+                # Gold flashes can classify as equipment. When artwork did
+                # not confirm it, allow the same exact-name check as above.
+                need_name = True
             if (need_name and not conflict and paid_mode and not reward_phase
                     and score is not None and score >= .95 and self.faces_tell_stand_ins(frame)):
                 # Only a readable price matching a known quote can corroborate a portrait.
@@ -1312,6 +1345,8 @@ class Reader:
                 evidence.update(source="model", confidence=score, price=price)
             if artwork and artwork.key == key:
                 evidence.update(similarity=artwork.similarity, margin=artwork.margin)
+                if artwork.feature:
+                    evidence["template"] = ("item_" if self.offer_kinds[key] == "item" else "") + artwork.feature
         elif name in self.stand_in_slots:
             # Similar portraits can represent distinct stand-ins. Prefer an
             # exact, confident title when available, then resolve the slot.
@@ -1358,6 +1393,16 @@ class Reader:
                 evidence.update(source="bonds", rejectedText=evidence.pop("text"),
                                 tier=self.shop_catalog["chess"][key]["tier"])
                 return {"kind": "chess", "id": key, "price": 0, "sold": False, "frozen": None}
+        # Outside confirmed rewards, preserve the classifier and exact OCR.
+        # Never infer a price from art.
+        if (not candidates and not reward_phase and reward_kind in (None, "chess")
+                and position.get("kind") == "chess"):
+            hit = self.templates.operator_card(frame.image, face_roi, position,
+                                               self.stand_ins, self.stand_in_faces)
+            if hit:
+                candidates = [(hit.key, self.shop_catalog["chess"][hit.key])]
+                evidence.update(source="template", template=hit.feature, rejectedText=evidence.pop("text"),
+                                similarity=hit.similarity, margin=hit.margin)
         if paid_mode and not candidates and name:
             price = shop_card_price(frame, price_roi)
         fuzzy = not candidates and price is not None and bool(name)
