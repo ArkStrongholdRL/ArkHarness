@@ -59,10 +59,10 @@ commit_preprocessors = [
     { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/ArkStrongholdRL/ArkHarness/pull/${1}))" },
 ]
 commit_parsers = [
-    { message = "^Merge ", skip = true },
+    { message = "^(Merge |Release |release)", skip = true },
     { message = "^(chore|ci|test|docs|style|refactor)", skip = true },
     { message = "^feat", group = "<!-- 0 -->新功能" },
-    { message = "^fix", group = "<!-- 1 -->修复" },
+    { message = "^(fix|hotfix)", group = "<!-- 1 -->修复" },
     { message = "^perf", group = "<!-- 2 -->性能" },
     { message = ".*", group = "<!-- 3 -->其他" },
 ]
