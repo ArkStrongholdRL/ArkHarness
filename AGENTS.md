@@ -55,7 +55,8 @@
 
 ## PR
 
-- 标题必须符合 Conventional Commits：`类型(范围): 说明`，范围可省略。类型为 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`，另允许 `release` 和 `hotfix`。只改版本号的发版 PR 用 `release: vX.Y.Z`。
+- 标题必须符合 Conventional Commits：`类型(范围): 说明`，范围可省略。类型为 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`，另允许 `model`、`release` 和 `hotfix`。只改版本号的发版 PR 用 `release: vX.Y.Z`。
+- 新增模型或更新模型权重时用 `model: 说明` 或 `model(范围): 说明`，例如 `model(solo20): 更新六份 Solo20 权重`。发版说明将这些改动列在「新模型」下。
 - AI 不得合并 PR，包括开启自动合并或直接推送到 `main`。发版等后续步骤需要合并时，停下来交给用户。
 
 ## 提交检查

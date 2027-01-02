@@ -8,12 +8,14 @@ body = """
 {%- set repo = "https://github.com/" ~ remote.github.owner ~ "/" ~ remote.github.repo -%}
 {%- if version %}
 {%- set files = repo ~ "/releases/download/" ~ version ~ "/ArkHarness-" ~ version ~ "-" -%}
+建议使用模拟器，Win32建议前台或后台触控
+
+欢迎来QQ群1087240380交流喵
+
 ## 下载
 
 - **[Windows lite]({{ files }}windows-x64-lite.zip)**：体积小，首次启动时联网安装依赖，模型按需下载。
 - **[Windows full]({{ files }}windows-x64-full.zip)**：已包含全部依赖和模型，解压即用。
-
-Windows 解压到新目录，运行 `ArkHarness.exe`。已安装 v0.5.0 或更高版本时，先在启动器内更新，提示需要完整包再下载。其余文件供启动器使用，无需手动下载。
 
 {% endif -%}
 ## 更新内容
@@ -62,7 +64,8 @@ commit_parsers = [
     { message = "^(Merge |Release |release)", skip = true },
     { message = "^(chore|ci|test|docs|style|refactor)", skip = true },
     { message = "^feat", group = "<!-- 0 -->新功能" },
-    { message = "^(fix|hotfix)", group = "<!-- 1 -->修复" },
-    { message = "^perf", group = "<!-- 2 -->性能" },
-    { message = ".*", group = "<!-- 3 -->其他" },
+    { message = '^model(\([^()]+\))?!?: ', group = "<!-- 1 -->新模型" },
+    { message = "^(fix|hotfix)", group = "<!-- 2 -->修复" },
+    { message = "^perf", group = "<!-- 3 -->性能" },
+    { message = ".*", group = "<!-- 4 -->其他" },
 ]

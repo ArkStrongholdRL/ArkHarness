@@ -20,7 +20,7 @@ jobs:
           # Through the environment: a title is untrusted text and must not become part of the script.
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|release|hotfix)(\([^()]+\))?!?: [^ ].*'
+          pattern='^(feat|model|fix|docs|style|refactor|perf|test|build|ci|chore|revert|release|hotfix)(\([^()]+\))?!?: [^ ].*'
           if ! [[ "$TITLE" =~ $pattern ]]; then
             echo "::error::The title must look like 'type(scope): summary', see AGENTS.md"
             exit 1
