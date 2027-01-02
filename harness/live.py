@@ -154,6 +154,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         self.configure_squad(load(), saved_mode or self._mode_hint)
         self.track = Track(self.gd)
         self.reader = Reader(self.catalog_dir, load_slots(), squad_records=self.squad_records)
+        self.reader.current_deployed = self._current_deployed
         self.reader.bind_stand_ins(self.state.stand_ins)
         self.reader.shop_report = self.log
         self.reader.shop_log_dir = self.game_dir
@@ -817,6 +818,14 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             rewardVisible=bool(shop.get("rewardOffer")), rewardPending=bool(shop.get("rewardPending")),
             equipmentReward=bool(self.state.pending_equipment_reward), paidShop=shop.get("rewardPhase") is False,
         )
+
+    def _current_deployed(self, rnd, shown):
+        """A sale from the expanded shop may leave the HUD count from before it on screen."""
+        if self._presale_counts and not self.state.device_recovery:
+            sold_round, counts = self._presale_counts
+            if sold_round == rnd and shown in counts:
+                return self.track.deployed_chess_count()
+        return shown
 
     def io_ledger(self):
         rnd = self.state.round

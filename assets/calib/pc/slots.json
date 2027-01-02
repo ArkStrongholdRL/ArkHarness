@@ -1,4 +1,9 @@
 {
+  "equipment": {
+    "targetHighlightROI": [-46, -120, 51, 51],
+    "handSecondHighlightOffset": [52, 0],
+    "expandedHandHighlightROI": [-46, -97, 51, 51]
+  },
   "sample": "pc/20261214/223827-556.png",
   "buttons": {
     "refresh": {"center": [1200, 484], "roi": [1135, 463, 130, 44]},

@@ -57,7 +57,8 @@ def shop_reward_choices(slots: list[dict | None], *, reward_phase: bool) -> list
     if not reward_phase and any(slot is None for slot in slots):
         return []
     choices = [(index, slot) for index, slot in enumerate(slots) if slot is not None and not slot["sold"]]
-    if not (1 if reward_phase else 3) <= len(choices) <= 3:
+    # The elite 一次性促销券 offers six items; an ordinary free row has three.
+    if not (1 if reward_phase else 3) <= len(choices) <= (6 if reward_phase else 3):
         return []
     kind = choices[0][1]["kind"]
     if kind not in ("item", "chess") or any(card["kind"] != kind or card["price"] != 0 for _, card in choices):
@@ -478,6 +479,8 @@ class Reader:
     ledger_ids = {}  # "board:row,col" and "hand:slot" -> the id the ledger holds there, during a holdings scan
     deploy_cap_floor: int = 0
     count_from_hud = False  # the last deployCount came from the HUD, not the field model
+    # (round, HUD deployed count) -> the count to trust; the live loop knows when the game's HUD lags.
+    current_deployed = staticmethod(lambda rnd, shown: shown)
     reward_kind_hint: str | None = None
     band_id_hint: str | None = None
     visi_disabled_hint: bool = False
@@ -692,7 +695,7 @@ class Reader:
         if not rows:
             return None
         name = clean("".join(row.text for row in rows))
-        candidates = self.tactics.get(name, [])
+        candidates = self.tactics.get(match_name(name, self.tactics), [])
         if len(candidates) != 1:
             return None
         return candidates[0][1], tuple(rows[0].box)

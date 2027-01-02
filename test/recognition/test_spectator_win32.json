@@ -1,0 +1,7 @@
+{
+    "configs": {"name": "出局后观战队友", "controller": "Win32", "resource": "Official_CN", "imageRoot": "."},
+    "cases": [
+        {"image": "battle/eliminated-spectating-teammate-stop.png", "hits": ["Multi.Spectating", "InScene.SpectatorNameBar"]},
+        {"image": "battle/joint-defense-spectator-timeout.png", "hits": ["Multi.Spectating", "InScene.SpectatorNameBar"]}
+    ]
+}

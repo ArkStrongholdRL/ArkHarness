@@ -32,6 +32,7 @@ ENTRY_STATES = {
     "Multi.StillRunning": "matchInterrupted",  # We are out, teammates are still playing.
     "Battle.MultiReadyWaiting": "readyWaiting",
     "InScene.ReadyConfirm": "readyConfirm",
+    "InScene.SpectatorNameBar": "battle",  # Eliminated: watching a teammate until the alliance finishes.
 }
 
 LiveScreen = Literal[

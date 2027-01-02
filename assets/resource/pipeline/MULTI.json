@@ -124,17 +124,23 @@
     ]
   },
   "Multi.PassedRounds": {
-    "recognition": "OCR", "roi": [267, 646, 101, 66], "only_rec": true,
+    "recognition": "OCR", "roi": [225, 646, 143, 66], "only_rec": true,
     "expected": "^[0-9]+$", "model": "digits"
   },
-  "Multi.Spectating": {
+  "InScene.SpectatorControls": {
     "recognition": "And",
     "all_of": [
       {"recognition": "ColorMatch", "roi": [482, 598, 105, 36], "method": 40,
        "lower": [70, 130, 105], "upper": [98, 255, 255], "count": 2900},
       {"recognition": "ColorMatch", "roi": [727, 598, 70, 36], "method": 40,
        "lower": [70, 130, 105], "upper": [98, 255, 255], "count": 2000}
-    ],
+    ]
+  },
+  "InScene.SpectatorNameBar": {
+    "recognition": "OCR", "roi": [500, 606, 282, 42], "expected": "#\\s*[0-9]{3,5}$"
+  },
+  "Multi.Spectating": {
+    "recognition": "Or", "any_of": ["InScene.SpectatorControls", "InScene.SpectatorNameBar"],
     "next": ["Live.StopRequested", "Scene.SpectatorExit"],
     "on_error": ["Battle.WaitExpired"],
     "timeout": 1800000, "rate_limit": 1500, "post_delay": 0
