@@ -3,6 +3,7 @@
     "misses": ["EquipChoice.ReplaceTitle", "Screen.StageM03Expanded"],
     "cases": [
         {"image": "ready-waiting/confirm-unused-command-dropped-tap.png", "hits": ["Battle.ReadyPrompt"]},
+        {"image": "ready-waiting/confirm-overflow-destroyed-stop.png", "hits": ["Battle.ReadyPrompt"]},
         {"image": "preparation/board-details-level-one-faint.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"]},
         {"image": "preparation/holdings-unresolved-after-sale.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Board.SellButtonText"]},
         {"image": "preparation/holdings-unresolved-after-resume.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon"]},
