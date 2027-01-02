@@ -160,6 +160,8 @@ def token_identity(reader, row, key):
     token = row.get("summon_id")
     if not token or reader.ledger_ids.get(key) != token:
         return None
+    if row.get("fusedFrames") and not row.get("fusedDirectionOnly"):
+        return None
     name = next((name for name, rows in reader.tokens.items() if any(token == cid for cid, _ in rows)), None)
     return name and dict(kind="token", name=name, id=token, baseId=token, candidateIds=[token],
                          confidence=row["confidence"])
