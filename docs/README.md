@@ -325,7 +325,7 @@ uv sync --locked
 
 手动发版时，在 Actions → Release → Run workflow 选择 `main`。填写 `patch`（默认）、`minor`、`major` 或更高的目标版本号，如 `v0.9.0rc1`。工作流先读取 ArkGuardRL-Core 的最新正式版，核对 Windows 和 macOS 安装包的 SHA256，缺包或校验失败时停止。随后同步更新 `pyproject.toml`、`uv.lock` 和 `assets/interface.json`，推送 `release/vX.Y.Z` 分支并尝试创建 PR。如果仓库禁止 Actions 创建 PR，点击运行摘要里的「创建版本 PR」即可。
 
-保留 PR 标题 `release: vX.Y.Z`，检查通过后由维护者合并到 `main`。[Tag merged release](../.github/workflows/release-tag.yml) 核对分支、标题和合并后的项目版本，再给合并提交打标签并触发 Release。仍可手动推送与项目版本一致的 `v*` 标签来构建。
+保留 PR 标题 `release: vX.Y.Z`，检查通过后由维护者合并到 `main`。[Tag merged release](../.github/workflows/release-tag.yml) 核对分支、标题和合并后的项目版本，再给合并提交打标签并触发 Release。仍可在 `main` 历史上手动推送与项目版本一致的 `v*` 标签来构建。自动打标签前和标签构建时均复查 Core 最新正式版和识别模型。补丁版还会在创建版本分支前检查正式版基线 `vX.Y.0` 和启动文件兼容性。若只有 `v0.9.0rc1`，请先指定 `0.9.0` 转正，再使用 `patch`。
 
 预发布版按 PEP 440 命名，如 `v0.8.0b1`、`v0.8.0rc1`，用 `uv version --bump minor --bump beta` 改版本号，之后每次用 `uv version --bump beta`，转正用 `uv version --bump stable`。草稿会自动标为 Pre-release，公开时保留这个标记，并照常同步到 CNB。只有在设置页打开「接收测试版」的用户会收到预发布版，正式版发布后再升到正式版。没有设置过时，装着预发布版就算打开。关闭后不会降级，等下一个正式版。正式版的更新内容从上一个正式版算起。
 
@@ -335,6 +335,6 @@ uv sync --locked
 
 识别模型、目录数据和头像都按固定版本下载。Python 环境按 uv.lock 重建，并在构建目录和中文空格路径下各跑一次离线冒烟测试。
 
-识别模型发布在 ModelScope 的 [ark-field](https://modelscope.cn/models/HarcoChen/ark-field)，更换时修改 `tools/fetch_field_models.py` 里的提交号和校验值。
+识别模型发布在 ModelScope 的 [ark-field](https://modelscope.cn/models/HarcoChen/ark-field)，发版准备时运行 `python tools/update_recognition.py`，将场上、手牌、装备、金色识别、配套词表和数字 OCR 锁定在同一提交，并检查 MaaCommonAssets 的 PP-OCRv6 检测模型。提交号和 SHA256 记录在 `tools/recognition.json`。若上游装备推理代码或静态仓库的 OCR、商店头像模型变化，流程暂停，需先审查代码或更新子模块及对应校验值。
 
 [模型适配器](../harness/adapters/) · [直播插件](../harness/plugins/) · [识别模板](../assets/resource/image/) · [MaaFW Pipeline](../assets/resource/pipeline/)

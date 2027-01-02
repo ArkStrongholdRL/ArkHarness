@@ -1,5 +1,6 @@
 """Pin the latest stable ArkGuardRL-Core release before preparing a Harness release."""
 
+import argparse
 import json
 import re
 import subprocess
@@ -11,6 +12,9 @@ PROJECT = Path("pyproject.toml")
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
     release = json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/releases/latest"]))
     tag = release["tag_name"]
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or release["prerelease"] or release["draft"]:
@@ -41,8 +45,12 @@ def main():
         expected[url] = assets[name]
         project = project.replace(old, url)
 
-    PROJECT.write_text(project, encoding="utf-8")
-    subprocess.run(["uv", "lock"], check=True)
+    if args.check:
+        if project != PROJECT.read_text(encoding="utf-8"):
+            raise SystemExit(f"Stale Core pins. Run python tools/update_core.py to update to {tag}.")
+    else:
+        PROJECT.write_text(project, encoding="utf-8")
+        subprocess.run(["uv", "lock"], check=True)
     lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf-8"))
     actual = {wheel["url"]: wheel["hash"] for package in lock["package"]
               if package["name"] == "arkguardrl-core" for wheel in package["wheels"]}

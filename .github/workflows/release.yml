@@ -36,10 +36,12 @@ jobs:
         with:
           version: "0.11.33"
           enable-cache: false
-      - name: Pin latest stable Core and verify both wheel hashes
+      - name: Pin latest stable Core and recognition models
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/update_core.py
+        run: |
+          python tools/update_core.py
+          python tools/update_recognition.py
       - name: Update project, lock file and debugger interface
         env:
           VERSION: ${{ inputs.version }}
@@ -78,7 +80,7 @@ jobs:
           branch="release/$TAG"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add pyproject.toml uv.lock assets/interface.json
+          git add pyproject.toml uv.lock assets/interface.json tools/recognition.json
           git commit -m "release: $TAG"
           git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
           if url=$(gh pr create --base main --head "$branch" --title "release: $TAG" \
@@ -107,6 +109,10 @@ jobs:
           enable-cache: false
       - name: Check version and lock file
         run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || {
+            echo "::error::Release tags must point to a commit on main."
+            exit 1
+          }
           uv lock --check
           version="v$(uv version --short)"
           if [ "$GITHUB_REF_NAME" != "$version" ]; then
@@ -118,6 +124,12 @@ jobs:
             echo "::error::$version is neither a release such as v0.8.0 nor a pre-release such as v0.8.0b1"
             exit 1
           fi
+      - name: Verify latest Core and recognition models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/update_core.py --check
+          python3 tools/update_recognition.py --check
       - name: Check that CNB has the pinned Core
         run: |
           url=$(uv export --locked --no-dev --no-emit-project --quiet | grep -o 'https://[^ ]*win_amd64.whl')
@@ -159,7 +171,7 @@ jobs:
           path: |
             assets/resource/model/ocr/det.onnx
             assets/resource/model/ocr/digits/rec.onnx
-          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py', 'tools/recognition.json') }}
       - name: Fetch and verify recognition models
         shell: bash
         env:

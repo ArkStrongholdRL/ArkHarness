@@ -1,0 +1,18 @@
+{
+  "ark_field": "9979fb9d028a93f3b14b301e4f1ca9f2fbf1903a",
+  "files": {
+    "field_model.onnx": "81986f5b5ad37336827ff411c36e6bee6c15732fbbd71b0c402e5a6ccab73962",
+    "field_meta.json": "08e1fb2b3bbeafe1ff32fa19b3e06063ad503ba530cfb582aab6db9d91b1985f",
+    "field_gold.onnx": "52fb17709dea7aa134816923e3af48af67649a498685f843462e7c2a0d7553d1",
+    "equip_infer.py": "360cc846816a0af010690b760d7de16cb3d8cdf0b2c6b9559ae15edb550b34f4",
+    "item_model.onnx": "9d1673f2db0cc171f7e9e4ae4d848631ec489a1c4a68e261ab49350bd0c2fae0",
+    "item_meta.json": "26b1f23fe87df90b0eb6e112c426319f3cae8d0f94e118355a73669b0b4f94d5",
+    "item_gold.onnx": "6c2b0ca108e0934f63fcfb93ce07745703f9133be1e1862a817c0d7ffd6a4315",
+    "ocr/digits/rec.onnx": "10ad9319db437f907e3d0ca7f71d69d080494e9a489e070746586aeb04c66a27"
+  },
+  "detector": {
+    "revision": "dabcd4681ac990dc4361de26416d986abd80e4aa",
+    "sha256": "66c0f34caaf432553710fd9973a7134d8cf924db7109310c3d2562dcc39b209d"
+  },
+  "superseded": []
+}
