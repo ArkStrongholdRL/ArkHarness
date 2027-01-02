@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.merge_commit_sha }}
       - name: Tag the merged version and run Release
         env:
@@ -32,6 +33,7 @@ jobs:
             echo "::error::Release branch, PR title and project version must match."
             exit 1
           fi
+          bash .github/check-release-base.sh "$tag"
           git push origin "HEAD:refs/tags/$tag"
           # A tag pushed with GITHUB_TOKEN does not trigger the push workflow.
           gh workflow run release.yml --ref "$tag"

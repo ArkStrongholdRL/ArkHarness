@@ -67,6 +67,7 @@ jobs:
             echo "::error::Tag $tag already exists."
             exit 1
           fi
+          bash .github/check-release-base.sh "$tag"
           uv lock --check
           python tools/gen_interface.py
           echo "TAG=$tag" >> "$GITHUB_ENV"
@@ -123,20 +124,7 @@ jobs:
           mirror="https://cnb.cool/harcochen/ArkGuardRL-Core/-/releases/${url#*/releases/}"
           curl -fsIL -o /dev/null "$mirror" || echo "::warning::$mirror is missing, so the lite package can only get Core from GitHub. Run Mirror to CNB in ArkGuardRL-Core."
       - name: Keep patch versions hot-updatable
-        run: |
-          version=$(sed -E 's/^v//; s/(a|b|rc)[0-9]+$//' <<< "$GITHUB_REF_NAME")
-          # These two make up the base fingerprint in tools/package_windows.py.
-          if [ "${version##*.}" = 0 ]; then
-            previous=$(git describe --tags --abbrev=0 --match "v${version}[abr]*" HEAD^ 2>/dev/null || true)
-            [ -z "$previous" ] || git diff --exit-code --stat "$previous" HEAD -- tools/bootstrap.py packaging/Launcher.cs ||
-              echo "::warning::$GITHUB_REF_NAME cannot be hot-updated from $previous. Its testers need the full package."
-            exit 0
-          fi
-          first="v${version%.*}.0"
-          if ! git diff --exit-code --stat "$first" HEAD -- tools/bootstrap.py packaging/Launcher.cs; then
-            echo "::error::$GITHUB_REF_NAME cannot be hot-updated from $first. Release it as a new minor version."
-            exit 1
-          fi
+        run: bash .github/check-release-base.sh "$GITHUB_REF_NAME"
       - name: Generate release notes
         env:
           GITHUB_TOKEN: ${{ github.token }}
