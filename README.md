@@ -65,6 +65,7 @@ macOS 原生客户端见 [Mac 使用指南](docs/macos/README.md)。
 - **hyouv**　提出了结合端到端训练与知识蒸馏的方法。
 - **Archettto**　训练了默认模型 [AlphaArk](https://github.com/Archettto/alpha-ark)。
 - **JayziLi**　训练了铃兰叙拉古模型 [Siracusa V23](https://github.com/JayziLi/siracusa-ai)。
+- **isHarryh**　整理了 [Ark-Models](https://github.com/isHarryh/Ark-Models)，启动器进度条里的苇草小人取自这里。素材版权归上海鹰角网络有限公司所有，不得用于商业用途。
 - 以及...所有参与本项目的贡献者！
 
 <a href="https://github.com/ArkStrongholdRL/ArkHarness/graphs/contributors"><img src="https://contrib.rocks/image?repo=ArkStrongholdRL/ArkHarness" alt="ArkHarness 贡献者"></a>
