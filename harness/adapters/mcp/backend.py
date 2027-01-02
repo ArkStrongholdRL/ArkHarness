@@ -79,7 +79,7 @@ def legal_actions(st, kind, only=None, make_room=False):
 
 
 def validate_move(own, piece, to, gd=None):
-    """Validate both landing tiles, including a hand unit dragged in by a swap."""
+    """Validate landing tiles and the change in occupied deployment slots."""
     board = own.get("board") or []
     hand = own.get("hand") or []
     tiles = own.get("deployTiles")
@@ -101,15 +101,28 @@ def validate_move(own, piece, to, gd=None):
         if not permits(tiles, piece_features(record), tile):
             raise Stop(f"{record['name']} 不能部署到该地形 {tile}")
 
+    def check_capacity(incoming, outgoing):
+        # A summon neither occupies nor frees an operator slot.
+        if not incoming or incoming.get("kind", "chess") != "chess":
+            return
+        if outgoing and outgoing.get("kind", "chess") == "chess":
+            return
+        count, cap = own.get("deployCount"), own.get("deployCap")
+        if type(count) is int and type(cap) is int and count >= cap:
+            raise Stop("部署人数已满，请与场上干员换位或先撤下一名干员")
+
     if to["area"] == "hand":
         if source is None:
             raise Stop("真机不支持手牌之间移动")
         idx = to["idx"]
         other = hand[idx] if idx < len(hand) else None
+        check_capacity(other, piece)
     else:
         dest = (to["row"], to["col"])
         landing(piece, dest)
         other = next((p for p in board if p and (p["row"], p["col"]) == dest), None)
+        if source is None:
+            check_capacity(piece, other)
     if source and other and other is not piece and other.get("kind") == "chess":
         landing(other, source)
 
