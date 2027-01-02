@@ -34,7 +34,7 @@ from .paths import ASSETS
 from .core.errors import BoardReadMissed, CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
 from .core.events import Events
 from .core.modes import MULTI_MODES
-from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, REHEARSAL_SECONDS, LiveEndTurnMixin
+from .runtime.end_turn import REHEARSAL_SECONDS, LiveEndTurnMixin
 from .runtime.holdings import LiveHoldingsMixin
 from .runtime.opening import LiveOpeningMixin
 from .runtime.rewards import LiveRewardMixin
@@ -732,7 +732,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             shop = st["self"]["shop"]
             # A leader fight decides the match, so trading stops early enough to compare its formations.
             leader = rnd in (self.gd.boss_round, self.gd.hidden_round)
-            if (remaining is not None and remaining <= DEPLOY_RESERVE_SECONDS + leader * REHEARSAL_SECONDS
+            if (remaining is not None and remaining <= self.deploy_reserve() + leader * REHEARSAL_SECONDS
                     and not (shop.get("rewardOffer") or shop.get("rewardPending") or shop.get("rewardPhase"))):
                 # Use the normal end plan so deployment and equipment still run.
                 self.command = {"name": "end"}
@@ -1107,7 +1107,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
             return self._clock_field in self.gd.mode["rounds"].get(str(self.state.round), {})
         # The first recognized prep frame can lag the server by a full transition.
         # Move queued operators earlier without ending the turn or shortening the input deadline.
-        return left <= DEPLOY_RESERVE_SECONDS + 3 * pending
+        return left <= self.deploy_reserve() + 3 * pending
 
     def move_keeps(self, loc, to, slots, *, vacates=False) -> bool:
         """Ask Core whether a hand move leaves temp and these other hand slots alone."""
@@ -1437,6 +1437,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     if self.facts["previous"] == "PrepCutoff":
                         raise Stop(f"Preparation recovery was interrupted: {cutoff}") from cutoff
                     self.facts.update(previous="PrepCutoff", sceneChanged=isinstance(cutoff, SceneBoundary))
+                    self.note_end_duration()
                     # On timeout the game can field units from the bench on its own.
                     self.mark_holdings_dirty("hand", "board")
                     self.state.deferred_field = None

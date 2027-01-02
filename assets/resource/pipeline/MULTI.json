@@ -137,7 +137,11 @@
     ]
   },
   "InScene.SpectatorNameBar": {
-    "recognition": "OCR", "roi": [500, 606, 282, 42], "expected": "#\\s*[0-9]{3,5}$"
+    "recognition": "And", "all_of": [
+      {"recognition": "ColorMatch", "roi": [510, 612, 36, 28], "method": 4,
+       "lower": [155, 180, 172], "upper": [200, 228, 220], "count": 90},
+      {"recognition": "OCR", "roi": [500, 606, 282, 42], "expected": "#\\s*[0-9]{3,5}$"}
+    ]
   },
   "Multi.Spectating": {
     "recognition": "Or", "any_of": ["InScene.SpectatorControls", "InScene.SpectatorNameBar"],

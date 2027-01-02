@@ -10,13 +10,29 @@ from ..core.execution import device_action
 from ..core.errors import Unsupported
 
 
+# The least preparation time trading leaves for the end turn. A slower device is measured above it.
 DEPLOY_RESERVE_SECONDS = 25
+# Planning and variance on top of the measured layout.
+END_MARGIN_SECONDS = 5
 # Enough for every battle of the default rehearsal on a desktop processor.
 REHEARSAL_SECONDS = 5
 
 
 class LiveEndTurnMixin:
     """End-turn formation, equipment tail, summon deployment, and ready flow for Live."""
+
+    # How long the last few formations took to place, from the plan to the ready click.
+    _end_seconds = ()
+    end = None
+
+    def deploy_reserve(self) -> float:
+        return max((DEPLOY_RESERVE_SECONDS, *(seconds + END_MARGIN_SECONDS for seconds in self._end_seconds)))
+
+    def note_end_duration(self):
+        """Also called when the clock runs out mid-layout, as a lower bound."""
+        if started := getattr(self.end, "started", None):
+            self._end_seconds = (*self._end_seconds[-2:], time.perf_counter() - started)
+            self.end.started = None
 
     def boss_clock(self, rnd):
         from ..screen.navigation.boss_timing import BossTiming
@@ -208,8 +224,10 @@ class LiveEndTurnMixin:
             raise Unsupported(f"battle-mark command {cmd['effectId']} (active command executor not wired)")
         e.board = self.board_calibration(e.stage)
         left = self.state.prep_seconds_left()
-        seconds = 1.0 if left is None else min(REHEARSAL_SECONDS, max(0.0, left - DEPLOY_RESERVE_SECONDS))
+        seconds = 1.0 if left is None else min(REHEARSAL_SECONDS, max(0.0, left - self.deploy_reserve()))
         e.plan = self.backend.plan_end(e.st, seconds=seconds)
+        # A replan keeps the first start, so the whole placement is measured.
+        e.started = getattr(e, "started", None) or time.perf_counter()
 
     def end_pending(self):
         state = self.state
@@ -369,6 +387,7 @@ class LiveEndTurnMixin:
 
     def io_end_ready(self):
         self.end.receipts["ready"] = self.ready_battle(self.end.st)
+        self.note_end_duration()
         self.settle_ready()
 
     def io_confirm_ready(self):
