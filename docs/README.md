@@ -321,11 +321,15 @@ uv sync --locked
 
 ### GitHub Actions 自动打包
 
-[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时提供 Windows x64 的 lite 包、full 包、组件包、热更新包及对应清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。发版 PR 只跑常规检查。仅推送 `v*` 标签时触发 Release，标签必须与项目版本一致。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
+[Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时提供 Windows x64 的 lite 包、full 包、组件包、热更新包及对应清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
+
+手动发版时，在 Actions → Release → Run workflow 选择 `main`。填写 `patch`（默认）、`minor`、`major` 或更高的目标版本号，如 `v0.9.0rc1`。工作流同步更新 `pyproject.toml`、`uv.lock` 和 `assets/interface.json`，推送 `release/vX.Y.Z` 分支并尝试创建 PR。如果仓库禁止 Actions 创建 PR，点击运行摘要里的「创建版本 PR」即可。
+
+保留 PR 标题 `release: vX.Y.Z`，检查通过后由维护者合并到 `main`。[Tag merged release](../.github/workflows/release-tag.yml) 核对分支、标题和合并后的项目版本，再给合并提交打标签并触发 Release。仍可手动推送与项目版本一致的 `v*` 标签来构建。
 
 预发布版按 PEP 440 命名，如 `v0.8.0b1`、`v0.8.0rc1`，用 `uv version --bump minor --bump beta` 改版本号，之后每次用 `uv version --bump beta`，转正用 `uv version --bump stable`。草稿会自动标为 Pre-release，公开时保留这个标记，并照常同步到 CNB。只有在设置页打开「接收测试版」的用户会收到预发布版，正式版发布后再升到正式版。没有设置过时，装着预发布版就算打开。关闭后不会降级，等下一个正式版。正式版的更新内容从上一个正式版算起。
 
-更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`feat`、`fix`、`perf` 和不带类型的提交会列出，其余类型省略，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
+更新内容由 [git-cliff](https://git-cliff.org) 按提交标题生成，规则见 [cliff.toml](../.github/cliff.toml)。`model` 归入「新模型」，`feat`、`fix`、`hotfix`、`perf` 和不带类型的提交也会列出，所以 PR 标题要写成用户能看懂的一句话。公开草稿前可以再修改。本地预览运行 `uvx git-cliff@2.14.2 --config .github/cliff.toml --unreleased`。
 
 草稿公开后，[Mirror to CNB](../.github/workflows/mirror-cnb.yml) 先推送 `main` 和标签，再把同一批附件传到 [CNB](https://cnb.cool/harcochen/ArkHarness/-/releases)，全部传完才公开 CNB 版本。需要仓库 secret `CNB_TOKEN`（`repo-code:rw` 和 `repo-release:rw`）。不要直接向 CNB 的 `main` 提交，分叉后推送会失败。附件校验通过后，只有 GitHub 当前标为 Latest 的版本才会在 CNB 设为最新版。补同步旧版时，在 Actions 的 Mirror to CNB 中选择 `main`，填写目标标签并手动运行。直接重跑历史任务会沿用旧工作流。启动器先查 CNB，失败或没有新版时再查 GitHub。
 

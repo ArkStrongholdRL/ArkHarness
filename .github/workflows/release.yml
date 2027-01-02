@@ -1,6 +1,12 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "在 main 上填写 patch、minor、major 或目标版本号（如 0.9.0rc1）"
+        type: string
+        default: patch
   push:
     tags: ["v*"]
 
@@ -8,7 +14,79 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Select main to prepare a release."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.33"
+          enable-cache: false
+      - name: Update project, lock file and debugger interface
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          current=$(uv version --short)
+          case "$VERSION" in
+            patch|minor|major) uv version --no-sync --bump "$VERSION" ;;
+            *)
+              target=${VERSION#v}
+              if ! [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+                echo "::error::Expected patch, minor, major or a version like 0.9.0rc1."
+                exit 1
+              fi
+              uv version --no-sync "$target"
+              ;;
+          esac
+          tag="v$(uv version --short)"
+          python - "$current" "$tag" <<'PY'
+          import sys
+          from tools.updater import version_key
+          if version_key(sys.argv[2]) <= version_key("v" + sys.argv[1]):
+              sys.exit("The new version must be higher than the current version.")
+          PY
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "::error::Tag $tag already exists."
+            exit 1
+          fi
+          uv lock --check
+          python tools/gen_interface.py
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Propose version change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="release/$TAG"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add pyproject.toml uv.lock assets/interface.json
+          git commit -m "release: $TAG"
+          git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          if url=$(gh pr create --base main --head "$branch" --title "release: $TAG" \
+            --body "合并后自动打上 $TAG 标签并构建 Release 草稿。"); then
+            echo "[查看版本 PR]($url)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?quick_pull=1&title=release%3A%20$TAG"
+            echo "::warning::Open the version PR manually using the link in the run summary."
+            echo "[创建版本 PR]($url)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   notes:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -173,7 +251,7 @@ jobs:
           python tools/package_windows.py --smoke
 
   draft:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.ref_type == 'tag'
     needs: smoke
     runs-on: ubuntu-latest
     permissions:
