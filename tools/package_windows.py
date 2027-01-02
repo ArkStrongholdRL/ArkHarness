@@ -293,6 +293,7 @@ def main():
     parser.add_argument("--update", action="store_true",
                         help="Also create the hot update assets. Installations with another base ignore them.")
     parser.add_argument("--smoke", action="store_true", help="Only check the ZIPs in dist/, without building")
+    parser.add_argument("--no-check", action="store_true", help="Package only, for a later --smoke")
     args = parser.parse_args()
     if args.smoke:
         smoke()
@@ -312,7 +313,8 @@ def main():
         manifest = write_manifest(stage, version())
         edition = stage / "runtime/edition"  # Under runtime, so a hot update keeps it.
         edition.write_text("full", encoding="ascii")
-        check(stage)
+        if not args.no_check:
+            check(stage)
         archive(stage, target, release=args.release)
         if args.update:
             patch(stage, manifest, catalog)
