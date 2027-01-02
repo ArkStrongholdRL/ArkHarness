@@ -78,10 +78,8 @@ def build_layout_state(track: Track, screen: dict, selected_uids: list[int], *,
         pieces.append({"uid": uid, "id": piece.id, "golden": track.gd.is_golden(piece.id),
                        "items": [item.id for item in piece.items], **piece_features(record),
                        "key": loc.get("key"), "dir": piece.dir if loc["area"] == "board" else None})
+    # Terrain is static. Occupancy, including summons, comes from each Core preview below.
     tiles = layout_tiles(stage, view)
-    for key, piece in track.board.items():
-        if piece.id == MONSTR_PROSTHESIS and piece.owner in selected_uids:
-            tiles.pop(key, None)
     return {"pieces": pieces, "map": tiles, "lp": lp, "deployCap": cap, "side": side}
 
 
@@ -128,6 +126,26 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
     steps = []
     staged = set()
     remaining = list(targets)
+    summons = result.get("summons", ())
+
+    def place(uid, partner=None):
+        # A swap can displace the owner even if it is not the dragged unit.
+        move = (uid, *targets[uid], partner is not None)
+        for dest in summons:
+            owner = dest.get("ownerUid")
+            if owner is None or owner not in (uid, partner) or not all(shadow.hand):
+                continue
+            token = next((p for p in shadow.board.values() if p.kind == "token" and p.uid is not None
+                          and p.owner == owner and p.id == dest["id"]), None)
+            if token is None:
+                continue
+            order = full_hand_order(shadow, move, token.uid, dest, targets, state, calibrated)
+            if order:
+                for action in order:
+                    simulate(shadow, steps, *action)
+                return
+        simulate(shadow, steps, *move)
+
     while True:
         leaving_owners = {piece.uid for piece in shadow.board.values()
                           if piece.kind == "chess" and piece.uid not in targets}
@@ -154,17 +172,21 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                 remaining.remove(uid)
             elif (shadow._loc_by_uid(uid)["piece"].dir == targets[uid][1]
                   and shadow._loc_by_uid(partner)["piece"].dir != targets[partner][1]):
-                uid = partner
-            simulate(shadow, steps, uid, *targets[uid], swap=partner is not None)
+                uid, partner = partner, uid
+            place(uid, partner)
             continue
         for uid in pending:
-            target, direction = targets[uid]
+            target, _ = targets[uid]
             loc = shadow._loc_by_uid(uid)
             if tile_key(target) not in shadow.board and (loc["area"] == "board"
                     or shadow.deployed_chess_count() < state["deployCap"]):
-                simulate(shadow, steps, uid, target, direction)
+                place(uid)
                 break
         else:
+            # Moving the owner may already have freed the tile. If the summon stayed,
+            # drag it to its planned destination instead of trying to open its details.
+            if move_blocking_summon(shadow, steps, targets, summons, tiles, calibrated):
+                continue
             for uid in pending:
                 loc = shadow._loc_by_uid(uid)
                 if loc["area"] != "board" or uid in staged:
@@ -205,6 +227,76 @@ def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[i
                     raise ValueError("The layout needs a compatible empty board tile or a free hand slot")
                 uid, tile = swap
                 simulate(shadow, steps, uid, tile, targets[uid][1])
+
+
+def full_hand_order(shadow: Track, move: tuple, token_uid: int, dest: dict, targets: dict, state: dict,
+                    calibrated: set[tuple[int, int]]) -> list[tuple] | None:
+    """Keep a fielded summon accessible through its owner's move. Core decides which routes work."""
+    goal = dest["row"], dest["col"]
+    facing = dest.get("dir")
+    reserved = {tile for tile, _ in targets.values()}
+    if (goal not in calibrated or tile_key(goal) not in state["map"] or goal in reserved
+            or facing not in DIRECTIONS):
+        return None
+
+    checkpoint = shadow.session.save()
+
+    def works(order, *, in_hand=False):
+        trial = Track(shadow.gd, shadow.session.fork(checkpoint))
+        for uid, tile, direction, swap in order:
+            loc = trial._loc_by_uid(uid)
+            if not loc or loc["area"] not in {"hand", "board"}:
+                return False
+            if not swap and tile_key(tile) in trial.board and loc.get("key") != tile_key(tile):
+                return False
+            to = dict(area="board", row=tile[0], col=tile[1])
+            action = {"op": "move", "from": position(loc), "to": to, "dir": direction}
+            if not trial.session.issue(action)["applied"]:
+                return False
+        loc = trial._loc_by_uid(token_uid)
+        return loc is not None and (loc["area"] == "hand" if in_hand else loc.get("key") == tile_key(goal))
+
+    drop = (token_uid, goal, facing, False)
+    if works([move]):
+        return [move]
+    for order in ([drop, move], [move, drop]):
+        if works(order):
+            return order
+
+    # A selected bench operator can make room for the normal end-of-turn summon drop.
+    if shadow.deployed_chess_count() < state["deployCap"]:
+        for uid, (tile, direction) in targets.items():
+            if shadow._loc_by_uid(uid)["area"] == "hand" and tile_key(tile) not in shadow.board:
+                order = [(uid, tile, direction, False), move]
+                if works(order, in_hand=True):
+                    return order
+
+    # The destination may be unreachable until the owner moves. Try one shared empty tile.
+    free = calibrated - reserved - {as_tile(key) for key in shadow.board} - {goal}
+    for tile in sorted(free):
+        if tile_key(tile) in state["map"]:
+            order = [(token_uid, tile, facing, False), move, drop]
+            if works(order):
+                return order
+    return None
+
+
+def move_blocking_summon(shadow: Track, steps: list[LayoutStep], targets: dict, summons, tiles: dict,
+                         calibrated: set[tuple[int, int]]) -> bool:
+    for dest in summons:
+        owner = dest.get("ownerUid")
+        tile = dest["row"], dest["col"]
+        if (owner not in targets or not in_place(shadow, targets, owner)
+                or tile not in calibrated or tile_key(tile) not in tiles or tile_key(tile) in shadow.board
+                or dest.get("dir") not in DIRECTIONS or any(goal == tile for goal, _ in targets.values())):
+            continue
+        for goal, _ in targets.values():
+            blocker = shadow.board.get(tile_key(goal))
+            if (blocker and blocker.kind == "token" and blocker.uid is not None
+                    and blocker.owner == owner and blocker.id == dest["id"]):
+                simulate(shadow, steps, blocker.uid, tile, dest["dir"])
+                return True
+    return False
 
 
 def in_place(shadow: Track, targets: dict, uid: int) -> bool:
