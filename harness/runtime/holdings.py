@@ -58,8 +58,9 @@ class LiveHoldingsMixin(Simulation):
     def reconcile_reward_entry(self, s):
         own, rnd = s["self"], s["match"]["round"]
         shop = own["shop"]
+        # With cells Core still asks to read, its count cannot be compared.
         if (self.state.pending_equipment_reward or self.state.holdings_round != rnd
-                or not (shop.get("rewardPending") or shop.get("rewardOffer"))):
+                or "board" in self.state.holding_needs or not (shop.get("rewardPending") or shop.get("rewardOffer"))):
             return
         deployed = own.get("deployCount")
         mismatch = type(deployed) is int and deployed != self.track.deployed_chess_count()

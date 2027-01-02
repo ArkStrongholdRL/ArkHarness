@@ -98,11 +98,14 @@ def round_hand_slots(reader, image, track):
 
 
 def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), round_start=False,
-                     field="normal", hand_probes: set[int] | None = None, why: list | None = None):
+                     field="normal", hand_probes: set[int] | None = None, why: list | None = None,
+                     unknown: dict | None = None, checked: set | None = None):
     """Compare the paid shop's existing prep frame with provisional holdings.
 
     A random grant also needs the expected formation in place.
     Remove only positively confirmed vacancies from the caller's hand probes.
+    Cells in ``unknown`` are ones Core already asks to read, so their empty
+    projection contradicts nothing. ``checked`` collects the areas this frame covered.
     """
     from .board.field import FIELD_CONFIDENCE, confident_operator, field_identity
     from .hand import bench_rows
@@ -130,6 +133,10 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
                 return row["confidence"] >= .95
         return False
 
+    def pending(area, slot):
+        slots = (unknown or {}).get(area, ())
+        return "" in slots or str(slot) in slots
+
     def note(reason, key=None, piece=None, row=None):
         if why is not None:
             why.append(dict(reason=reason, key=key, ledger=piece and piece.id, row=row))
@@ -149,8 +156,12 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
             overlap = {(r["row"] + 1, r["col"]) for r in cached[2]
                        if f"{r['row']},{r['col']}" in track.board and not r.get("fusedFrames")
                        and r.get("p_empty") is not None and r["p_empty"] <= 1 - FIELD_CONFIDENCE}
+        if checked is not None:
+            checked.add("board")
         for row in cached[2]:
             key = f"{row['row']},{row['col']}"
+            if pending("board", key):
+                continue
             piece = track.board.get(key)
             if not piece and not row.get("operator") and (row["row"], row["col"]) in overlap:
                 continue
@@ -187,13 +198,15 @@ def roster_conflicts(reader, observation, track, areas, *, skip_hand_slots=(), r
         conflicts.add("board")
     if "hand" in areas:
         rows = bench_rows(reader, image, "shopExpanded", field=field)
+        if checked is not None:
+            checked.add("hand")
         for row in rows:
             slot = row["slot"]
             if hand_probes and slot in hand_probes:
                 if not row.get("fusedFrames") and (row.get("p_empty") or 0) >= FIELD_CONFIDENCE:
                     hand_probes.remove(slot)
                 continue
-            if slot not in skip_hand_slots and contradicts(row, track.hand[slot]):
+            if slot not in skip_hand_slots and not pending("hand", slot) and contradicts(row, track.hand[slot]):
                 note("hand slot", slot, track.hand[slot], row)
                 conflicts.add("hand")
     return conflicts

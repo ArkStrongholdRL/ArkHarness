@@ -33,6 +33,11 @@ class HandSaleRecognition(CustomRecognition):
             return None
         frame = Frame(context, argv.image)
         kind = json.loads(argv.custom_recognition_param)
+        if kind == "reopen":
+            # Only a tap that left no trace is sent again.
+            if frame.hit("Screen.OperatorDetailsVisible") or frame.rows("HandSale.Button"):
+                return None
+            kind = "open"
         if kind == "open":
             self.reason = "Hand details did not open"
             # The node anchors the view; round and balance only fill the receipt. With the shop open the bench

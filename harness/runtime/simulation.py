@@ -102,13 +102,16 @@ class Simulation:
 
         if rnd == previous and self._projected_areas and not state.reconnecting and shop.get("slots"):
             from ..screen.vision import roster_conflicts
-            why = []
+            why, checked = [], set()
             conflicts = roster_conflicts(self.reader, observation, self.track, self._projected_areas,
-                                         field=own.get("deployField") or "normal", why=why)
+                                         field=own.get("deployField") or "normal", why=why,
+                                         unknown=state.holding_needs, checked=checked)
             funds = state.simulated_seat.get("funds")
             if type(funds) is int and "funds" in seat and seat["funds"] != funds:
                 why.append(dict(reason="funds", ledger=funds, read=seat["funds"]))
-                conflicts.update(self._projected_areas)
+                # A free or unregistered refresh also moves the balance. Areas
+                # this frame has already compared need no second read for it.
+                conflicts.update(self._projected_areas.difference(checked))
             if conflicts:
                 self.mark_holdings_dirty(*conflicts, why=why)
                 self._paid_shop = None

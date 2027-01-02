@@ -118,7 +118,7 @@ class BoardReadRecognition(CustomRecognition):
                 if remaining is None or not 0 <= remaining <= self.deploy_cap:
                     self.scan_reason = f"Uncertain deployment count and invalid HUD remaining {remaining} on {self.stage}"
                     return None
-                expected = self.deploy_cap - remaining
+                expected = self.reader.current_deployed(current_round, self.deploy_cap - remaining)
             self.uncertain_tiles.clear()
             result = field_observation(model, self.reader, argv.image, self.stage, self.points,
                                        self.saved_ids, expected, params, self.saved_facings, view=self.view,

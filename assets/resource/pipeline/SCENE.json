@@ -404,6 +404,16 @@
   "__ScenePrivate.Board.OpenDetails": {
     "action": "Click", "target": "Scene.ReopenBoardDetails", "pre_delay": 0, "post_delay": 600
   },
+  "Scene.ReopenSaleDetails": {
+    "recognition": "And",
+    "all_of": [{"recognition": "Or", "any_of": ["Scene.BoardVisible", "Scene.RackVisible"]},
+               "Board.SaleTargetOccupied"],
+    "box_index": 1, "max_hit": 2, "pre_delay": 0, "post_delay": 0,
+    "next": ["__ScenePrivate.Board.OpenSaleDetails"]
+  },
+  "__ScenePrivate.Board.OpenSaleDetails": {
+    "action": "Click", "target": "Scene.ReopenSaleDetails", "pre_delay": 0, "post_delay": 600
+  },
   "Scene.RackVisible": {
     "recognition": "And", "all_of": ["Shop.Expanded", "Screen.PrepHud"],
     "pre_delay": 0, "post_delay": 0

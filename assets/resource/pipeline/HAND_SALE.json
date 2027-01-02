@@ -15,7 +15,8 @@
       "HandSale.Dismiss",
       "HandSale.CloseBond"
     ],
-    "timeout": 4000
+    "timeout": 4000,
+    "on_error": ["HandSale.Reopen"]
   },
   "HandSale.CloseBond": {
     "recognition": "And",
@@ -56,7 +57,7 @@
       {
         "recognition": "Custom",
         "custom_recognition": "ArkHandSale",
-        "custom_recognition_param": "open"
+        "custom_recognition_param": "reopen"
       }
     ],
     "action": "Click",
