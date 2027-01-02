@@ -53,11 +53,11 @@ def equip(gd, own, rack, args):
     items = target.get("items") or []
     if not execution.consumes and len(items) >= gd.equip_slots(target["id"]):
         slot = args.get("replaceSlot")
-        if type(slot) is not int or not 0 <= slot < len(items):
+        if type(slot) is not int or not 0 <= slot < min(len(items), 2):
             raise ValueError("装备已满，请明确选择要替换的槽位")
-        names = [(gd.item(i["id"] if isinstance(i, dict) else i) or {}).get("name") for i in items]
-        if not all(names) or names.count(names[slot]) != 1:
-            raise ValueError("无法区分要替换的装备")
+        item = items[slot]
+        if not (gd.item(item["id"] if isinstance(item, dict) else item) or {}).get("name"):
+            raise ValueError("无法识别要替换的装备")
     elif "replaceSlot" in args:
         raise ValueError("本次装备无需替换")
     return "equip", args

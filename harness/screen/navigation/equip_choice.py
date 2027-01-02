@@ -18,12 +18,13 @@ REPLACEMENT_COLUMNS = (
 
 class EquipmentChoice(CustomRecognition):
     def __init__(self, headings: tuple[str, ...], options: dict[str, str], expected_round: int,
-                 *, replace_on: str | None = None):
+                 *, replace_on: str | None = None, replace_slot: int | None = None):
         super().__init__()
         self.heading_pattern = "^(?:" + "|".join(map(re.escape, headings)) + ")$"
         self.options = options
         self.round = expected_round
         self.replace_on = replace_on
+        self.replace_slot = replace_slot
 
     def analyze(self, context, argv):
         if argv.image.shape != (720, 1280, 3):
@@ -78,14 +79,13 @@ class EquipmentChoice(CustomRecognition):
             return None
         if kind != "pick" or clean(frame.text("EquipChoice.ReplaceCarrier", min_score=0.70)) != self.replace_on:
             return None
-        matches = []
-        for name_roi, button_roi in REPLACEMENT_COLUMNS:
-            name = clean(frame.text("EquipChoice.ReplaceItem", roi=name_roi, min_score=0.90))
-            if name in self.options:
-                matches.append((self.options[name], button_roi))
-        if len(matches) != 1:
+        if self.replace_slot is None or not 0 <= self.replace_slot < len(REPLACEMENT_COLUMNS):
             return None
-        item_id, button_roi = matches[0]
+        name_roi, button_roi = REPLACEMENT_COLUMNS[self.replace_slot]
+        name = clean(frame.text("EquipChoice.ReplaceItem", roi=name_roi, min_score=0.90))
+        if name not in self.options:
+            return None
+        item_id = self.options[name]
         buttons = frame.rows("EquipChoice.ReplaceButton", roi=button_roi)
         if len(buttons) == 1:
             return self.AnalyzeResult(tuple(buttons[0].box), {"id": item_id, "buttonROI": button_roi})
@@ -106,8 +106,10 @@ def command_options(tasker, catalog, rnd):
 
 
 def choose_equipment_dialog(tasker: Tasker, headings: tuple[str, ...], options: dict[str, str],
-                            expected_round: int, *, replace_on: str | None = None) -> dict:
-    recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on)
+                            expected_round: int, *, replace_on: str | None = None,
+                            replace_slot: int | None = None) -> dict:
+    recognition = EquipmentChoice(headings, options, expected_round, replace_on=replace_on,
+                                  replace_slot=replace_slot)
     with task_recognition(tasker, "ArkEquipChoice", recognition):
         job = run_task(tasker, "EquipChoice.Start")
     selection = completed_data(job.nodes, "EquipChoice.Pick")
