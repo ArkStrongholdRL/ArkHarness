@@ -1,0 +1,16 @@
+{"notice": null,
+ "hints": [
+  {"at": "start", "text": "停在「个人模拟」入口", "when": {"multi": [false]}},
+  {"at": "start", "text": "进入联合模拟房间", "when": {"multi": [true], "room": ["manual"]}},
+  {"at": "start", "text": "停在「卫戍协议」入口", "when": {"multi": [true], "room": ["create", "join"]}},
+  {"at": "start", "text": "自选编队放入赤刃明霄陈、莫菲丝", "when": {"model": ["自动路由", "AlphaArk", "AlphaArk 多指挥官", "AlphaArk v0.4.0", "Solo20"]}},
+  {"at": "start", "text": "自选编队放入莫菲丝、维什戴尔", "when": {"model": ["Master-Wolf 6-243"]}},
+  {"at": "device", "text": "需要管理员权限，16:9 窗口，不要最小化。", "when": {"via": ["win32"]}},
+  {"at": "device", "text": "需要屏幕录制和辅助功能权限，16:9 窗口，不要最小化。", "when": {"via": ["macos"]}},
+  {"at": "device", "text": "横屏 1280 × 720。", "when": {"via": ["avd"]}},
+  {"at": "device", "text": "16:9 横屏。", "when": {"via": ["mumu", "modavd"]}},
+  {"at": "device", "text": "模拟器或手机，16:9 横屏。", "when": {"via": ["adb"]}},
+  {"at": "input", "text": "运行时请勿移动鼠标，F12 强制停止。", "when": {"input": ["seize"]}},
+  {"at": "input", "text": "不占用鼠标，窗口可能短暂置顶。", "when": {"input": ["anchored_touch"]}},
+  {"at": "input", "text": "不占用鼠标，窗口会短暂移动。", "when": {"input": ["window_pos"]}}
+]}

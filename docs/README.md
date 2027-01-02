@@ -202,7 +202,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 自选编队
 
-使用 AlphaArk 时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
+使用 AlphaArk、Solo20 或自动路由时，先在游戏的六个候选位中放入赤刃明霄陈和莫菲丝，位置不限。开局按名字识别，炎被禁用时跳过赤刃明霄陈，维多利亚被禁用时跳过莫菲丝。缺席的候选不会被其他干员替代。
 
 适配器通过 `Capabilities.squad_picks` 声明最多两名干员的游戏内全名。MCP 在单人模式下从页面上识别到且符合盟约限制的候选中选零到两人。中途接入时如果缺少本局盟约信息，保留当前选择。
 
@@ -312,6 +312,10 @@ uv sync --locked
 同一版本独立更新 Solo20 时，使用原版本的 Core、适配器和相同的文件名重新构建模型组件。在原标签下先上传新的 `ArkHarness-solo20-<SHA256>.zip`，再把原发布资产 `components.json` 的 `groups.solo20` 替换成新生成的条目，递增 `revision`，同步到 CNB。保留旧压缩包供未刷新清单的用户下载。客户端仅接收对应标签和 Core 版本的兼容清单。AlphaArk 和 Siracusa 适配器还会核对内部权重，修改这些权重须随适配器发版。
 
 打包分两步。`build_content.py` 从校验过的 `build/models.zip` 提取决策模型，选取本地资源和代码，以 `config_example.yaml` 生成默认配置，输出与平台无关的 `build/content`。`package_windows.py` 和 `package_macos.py` 再各自加上运行环境、启动器和设备配置，互不依赖。本地测试包只在打包前检查启动器、模型、引擎与离线识别，成功后在 `dist` 下输出 ZIP，并在终端打印 SHA256。正式发版时加上 `--release`，脚本会将每个包解压到含中文和空格的路径再检查一次。
+
+### 启动器提示
+
+「开局前」和「设备」页的提示写在 [hints.json](../assets/hints.json)，格式见 [hints.py](../tools/hints.py)。发行包先显示自带的提示，再从 CNB 的 `main` 读取最新版本，失败时改读 GitHub。改动合并到 `main` 后，[Sync hints](../.github/workflows/sync-hints.yml) 会推送到 CNB，已安装的启动器下次打开时生效，不用发版。同一文件的 `notice` 是公告，如 `{"title": "游戏更新", "text": "请等新版。"}`，不用时写 `null`。仅在打开启动器时检查，标题或正文变化就弹出。关闭后不再弹出，可在设置页重看。只对部分版本有效的提示或公告要写 `since` 或 `before`。源码运行时只读本地文件。
 
 ### GitHub Actions 自动打包
 
