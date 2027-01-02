@@ -265,6 +265,22 @@ assert all(row['ready'] for row in inventory(catalog))
     check(out)
 
 
+def smoke():
+    """Run the checks of --release on the ZIPs already in dist/."""
+    stem = f"ArkHarness-v{version()}-windows-x64"
+    BUILD.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD, ignore_cleanup_errors=True) as temp:
+        for edition, folder in (("full", "解压 测试 zip"), ("lite", "lite 测试")):
+            test = Path(temp) / folder
+            with zipfile.ZipFile(DIST / f"{stem}-{edition}.zip") as bundle:
+                bundle.extractall(test)
+            if edition == "full":
+                check(test / "ArkHarness")
+                check_update(test / "ArkHarness")
+            else:
+                check_lite(test / "ArkHarness")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -276,7 +292,11 @@ def main():
                         help="Recheck each extracted package under a path with spaces and Chinese characters")
     parser.add_argument("--update", action="store_true",
                         help="Also create the hot update assets. Installations with another base ignore them.")
+    parser.add_argument("--smoke", action="store_true", help="Only check the ZIPs in dist/, without building")
     args = parser.parse_args()
+    if args.smoke:
+        smoke()
+        return
     if args.launcher_only:
         build_launcher(ROOT)
         print(ROOT / "ArkHarness.exe")
