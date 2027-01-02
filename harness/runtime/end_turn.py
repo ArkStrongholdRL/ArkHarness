@@ -369,6 +369,14 @@ class LiveEndTurnMixin:
 
     def io_end_ready(self):
         self.end.receipts["ready"] = self.ready_battle(self.end.st)
+        self.settle_ready()
+
+    def io_confirm_ready(self):
+        """A restart found the ready confirmation still open."""
+        self.io_phase_entry("Battle.ConfirmReady")
+        self.settle_ready()
+
+    def settle_ready(self):
         self.state.end_round = None
         # The game settles the overflow queue itself. Read what it left instead of choosing what to give up.
         if any(self.track.temp[TEMP:]):
