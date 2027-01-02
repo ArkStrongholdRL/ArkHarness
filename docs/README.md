@@ -214,21 +214,17 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 程序会在准备阶段复用已知的手牌、棋盘和装备信息。遇到随机奖励、识别冲突或中途恢复时，会重新读取相关区域。可在决策日志的 `reads` 字段查看校准范围和原因。
 
-普通商店先复用仍与当前卡面一致的商品。若本地有 Stronghold-Protocol 的资源目录，运行以下命令为移动端建立可选的干员立绘和装备图标索引，并为 PC 端建立装备图标索引。目录应包含 `char/portrait/` 和 `item/`。PC 端还可提供皮肤立绘，棋盘和备战区可单独启用[小人姿态模板](local-vision/README.md)。
+普通商店先复用仍与当前卡面一致的商品。商店、免费奖励和[小人姿态模板](local-vision/README.md)随 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static/tree/main/recognition) 分发。源码更新后运行 `uv run tools/setup_workspace.py`，将 `assets/static` 同步到主仓库指定的版本，再重启进程。发行包从 `static/recognition/` 读取。无需自行建库。
 
-```sh
-python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
-```
-
-自建索引保存在 `.local/shop-templates.npz`，优先于静态包中的同名文件。更新资源后重启运行进程，停用方法见[模板说明](local-vision/README.md)。匹配器检查最佳相似度、与次佳候选的分差以及当前目录中的 ID 唯一性。命中时 `shopEvidence` 标注 `source=template`，其中 `similarity` 是图像相关系数。缺失索引、布局不匹配或存在歧义时继续使用分类模型。替补干员仍需结合品阶和盟约消歧，价格可能受折扣影响时读取画面。
+匹配器检查最佳相似度、与次佳候选的分差以及当前目录中的 ID 唯一性。命中时 `shopEvidence` 标注 `source=template`，其中 `similarity` 是图像相关系数。缺失索引、布局不匹配或存在歧义时继续使用分类模型。替补干员仍需结合品阶和盟约消歧，价格可能受折扣影响时读取画面。
 
 普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
 
 #### 免费干员奖励的本地模板
 
-程序优先读 `.local/reward-templates.npz`，其次读 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static/pull/13) 提供的 `recognition/reward-templates.npz`。静态目录在源码下为 `assets/static/`，在发行包中为 `static/`。两处均无可用文件时沿用原识别路径。本地索引不与静态包混用，损坏的本地索引会停用这项辅助识别。
+免费干员奖励读取静态包中的 `recognition/reward-templates.npz`。缺失时沿用原识别路径。
 
-如需停用，先移走本地索引，在 `.local/` 下创建空文件 `reward-templates.disabled` 并重启。删除该标记再重启即可恢复使用静态包。普通商店的索引独立保留。也可在源码根目录自行建库，命令只写本地目录。
+下面的命令供维护者在源码根目录重建索引。生成的 `.local/reward-templates.npz` 只用于验收，不会覆盖静态包或被运行中的程序加载。
 
 建议用复核卡面、皮肤立绘及字形一起建库，先在目标界面的截图上验证。以下最小示例只索引通用立绘。金光、皮肤或卡框不同都可能导致大量留空。已进入干员模板分支的卡牌不会再用 OCR 补猜。
 

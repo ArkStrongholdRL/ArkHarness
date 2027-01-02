@@ -20,7 +20,7 @@ CONFIG = ROOT / "config.yaml"
 
 
 def static_data():
-    subprocess.run(["git", "-C", ROOT, "submodule", "update", "--init", "assets/static"], check=True)
+    subprocess.run(["git", "-C", ROOT, "submodule", "update", "--init", "--checkout", "assets/static"], check=True)
 
 
 def recognition_models():
@@ -49,7 +49,7 @@ def config():
 def main():
     if not shutil.which("git"):
         sys.exit("请先安装 Git。")
-    steps = [("目录数据和头像", static_data), ("识别模型", recognition_models), ("AlphaArk", alpha_ark),
+    steps = [("目录数据、头像和识别模板", static_data), ("识别模型", recognition_models), ("AlphaArk", alpha_ark),
              ("Siracusa V23", install_siracusa.install), ("配置", config)]
     for number, (title, step) in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {title}", flush=True)

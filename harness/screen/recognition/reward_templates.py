@@ -7,11 +7,10 @@ from zipfile import BadZipFile
 import numpy as np
 from PIL import Image, ImageFilter
 
-from ...paths import ROOT, template_index
+from ...paths import RECOGNITION
 
 
-LOCAL_INDEX = ROOT / ".local" / "reward-templates.npz"
-INDEX = template_index(LOCAL_INDEX)
+INDEX = RECOGNITION / "reward-templates.npz"
 CARD_SIZE = (58, 74)
 ART_HEIGHT = 46  # Include the largest shifted crop but not the name strip below it.
 SHIFTS = ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-2, 0), (2, 0), (-3, 0), (3, 0))

@@ -8,7 +8,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from harness.catalog import GAME_DATA
-from harness.screen.recognition.reward_templates import CARD_SIZE, LOCAL_INDEX, MARKERS, patch
+from harness.paths import ROOT
+from harness.screen.recognition.reward_templates import CARD_SIZE, INDEX, MARKERS, patch
+
+OUTPUT = ROOT / ".local" / INDEX.name
 
 
 def portrait(image):
@@ -108,12 +111,12 @@ def main():
                 output[key] = np.asarray(image.convert("L"))
     if args.font:
         output.update(name_tiles(args.font))
-    LOCAL_INDEX.parent.mkdir(exist_ok=True)
-    temp = LOCAL_INDEX.with_suffix(".tmp")
+    OUTPUT.parent.mkdir(exist_ok=True)
+    temp = OUTPUT.with_suffix(".tmp")
     with temp.open("wb") as stream:
         np.savez_compressed(stream, **output)
-    temp.replace(LOCAL_INDEX)
-    print(LOCAL_INDEX)
+    temp.replace(OUTPUT)
+    print(OUTPUT)
 
 
 if __name__ == "__main__":

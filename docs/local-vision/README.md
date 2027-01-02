@@ -1,10 +1,8 @@
 # 本地模板辅助识别
 
-商店与小人可以分别启用。程序沿用当前帧和已有的坐标校准，不会额外截图、点击或等待。下列命令从源码根目录执行，建库只写 `.local/`，不会覆盖分发的文件。
+程序沿用当前帧和已有的坐标校准，不会额外截图、点击或等待。商店、奖励和小人姿态只从 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static/tree/main/recognition) 的 `recognition/` 读取索引。源码更新后运行 `uv run tools/setup_workspace.py` 同步 `assets/static/`，发行包使用自带的 `static/`。更新后重启进程。某一项缺失时沿用该项原有的识别流程。
 
-程序先找 `.local/` 下的同名索引，找不到再读 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static/pull/13) 中的 `recognition/`。源码使用 `assets/static/recognition/`，发行包使用 `static/recognition/`。两处都没有文件时沿用原流程。每个文件独立加载，本地版本优先，损坏或不支持的本地索引不会和静态包拼接。
-
-如需停用某项，先移走相应本地索引，在 `.local/` 下创建空文件 `shop-templates.disabled` 或 `pose-templates.disabled`。移除对应标记即可恢复使用静态包。变更后重启进程。
+下列建库命令从源码根目录执行，产物暂存于 `.local/`。运行时忽略该目录中的旧索引及停用标记。维护者可在独立的测试副本中将待测文件放入 `assets/static/recognition/`，用截图复核后再更新静态仓库。
 
 ## 商店
 

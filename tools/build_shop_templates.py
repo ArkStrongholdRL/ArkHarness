@@ -7,10 +7,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
+from harness.paths import ROOT
 from harness.screen.recognition.item_icons import sample_icon
 from harness.screen.recognition.shop_controls import CONTROLS
-from harness.screen.recognition.shop_templates import GEOMETRY, LOCAL_INDEX
+from harness.screen.recognition.shop_templates import GEOMETRY, INDEX
 from harness.screen.recognition.shop_titles import render_titles
+
+OUTPUT = ROOT / ".local" / INDEX.name
 
 
 def sample(path, kind):
@@ -84,12 +87,12 @@ def main():
             path = args.controls / ("levels" if key.startswith("tier_") else "shop") / (key + ".png")
             with Image.open(path) as image:
                 output["ui_" + key] = np.asarray(image.convert("L"))
-    LOCAL_INDEX.parent.mkdir(exist_ok=True)
-    temp = LOCAL_INDEX.with_suffix(".tmp")
+    OUTPUT.parent.mkdir(exist_ok=True)
+    temp = OUTPUT.with_suffix(".tmp")
     with temp.open("wb") as stream:
         np.savez_compressed(stream, **output)
-    temp.replace(LOCAL_INDEX)
-    print(LOCAL_INDEX)
+    temp.replace(OUTPUT)
+    print(OUTPUT)
 
 
 if __name__ == "__main__":

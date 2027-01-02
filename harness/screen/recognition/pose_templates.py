@@ -7,10 +7,9 @@ from zipfile import BadZipFile
 import numpy as np
 from PIL import Image, ImageFilter
 
-from ...paths import ROOT, template_index
+from ...paths import RECOGNITION
 
-LOCAL_INDEX = ROOT / ".local" / "pose-templates.npz"
-INDEX = template_index(LOCAL_INDEX)
+INDEX = RECOGNITION / "pose-templates.npz"
 # 3 px cells over the head and shoulders of a foot-aligned 160 x 140 render.
 HEIGHT, WIDTH = 15, 18
 LOWER = 24

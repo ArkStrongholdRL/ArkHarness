@@ -6,7 +6,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-from harness.screen.recognition.pose_templates import HEIGHT, LOCAL_INDEX, LOWER, MIN_AREA, WIDTH, visible_mask
+from harness.paths import ROOT
+from harness.screen.recognition.pose_templates import HEIGHT, INDEX, LOWER, MIN_AREA, WIDTH, visible_mask
+
+OUTPUT = ROOT / ".local" / INDEX.name
 
 
 def renders(source):
@@ -60,13 +63,13 @@ def main():
                 break
     if len(set(names)) < 2:
         parser.error("Need visible poses for at least two different operators")
-    LOCAL_INDEX.parent.mkdir(exist_ok=True)
-    temp = LOCAL_INDEX.with_suffix(".tmp")
+    OUTPUT.parent.mkdir(exist_ok=True)
+    temp = OUTPUT.with_suffix(".tmp")
     with temp.open("wb") as stream:
         np.savez_compressed(stream, version=2, labels=names, images=images, masks=masks,
                             offsets=np.array(offsets, np.uint8))
-    temp.replace(LOCAL_INDEX)
-    print(LOCAL_INDEX, len(set(names)), "names,", len(names), "poses")
+    temp.replace(OUTPUT)
+    print(OUTPUT, len(set(names)), "names,", len(names), "poses")
 
 
 if __name__ == "__main__":
