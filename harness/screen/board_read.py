@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.errors import BoardReadMissed
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
@@ -37,6 +38,7 @@ class BoardReadRecognition(CustomRecognition):
         self.saved_ids = {}
         self.saved_facings = {}
         self.field_pieces = {}
+        self.field_params = None
         self.summons = frozenset()
         self.tokens = {}
         self.uncertain_tiles = set()
@@ -126,6 +128,7 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = f"Field could not reconcile positions for {expected} operators on {self.stage}"
                 return None
             self.facings, self.field_pieces = result
+            self.field_params = params
             self.tokens = {tile: identity for row in rows
                            if (tile := (row["row"], row["col"])) in self.summons and row.get("summon")
                            and confident_identity(row, params["identity"])
@@ -146,6 +149,16 @@ class BoardReadRecognition(CustomRecognition):
                     token = MONSTR_PROSTHESIS
                     return self.AnalyzeResult(hit, {"kind": "token", "name": "重构体", "id": token,
                                                     "baseId": token, "candidateIds": [token]})
+                # On leader boards the model can find the owner only among the supplied tiles.
+                # Use this frame alone and accept evidence only at the inspected position.
+                if self.tile in self.summons and self.field_params and (model := recognizer()) is not None:
+                    rows = field_rows(model, argv.image, self.stage, self.points, self.field_params,
+                                      view=self.view, field=self.field, all_points=True)
+                    row = next((r for r in rows if (r["row"], r["col"]) == self.tile), None)
+                    if row and confident_identity(row, self.field_params["identity"]):
+                        key = f"board:{self.tile[0]},{self.tile[1]}"
+                        if identity := token_identity(self.reader, row, key):
+                            return self.AnalyzeResult(hit, identity)
             return hit if self.allow_missing else None
         if kind == "occupiedTarget":
             if self.tile is None or self.allow_missing or self.tile not in self.facings:
@@ -176,7 +189,7 @@ def require_terminal(tasker: Tasker, entry: str, terminal: str, *, allow_empty: 
     job = run_task(tasker, entry, _ALLOW_EMPTY_INSPECTION if allow_empty else None)
     terminals = (terminal, "BoardRead.Empty") if allow_empty else (terminal,)
     if not job.finished(*terminals):
-        raise RuntimeError(f"{entry} did not reach {terminal}")
+        raise BoardReadMissed(f"{entry} did not reach {terminal}")
     return job
 
 

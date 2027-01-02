@@ -110,7 +110,7 @@
     "roi": [12, 178, 228, 41]
   },
   "Board.OperatorLevel": {
-    "recognition": "OCR", "roi": [110, 216, 50, 32], "only_rec": true, "expected": "^[0-9]+$", "model": "digits"
+    "recognition": "OCR", "roi": [110, 216, 50, 32], "only_rec": true, "expected": "^[0-9]+$", "model": "digits", "color_filter": "OCR.LightText"
   },
   "Board.OperatorBonds": {
     "recognition": "OCR", "roi": [211, 290, 194, 32]

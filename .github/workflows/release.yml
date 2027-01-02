@@ -1,6 +1,12 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "在 main 上填写 patch、minor、major 或目标版本号（如 0.9.0rc1）"
+        type: string
+        default: patch
   push:
     tags: ["v*"]
 
@@ -8,7 +14,86 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Select main to prepare a release."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.33"
+          enable-cache: false
+      - name: Pin latest stable Core and recognition models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/update_core.py
+          python tools/update_recognition.py
+      - name: Update project, lock file and debugger interface
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          current=$(uv version --short)
+          case "$VERSION" in
+            patch|minor|major) uv version --no-sync --bump "$VERSION" ;;
+            *)
+              target=${VERSION#v}
+              if ! [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+                echo "::error::Expected patch, minor, major or a version like 0.9.0rc1."
+                exit 1
+              fi
+              uv version --no-sync "$target"
+              ;;
+          esac
+          tag="v$(uv version --short)"
+          python - "$current" "$tag" <<'PY'
+          import sys
+          from tools.updater import version_key
+          if version_key(sys.argv[2]) <= version_key("v" + sys.argv[1]):
+              sys.exit("The new version must be higher than the current version.")
+          PY
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "::error::Tag $tag already exists."
+            exit 1
+          fi
+          bash .github/check-release-base.sh "$tag"
+          uv lock --check
+          python tools/gen_interface.py
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Propose version change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="release/$TAG"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add pyproject.toml uv.lock assets/interface.json tools/recognition.json
+          git commit -m "release: $TAG"
+          git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          if url=$(gh pr create --base main --head "$branch" --title "release: $TAG" \
+            --body "合并后自动打上 $TAG 标签并构建 Release 草稿。"); then
+            echo "[查看版本 PR]($url)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?quick_pull=1&title=release%3A%20$TAG"
+            echo "::warning::Open the version PR manually using the link in the run summary."
+            echo "[创建版本 PR]($url)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   notes:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -24,6 +109,10 @@ jobs:
           enable-cache: false
       - name: Check version and lock file
         run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || {
+            echo "::error::Release tags must point to a commit on main."
+            exit 1
+          }
           uv lock --check
           version="v$(uv version --short)"
           if [ "$GITHUB_REF_NAME" != "$version" ]; then
@@ -35,26 +124,19 @@ jobs:
             echo "::error::$version is neither a release such as v0.8.0 nor a pre-release such as v0.8.0b1"
             exit 1
           fi
+      - name: Verify latest Core and recognition models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/update_core.py --check
+          python3 tools/update_recognition.py --check
       - name: Check that CNB has the pinned Core
         run: |
           url=$(uv export --locked --no-dev --no-emit-project --quiet | grep -o 'https://[^ ]*win_amd64.whl')
           mirror="https://cnb.cool/harcochen/ArkGuardRL-Core/-/releases/${url#*/releases/}"
           curl -fsIL -o /dev/null "$mirror" || echo "::warning::$mirror is missing, so the lite package can only get Core from GitHub. Run Mirror to CNB in ArkGuardRL-Core."
       - name: Keep patch versions hot-updatable
-        run: |
-          version=$(sed -E 's/^v//; s/(a|b|rc)[0-9]+$//' <<< "$GITHUB_REF_NAME")
-          # These two make up the base fingerprint in tools/package_windows.py.
-          if [ "${version##*.}" = 0 ]; then
-            previous=$(git describe --tags --abbrev=0 --match "v${version}[abr]*" HEAD^ 2>/dev/null || true)
-            [ -z "$previous" ] || git diff --exit-code --stat "$previous" HEAD -- tools/bootstrap.py packaging/Launcher.cs ||
-              echo "::warning::$GITHUB_REF_NAME cannot be hot-updated from $previous. Its testers need the full package."
-            exit 0
-          fi
-          first="v${version%.*}.0"
-          if ! git diff --exit-code --stat "$first" HEAD -- tools/bootstrap.py packaging/Launcher.cs; then
-            echo "::error::$GITHUB_REF_NAME cannot be hot-updated from $first. Release it as a new minor version."
-            exit 1
-          fi
+        run: bash .github/check-release-base.sh "$GITHUB_REF_NAME"
       - name: Generate release notes
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -89,7 +171,7 @@ jobs:
           path: |
             assets/resource/model/ocr/det.onnx
             assets/resource/model/ocr/digits/rec.onnx
-          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py', 'tools/recognition.json') }}
       - name: Fetch and verify recognition models
         shell: bash
         env:
@@ -112,7 +194,7 @@ jobs:
           path: build/content
           if-no-files-found: error
 
-  windows:
+  package:
     needs: content
     runs-on: windows-2022
     timeout-minutes: 40
@@ -134,12 +216,12 @@ jobs:
         with:
           name: content
           path: build/content
-      - name: Package and smoke test the extracted ZIP
+      - name: Package
         shell: pwsh
         run: |
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
-          python tools/package_windows.py --release --update
+          python tools/package_windows.py --update --no-check
       - uses: actions/upload-artifact@v4
         with:
           name: ArkHarness-windows
@@ -149,9 +231,32 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # A job of its own, so that a failed run can be repeated without packaging again.
+  smoke:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArkHarness-windows
+          path: dist
+      - name: Smoke test the extracted ZIPs
+        shell: pwsh
+        run: |
+          python -m pip install PyYAML==6.0.4
+          if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
+          python tools/package_windows.py --smoke
+
   draft:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: windows
+    if: github.ref_type == 'tag'
+    needs: smoke
     runs-on: ubuntu-latest
     permissions:
       contents: write

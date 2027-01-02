@@ -1,6 +1,7 @@
 """Install the static recognizer and fetch the PP-OCRv6 detector and the digit recognizer into the ignored runtime cache."""
 
 import hashlib
+import json
 import os
 import sys
 import time
@@ -9,8 +10,9 @@ from urllib.request import Request, urlopen
 
 URL = "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/dabcd4681ac990dc4361de26416d986abd80e4aa/OCR/ppocr_v6/small/"
 DIGITS = "digits/rec.onnx"
-DIGITS_URL = ("https://modelscope.cn/models/HarcoChen/ark-field/resolve/8b3252c0c02ff67f00647421f96924a0622562c5/ocr/"
-              + DIGITS)
+LOCK = json.loads(Path(__file__).with_name("recognition.json").read_text(encoding="utf-8"))
+DIGITS_URL = f"https://modelscope.cn/models/HarcoChen/ark-field/resolve/{LOCK['ark_field']}/ocr/{DIGITS}"
+DETECTOR_URL = f"https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/{LOCK['detector']['revision']}/OCR/ppocr_v6/small/det.onnx"
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 TARGET = ASSETS / "resource/model/ocr"
 STATIC_OCR = ASSETS / "static/ocr"
@@ -21,10 +23,10 @@ UPSTREAM = {
 }
 # The same bytes ship in the Windows packages.
 FILES = {
-    "det.onnx": "66c0f34caaf432553710fd9973a7134d8cf924db7109310c3d2562dcc39b209d",
+    "det.onnx": LOCK["detector"]["sha256"],
     "rec.onnx": "42b3b90a2717b731ebbfb17b42a8df6566c60759fdfbd5b30d6948be37a9544e",
     "keys.txt": "187cd956b33f1b6d81d81f727463cf1874fe934292edcbae7f20b504aedc4cc8",
-    DIGITS: "10ad9319db437f907e3d0ca7f71d69d080494e9a489e070746586aeb04c66a27",
+    DIGITS: LOCK["files"]["ocr/" + DIGITS],
 }
 
 
@@ -52,10 +54,10 @@ def main():
             if current == digest:
                 print(f"ok       {name}")
                 continue
-            if current != UPSTREAM.get(name):
+            if current != UPSTREAM.get(name) and current not in LOCK["superseded"]:
                 sys.exit(f"{path} differs from the pinned model. Check its source before continuing.")
         if name == "det.onnx":
-            data = download(URL + name)
+            data = download(DETECTOR_URL)
         elif name == DIGITS:
             data = download(DIGITS_URL)
         else:

@@ -1,10 +1,12 @@
 """Windows package components. First launch runs before any third-party imports."""
 import json
+import math
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from http.client import HTTPException
 from pathlib import Path
@@ -63,9 +65,16 @@ def current(refresh=False):
 CORE = re.compile(r"^arkguardrl-core @ (https://\S+-win_amd64\.whl)( [^\n]*\n\s+--hash=sha256:([0-9a-f]{64}))", re.M)
 # The largest dependency stands for the speed of an index.
 SAMPLE = re.compile(r"^onnxruntime==.*\n((?:\s+--hash=sha256:[0-9a-f]{64}.*\n)+)", re.M)
+SIZE = 84e6  # What a first start downloads from the index, in bytes.
 
 
-def sync(target, requirements):
+def estimate(seconds, rate):
+    """Percentage of the installation, guessed from the measured speed: uv tells no progress. Slows down instead of ending early."""
+    part = seconds / (SIZE / (rate or 1e6) + 5)  # And some time to unpack.
+    return int(90 * part if part < 1 else 99 - 9 * math.exp(1 - part))
+
+
+def sync(target, requirements, report=None):
     """Build beside the live runtime. uv reconciles a copy, never the running interpreter."""
     if SITE.is_dir():
         shutil.copytree(SITE, target)
@@ -80,18 +89,33 @@ def sync(target, requirements):
         wheel, pinned = Path(temp) / name, Path(temp) / "runtime.txt"
         download(core_urls(url), wheel, sha256=core[3])
         pinned.write_text(CORE.sub(lambda m: f"arkguardrl-core @ {wheel.as_uri()}{m[2]}", text), encoding="utf-8")
-        indexes = rank(INDEXES, lambda index: index_speed(index, "onnxruntime", "(?:" + "|".join(hashes) + ")"))
+        rates = {}
+
+        def measure(index):
+            rates[index] = index_speed(index, "onnxruntime", "(?:" + "|".join(hashes) + ")")
+            return rates[index]
+
+        indexes = rank(INDEXES, measure)
+        rate, start = rates.get(indexes[0]), time.monotonic()
         for index in indexes:
-            result = subprocess.run(
+            uv = subprocess.Popen(
                 [ROOT / "runtime/uv.exe", "--no-config", "--no-python-downloads", "pip", "sync",
                  "--python", ROOT / "runtime/python.exe", "--target", target, "--require-hashes",
                  "--only-binary", ":all:", "--link-mode", "copy", "--default-index", index, pinned],
-                cwd=ROOT, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+                cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            if not result.returncode:
+            while True:
+                if report:
+                    report(estimate(time.monotonic() - start, rate))
+                try:
+                    errors = uv.communicate(timeout=0.5)[1]
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            if not uv.returncode:
                 break
         else:
-            message = result.stderr.decode("utf8", "replace").strip()
+            message = errors.decode("utf8", "replace").strip()
             raise RuntimeError("依赖安装失败，请检查网络和剩余空间。" + " ".join(message.splitlines()[-3:]))
     (target / ".requirements").write_text(digest(requirements), encoding="ascii")
 
@@ -171,7 +195,7 @@ def prepare():
         UPDATE.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=UPDATE) as temp:
             new = Path(temp) / "packages"
-            sync(new, ROOT / REQUIREMENTS)
+            sync(new, ROOT / REQUIREMENTS, lambda percent: progress("正在安装依赖", percent))
             previous = Path(temp) / "previous"
             if SITE.exists():
                 SITE.rename(previous)

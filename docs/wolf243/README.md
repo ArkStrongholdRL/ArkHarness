@@ -1,6 +1,6 @@
 # Master-Wolf 6-243
 
-这是 [Master-Wolf](https://github.com/yytpkyi/Master-Wolf/tree/6a8cc056b9575d9f62a83dad28e0dc91cc8dcd97) 的可选本地适配器，只支持公开的 `wolf6-243.pt` 推理权重。适用范围为复奏、单人难度 20 和联机终极模拟。自选按莫菲丝三技能、维什戴尔二技能配置。请先清空原有自选编队。
+这是 [Master-Wolf](https://github.com/yytpkyi/Master-Wolf/tree/6a8cc056b9575d9f62a83dad28e0dc91cc8dcd97) 的可选本地适配器，只支持公开的 `wolf6-243.pt` 推理权重。适用范围为复奏、单人难度 20 和联机终极模拟。请先在自选编队放入莫菲丝（三技能）和维什戴尔（二技能）。
 
 ## 安装
 

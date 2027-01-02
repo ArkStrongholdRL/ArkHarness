@@ -24,7 +24,7 @@ live:
   bond: null
   # 填 auto 启用自动路由，按 route 的顺序选用第一个支持本局规程和盟约的模型，忽略 commander 和 bond。
   policy: models/alpha-ark/econ-v0.3.2
-  route: [siracusa, alpha, solo20]
+  route: [siracusa, alpha040, alpha, solo20]
   overrides: false
   lenient: false  # 宽容模式允许部分操作失败后重试，单人选卡无法识别时可盲选中间卡牌
   save_battle_layout: false

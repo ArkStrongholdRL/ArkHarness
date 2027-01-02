@@ -27,7 +27,7 @@ class LiveOpeningMixin:
 
         navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
         if not self.a.multi:
-            navigation.regulation = self.a.regulation
+            navigation.regulation = self.a.regulation or "current"
             navigation.regulation_range = self.regulation_range()
         run_navigation(self.tasker, navigation, entry=entry)
         self.facts["screen"] = navigation.snapshot["screen"]
@@ -105,7 +105,7 @@ class LiveOpeningMixin:
                                     "bondChoice": {**match["bondChoice"], "picked": group["group"]}}}
         if not band:
             names = (self.gd.band(key)["name"] for key in self.gd.band_ids())
-            options = commander_options(self.gd, available_portraits(names))
+            options = commander_options(self.gd, available_portraits(names), self.backend.capabilities.targets)
             band = select_option(self.backend, "commander", state, options)["bandId"]
         weights = {"source": "config" if state["self"].get("bandId") else self.backend.capabilities.adapter,
                    "forced": band}
@@ -119,16 +119,49 @@ class LiveOpeningMixin:
 
     def io_solo_commander(self, resume=False):
         from ..screen.commander import select
-        opening = self.state.pending_opening
-        fallbacks = self.opening_commander_fallbacks(opening["passive"])
-        try:
-            choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
-        except CommanderMissing as error:
-            raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
+        while True:
+            opening = self.state.pending_opening
+            fallbacks = self.opening_commander_fallbacks(opening["passive"])
+            try:
+                choice = select(self.tasker, opening["name"], fallback_names=fallbacks, resume=resume)
+                break
+            except CommanderMissing as error:
+                if not self.reroute_opening():
+                    raise Stop(self.commander_missing(opening["name"], *fallbacks)) from error
+                resume = True  # The grid was left at its end.
         selected = choice["commander"]
         self.state.band_id = (opening["band"] if selected == opening["name"] else opening["passive"][selected])
         self.facts["noBand"] = False
         self.save()
+
+    def next_backend(self, bands, disabled):
+        """None of these commanders can be had. Let the router pick a model that plays another one."""
+        if not self.router or self.mode != "auto":
+            return False
+        previous = self.backend
+        self.router.locked.update(bands)
+        try:
+            self.route_opening(disabled)
+        except Stop:
+            return False
+        return self.backend is not previous
+
+    def reroute_opening(self):
+        """Switch models for the bond group already picked."""
+        opening = self.state.pending_opening
+        groups = opening["groups"]
+        disabled = merge_disabled_bonds(groups[1 - opening["group"]], opening.get("addonDisabled"))
+        if not self.next_backend((opening["band"], *opening["passive"].values()), disabled):
+            return False
+        state = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
+                 "match": {"round": 0, "bossId": opening.get("bossId"), "disabledBonds": disabled},
+                 "self": opening_view(self.gd)}
+        band, passive, weights = self.opening_commander_options(state, self.state.game)
+        self.log({"screen": "strategySelection", "decision": "reroute",
+                  "result": {"locked": opening["name"], "model": self.backend.checkpoint_ref().name}})
+        opening.update(band=band, name=self.gd.band(band)["name"], passive=passive, weights=weights)
+        self.save()
+        return True
 
     def commander_missing(self, *names, note=""):
         """Explain why none of these commanders was found in the grid, and what can be picked instead."""
@@ -278,14 +311,24 @@ class LiveOpeningMixin:
 
     def io_joint_commander(self, entry, resume=False):
         from ..screen.commander import select
-        opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
-                   "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
-        band, options, _ = self.apply_target_commander(*self.opening_commander_options(opening, self.state.game))
-        name = self.gd.band(band)["name"]
+        locked = set(self.router.locked) if self.router else None
         try:
-            choice = select(self.tasker, name, fallback_names=tuple(options), entry=entry, resume=resume)
-        except CommanderMissing as error:
-            raise Stop(self.commander_missing(name, *options, note="，或已被队友选走")) from error
+            while True:
+                opening = {"config": {"modeId": self.gd.mode_id, "difficulty": self.gd.difficulty},
+                           "match": {"round": 0, "bossId": self.state.boss_id}, "self": opening_view(self.gd)}
+                band, options, _ = self.apply_target_commander(
+                    *self.opening_commander_options(opening, self.state.game))
+                name = self.gd.band(band)["name"]
+                try:
+                    choice = select(self.tasker, name, fallback_names=tuple(options), entry=entry, resume=resume)
+                    break
+                except CommanderMissing as error:
+                    if not self.next_backend((band, *options.values()), self.state.incomplete_bonds):
+                        raise Stop(self.commander_missing(name, *options, note="，或已被队友选走")) from error
+                    resume = True  # The grid was left at its end.
+        finally:
+            if self.router:
+                self.router.locked = locked  # A teammate holds a commander for this match only.
         self.state.band_id = next((key for key in self.gd.band_ids()
                                    if self.gd.band(key)["name"] == choice["commander"]), None)
         self.facts["noBand"] = self.state.band_id is None

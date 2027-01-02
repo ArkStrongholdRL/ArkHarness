@@ -1,0 +1,45 @@
+name: Tag merged release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  tag:
+    if: >-
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Verify latest Core and recognition models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/update_core.py --check
+          python3 tools/update_recognition.py --check
+      - name: Tag the merged version and run Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ &&
+                  "$GITHUB_HEAD_REF" == "release/$tag" && "$TITLE" == "release: $tag" ]]; then
+            echo "::error::Release branch, PR title and project version must match."
+            exit 1
+          fi
+          bash .github/check-release-base.sh "$tag"
+          git push origin "HEAD:refs/tags/$tag"
+          # A tag pushed with GITHUB_TOKEN does not trigger the push workflow.
+          gh workflow run release.yml --ref "$tag"

@@ -1,0 +1,33 @@
+name: Sync hints
+
+on:
+  push:
+    branches: [main]
+    paths: [assets/hints.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: sync-hints
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m tools.hints
+      # The launcher reads the file from CNB's main. See mirror-cnb.yml for the credential helper.
+      - name: Push main to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          test -n "$CNB_TOKEN" || { echo "::error::Set the CNB_TOKEN secret"; exit 1; }
+          git -c credential.helper= -c credential.helper='!f() { echo username=cnb; echo "password=$CNB_TOKEN"; }; f' \
+            push https://cnb.cool/harcochen/ArkHarness HEAD:refs/heads/main

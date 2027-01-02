@@ -21,7 +21,7 @@ class Observation:
     roster: dict | None = None
 
 
-def shop_reward_phase(frame: Frame) -> bool | None:
+def shop_reward_phase(frame: Frame, reader: "Reader | None" = None) -> bool | None:
     """Classify the freeze button on an already verified expanded shop."""
     if (phase := shop_controls(frame).reward) is not None:
         # A calibrated native reading still takes precedence on either theme.
@@ -32,6 +32,8 @@ def shop_reward_phase(frame: Frame) -> bool | None:
         return True
     if frame.hit("Shop.FreezeEnabledColor"):
         return False
+    if reader is not None and reader.reward_templates.visible(frame):
+        return True
     return None
 
 
@@ -216,7 +218,7 @@ def recognize(reader: "Reader", frame: Frame, *, shop_update: tuple[dict, dict] 
     if shop_update and paid_shop:
         raise ValueError("A refreshed or reward row cannot reuse the previous paid shop")
     if paid_shop:
-        if wait_for_phase and shop_reward_phase(frame) is None:
+        if wait_for_phase and shop_reward_phase(frame, reader) is None:
             return Observation("wait_phase")
         frame.paid_shop = paid_shop
 

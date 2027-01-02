@@ -19,6 +19,7 @@
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
   const ROUTES = {
     siracusa: { name: 'Siracusa V23', limit: '叙拉古', level: '规程 20' },
+    alpha040: { name: 'AlphaArk v0.4.0', limit: '全盟约', level: '规程 15–20' },
     alpha: { name: 'AlphaArk', limit: '全盟约', level: '规程 20' },
     solo20: { name: 'Solo20', limit: '七盟约', level: '规程 1–20' },
   }
@@ -47,32 +48,25 @@
 
   const allLevels = $derived(!!profile.routes || way === 'mcp' || (automatic && pick.route.includes('solo20')))
   const levels = Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), name: `规程 ${i + 1}` }))
-  const regulations = $derived([{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: '当前最高' }, ...(allLevels ? levels : levels.slice(-1))])
-  // What is set inside the folded part, so that it is never forgotten there.
-  const extras = $derived([!pick.multi && pick.regulation && regulations.find((r) => r.key === pick.regulation)?.name, pick.loop && '连续开局'].filter(Boolean))
+  const regulations = [{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: '当前最高' }, ...levels]
+  // Every level stays on the list. A model that plays only the last one says so instead.
+  const limited = $derived(!pick.multi && !allLevels && !['', '20'].includes(pick.regulation))
 
   const status = (item) => (item.installed ? '需更新' : '待下载')
-
-  function clampRegulation() {
-    if (!allLevels && !['20', 'highest'].includes(pick.regulation)) pick.regulation = ''
-  }
 
   // Each way keeps its own choices, so looking at another one loses nothing.
   function selectWay(next) {
     if (next === way) return
     const { model, commander, bond } = pick
     remembered[way] = { model, commander, bond }
-    if (remembered[next]) {
-      Object.assign(pick, remembered[next])
-      clampRegulation()
-    } else {
+    if (remembered[next]) Object.assign(pick, remembered[next])
+    else {
       pick.model = { auto: AUTO, mcp: MCP }[next] ?? models[0].key
       selectModel(pick.model)
     }
   }
 
   function selectModel(name) {
-    clampRegulation()
     pick.commander = ''
     pick.bond = info.profiles.find((p) => p.name === name)?.routes?.[0]?.key ?? ''
   }
@@ -125,25 +119,32 @@
 {/if}
 
 {#if windows || !pick.multi}
+  <div class="next">
+    {#if !pick.multi}<Select label="新局难度" choices={regulations} bind:value={pick.regulation} />{/if}
+    {#if windows}<Toggle label="连续开局" bind:checked={pick.loop} />{/if}
+  </div>
+  {#if limited}
+    <p class="note">这个模型只打规程 20{#if has(AUTO)}<button class="link" onclick={() => selectWay('auto')}>改用自动路由</button>{/if}</p>
+  {:else if !pick.multi && pick.regulation === 'highest' && pick.loop}
+    <p class="note">通关后自动打下一级</p>
+  {/if}
+{/if}
+
+{#if windows}
   <details>
-    <summary>更多选项{#if extras.length}<b>{extras.join(' · ')}</b>{/if}</summary>
-    <div class="more">
-      {#if !pick.multi}<Select label="新局难度" choices={regulations} bind:value={pick.regulation} />{/if}
-      {#if windows}
-        <Toggle label="连续开局" bind:checked={pick.loop} />
-        <div class="attach">
-          <Select stacked label="接管进行中的对局" choices={[{ key: '', name: '自动识别地图' }, ...info.maps.map((m) => ({ key: m, name: `地图 ${m}` }))]} bind:value={pick.stage} />
-          <button class="solid" disabled={busy} onclick={() => start('--attach')}>接管</button>
-        </div>
-      {/if}
+    <summary>接管进行中的对局</summary>
+    <div class="attach">
+      <Select label="地图" choices={[{ key: '', name: '自动识别' }, ...info.maps.map((m) => ({ key: m, name: m }))]} bind:value={pick.stage} />
+      <button class="solid" disabled={busy} onclick={() => start('--attach')}>接管</button>
     </div>
   </details>
 {/if}
 
 <style>
-  .more { display: grid; gap: 10px; }
+  .next { display: flex; align-items: center; gap: 16px; }
+  .next > :global(.field) { flex: 1; }
+  .note .link { margin-left: 10px; }
   .fixed { padding-left: 13px; height: 38px; line-height: 38px; font-weight: 600; }
-  summary b { margin-left: 10px; font-weight: 400; color: var(--accent); }
   input { width: 100%; height: 38px; padding: 0 12px; background: var(--field); border: 1px solid var(--line); }
   .attach { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
   .attach .solid { height: 38px; }

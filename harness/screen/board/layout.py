@@ -112,7 +112,8 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
                    operator_names: dict[int, str] | None = None,
                    before_step: Callable[[LayoutStep], None] | None = None,
                    on_step: Callable[[], None] | None = None,
-                   on_placement: Callable[..., None] | None = None) -> dict:
+                   on_placement: Callable[..., None] | None = None,
+                   keep: frozenset[int] = frozenset()) -> dict:
     """Dispatch each planned move and issue it to Core in order."""
     start = perf_counter()
     match = screen["match"]
@@ -130,7 +131,7 @@ def execute_layout(tasker: Tasker, reader: Reader, calibration: dict, track: Tra
         raise ValueError("The normal round requires normal field calibration")
     if not all(calibration["views"].get(view) for view in ("normal", "drag")):
         raise ValueError("Layout requires both preparation and drag calibration")
-    steps = plan_layout(track, state, result, calibrated_layout_tiles(calibration))
+    steps = plan_layout(track, state, result, calibrated_layout_tiles(calibration), keep)
     names = {}
     for step in steps:
         piece = track._loc_by_uid(step.uid)["piece"]

@@ -11,6 +11,12 @@ from .prep_holdings import can_carry_roster, prep_read_details
 from .simulation import Simulation
 
 
+def scan_identity_hints(track, *, force: bool) -> dict[str, str]:
+    """On recovery only corroborate summons, which may have no detail panel."""
+    return {**{f"board:{key}": p.id for key, p in track.board.items() if not force or p.kind == "token"},
+            **{f"hand:{i}": p.id for i, p in enumerate(track.hand) if p and (not force or p.kind == "token")}}
+
+
 class LiveHoldingsMixin(Simulation):
     """Prepare inventory inputs and consume the observations selected by Pipeline."""
 
@@ -218,9 +224,7 @@ class LiveHoldingsMixin(Simulation):
             hints = review_hints(self.track, rnd, s["match"].get("stageId"), unchanged, force=force, reused=carried)
             known_summons = tuple(
                 i for i, p in enumerate(self.track.hand) if p and p.kind == "token")
-            ledger_ids = {} if force else {
-                **{f"board:{key}": piece.id for key, piece in self.track.board.items()},
-                **{f"hand:{i}": piece.id for i, piece in enumerate(self.track.hand) if piece}}
+            ledger_ids = scan_identity_hints(self.track, force=force)
             self.reader.ledger_rack = [piece.id if piece else None for piece in self.track.temp]
             self.reader.ledger_carriers = {tuple(map(int, key.split(","))): piece.id
                                            for key, piece in self.track.board.items() if piece.items}

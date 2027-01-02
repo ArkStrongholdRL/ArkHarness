@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
-from ..planning.commands import CLICK_BANDS
+from ..planning.commands import CLICK_BANDS, DRAG_BANDS
 from .alpha_ark.assets import ALPHA_MULTI, ALPHA_WEIGHT, FORMATION, MULTI_PATH, alpha_source
 from .alpha_ark_v040 import assets as alpha_v040
 from .siracusa import assets as siracusa
@@ -34,7 +34,7 @@ class Profile:
     label: str
     path: str | None
     log_dir: str
-    # None means the adapter accepts the catalog's passive commanders.
+    # None means the adapter accepts passive commanders and supported live skills.
     choices: dict[str, tuple[str, ...]] | None
     # Optional factory for a Core Placement or Formation, loaded only by the worker.
     placement: Callable[[], object] | None = None
@@ -45,8 +45,8 @@ class Profile:
         choices = self.choices
         if choices is None:
             choices = {key: NATIONS for key in gd.band_ids()
-                       if (skills := gd.band(key).get("skills"))
-                       and all(skill.get("type") == "PASSIVE" for skill in skills)}
+                       if key in CLICK_BANDS or key in DRAG_BANDS
+                       or ((skills := gd.band(key).get("skills")) and all(s.get("type") == "PASSIVE" for s in skills))}
         return {band: tuple(b for b in bonds if gd.bond(b) and b not in gd.mode_inactive_bonds)
                 for band, bonds in choices.items() if gd.band_allowed(band)}
 
@@ -66,7 +66,8 @@ PROFILES = {
 # A launcher choice, never a checkpoint. Every opening choice is left to the routed model.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {})
 # What automatic routing can pick from, in its default order. live.route holds the player's own order.
-ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha": (ALPHA_MULTI,), "solo20": tuple(SOLO20)}
+ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha040": (alpha_v040.WEIGHT,), "alpha": (ALPHA_MULTI,),
+          "solo20": tuple(SOLO20)}
 LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 
@@ -96,8 +97,12 @@ def installed_profiles(root):
 
 
 def route_order(saved):
-    """The saved order without unknown or repeated names. Routes it does not mention follow in the default order."""
-    return list(dict.fromkeys([key for key in saved or () if key in ROUTES] + list(ROUTES)))
+    """The saved order without unknown or repeated names. A route it does not mention takes its default place."""
+    order = list(dict.fromkeys(key for key in saved or () if key in ROUTES))
+    for place, key in enumerate(ROUTES):
+        if key not in order:
+            order.insert(place, key)
+    return order
 
 
 def routes_for(targets, commander):

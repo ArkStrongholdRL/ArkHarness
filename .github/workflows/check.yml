@@ -22,6 +22,8 @@ jobs:
         run: python tools/check_pipeline.py
       - name: Debugger interface is up to date
         run: python tools/gen_interface.py --check
+      - name: Launcher hints
+        run: python -m tools.hints
       - name: Problem report ZIP limits
         run: python -m unittest test.report_zip
 
@@ -63,7 +65,7 @@ jobs:
           path: |
             assets/resource/model/ocr/det.onnx
             assets/resource/model/ocr/digits/rec.onnx
-          key: ocr-${{ hashFiles('tools/fetch_ocr.py') }}
+          key: ocr-${{ hashFiles('tools/fetch_ocr.py', 'tools/recognition.json') }}
       - name: Fetch and verify OCR model
         if: env.TESTSET_SSH_KEY != ''
         env:
