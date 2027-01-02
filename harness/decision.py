@@ -4,7 +4,7 @@ from .adapters.siracusa import assets as siracusa
 from .adapters.alpha_ark.assets import ALPHA_WEIGHT
 from .adapters.contract import DecisionBackend
 from .adapters.mcp.backend import McpDecisionBackend
-from .adapters.profiles import ALPHA_NAMES, PROFILES, ROUTES, WOLF243, checkpoint_name, route_order
+from .adapters.profiles import ALPHA_NAMES, PROFILES, ROUTES, WOLF243, WOLF328, checkpoint_name, route_order
 from .adapters.solo20.assets import SOLO20
 from .core.errors import Stop
 
@@ -30,6 +30,9 @@ def checkpoint_backend(path):
     if checkpoint_name(path) == WOLF243:
         from .adapters.wolf243.backend import WolfBackend
         return WolfBackend(path)
+    if checkpoint_name(path) == WOLF328:
+        from .adapters.wolf328.backend import Wolf328Backend
+        return Wolf328Backend(path)
     if checkpoint_name(path) in SOLO20:
         from .adapters.solo20.backend import Solo20Backend, Solo20Policy
         return Solo20Backend(Solo20Policy(path))

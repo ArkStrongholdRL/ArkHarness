@@ -1,4 +1,4 @@
-"""Master-Wolf 6-243. A separate Python process owns Torch and the pinned encoder."""
+"""Master-Wolf 6-243. The local Python process owns inference and the pinned encoder."""
 from collections import Counter
 import hashlib
 import json
@@ -23,7 +23,7 @@ MODES = {"mode_single_20": "solo", "mode_multi_abyss": "pressure"}
 def cell(row, col):
     x, y = col - 3, 12 - row
     if not (0 <= x < 7 and 0 <= y < 4):
-        raise Stop(f"Wolf243 棋盘坐标越界 ({row}, {col})")
+        raise Stop(f"Wolf 棋盘坐标越界 ({row}, {col})")
     return [x, y]
 
 
@@ -73,6 +73,13 @@ def wave(data, own, match, mode):
 
 
 class WolfBackend(EconomyBackend):
+    update = 243
+    digest = DIGEST
+    graph_hashes = {
+        "economy.onnx": "70feab2ec9af93f0df5beb335e55e533aee37162c623e253e1dbd596881701b7",
+        "placement.onnx": "cccf81b7656de046764432d31021c8ec25aecfdda196960fd4f8f22d3302087f",
+    }
+    refill_policy = None
     result_key = "wolf243"
     log_subdir = "wolf6-243"
     capabilities = Capabilities(
@@ -92,7 +99,7 @@ class WolfBackend(EconomyBackend):
 
     def commander_options(self, state, game, rules, seed):
         if not self.gd.band_allowed(BAND):
-            raise Stop("Wolf243 仅支持复奏，当前模式不可选")
+            raise Stop(f"{self.log_subdir} 仅支持复奏，当前模式不可选")
         return BAND, {self.gd.band(BAND)["name"]: BAND}, {"source": self.log_subdir}
 
     def probe_info(self):
@@ -103,20 +110,30 @@ class WolfBackend(EconomyBackend):
             return
         self.close()
         if mode not in MODES:
-            raise Stop(f"Wolf243 仅支持单人 20 和联机终极模拟，当前模式为 {mode}")
+            raise Stop(f"{self.log_subdir} 仅支持单人 20 和联机终极模拟，当前模式为 {mode}")
         checkpoint = self.checkpoint_ref()
         home = checkpoint.parent
         python = home / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        python = Path(os.environ.get("WOLF243_PYTHON") or python)
-        script = home / "engine243/run.py"
+        prefix = f"WOLF{self.update}"
+        python = Path(os.environ.get(prefix + "_PYTHON") or python)
+        script = home / f"engine{self.update}/run.py"
         if not python.is_file() or not script.is_file() or not checkpoint.is_file():
-            raise Stop("请按 docs/wolf243/README.md 安装独立的 Master-Wolf 环境")
-        if hashlib.sha256(checkpoint.read_bytes()).hexdigest() != DIGEST:
-            raise Stop("Wolf243 只支持公开的 wolf6-243.pt 推理权重")
+            raise Stop(f"请按 docs/{self.result_key}/README.md 安装独立的 Master-Wolf 环境")
+        if hashlib.sha256(checkpoint.read_bytes()).hexdigest() != self.digest:
+            raise Stop(f"{self.log_subdir} 推理权重校验失败")
         self.mode = mode
         env = {k: v for k, v in os.environ.items()
                if k.upper() not in {"PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "PYTHONEXECUTABLE"}}
         args = [str(python), "-X", "utf8", "-B", "-u", str(script), "--stdio", "--mode", MODES[mode]]
+        expected = checkpoint
+        if folder := os.environ.get(prefix + "_ONNX"):
+            folder = Path(folder).resolve()
+            for name, digest in self.graph_hashes.items():
+                graph = folder / name
+                if not graph.is_file() or hashlib.sha256(graph.read_bytes()).hexdigest() != digest:
+                    raise Stop(f"{self.log_subdir} ONNX 校验失败，检查 {graph}")
+            args.extend(["--onnx", str(folder)])
+            expected = folder / "economy.onnx"
         proc = self.child = subprocess.Popen(
             args, cwd=home, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf8")
@@ -132,9 +149,10 @@ class WolfBackend(EconomyBackend):
         threading.Thread(target=read, daemon=True).start()
         try:
             status = self.call("status", {})
-            if (status.get("update") != 243 or status.get("beam_width") != 16 or status.get("policyAbi") != "wolf-v4"
-                    or Path(status["checkpoint"]).resolve() != checkpoint):
-                raise Stop("Wolf243 推理协议、模型版本或束宽不符")
+            if (status.get("update") != self.update or status.get("beam_width") != 16 or status.get("policyAbi") != "wolf-v4"
+                    or status.get("refillPolicy") != self.refill_policy
+                    or Path(status.get("checkpoint") or "").resolve() != expected):
+                raise Stop(f"{self.log_subdir} 推理协议、模型版本或束宽不符")
             self.device = status["device"]
         except Exception:
             self.close()
@@ -146,13 +164,13 @@ class WolfBackend(EconomyBackend):
             self.child.stdin.flush()
             line = self.responses.get(timeout=60 if op == "status" else 15)
             if not line:
-                raise Stop("Wolf243 推理进程已退出")
+                raise Stop(f"{self.log_subdir} 推理进程已退出")
             msg = json.loads(line)
         except (queue.Empty, OSError, ValueError) as exc:
             self.close()
-            raise Stop(f"Wolf243 {op} 通信失败或超时") from exc
+            raise Stop(f"{self.log_subdir} {op} 通信失败或超时") from exc
         if "error" in msg:
-            raise Stop(f"Wolf243 {op}: {msg['error']}")
+            raise Stop(f"{self.log_subdir} {op}: {msg['error']}")
         return msg["result"]
 
     def close(self):
@@ -181,7 +199,7 @@ class WolfBackend(EconomyBackend):
         match, own = st["match"], st["self"]
         shop = own.get("shop") or {}
         if own.get("bandId") not in (None, "", BAND):
-            raise Stop("Wolf243 仅支持复奏")
+            raise Stop(f"{self.log_subdir} 仅支持复奏")
         rnd = match["round"]
         enemies = wave(self.gd.raw, own, match, mode)
         stats = opts.get("stats") or {}
@@ -241,7 +259,9 @@ class WolfBackend(EconomyBackend):
         slot = action.get("replace_slot")
         if slot is None:
             return True
-        pieces = {p["uid"]: p for p in owned(own) if p and p.get("uid") is not None}
+        # Equip uses UIDs directly. Summons can put an operator beyond the 12 sale slots.
+        visible = ((own.get("hand") or [])[:HAND], (own.get("temp") or [])[:TEMP], own.get("board") or [])
+        pieces = {p["uid"]: p for area in visible for p in area if p and p.get("uid") is not None}
         source, target = pieces.get(action["item"]), pieces.get(action["target"])
         if not source or not target:
             return False
@@ -265,6 +285,9 @@ class WolfBackend(EconomyBackend):
             kind = action["kind"]
             # A refused recruit can only resume through a sale or a move.
             if make_room and kind not in ("sell", "field", "field_token", "bench"):
+                continue
+            # decode(sell) needs a public action index. Keep walking the original ranking.
+            if kind == "sell" and not any(p and p.get("uid") == action["uid"] for p in owned(own)):
                 continue
             if phase in ("offer", "card") and kind != phase:
                 continue
@@ -305,9 +328,9 @@ class WolfBackend(EconomyBackend):
             break
         else:
             if make_room:
-                raise Stop("Wolf243 免费招募被拒，且没有可出售或移动的候选动作")
+                raise Stop(f"{self.log_subdir} 免费招募被拒，且没有可出售或移动的候选动作")
             if mandatory is None:
-                raise Stop(f"Wolf243 {phase} 没有可执行的动作")
+                raise Stop(f"{self.log_subdir} {phase} 没有可执行的动作")
             action = mandatory
         return dict(value=result["value"], action=action, count=len(result["ranked"]), probability=None,
                     decisionSource=self.log_subdir)
@@ -317,7 +340,7 @@ class WolfBackend(EconomyBackend):
         result = self.call("layout", q)
         pieces = {p["uid"]: p for p in st["self"]["board"] if p and p["kind"] == "chess"}
         if sorted(p["uid"] for p in result["plan"]) != sorted(pieces):
-            raise Stop("Wolf243 最终阵型干员不完整")
+            raise Stop(f"{self.log_subdir} 最终阵型干员不完整")
         board = [dict(pieces[p["uid"]], dir=p["dir"].upper(), **position(p["cell"])) for p in result["plan"]]
         for p in result.get("summons", ()):
             board.append(dict(kind="token", id=p["token"], ownerUid=p["owner"],

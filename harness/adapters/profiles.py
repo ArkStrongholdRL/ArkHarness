@@ -52,6 +52,7 @@ class Profile:
 
 
 WOLF243 = "wolf6-243.pt"
+WOLF328 = "wolf6.4-328.pt"
 MCP_PROFILE = Profile("MCP", None, "mcp", None)
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
@@ -62,6 +63,7 @@ PROFILES = {
     **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
        for name, (label, bond, bands, _) in SOLO20.items()},
     WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}, bundled=False),
+    WOLF328: Profile("Master-Wolf 6.4-328", f"models/master-wolf/{WOLF328}", "wolf6.4-328", {BAND: NATIONS}, bundled=False),
 }
 # A launcher choice, never a checkpoint. Every opening choice is left to the routed model.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {})
