@@ -2,12 +2,15 @@
   import { onMount, untrack } from 'svelte'
   import { bridge } from './bridge.js'
   import hero from '../../docs/images/hero.webp'
+  import Notice from './components/Notice.svelte'
   import ProblemReport from './components/ProblemReport.svelte'
   import Home from './screens/Home.svelte'
   import Progress from './components/Progress.svelte'
   import Match from './screens/Match.svelte'
 
   let report = $state(null)
+  let notice = $state(null)
+  let reading = $state(false)
   let info = $state(null)
   let failure = $state('')
   let pick = $state({ model: '', commander: '', bond: '' })
@@ -51,7 +54,10 @@
     progress(event) { progress = event },
     state({ kind, ...next }) {
       run = next
-      if (!next.running) refresh().catch(() => {})
+      if (!next.running) {
+        refresh().catch(() => {})
+        refreshHints()
+      }
     },
     report(event) {
       if (event.name) report = event
@@ -119,6 +125,20 @@
   function hints(at) {
     const choices = { ...pick, multi: !!pick.multi, system: info.system }
     return info.hints.filter((h) => h.at === at && Object.entries(h.when).every(([key, values]) => values.includes(choices[key])))
+  }
+
+  async function refreshHints() {
+    if (!info || run.running) return
+    const newest = await bridge.hints().catch(() => null)
+    if (!newest || !info) return
+    info.hints = newest.hints
+    notice = newest.notice
+    reading = !!notice && (reading || !notice.seen)
+  }
+
+  function closeNotice() {
+    reading = false
+    bridge.see(notice.id).catch(() => {})
   }
 
   async function manage(action, key = '') {
@@ -211,13 +231,18 @@
         pick.via = devices[0].via.at(-1)
         use()
       })
-      bridge.hints().then((newest) => newest && info && (info.hints = newest), () => {})
+      refreshHints()
       await checkUpdate()
     } catch (error) {
       failure = String(error)
       ready(failure)
     }
   }
+
+  onMount(() => {
+    const timer = setInterval(refreshHints, 30 * 60 * 1000) // The program can stay open for days.
+    return () => clearInterval(timer)
+  })
 
   onMount(async () => {
     try {
@@ -248,11 +273,12 @@
       <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} stop={() => bridge.stop()} />
     {:else}
       <Home {ready} {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
-        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {hints} {busy} {progress} {componentError} />
+        defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {hints} {notice} readNotice={() => (reading = true)} {busy} {progress} {componentError} />
     {/if}
   </main>
   </svelte:boundary>
-  {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />{/if}
+  {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />
+  {:else if reading && !run.running}<Notice {notice} dismiss={closeNotice} />{/if}
 {/if}
 
 <style>

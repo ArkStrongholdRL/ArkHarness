@@ -3,7 +3,7 @@ import tauri from './tauri.js'
 
 // The only file that knows which shell runs the page. In a plain browser the page plays recorded data.
 //
-// Calls:  init, listen(f), ready(error), devices, elevate(flag, selection) (Windows), start(flag, selection), stop, saved(model, multi), hints(), checkUpdate(token, beta), components(action, key), restart(), open(what)
+// Calls:  init, listen(f), ready(error), devices, elevate(flag, selection) (Windows), start(flag, selection), stop, saved(model, multi), hints(), see(id), checkUpdate(token, beta), components(action, key), restart(), open(what)
 // Events: { kind: 'state', running, probing, stopping, status, error }
 //         { kind: 'report', name, error }
 //         { kind: 'progress', message, percent }                  percent is null when the length is unknown

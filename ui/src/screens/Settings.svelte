@@ -5,7 +5,7 @@
   import Update from '../components/Update.svelte'
   import Toggle from '../components/Toggle.svelte'
 
-  let { info, pick = $bindable(), update, checkUpdate, manage, disabled } = $props()
+  let { info, pick = $bindable(), update, checkUpdate, manage, disabled, notice, readNotice } = $props()
   let removing = $state('')
   let token = $state(untrack(() => info.token))
 </script>
@@ -47,6 +47,7 @@
   <p class="note">允许屏幕录制和辅助功能权限后，请重新打开本程序。</p>
   <hr />
 {/if}
+{#if notice}<div class="row"><span>公告</span><button class="solid" onclick={readNotice}>查看</button></div>{/if}
 <div class="row"><span>运行日志</span><button class="solid" onclick={() => bridge.open('logs')}><Icon name="folder" size={15} />打开目录</button></div>
 
 <style>

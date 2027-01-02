@@ -11,7 +11,7 @@
   import Update from '../components/Update.svelte'
   import Settings from './Settings.svelte'
 
-  let { ready, info, pick = $bindable(), tab = $bindable(), run, saved, lines, update, checkUpdate, defer, devices, search, use, start, manage, required, hints, busy, progress, componentError } = $props()
+  let { ready, info, pick = $bindable(), tab = $bindable(), run, saved, lines, update, checkUpdate, defer, devices, search, use, start, manage, required, hints, notice, readNotice, busy, progress, componentError } = $props()
 
   const windows = $derived(info.system === 'windows')
   const pages = $derived([['play', '对局', 'play'], ['device', '设备', 'link'], ['settings', '设置', 'settings']])
@@ -63,7 +63,7 @@
       </Tabs.List>
       <Tabs.Content class="tab-page" value="play"><Play {info} {busy} {required} bind:pick {start} /></Tabs.Content>
       <Tabs.Content class="tab-page" value="device"><Devices {info} bind:pick {devices} {search} {use} {hints} /></Tabs.Content>
-      <Tabs.Content class="tab-page" value="settings"><Settings {info} {manage} disabled={run.running || busy} bind:pick {update} {checkUpdate} /></Tabs.Content>
+      <Tabs.Content class="tab-page" value="settings"><Settings {info} {manage} disabled={run.running || busy} bind:pick {update} {checkUpdate} {notice} {readNotice} /></Tabs.Content>
     </Tabs.Root>
 
     <footer>

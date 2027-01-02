@@ -3,7 +3,8 @@
   options       print the choices and the saved selection as one JSON object
   devices       print the emulators and game windows found on this computer
   saved MODEL MODE   print whether MODEL has an unfinished match, MODE being solo or multi
-  hints         print the newest advice for the user, or null to keep what options gave
+  hints         print the newest advice and notice for the user, or null to keep what options gave
+  see ID        remember that the user has read this notice
   update        read {"token": str | null, "beta": bool | null} from stdin, print the newer release or null
   report        collect local diagnostics after a failed match worker exits
   remember FLAG save the selection from stdin without playing, for a restart as administrator
@@ -243,6 +244,12 @@ def hints():
 
     # A source checkout shows its own file, so that changes to it can be tried.
     return latest(local_version()) if (ROOT / "version.json").is_file() else None
+
+
+def see(mark):
+    from tools.hints import see
+
+    see(mark)
 
 
 def report():
@@ -540,7 +547,7 @@ def main():
     if command == "remember":
         remember(*rest)
         return print("null")
-    result = dict(options=options, devices=devices, saved=saved, hints=hints, update=update, report=report)[command](*rest)
+    result = dict(options=options, devices=devices, saved=saved, hints=hints, see=see, update=update, report=report)[command](*rest)
     print(json.dumps(result, ensure_ascii=False))
 
 

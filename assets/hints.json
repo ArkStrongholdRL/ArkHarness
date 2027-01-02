@@ -1,4 +1,5 @@
-{"hints": [
+{"notice": null,
+ "hints": [
   {"at": "start", "text": "停在「个人模拟」入口", "when": {"multi": [false]}},
   {"at": "start", "text": "进入联合模拟房间", "when": {"multi": [true], "room": ["manual"]}},
   {"at": "start", "text": "停在「卫戍协议」入口", "when": {"multi": [true], "room": ["create", "join"]}},
