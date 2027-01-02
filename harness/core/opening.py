@@ -46,15 +46,9 @@ def group_options(match, target=None):
     return sorted(fixed), options
 
 
-def commander_options(gd, portraits):
-    # The live executor cannot activate commander skills.
-    options = []
-    for key in gd.band_ids():
-        band = gd.band(key)
-        skills = band.get("skills") or []
-        if (gd.band_allowed(key) and band["name"] in portraits and skills
-                and all(skill.get("type") == "PASSIVE" for skill in skills)):
-            options.append(dict(name="commander", bandId=key))
+def commander_options(gd, portraits, targets):
+    options = [dict(name="commander", bandId=key) for key in gd.band_ids()
+               if key in targets and gd.band(key)["name"] in portraits]
     if not options:
         raise Stop("No supported solo commander portraits are available")
     return options

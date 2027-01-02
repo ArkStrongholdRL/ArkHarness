@@ -226,7 +226,12 @@ def decision_brief(state, gd, legal, previous_lp=None):
     for action in legal:
         cmd = action["command"]
         slot = cmd.get("slot")
-        if cmd["name"] == "card":
+        if cmd["name"] == "commandChoice":
+            lines.append(f"#{action['id']} 选择指令 {me['commandDraft']['cards'][slot]['title']}")
+        elif cmd["name"] in ("command", "clickCommand"):
+            target = f" 目标 UID {cmd['targetUid']}" if "targetUid" in cmd else ""
+            lines.append(f"#{action['id']} 发动指令 {me['activeCommand']['currentCost']}费{target}")
+        elif cmd["name"] == "card":
             card = cards[slot]
             enemy = gd.enemy(card.get("enemyKey")) or {}
             title = card.get("name") or enemy.get("name") or card.get("id")
@@ -292,7 +297,7 @@ def opening_brief(state, gd, legal):
     if phase == "bondGroup":
         lines.append("选一组保留，另一组禁用。组内盟约仍需上阵满足条件才能激活。")
     elif phase == "commander":
-        lines.append("选择一名可执行的被动指挥官。")
+        lines.append("选择一名指挥官，主动指令可用时会列出操作。")
     else:
         lines.append("自选编队决定商店候选，最多两名。选择一个完整组合。")
         for op in state["self"]["squadCandidates"]:

@@ -190,7 +190,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 | Siracusa V23 | 铃兰 | 叙拉古 |
 | Solo20 | 由所选模型决定 | 保留模型对应的核心盟约 |
 | 自动路由 | 由选中的模型决定 | 由选中的模型决定 |
-| MCP | 当前模式有头像模板的被动指挥官 | 简报时保留指定盟约 |
+| MCP | 有头像模板的被动指挥官及支持点击或拖动指令的指挥官 | 简报时保留指定盟约 |
 
 「保留盟约」只影响简报分组。
 
@@ -226,9 +226,9 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 
 ## LLM 接入
 
-单人模式从第 0 回合开始规划。Agent 先选保留的盟约组，再选指挥官和自选编队。用户指定的盟约、指挥官优先。指挥官候选限当前模式支持且有头像模板的被动指挥官，不会自动换成另一名。联合模拟沿用原开局流程。
+单人模式从第 0 回合开始规划。Agent 先选保留的盟约组，再选指挥官和自选编队。用户指定的盟约、指挥官优先。可选当前模式下有头像模板的被动指挥官和执行层支持的主动指挥官。选定后不会自动换成另一名。联合模拟沿用原开局流程。
 
-开局的 `bondGroup`、`commander`、`squad` 阶段都用 `choose_action` 选择当前 `legalActions` 中的编号。只有一个选项时自动跳过。可根据首领、盟约效果和指挥官被动，在 `guide_context` 中按第 1 回合查询开局攻略。
+开局的 `bondGroup`、`commander`、`squad` 阶段都用 `choose_action` 选择当前 `legalActions` 中的编号。只有一个选项时自动跳过。可根据首领、盟约效果和指挥官技能，在 `guide_context` 中按第 1 回合查询开局攻略。
 
 在「对局」页把「决策方式」设为 MCP，直接点「继续对局」或「开始新局」。个人模拟的「开始新局」会放弃旧局。
 
@@ -237,6 +237,8 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 3. Agent 每回合用 `guide_context` 查攻略，带当前 `decisionId` 提交动作。首条决策从 Agent 取到局面后开始计时，单次限时 180 秒。点击「停止」会解除等待。游戏内倒计时仍会继续。
 
 重开启动器后再次复制 Prompt 即可复用注册。移动安装目录后需更新客户端中的服务路径。仅向可信的 Agent 授予工具权限。
+
+准备期的主动指令通过 `choose_action` 提交。点击指令选 `clickCommand`，拖动指令按目标 UID 选 `command`。投机骰子触发 `screen=command` 后，从 `commandChoice` 里选一项。部署和换位会校验已知干员的落点地形。
 
 ### 已有决策服务
 

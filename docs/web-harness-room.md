@@ -20,7 +20,10 @@
 ## 用户操作
 
 - 所有枚举动作均发 select。包括选盟约、指挥官、自选组合、公共选卡、奖励、买卖、升级、冻结、刷新及自动布阵结束。优先按当前 command 和物理槽位映射，未知开局选项保留合法列表按钮。详情查询、预览和拖动取消留在网页本地。
-- 仅 manualLayout 为真时额外支持以下 action。UID 保留真机整数。移动用 `{"type":"move","uid":1,"to":{"area":"board","row":9,"col":3},"dir":"RIGHT"}` 或 `{"type":"move","uid":1,"to":{"area":"hand","idx":0}}`。只允许手牌上场、场上移动或撤回，禁止手牌间拖动。方向为 LEFT、RIGHT、UP、DOWN。
+- 准备期的主动指令也走 select。按 `clickCommand` 显示指挥官和费用，按 `command` 的 `targetUid` 匹配可拖动目标。仅显示当前 legalActions 列出的指令。费用见 state.self.activeCommand.currentCost。
+- 使用投机骰子后，等待新的 `screen="command"` 帧。按 `commandChoice.slot` 从 `state.self.commandDraft.cards` 读取 title 与 effectId，显示实际识别出的两个或三个选项。仅用 select 提交对应 actionId，不提交自拟的 effectId。
+- 免费领奖也可能是 `screen="prep"` 且 manualLayout 为 false。此时按 `reward.slot` 索引 state.self.shop.rewardOffer.slots，仅展示当前领取选项。
+- 仅 manualLayout 为真时额外支持以下 action。UID 保留真机整数。移动用 `{"type":"move","uid":1,"to":{"area":"board","row":9,"col":3},"dir":"RIGHT"}` 或 `{"type":"move","uid":1,"to":{"area":"hand","idx":0}}`。只允许手牌上场、场上移动或撤回，禁止手牌间拖动。部署和交换都需满足落点地形限制，拒绝后可在原帧改选。方向为 LEFT、RIGHT、UP、DOWN。
 - 装备用 `{"type":"equip","itemUid":2,"targetUid":1,"replaceSlot":0}`。self.board / hand 中的 items 按原始顺序列出 ID，满槽常驻装备须先让玩家明确选择原槽，索引从 0 开始，同名不可区分时禁选。消耗品不带 replaceSlot。销毁用 `{"type":"destroy","uid":2}`，保留布阵就绪用 `{"type":"ready"}`。
 - makeRoom 为真表示免费招募被拒，只能从合法列表出售或移动。禁用其他操作。禁止接收任意 RPC、脚本或设备坐标。
 

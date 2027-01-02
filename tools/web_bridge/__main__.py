@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from harness.adapters.mcp.backend import choices, decode
+from harness.adapters.mcp.backend import legal_actions
+from harness.core.actions import ACT
 from harness.catalog import load
 from harness.core.errors import Stop
 from tools.agent_mcp import forward
@@ -63,11 +64,19 @@ async def replay(path):
         for line in stream:
             row = json.loads(line)
             screen, state = row.get("screen"), row.get("state")
-            if screen not in ("prep", "card", "reward") or not state:
+            if screen not in ("prep", "card", "reward", "command") or not state:
                 continue
-            legal = [dict(id=i, name=cmd["name"], command=cmd) for i, cmd in choices(state, screen, None)]
-            if legal:
-                yield dict(screen=screen, round=state["match"]["round"], state=state, legalActions=legal)
+            only = None
+            if screen == "prep" and (row.get("command") or {}).get("name") == "reward":
+                offer = (state["self"].get("shop") or {}).get("rewardOffer")
+                if not offer or not offer.get("slots"):
+                    continue
+                only = slice(ACT["REWARD"], ACT["PERSONAL"])
+            make_room = bool(row.get("makeRoom"))
+            legal = legal_actions(state, screen, only, make_room)
+            if legal or make_room:
+                yield dict(screen=screen, round=state["match"]["round"], state=state, legalActions=legal,
+                           only=[only.start, only.stop] if only else None, ctx={"makeRoom": make_room})
     yield dict(status="ended")
 
 
@@ -116,9 +125,6 @@ async def decide(ws, payload, revision, session, gd):
             if rev != revision:
                 raise ValueError("局面已过期")
             name, args = resolve(snapshot, request.get("action"), gd)
-            command = args if name == "choose_action" else {"command": {"name": name, **args}}
-            decode(command, snapshot["legalActions"], snapshot["state"]["self"],
-                   snapshot["manualLayout"], snapshot["makeRoom"])
         except (ValueError, Stop) as error:
             await ws.send_json(dict(t="harness.result", revision=rev, accepted=False, error=str(error)))
             continue

@@ -5,8 +5,10 @@ import subprocess
 import time
 import urllib.request
 
+from ...catalog import load
 from ...core.actions import ACT, HAND, TEMP, action_name, owned, purchase_space
 from ...core.errors import Stop
+from ...planning.layout import permits, piece_features
 from ..profiles import MCP_PROFILE
 from ..contract import (
     INPUTS,
@@ -18,11 +20,18 @@ from ..contract import (
 )
 
 
+# Keep enumerated skill choices separate from legacy actions and manual moves (200–202).
+SKILL_BASE = 210
+
+
 def choices(st, kind, only):
     """Preserve stable IDs while excluding unavailable shop actions."""
     own = st["self"]
     shop = own.get("shop") or {}
-    if kind == "card":
+    if kind == "command":
+        for i, card in enumerate((own.get("commandDraft") or {}).get("cards") or []):
+            yield SKILL_BASE + i, dict(name="commandChoice", slot=i, effectId=card["effectId"])
+    elif kind == "card":
         sp = st["match"]["sp"]
         for i, card in enumerate(sp["cards"]):
             if card and not card.get("soldOut") and (sp.get("taken") or {}).get(str(card.get("idx"))) is None:
@@ -32,6 +41,12 @@ def choices(st, kind, only):
             if offer and not offer.get("sold"):
                 yield ACT["REWARD"] + i, dict(name="reward", slot=i)
     elif kind == "prep":
+        offer = own.get("activeCommand")
+        if offer and "targets" in offer:
+            for i, target in enumerate(offer["targets"]):
+                yield SKILL_BASE + i, dict(name="command", effectId=offer["effectId"], targetUid=target["uid"])
+        elif offer and offer.get("bandId"):
+            yield SKILL_BASE, dict(name="clickCommand", bandId=offer["bandId"], cost=offer["currentCost"])
         funds = own.get("funds")
 
         def affordable(price):
@@ -58,7 +73,48 @@ def choices(st, kind, only):
                 yield ACT["SELL"] + i, dict(name="sell", uid=piece["uid"])
 
 
-def decode(result, legal, own, prep, make_room=False):
+def legal_actions(st, kind, only=None, make_room=False):
+    return [dict(id=i, name=action_name(i) if i < SKILL_BASE else f"{cmd['name']}{i - SKILL_BASE}", command=cmd)
+            for i, cmd in choices(st, kind, only) if not make_room or cmd["name"] == "sell"]
+
+
+def validate_move(own, piece, to, gd=None):
+    """Validate both landing tiles, including a hand unit dragged in by a swap."""
+    board = own.get("board") or []
+    hand = own.get("hand") or []
+    tiles = own.get("deployTiles")
+    source = (piece["row"], piece["col"]) if piece in board else None
+    if source is None and piece not in hand:
+        raise Stop("只能移动手牌或场上单位")
+
+    def landing(unit, tile):
+        if tiles is None:
+            return
+        key = f"{tile[0]},{tile[1]}"
+        if key not in tiles:
+            raise Stop(f"坐标 ({key}) 不在本次可部署区域。请从 state.self.deployTiles 选择行,列。")
+        if unit.get("kind", "chess") != "chess":
+            return
+        record = (gd or load()).chess(unit.get("id"))
+        if not record or (record.get("chessType") == "DIY" and not record.get("position")):
+            return
+        if not permits(tiles, piece_features(record), tile):
+            raise Stop(f"{record['name']} 不能部署到该地形 {tile}")
+
+    if to["area"] == "hand":
+        if source is None:
+            raise Stop("真机不支持手牌之间移动")
+        idx = to["idx"]
+        other = hand[idx] if idx < len(hand) else None
+    else:
+        dest = (to["row"], to["col"])
+        landing(piece, dest)
+        other = next((p for p in board if p and (p["row"], p["col"]) == dest), None)
+    if source and other and other is not piece and other.get("kind") == "chess":
+        landing(other, source)
+
+
+def decode(result, legal, own, prep, make_room=False, *, gd=None):
     data = result if isinstance(result, dict) else {"action": result}
     value = data.get("actionId")
     if value is None:
@@ -79,18 +135,14 @@ def decode(result, legal, own, prep, make_room=False):
             if "replaceSlot" not in value or (type(slot) is int and 0 <= slot < len(
                     pieces[value["targetUid"]].get("items") or [])):
                 return 201, value
-        if name == "move" and value.get("uid") in pieces:
+        if name == "move" and type(value.get("uid")) is int and value["uid"] in pieces:
             to = value.get("to")
             if isinstance(to, dict):
-                if to.get("area") == "hand" and type(to.get("idx")) is int and 0 <= to["idx"] < HAND:
-                    return 200, value
-                if (to.get("area") == "board" and all(type(to.get(k)) is int for k in ("row", "col"))
-                        and value.get("dir") in ("LEFT", "RIGHT", "UP", "DOWN")):
-                    tiles = own.get("deployTiles")
-                    key = f"{to['row']},{to['col']}"
-                    if tiles is not None and key not in tiles:
-                        raise Stop(f"坐标 ({key}) 不在本次可部署区域。请从 state.self.deployTiles 选择行,列。"
-                                   f"可选坐标：{' | '.join(tiles) or '无'}")
+                hand = to.get("area") == "hand" and type(to.get("idx")) is int and 0 <= to["idx"] < HAND
+                board = (to.get("area") == "board" and all(type(to.get(k)) is int for k in ("row", "col"))
+                         and value.get("dir") in ("LEFT", "RIGHT", "UP", "DOWN"))
+                if hand or board:
+                    validate_move(own, pieces[value["uid"]], to, gd)
                     return 200, value
     raise Stop(f"MCP returned an unavailable action: {result!r}")
 
@@ -119,8 +171,10 @@ class McpDecisionBackend(DecisionBackend):
 
     @property
     def capabilities(self):
-        return Capabilities("mcp", INPUTS + ("actionContext", "legalActions", "deployTiles"), (),
-                            SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy"),
+        return Capabilities("mcp", INPUTS + ("actionContext", "legalActions", "deployTiles",
+                                             "activeCommand", "commandDraft"), (),
+                            SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy",
+                                             "command", "clickCommand", "commandChoice"),
                             commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=(1, 20),
                             targets=getattr(self, "targets", None))
 
@@ -236,10 +290,8 @@ class McpDecisionBackend(DecisionBackend):
 
     def decide(self, st, kind, *, ctx, only=None, selected_uid=None, **kwargs):
         start = time.perf_counter()
-        legal = [dict(id=i, name=action_name(i), command=cmd) for i, cmd in choices(st, kind, only)]
         make_room = bool(kwargs.get("make_room"))
-        if make_room:
-            legal = [item for item in legal if item["command"]["name"] == "sell"]
+        legal = legal_actions(st, kind, only, make_room)
         payload = dict(screen=kind, round=st["match"]["round"], state=st,
                        ctx={k: sorted(v) if isinstance(v, set) else v for k, v in vars(ctx).items()},
                        legalActions=legal, selectedUid=selected_uid,
@@ -264,11 +316,14 @@ class McpDecisionBackend(DecisionBackend):
             if suggestions:
                 payload["ctx"]["guideRecommendations"] = suggestions
         result = self._request(payload)
-        action, command = decode(result, legal, st["self"], kind == "prep" and only is None, make_room)
+        action, command = decode(result, legal, st["self"], kind == "prep" and only is None,
+                                 make_room, gd=getattr(self, "gd", None))
         label = command["name"] if action >= 200 or command["name"] == "ready" else action_name(action)
         row = dict(screen=kind, round=payload["round"], decision=kind, action=label, actionId=action,
                    itemUid=selected_uid, backend="mcp", legal=[item["name"] for item in legal],
                    state=st, inferMs=round((time.perf_counter() - start) * 1000, 1))
+        if make_room:
+            row["makeRoom"] = True
         return Prediction(action, row, command)
 
     def _request(self, payload):

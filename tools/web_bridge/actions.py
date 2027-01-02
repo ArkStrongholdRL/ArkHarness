@@ -1,4 +1,5 @@
 """Translate one room intent against the current, local MCP decision."""
+from harness.adapters.mcp.backend import decode
 from harness.core.actions import HAND, TEMP, owned
 from harness.core.execution import equipment_execution
 
@@ -63,6 +64,15 @@ def equip(gd, own, rack, args):
 
 
 def resolve(snapshot, action, gd):
+    """Run the same validation as the launcher before spending the current revision."""
+    name, args = _translate(snapshot, action, gd)
+    command = args if name == "choose_action" else {"command": {"name": name, **args}}
+    decode(command, snapshot["legalActions"], snapshot["state"]["self"],
+           snapshot["manualLayout"], snapshot["makeRoom"], gd=gd)
+    return name, args
+
+
+def _translate(snapshot, action, gd):
     if not isinstance(action, dict):
         raise ValueError("缺少操作")
     args = action.copy()
