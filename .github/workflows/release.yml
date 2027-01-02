@@ -112,7 +112,7 @@ jobs:
           path: build/content
           if-no-files-found: error
 
-  windows:
+  package:
     needs: content
     runs-on: windows-2022
     timeout-minutes: 40
@@ -134,12 +134,12 @@ jobs:
         with:
           name: content
           path: build/content
-      - name: Package and smoke test the extracted ZIP
+      - name: Package
         shell: pwsh
         run: |
           python -m pip install PyYAML==6.0.4
           if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
-          python tools/package_windows.py --release --update
+          python tools/package_windows.py --update --no-check
       - uses: actions/upload-artifact@v4
         with:
           name: ArkHarness-windows
@@ -149,9 +149,32 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # A job of its own, so that a failed run can be repeated without packaging again.
+  smoke:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArkHarness-windows
+          path: dist
+      - name: Smoke test the extracted ZIPs
+        shell: pwsh
+        run: |
+          python -m pip install PyYAML==6.0.4
+          if ($LASTEXITCODE) { throw 'PyYAML installation failed' }
+          python tools/package_windows.py --smoke
+
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: windows
+    needs: smoke
     runs-on: ubuntu-latest
     permissions:
       contents: write

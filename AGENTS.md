@@ -53,6 +53,11 @@
 - `debug/` 只存 MaaFramework 运行日志和现场截图。留作回归的截图放入 `samples/debug-captures/`，回放数据放入 `samples/replay/`，实验样例放入 `samples/experiments/`。
 - 业务日志和 MaaTrace 记录放在 `logs/`，本机工具、临时脚本和第三方资源放在 `.local/`。这些本地文件不随仓库提交。
 
+## PR
+
+- 标题必须符合 Conventional Commits：`类型(范围): 说明`，范围可省略。类型为 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`，另允许 `release` 和 `hotfix`。只改版本号的发版 PR 用 `release: vX.Y.Z`。
+- AI 不得合并 PR，包括开启自动合并或直接推送到 `main`。发版等后续步骤需要合并时，停下来交给用户。
+
 ## 提交检查
 
 只保留读截图的回归测试，不写用固定输入或 mock 搭状态的单元测试。
