@@ -14,7 +14,7 @@ from ...core.errors import Stop
 from ...core.execution import equipment_execution
 from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
 from ..economy import EXCLUDED, EconomyBackend, engine_state, full_hand_reward
-from ..profiles import BAND
+from ..profiles import BAND, PROFILES, WOLF243
 
 DIGEST = "7240b7a474ff1e6635cb95e078fd13cb40af58d195c235a9dd6b995d8ff86d98"
 MODES = {"mode_single_20": "solo", "mode_multi_abyss": "pressure"}
@@ -77,7 +77,7 @@ class WolfBackend(EconomyBackend):
     log_subdir = "wolf6-243"
     capabilities = Capabilities(
         "wolf6-243", INPUTS + ("deployTiles",), (), SHOP_COMMANDS + ("move", "equip", "destroy", "end"),
-        commander="fixed", bond_group="rules", reward_slots=6, supply="model", regulation=(20, 20),
+        commander="fixed", bond_group="rules", reward_slots=6, supply="model", regulation=PROFILES[WOLF243].levels,
         squad_picks=("莫菲丝", "维什戴尔"),
         extra_squad_pool={"维什戴尔": dict(charId="char_1035_wisdel", skill=2, module="uniequip_002_wisdel")})
 

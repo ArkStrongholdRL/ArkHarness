@@ -150,6 +150,7 @@ fn open(shell: State<Shell>, what: String) -> Result<(), String> {
         }
         "qq" | "issues" => shell.report.lock().unwrap()[what.as_str()].as_str().ok_or("尚未生成问题包")?.into(),
         "token" => TOKEN_PAGE.into(),
+        "web" => "https://ark.harco.top".into(),
         "release" | "download" => {
             let key = if what == "release" { "url" } else { "download" };
             let release = shell.release.lock().unwrap();

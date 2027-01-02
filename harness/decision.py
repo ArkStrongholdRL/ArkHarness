@@ -56,7 +56,7 @@ class OpeningRouter:
         for route in route_order(order):
             paths = [models / PROFILES[key].path.removeprefix("models/") for key in ROUTES[route]]
             found = [checkpoint_backend(path) for path in paths if path.is_file()]
-            if not found:
+            if not found and PROFILES[ROUTES[route][0]].rank:
                 print(f"自动路由跳过未安装的模型 {PROFILES[ROUTES[route][0]].label.split(' · ')[0]}", flush=True)
             self.backends += found
         if not self.backends:

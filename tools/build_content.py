@@ -106,6 +106,7 @@ def assemble(out):
         "tools/hints.py",
         "tools/agent_bridge.py",
         "tools/agent_mcp.py",
+        "tools/web_bridge/*.py",
         "tools/guide_rag/guide_mcp.py",
         "tools/guide_rag/guide_rag.py",
         "tools/guide_rag/guide_index.json",

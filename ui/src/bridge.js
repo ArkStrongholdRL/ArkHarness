@@ -12,4 +12,5 @@ import tauri from './tauri.js'
 //         { kind: 'decision', hp, level, bonds: [{ name, count, tier, layers }], winProb, options: [{ label, prob, chosen }] }
 //                                                                 winProb is null when the model has none, prob likewise
 //         { kind: 'forecast', round, loss, hp }
+//         { kind: 'room', status, code, key }   the room on the web page: 'open' waits for the player to type both, 'paired', 'closed'
 export const bridge = window.__TAURI_INTERNALS__ ? tauri : mock

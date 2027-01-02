@@ -17,7 +17,8 @@ from ...core.opening import group_options
 from ...engine import SOURCE, engine_for, engine_view, mode_of
 from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
 from ..economy import EconomyBackend, predict
-from ..profiles import BAND
+from ..profiles import BAND, PROFILES
+from .assets import WEIGHT
 from .prepfin import PrepError, PrepFin, granted, mirrored, request
 
 # Position + 1 is the network's bond input.
@@ -133,7 +134,7 @@ class AlphaV040Backend(EconomyBackend):
     capabilities = Capabilities(
         "alpha-ark-v040", INPUTS + ("deployTiles", "bondChoice"), ("selectedProbability",),
         SHOP_COMMANDS + ("move", "equip", "end"), commander="fixed", bond_group="model",
-        reward_slots=6, supply="model", regulation=(20, 20), squad_picks=("赤刃明霄陈", "莫菲丝"))
+        reward_slots=6, supply="model", regulation=PROFILES[WEIGHT].levels, squad_picks=("赤刃明霄陈", "莫菲丝"))
 
     def __init__(self, policy):
         super().__init__(policy)

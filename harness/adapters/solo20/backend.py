@@ -85,7 +85,7 @@ class Solo20Backend(EconomyBackend):
         self.capabilities = Capabilities(
             "solo20", INPUTS + ("deployTiles", "bondChoice", "activeCommand"), ("selectedProbability",),
             SHOP_COMMANDS + ("move", "equip", "command", "clickCommand", "end"), commander="fixed", bond_group="model",
-            reward_slots=6, supply="model", regulation=(1, 20), squad_picks=policy.squad)
+            reward_slots=6, supply="model", regulation=self.profile.levels, squad_picks=policy.squad)
 
     def probe_info(self):
         return {"backend": "ArkGuardRL/solo20", "checkpoint": str(self.checkpoint_ref()), "device": "cpu"}

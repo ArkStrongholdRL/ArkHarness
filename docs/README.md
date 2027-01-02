@@ -39,7 +39,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 
 ### 2. 配置设备和模型
 
-「对局」页的「决策方式」分为[自动路由](../models/README.md#自动路由)和手动选择，Windows 还有 MCP。手动选择时，「决策模型」下拉框提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23) 和 [Solo20](../models/README.md#solo20) 等模型。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
+「对局」页的「决策方式」分为[自动路由](../models/README.md#自动路由)和手动选择，Windows 还有 MCP 和[网页卫](../tools/web_bridge/README.md)。首次打开时默认用自动路由逐级解锁规程，即「新局难度」选当前最高并打开「连续开局」。通关规程 20 后会继续重复，需手动停止。手动选择时，「决策模型」下拉框提供 [AlphaArk 多指挥官](../models/README.md#alphaark-多指挥官)、[Siracusa V23](../models/README.md#siracusa-v23) 和 [Solo20](../models/README.md#solo20) 等模型。「设备」页可切换以下连接方式，切换后用底部的「检查连接」验证设备。模拟器画面请设为 1280 × 720。
 
 | 连接方式 | 所需设置 |
 | --- | --- |

@@ -94,7 +94,12 @@ async def receive(ws, expected):
     raise ConnectionError("网页卫已断开，未重发操作")
 
 
-async def pair(ws):
+def announce(status, code="", key=""):
+    if status == "open":
+        print(f"网页卫房号 {code}，一次性配对码 {key}。请勿分享，配对后将开始同步局面。", flush=True)
+
+
+async def pair(ws, notify):
     async with asyncio.timeout(15):
         await ws.send_json(dict(t="hello", rid=1, name="ArkHarness", version=1, noReplace=True))
         if (await receive(ws, "welcome")).get("version") != 1:
@@ -105,9 +110,10 @@ async def pair(ws):
     if (room.get("version") != 1 or not isinstance(code, str) or not re.fullmatch("[A-Z0-9]{4}", code)
             or not isinstance(key, str) or not re.fullmatch("[a-zA-Z0-9_-]{22,64}", key)):
         raise ValueError("网页卫未返回有效的 v1 房号和配对码")
-    print(f"网页卫房号 {code}，一次性配对码 {key}。请勿分享，配对后将开始同步局面。", flush=True)
+    notify("open", code, key)
     async with asyncio.timeout(300):
         await receive(ws, "harness.paired")
+    notify("paired")
 
 
 async def decide(ws, payload, revision, session, gd):
@@ -136,21 +142,20 @@ async def decide(ws, payload, revision, session, gd):
         return
 
 
-async def run(args):
-    url = urlsplit(args.url)
+async def run(address, session=None, history=None, notify=announce):
+    """Open one room and serve it until the match or the connection ends. Without a session, show the history."""
+    url = urlsplit(address)
     local = url.hostname in ("127.0.0.1", "localhost", "::1")
     if (not url.hostname or url.username is not None or url.path != "/ws" or url.query or url.fragment
             or not (url.scheme == "wss" or local and url.scheme == "ws")):
         raise ValueError("请使用无凭据和参数的 wss://站点/ws，本机联调可用 ws")
-    session = None if args.replay else args.session
     gd = load()
-    print(f"连接 {args.url}，模式为{'历史回放' if args.replay else '真机控制'}。", flush=True)
     if session is not None and not session.is_file():
         raise ValueError("未找到启动器会话，请先选择 MCP 并开始或接管对局")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as client:
-        async with client.ws_connect(args.url, heartbeat=20, max_msg_size=65536) as ws:
-            await pair(ws)
-            source = replay(args.replay) if args.replay else live(session, ws)
+        async with client.ws_connect(address, heartbeat=20, max_msg_size=65536) as ws:
+            await pair(ws, notify)
+            source = replay(history) if session is None else live(session, ws)
             revision = 0
             async for payload in source:
                 if "status" in payload:
@@ -171,8 +176,10 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--session", type=Path, default=SESSION, help="Launcher agent-session.json")
     source.add_argument("--replay", type=Path, help="Use historical decisions.jsonl without contacting MCP")
+    args = parser.parse_args()
+    print(f"连接 {args.url}，模式为{'历史回放' if args.replay else '真机控制'}。", flush=True)
     try:
-        asyncio.run(run(parser.parse_args()))
+        asyncio.run(run(args.url, None if args.replay else args.session, args.replay))
     except TimeoutError:
         raise SystemExit("网页卫连接、配对或决策超时") from None
     except (aiohttp.ClientError, OSError, RuntimeError, ValueError, KeyError, Stop) as error:

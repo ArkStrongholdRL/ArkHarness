@@ -16,7 +16,7 @@
 
 <style>
   div :global(.choices) { display: grid; gap: 2px; padding: 3px; background: var(--field); border: 1px solid var(--line); }
-  div :global(.choice) { min-height: 30px; padding: 4px 6px; color: var(--muted); line-height: 1.3; }
+  div :global(.choice) { min-height: 30px; padding: 4px 2px; color: var(--muted); line-height: 1.3; }
   div :global(.choice:hover) { color: var(--ink); }
   div :global(.choice[data-state='checked']) { color: var(--accent); font-weight: 600; background: var(--accent-dim); }
 </style>

@@ -10,7 +10,7 @@ from ...planning.rules import chess_command_target
 from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
 from ..economy import EconomyBackend, command_choice, predict
 from ..networks import DecisionNet, read_weight
-from ..profiles import ALPHA_BANDS, ALPHA_MULTI, BAND
+from ..profiles import ALPHA_BANDS, ALPHA_MULTI, BAND, PROFILES
 from .assets import DIGESTS, RELEASE
 
 
@@ -78,7 +78,7 @@ class AlphaBackend(EconomyBackend):
     capabilities = Capabilities(
         "alpha-ark", INPUTS + ("deployTiles", "bondChoice", "activeCommand"), ("selectedProbability",),
         SHOP_COMMANDS + ("move", "equip", "command", "clickCommand", "end"), commander="fixed", bond_group="model",
-        reward_slots=6, supply="model", regulation=(20, 20),
+        reward_slots=6, supply="model", regulation=PROFILES[ALPHA_MULTI].levels,
         squad_picks=("赤刃明霄陈", "莫菲丝"))
 
     def choose(self, st, phase, **options):
