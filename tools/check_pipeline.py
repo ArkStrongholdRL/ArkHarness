@@ -148,11 +148,11 @@ def valid_board_reopen(nodes):
             and "target" not in initial
             and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
             and gate.get("all_of") == [PREP_BOARD, "BoardRead.OccupiedTarget"]
-            and gate.get("box_index") == 1 and gate.get("max_hit") == 1
+            and gate.get("box_index") == 1 and gate.get("max_hit") == 2
             and gate.get("next") == [BOARD_OPEN_DETAILS] and not gate.get("on_error")
             and target.get("recognition") == "Custom" and target.get("custom_recognition") == "ArkBoardRead"
             and not target.get("inverse") and isinstance(params, dict) and params.get("kind") == "occupiedTarget"
-            and type(params.get("occupancy")) in (float, int) and 0.95 <= params["occupancy"] <= 1
+            and type(params.get("occupancy")) in (float, int) and 0.5 <= params["occupancy"] <= 1
             and tap.get("action") == "Click" and tap.get("target") == BOARD_REOPEN
             and tap.get("post_delay", 0) >= 400 and not tap.get("next") and not tap.get("on_error"))
 
@@ -261,7 +261,7 @@ def check_structure(nodes):
         if name in LIFECYCLE_INPUTS and "max_hit" not in node:
             errors.append(f"{name}: lifecycle input requires explicit max_hit")
         ceiling = 3 if name in LIFECYCLE_INPUTS or name == BOUNTY_ENTRY else 1
-        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY):
+        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY, BOARD_REOPEN):
             ceiling = 2
         if type(limit) is not int or not 1 <= limit <= ceiling:
             errors.append(f"{name}: max_hit must be in 1..{ceiling}")

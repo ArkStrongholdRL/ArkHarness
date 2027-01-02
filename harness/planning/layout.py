@@ -93,6 +93,41 @@ class LayoutStep:
     swap: bool = False
 
 
+def keep_identical(track: Track, final: list[dict], reserved=()) -> None:
+    """Hand each tile to an identical operator already standing on it, so interchangeable copies never trade places.
+
+    Identical means the same operator record, which tells golden apart, with the same equipment.
+    `reserved` UIDs are still named by later operations and keep their planned tiles.
+    """
+    def kind(piece):
+        return piece.id, tuple(sorted(item.id for item in piece.items))
+
+    standing = {as_tile(key): piece for key, piece in track.board.items() if piece.kind == "chess"}
+    planned = {entry["uid"] for entry in final}
+    groups = {}
+    for entry in final:
+        if entry["uid"] not in reserved:
+            piece = track._loc_by_uid(entry["uid"])["piece"]
+            groups.setdefault(kind(piece), []).append(entry)
+    for key, entries in groups.items():
+        # A copy the plan left out may stay where it is instead of a chosen one moving in.
+        spare = [p.uid for p in standing.values() if kind(p) == key and p.uid not in planned and p.uid not in reserved]
+        members = [entry["uid"] for entry in entries]
+        if len(members) + len(spare) < 2:
+            continue
+        kept = {}
+        for i, entry in enumerate(entries):
+            piece = standing.get((entry["row"], entry["col"]))
+            if piece and piece.uid in (*members, *spare):
+                kept[i] = piece.uid
+        taken = set(kept.values())
+        # Operators already on the board move before any from the hand is deployed in their place.
+        on_board = {p.uid for p in standing.values()}
+        rest = iter(sorted((uid for uid in members if uid not in taken), key=lambda uid: uid not in on_board))
+        for i, entry in enumerate(entries):
+            entry["uid"] = kept[i] if i in kept else next(rest)
+
+
 def plan_layout(track: Track, state: dict, result: dict, calibrated: set[tuple[int, int]]) -> list[LayoutStep]:
     """Preflight the entire board before any MFW movement, including temporary moves."""
     profiles = {piece["uid"]: piece for piece in state["pieces"]}

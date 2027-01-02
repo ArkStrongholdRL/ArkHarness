@@ -119,6 +119,15 @@ class NavigationRecognition(CustomRecognition):
                            for (a, first), (b, second) in zip(rows, rows[1:])):
             return None
         self.regulation_error = None
+        if target == "current":
+            # The label under the map names the selected level. Reject it before a match is created.
+            target = integer(clean(frame.text("Entry.CurrentRegulation")), r"规程等级([1-9]|1[0-9]|20)")
+            if target is None:
+                return None
+            low, high = self.regulation_range
+            if not low <= target <= high:
+                self.regulation_error = f"当前选中规程 {target}，所选模型只支持规程 {low}–{high}。请换难度或换模型。"
+                return None
         # The list is a wheel: rows above the selected one are drawn grey whether or not they are unlocked,
         # so the colour says nothing about how far it can be dragged.
         if target == "highest":

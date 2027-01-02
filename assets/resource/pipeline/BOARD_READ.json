@@ -32,7 +32,7 @@
   },
   "BoardRead.OccupiedTarget": {
     "recognition": "Custom", "custom_recognition": "ArkBoardRead",
-    "custom_recognition_param": {"kind": "occupiedTarget", "occupancy": 0.95}
+    "custom_recognition_param": {"kind": "occupiedTarget", "occupancy": 0.5}
   },
   "BoardRead.ReadDetails": {
     "recognition": "Custom",

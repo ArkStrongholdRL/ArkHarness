@@ -27,7 +27,7 @@ class LiveOpeningMixin:
 
         navigation = NavigationRecognition(self.slots["buttons"], "enter-layout", None, None)
         if not self.a.multi:
-            navigation.regulation = self.a.regulation
+            navigation.regulation = self.a.regulation or "current"
             navigation.regulation_range = self.regulation_range()
         run_navigation(self.tasker, navigation, entry=entry)
         self.facts["screen"] = navigation.snapshot["screen"]

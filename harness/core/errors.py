@@ -13,6 +13,10 @@ class CardNotConfirmed(RuntimeError):
     """A joint draft card was clicked but never confirmed, so nothing was chosen."""
 
 
+class BoardReadMissed(RuntimeError):
+    """A read-only look at the board did not finish. Reading it again is safe."""
+
+
 class CommanderMissing(RuntimeError):
     """The commander grid ended without any accepted commander, so nothing was chosen."""
 

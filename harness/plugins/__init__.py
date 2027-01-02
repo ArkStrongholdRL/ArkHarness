@@ -28,6 +28,9 @@ def attach(events, log_dir, primary_routes=(), *, recognition_overlay=False, hoo
         events.subscribe(FailureFrames(log_dir), "step_frame", capacity=8, shutdown_timeout=8)
         from .dirty_frames import DirtyFrames
         events.subscribe(DirtyFrames(log_dir), "holdings_dirty", capacity=8, shutdown_timeout=8)
+        if hooks is not None:
+            from .retry_frames import RetryFrames
+            hooks.add_node_sink(RetryFrames(log_dir))
     if getattr(settings("live"), "ledger_samples", False):
         from .ledger_samples import LedgerSamples
         events.subscribe(LedgerSamples(log_dir), "ledger_mismatch", capacity=8)
