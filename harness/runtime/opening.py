@@ -105,7 +105,7 @@ class LiveOpeningMixin:
                                     "bondChoice": {**match["bondChoice"], "picked": group["group"]}}}
         if not band:
             names = (self.gd.band(key)["name"] for key in self.gd.band_ids())
-            options = commander_options(self.gd, available_portraits(names))
+            options = commander_options(self.gd, available_portraits(names), self.backend.capabilities.targets)
             band = select_option(self.backend, "commander", state, options)["bandId"]
         weights = {"source": "config" if state["self"].get("bandId") else self.backend.capabilities.adapter,
                    "forced": band}

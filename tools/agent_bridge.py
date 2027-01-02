@@ -248,7 +248,8 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
             action = json.loads(call(None, name, {k: v for k, v in args.items() if k != "decisionId"}))
             p = self.pending
             try:
-                decode(action, p["legalActions"], p["state"]["self"], p["screen"] == "prep" and p["only"] is None)
+                decode(action, p["legalActions"], p["state"]["self"], p["screen"] == "prep" and p["only"] is None,
+                       bool(p.get("ctx", {}).get("makeRoom")))
             except Stop as error:
                 raise ValueError(f"{error} 动作未提交，请保留当前 decisionId 改选。") from error
             self.answer = action
