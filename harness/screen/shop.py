@@ -67,11 +67,12 @@ def wait_shop_reward(tasker: Tasker, reader: Reader, previous: dict, mode: dict)
     return result.get("state") if finished else None
 
 
-def shop_status(frame: Frame, known_level: int | None = None) -> tuple[int | None, int, int | None] | None:
+def shop_status(frame: Frame, known_level: int | None = None, *,
+                reader: Reader | None = None) -> tuple[int | None, int, int | None] | None:
     """Return (round, level, funds). The level gates the shop. A known balance also bounds paid purchases."""
     if not frame.hit("Rest.Text") or not frame.hit("Shop.Expanded"):
         return None
-    level = known_level if known_level is not None else expanded_shop_level(frame)
+    level = known_level if known_level is not None else expanded_shop_level(frame, reader)
     if level is None:
         return None
     return (screen_integer(frame, "Round.Number", r"回合([0-9]+)"), level,
@@ -158,7 +159,7 @@ class BuyRecognition(CustomRecognition):
         probe, self._offer_probe = self._offer_probe, None
         if kind == "target" and probe is not None and np.array_equal(probe[0], argv.image):
             frame.results.update(probe[1])
-        status = shop_status(frame, self.reader.shop_level_hint)
+        status = shop_status(frame, self.reader.shop_level_hint, reader=self.reader)
         if status is None:
             return None
         if shop_upgrade_pending(frame):
@@ -181,17 +182,22 @@ class BuyRecognition(CustomRecognition):
     def taken(self, frame: Frame, level: int) -> CustomRecognition.AnalyzeResult | None:
         """The clicked offer left the shop without a visible confirmation."""
         mode = self.reader.read_mode(frame)
-        position = next((row for row in self.reader.shop_positions(mode, level)
-                         if row["engineIndex"] == self.slot), None)
+        # A moving reward row cannot prove that its preceding offer was taken.
+        image = frame.image if self.reward_kind is not None else None
+        positions = self.reader.shop_positions(mode, level, image=image)
+        if not positions:
+            return None
+        position = next((row for row in positions if row["engineIndex"] == self.slot), None)
         if position is None or shop_confirm_box(frame, position) is not None:
             return None
-        phase = shop_reward_phase(frame)
+        phase = shop_reward_phase(frame, self.reader)
         if self.reward_kind is None:
             roi = position.get("soldROI")
             taken = phase is False and roi and frame.confirm_shop_sold(roi)
         elif phase:
             # The next reward group replaced this one. An unreadable card proves nothing.
-            card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind, reward_phase=True)
+            card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind,
+                                               reward_phase=True, positions=positions)
             taken = card and card["id"] and card["id"] != self.expected_id
         else:
             taken = phase is False
@@ -220,7 +226,7 @@ class BuyRecognition(CustomRecognition):
                 return reject(f"Engine slot {self.slot} already has an unrelated purchase confirmation")
             x, y = position["center"]
             box = (x, y, 1, 1)
-        phase = shop_reward_phase(frame)
+        phase = shop_reward_phase(frame, self.reader)
         if phase is not None and phase != (self.reward_kind is not None):
             return reject("The selected action does not match the current shop phase")
         paid_mode = mode if self.reward_kind is None and phase is False else None
@@ -258,7 +264,7 @@ class BuyRecognition(CustomRecognition):
     def confirm(self, frame: Frame, current_round: int, level: int, funds: int):
         if self.expected_id is None and (self.expected_price is not None or self.expected_round is not None):
             return None
-        if self.expected_id is not None and shop_reward_phase(frame) is True:
+        if self.expected_id is not None and shop_reward_phase(frame, self.reader) is True:
             return None
         return self.target(frame, current_round, level, funds, pending=True)
 
@@ -340,7 +346,7 @@ class ShopControlRecognition(CustomRecognition):
         if kind == "confirm_level" and not frame.hit("Shop.ConfirmLevelText"):
             return None
         known_level = self.reader.shop_level_hint if self.action != "level" or kind == "target" else None
-        status = shop_status(frame, known_level)
+        status = shop_status(frame, known_level, reader=self.reader)
         if status is None:
             return None
         if self.action != "level" and shop_upgrade_pending(frame):

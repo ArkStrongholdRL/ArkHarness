@@ -13,3 +13,10 @@ def assets(root: Path = ROOT) -> Path:
 ASSETS = assets()
 # Game catalogs and commander portraits, from the ArkHarness-static submodule.
 STATIC = ASSETS / "static"
+
+
+def template_index(local: Path) -> Path:
+    """A local build overrides the distribution. An empty .disabled file opts out of the latter."""
+    if local.is_file() or local.with_suffix(".disabled").is_file():
+        return local
+    return STATIC / "recognition" / local.name

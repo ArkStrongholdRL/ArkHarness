@@ -21,6 +21,7 @@ from .capture import save_board_sample
 from .vision import Observation, recognize, shop_reward_phase
 from .native import CHECK_NUMBER_BELOW, MIN_NAME_SCORE, MIN_NUMBER_SCORE, Frame, completed_data
 from .recognition.names import match_name
+from .recognition.reward_templates import RewardTemplates
 from .recognition.shop_audit import report_shop
 from .recognition.shop_memory import PaidShop
 from .recognition.shop_ocr import card_name
@@ -154,8 +155,11 @@ def shop_upgrade_index(frame: Frame) -> int | None:
     return indices[0] if len(indices) == 1 else None
 
 
-def expanded_shop_level(frame: Frame) -> int | None:
+def expanded_shop_level(frame: Frame, reader: "Reader | None" = None) -> int | None:
     if level := SHOP_LEVEL_BADGES.get(frame.first_hit("Shop.LevelBadge")):
+        return level
+    if (reader is not None and (level := reader.reward_templates.level(frame))
+            and shop_reward_phase(frame, reader) is True):
         return level
     index = shop_upgrade_index(frame)
     if index is None:
@@ -484,6 +488,7 @@ class Reader:
 
     def __init__(self, catalog: Path, slots: dict, *, squad_records=None):
         self.slots = slots
+        self.reward_templates = RewardTemplates(slots.get("shop", {}))
         self._bond_layouts = deque(maxlen=4)
         config = read_json(catalog / "config.json")
         self.mode_records = config["modes"]
@@ -949,7 +954,7 @@ class Reader:
             report("view", expanded=expanded)
         shop["level"] = self.shop_level_hint
         if shop["level"] is None:
-            shop["level"] = expanded_shop_level(frame) if expanded else tier(frame.text("Screen.ShopLevelCollapsed"))
+            shop["level"] = expanded_shop_level(frame, self) if expanded else tier(frame.text("Screen.ShopLevelCollapsed"))
         shop["maxLevel"] = mode.get("maxShopLevel")
         if not expanded:
             return False
@@ -967,7 +972,7 @@ class Reader:
             label = frame.text("Shop.FreezeText", only_rec=True, min_score=.93)
             if clean(label) == "冻结":
                 shop["frozen"] = False
-        phase = shop_reward_phase(frame)
+        phase = shop_reward_phase(frame, self)
         shop["rewardPhase"] = phase
         if phase is True:
             shop["rewardPending"] = True
@@ -1209,6 +1214,21 @@ class Reader:
         self._index_stand_in(name, key)
         return key
 
+    def template_reward_card(self, frame: Frame, position: dict, evidence: dict) -> dict | None:
+        hit = self.reward_templates.match(frame, position)
+        if hit is None:
+            return None
+        evidence.update(source="reward_template", template=hit.template, label=hit.label,
+                        similarity=hit.similarity, margin=hit.margin, price=0)
+        if not hit.accepted:
+            evidence["reason"] = "weak_match"
+            return None
+        key = self.templates.keys.get(("chess", hit.label))
+        if not key or key in self.stand_ins:
+            evidence["reason"] = "unresolved_id"
+            return None
+        return {"kind": "chess", "id": key, "price": 0, "sold": False, "frozen": None}
+
     def read_shop_slot(self, frame: Frame, position: dict, *, reward_kind: str | None = None,
                        reward_phase: bool = False, paid_mode: dict | None = None,
                        positions: list[dict] | None = None) -> dict | None:
@@ -1218,6 +1238,14 @@ class Reader:
         price_roi = position["priceROI"]
         if position.get("soldROI") and frame.shop_sold(position["soldROI"]):
             return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
+        rewards = self.reward_templates
+        if reward_phase and rewards.banks and rewards.roi and reward_kind in (None, "chess"):
+            # Use the same row evidence for discovery and pre-click verification.
+            # An expected kind cannot turn a weak row into a template row.
+            if rewards.visible(frame) or rewards.operator_row(frame, positions or [position]):
+                if rewards.empty(frame, position):
+                    return {"kind": None, "id": None, "price": None, "sold": True, "frozen": None}
+                return self.template_reward_card(frame, position, evidence)
         if reward_phase:
             price = 0
         else:

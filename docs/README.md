@@ -224,6 +224,30 @@ python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 
 普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
 
+#### 免费干员奖励的本地模板
+
+程序优先读 `.local/reward-templates.npz`，其次读 [ArkHarness-static](https://github.com/ArkStrongholdRL/ArkHarness-static/pull/13) 提供的 `recognition/reward-templates.npz`。静态目录在源码下为 `assets/static/`，在发行包中为 `static/`。两处均无可用文件时沿用原识别路径。本地索引不与静态包混用，损坏的本地索引会停用这项辅助识别。
+
+如需停用，先移走本地索引，在 `.local/` 下创建空文件 `reward-templates.disabled` 并重启。删除该标记再重启即可恢复使用静态包。普通商店的索引独立保留。也可在源码根目录自行建库，命令只写本地目录。
+
+建议用复核卡面、皮肤立绘及字形一起建库，先在目标界面的截图上验证。以下最小示例只索引通用立绘。金光、皮肤或卡框不同都可能导致大量留空。已进入干员模板分支的卡牌不会再用 OCR 补猜。
+
+```sh
+python -m tools.build_reward_templates --assets /path/to/Stronghold-Protocol/public/assets
+```
+
+`--assets` 读取 `char/portrait/char_*_[12].png`。也可使用 `--library` 指定本地 JSON，或同时使用两者。JSON 可包含 `observations` 和 `portraits` 两组数组。每项包含稳定的 `id`（charId）和相对 JSON 所在目录的 `file`。前者使用已复核的 58×74 整张商店卡图，后者使用 180×360 立绘。可给同一干员的一组相似图片填相同的 `group`，按复核优先级排列。构建时每组选择第一张仍在本地的图片，不同皮肤可以分组。每类样本至少需要两个不同 ID。
+
+可选参数 `--font` 指向本地中文字体，构建时用当前目录中的名字生成字形模板。`--controls` 指向录播工作流的 `canonical` 目录，用于已校准的商店皮肤。目录应含 `shop/{empty,zero_cost,max_level}.png` 和 `levels/tier_1.png` 至 `tier_6.png`。只有冻结按钮无法确定阶段时，才会用同帧的零费徽标、空槽和干员图像共同补判奖励。位置与尺寸由 `assets/calib/` 中的槽位配置决定。
+
+```sh
+python -m tools.build_reward_templates --library /path/to/bank.json --font /path/to/font.ttf --controls /path/to/canonical
+```
+
+干员奖励按卡面、脸部、字形的顺序匹配。相似度至少 0.84，且领先其他干员至少 0.085。同一个 ID 的多套皮肤合并比较。已确认的干员行不通过模型补猜弱匹配。只接受当前目录中唯一且未被替代的普通干员 ID。`shopEvidence` 中的 `source=reward_template` 记录模板类型、最佳候选、相似度与分差。`weak_match` 表示分数或分差不足，`unresolved_id` 表示无法安全映射到当前商店。原有的可选奖励规则仍允许返回部分选项。
+
+只有奖励干员的身份识别走这套模板。缺少可用索引、无法确认干员行、付费商店和装备奖励仍使用原有识别。等级、余额和其他界面控件仍可能使用 OCR。读取选项、点击前复核和点击后判定替换时都看当前帧对齐后的整行。邻格已确认干员行，目标格匹配太弱时继续留空。布局未稳定时不判已领取。模板不额外等待、截图或操作设备。自建索引、字体、标注和源图不会被打包脚本收集。
+
 ## LLM 接入
 
 单人模式从第 0 回合开始规划。Agent 先选保留的盟约组，再选指挥官和自选编队。用户指定的盟约、指挥官优先。可选当前模式下有头像模板的被动指挥官和执行层支持的主动指挥官。选定后不会自动换成另一名。联合模拟沿用原开局流程。
