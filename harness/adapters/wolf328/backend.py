@@ -20,20 +20,35 @@ class Wolf328Backend(WolfBackend):
     def __init__(self, path):
         super().__init__(path)
         self.refilling = False
-        self.pending_move = None
 
     def decide(self, st, kind, *, ctx, state, **kwargs):
-        if self.turn != (state.game, st["match"]["round"]):
-            self.refilling = False
-        elif self.pending_move is not None:
-            # EconomyBackend records a proposed move. Only keep it if the next view confirms it.
-            area, uid = self.pending_move
-            if not any(p and p.get("uid") == uid for p in st["self"].get(area) or ()):
-                (self.fielded if area == "board" else self.benched).discard(uid)
-        self.pending_move = None
-        result = super().decide(st, kind, ctx=ctx, state=state, **kwargs)
+        # GameState.policy_plan is saved atomically with the move receipt. A new
+        # backend may be resuming this preparation before begin_end has run.
+        rnd = st["match"]["round"]
+        scope = dict(model=self.log_subdir, game=state.game, round=rnd)
+        plan = getattr(state, "policy_plan", None)
+        if not isinstance(plan, dict) or any(plan.get(k) != v for k, v in scope.items()):
+            state.policy_plan = plan = dict(scope, refilling=False, fielded=[], benched=[])
+
+        self.turn = state.game, rnd
+        self.refilling = plan["refilling"]
+        self.fielded, self.benched = set(plan["fielded"]), set(plan["benched"])
+        # Reward/card views do not confirm a drag. Check the next preparation
+        # view, including after an interrupted or deferred move.
+        if kind == "prep" and (pending := plan.pop("pending", None)):
+            area, uid = pending["area"], pending["uid"]
+            if any(p and p.get("uid") == uid for p in st["self"].get(area) or ()):
+                (self.fielded if area == "board" else self.benched).add(uid)
+                plan.update(fielded=sorted(self.fielded), benched=sorted(self.benched))
+
+        # EconomyBackend also masks its proposed move. Persist only the intent
+        # until the next view, never the speculative addition to those sets.
+        try:
+            result = super().decide(st, kind, ctx=ctx, state=state, **kwargs)
+        finally:
+            plan["refilling"] = self.refilling
         if result.command["name"] == "move":
-            self.pending_move = result.command["to"]["area"], result.command["uid"]
+            plan["pending"] = dict(area=result.command["to"]["area"], uid=result.command["uid"])
         return result
 
     def encode(self, st, phase, opts):
