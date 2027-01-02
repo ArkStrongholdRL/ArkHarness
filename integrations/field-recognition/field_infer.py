@@ -91,6 +91,14 @@ class FieldRecognizer:
     def _name(self,n,conf):   # 召唤物单独放在 summon，operator 只会是干员
         if conf<self.threshold: return {'operator':None}
         return {'operator':None,'summon':n,'summon_id':SUMMON_ID.get(n)} if n in self.summons else {'operator':n}
+    def _review_identity(self, row, crop, probabilities, tiers):
+        self.identity_review(row, crop, probabilities)
+        if row.get('templateIdentity'):
+            # Retain the main head's joint probability for precisely the selected
+            # tier and variant. The optional gold head can disagree with it.
+            index = row['tier'] - 1 + 6 * int(row['gold'])
+            row['templateIdentity']['variantSupport'] = float(tiers[index])
+
     def recognize(self,image,stage,include_empty=False,cells=None,view='normal'):
         st=self._stage(stage) if stage else None
         if st is not None and st not in self.stages: raise ValueError(f'不支持的地图 {stage}，可用: {sorted(self.stages)}')
@@ -114,7 +122,7 @@ class FieldRecognizer:
                     dir=self.dirs[int(pd[i].argmax())],dir_confidence=round(float(pd[i].max()),4),tier=tiers[i][0],gold=tiers[i][1],tier_confidence=round(tiers[i][2],4))
             row = self._check_substitute(self._check_owner(row,seen))
             if occ and self.identity_review is not None:
-                self.identity_review(row, crops[i], pc[i, 1:])
+                self._review_identity(row, crops[i], pc[i, 1:], pt[i])
             out.append(row)
         return out
     def recognize_bench(self,image,include_empty=False,view="normal"):
@@ -135,7 +143,7 @@ class FieldRecognizer:
                 p=pc[i,1:]; k=int(p.argmax()); conf=float(p[k]/p.sum()); row.update(**self._name(self.vocab[1+k],conf),confidence=round(conf,4),top=[(self.vocab[1+int(j)],round(float(p[j]/p.sum()),4)) for j in np.argsort(-p)[:3]],tier=tiers[i][0],gold=tiers[i][1],tier_confidence=round(tiers[i][2],4))
             row = self._check_substitute(row)
             if occ and self.identity_review is not None:
-                self.identity_review(row, crops[i], pc[i, 1:])
+                self._review_identity(row, crops[i], pc[i, 1:], pt[i])
             out.append(row)
         return out
     def _check_substitute(self,row):

@@ -7,12 +7,13 @@ from zipfile import BadZipFile
 
 import numpy as np
 
-from ...paths import ROOT
+from ...paths import ROOT, template_index
 from .item_icons import ItemIcons
 from .shop_titles import load_names
 
 
-INDEX = ROOT / ".local" / "shop-templates.npz"
+LOCAL_INDEX = ROOT / ".local" / "shop-templates.npz"
+INDEX = template_index(LOCAL_INDEX)
 
 
 class Geometry(NamedTuple):

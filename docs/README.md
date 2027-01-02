@@ -220,7 +220,7 @@ uv 先按 [uv.lock](../uv.lock) 安装依赖，脚本再准备目录数据、识
 python -m tools.build_shop_templates /path/to/Stronghold-Protocol/public/assets
 ```
 
-索引保存在 `.local/shop-templates.npz`，只在本机使用。更新资源后重新生成并重启运行进程。移走索引并重启即可停用。匹配器检查最佳相似度、与次佳候选的分差以及当前目录中的 ID 唯一性。命中时 `shopEvidence` 标注 `source=template`，其中 `similarity` 是图像相关系数。缺失索引、布局不匹配或存在歧义时继续使用分类模型。替补干员仍需结合品阶和盟约消歧，价格可能受折扣影响时读取画面。
+自建索引保存在 `.local/shop-templates.npz`，优先于静态包中的同名文件。更新资源后重启运行进程，停用方法见[模板说明](local-vision/README.md)。匹配器检查最佳相似度、与次佳候选的分差以及当前目录中的 ID 唯一性。命中时 `shopEvidence` 标注 `source=template`，其中 `similarity` 是图像相关系数。缺失索引、布局不匹配或存在歧义时继续使用分类模型。替补干员仍需结合品阶和盟约消歧，价格可能受折扣影响时读取画面。
 
 普通商店和免费奖励共用[商店卡面分类模型](https://modelscope.cn/models/HarcoChen/ArkHarness-ShopRecognition)。模型未命中时读取名称，只有同名跨品阶或需要模糊匹配时才读取品阶。OCR 兜底的卡面和候选信息按图片内容去重，保存在 `samples/shop-ocr/`，候选 ID 需要人工复核。训练脚本 `python -m tools.train_shop_faces` 只读取 `samples/shop-portraits/` 及其 `newsim/` 子目录中的已标注样本。
 

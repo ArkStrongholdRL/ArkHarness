@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-from harness.screen.recognition.pose_templates import HEIGHT, INDEX, WIDTH
+from harness.screen.recognition.pose_templates import HEIGHT, LOCAL_INDEX, LOWER, MIN_AREA, WIDTH, visible_mask
 
 
 def renders(source):
@@ -25,7 +25,7 @@ def renders(source):
             yield str(name), Image.fromarray(bgra[:, :, [2, 1, 0, 3]])
 
 
-def sample(image):
+def sample(image, offset=0):
     if image.size != (160, 140):
         raise ValueError("Expected 160 x 140 RGBA with the foot at (80, 119)")
     alpha = image.getchannel("A")
@@ -35,7 +35,7 @@ def sample(image):
     mask = np.asarray(alpha.filter(ImageFilter.GaussianBlur(.7)), np.float32)
 
     def pool(array):
-        return array[38:83, 53:107].reshape(HEIGHT, 3, WIDTH, 3, -1).mean((1, 3))
+        return array[38 + offset:83 + offset, 53:107].reshape(HEIGHT, 3, WIDTH, 3, -1).mean((1, 3))
 
     weights = pool(mask)
     pixels = pool(rgb * mask[:, :, None]) / np.maximum(1, weights)
@@ -46,22 +46,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="+", type=Path, help="directory with <operator>/*.png or a VOD pose pack")
     args = parser.parse_args()
-    names, images, masks = [], [], []
+    names, images, masks, offsets = [], [], [], []
     for source in args.sources:
         for name, rgba in renders(source):
-            image, mask = sample(rgba)
-            if name and (mask > 150).sum() >= 32:
+            for offset in (0, LOWER):
+                image, mask = sample(rgba, offset)
+                if not name or visible_mask(mask).sum() < MIN_AREA:
+                    continue
                 names.append(name)
                 images.append(image)
                 masks.append(mask)
+                offsets.append(offset)
+                break
     if len(set(names)) < 2:
         parser.error("Need visible poses for at least two different operators")
-    INDEX.parent.mkdir(exist_ok=True)
-    temp = INDEX.with_suffix(".tmp")
+    LOCAL_INDEX.parent.mkdir(exist_ok=True)
+    temp = LOCAL_INDEX.with_suffix(".tmp")
     with temp.open("wb") as stream:
-        np.savez_compressed(stream, version=1, labels=names, images=images, masks=masks)
-    temp.replace(INDEX)
-    print(INDEX, len(set(names)), "names,", len(names), "poses")
+        np.savez_compressed(stream, version=2, labels=names, images=images, masks=masks,
+                            offsets=np.array(offsets, np.uint8))
+    temp.replace(LOCAL_INDEX)
+    print(LOCAL_INDEX, len(set(names)), "names,", len(names), "poses")
 
 
 if __name__ == "__main__":
