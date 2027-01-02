@@ -256,7 +256,7 @@ class LiveEndTurnMixin:
         """The planned formation, checked against the calibrated board before any motion."""
         from ..planning.layout import build_layout_state, keep_identical
 
-        keep_identical(self.track, final, {op.get("target") for op in self.end.equipment})
+        keep_identical(self.track, final, {op.get("target") for op in self.end.equipment}, self.end.tokens)
         result = {"board": [{"uid": p["uid"], "to": [p["row"], p["col"]], "dir": p["dir"]} for p in final],
                   "summons": [p for p in plan["board"] if p["kind"] == "token"]}
         state = build_layout_state(self.track, st, [p["uid"] for p in final],

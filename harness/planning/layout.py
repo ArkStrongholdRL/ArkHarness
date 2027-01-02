@@ -93,11 +93,12 @@ class LayoutStep:
     swap: bool = False
 
 
-def keep_identical(track: Track, final: list[dict], reserved=()) -> None:
+def keep_identical(track: Track, final: list[dict], reserved=(), summons=()) -> None:
     """Hand each tile to an identical operator already standing on it, so interchangeable copies never trade places.
 
     Identical means the same operator record, which tells golden apart, with the same equipment.
     `reserved` UIDs are still named by later operations and keep their planned tiles.
+    `summons` follow the tile: each one was planned inside the range of whoever ends up standing there.
     """
     def kind(piece):
         return piece.id, tuple(sorted(item.id for item in piece.items))
@@ -109,6 +110,7 @@ def keep_identical(track: Track, final: list[dict], reserved=()) -> None:
         if entry["uid"] not in reserved:
             piece = track._loc_by_uid(entry["uid"])["piece"]
             groups.setdefault(kind(piece), []).append(entry)
+    owners = {}
     for key, entries in groups.items():
         # A copy the plan left out may stay where it is instead of a chosen one moving in.
         spare = [p.uid for p in standing.values() if kind(p) == key and p.uid not in planned and p.uid not in reserved]
@@ -125,7 +127,11 @@ def keep_identical(track: Track, final: list[dict], reserved=()) -> None:
         on_board = {p.uid for p in standing.values()}
         rest = iter(sorted((uid for uid in members if uid not in taken), key=lambda uid: uid not in on_board))
         for i, entry in enumerate(entries):
-            entry["uid"] = kept[i] if i in kept else next(rest)
+            uid = kept[i] if i in kept else next(rest)
+            owners[entry["uid"]] = uid
+            entry["uid"] = uid
+    for summon in summons:
+        summon["ownerUid"] = owners.get(summon.get("ownerUid"), summon.get("ownerUid"))
 
 
 def settled_summons(track: Track, summons: list[dict], final: list[dict]) -> frozenset[int]:
