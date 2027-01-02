@@ -31,11 +31,12 @@ ENTRY_STATES = {
     "Multi.PersonalCompleted": "matchCompleted",
     "Multi.StillRunning": "matchInterrupted",  # We are out, teammates are still playing.
     "Battle.MultiReadyWaiting": "readyWaiting",
+    "InScene.ReadyConfirm": "readyConfirm",
 }
 
 LiveScreen = Literal[
     "briefing", "strategySelection", "squadSelection", "specialSelection", "preparation", "enemyPreview", "rewardSelection",
-    "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyWaiting", "settlement", "matchEnded", "disconnect",
+    "personalSelection", "equipmentSelection", "tacticSelection", "battle", "readyConfirm", "readyWaiting", "settlement", "matchEnded", "disconnect",
     "title", "gameHome", "entrance", "difficultySelection", "operatorDetails", "matchInfo",
     "commandDetails", "bondDetail", "directionPicker", "privateRoom", "allianceChoice", "transition", "decisionCollapsed", "quitConfirm", "unknown",
 ]
@@ -57,6 +58,7 @@ LIVE_SCREENS: dict[str, LiveScreen] = {
     "directionPicker": "directionPicker",
     "bondDetail": "bondDetail",
     "battle": "battle",
+    "readyConfirm": "readyConfirm",
     "readyWaiting": "readyWaiting",
     "settlement": "settlement",
     "matchInterrupted": "matchEnded",

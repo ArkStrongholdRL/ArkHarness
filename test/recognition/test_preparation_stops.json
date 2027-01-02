@@ -2,7 +2,8 @@
     "configs": {"name": "接管、选人和备战故障现场分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": ""},
     "misses": ["EquipChoice.ReplaceTitle", "Screen.StageM03Expanded"],
     "cases": [
-        {"image": "ready-waiting/confirm-unused-command-dropped-tap.png", "hits": ["Battle.ReadyPrompt"]},
+        {"image": "ready-waiting/confirm-unused-command-dropped-tap.png", "hits": ["Battle.ReadyPrompt", "InScene.ReadyConfirm"]},
+        {"image": "ready-waiting/confirm-overflow-destroyed-stop.png", "hits": ["Battle.ReadyPrompt", "InScene.ReadyConfirm"]},
         {"image": "preparation/board-details-level-one-faint.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"]},
         {"image": "preparation/holdings-unresolved-after-sale.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Board.SellButtonText"]},
         {"image": "preparation/holdings-unresolved-after-resume.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon"]},

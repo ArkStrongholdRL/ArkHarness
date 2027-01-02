@@ -45,7 +45,7 @@
   },
   "Live.Snapshot": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["snapshot"],
-    "pre_delay":0,"post_delay":0,"next":["Live.Takeover","Live.MultiLaunch","Live.MultiNavigate","Live.AllianceChoice","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Attach.Preparation","Live.Transient","Live.Decision","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["Live.Takeover","Live.MultiLaunch","Live.MultiNavigate","Live.AllianceChoice","Live.New","Live.InvalidStart","Live.Resume","Live.ResumeRoom","Live.MissingCheckpoint","Live.MultiOpen","Joint.Resume","Live.Opening","Live.Attach","Attach.Preparation","Live.Transient","Live.Decision","Live.Unknown","Live.Loop","Live.Reconnect","Live.ClosePanel","Live.OperatorDetails","Draft.MultiTurn","Live.Bounty","Live.Tactic","Live.Supply","Live.ConfirmReady","Live.Battle","Live.End","Live.Preparation","Live.Unhandled"],"timeout":300
   },
   "Live.AllianceChoice": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"multi":true,"start":"new","screen":"allianceChoice"},
@@ -206,6 +206,11 @@
   "Draft.SupplyTurn": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"equipmentSelection","phaseNode":"Multi.SupplyVisible"},
     "pre_delay":0,"post_delay":500,"next":["Draft.Supply"],"timeout":300
+  },
+  "Live.ConfirmReady": {
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":"readyConfirm"},
+    "action":"Custom","custom_action":"ArkLive","custom_action_param":["confirm_ready"],
+    "pre_delay":0,"post_delay":0,"next":["Live.Yield"],"timeout":300
   },
   "Live.Battle": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"screen":["battle","readyWaiting","settlement"]},

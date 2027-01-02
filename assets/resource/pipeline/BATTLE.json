@@ -95,9 +95,15 @@
   "Battle.SameReadyRound": {
     "recognition": "Custom", "custom_recognition": "ArkNavigation", "custom_recognition_param": "sameReadyRound"
   },
+  "Battle.ReadyQuestion": {
+    "recognition": "Or", "any_of": [
+      {"recognition": "OCR", "roi": [521, 254, 237, 72], "expected": "确认准备吗"},
+      {"recognition": "OCR", "roi": [180, 278, 920, 45], "expected": "临时整备区"}
+    ]
+  },
   "Battle.ReadyPrompt": {
     "recognition": "And", "all_of": [
-      {"recognition": "OCR", "roi": [521, 254, 237, 72], "expected": "确认准备吗"},
+      "Battle.ReadyQuestion",
       {"recognition": "OCR", "roi": [889, 441, 161, 85], "expected": "^确认$"}
     ], "box_index": 1
   },
