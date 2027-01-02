@@ -148,14 +148,15 @@ class BoardReadRecognition(CustomRecognition):
                     token = MONSTR_PROSTHESIS
                     return self.AnalyzeResult(hit, {"kind": "token", "name": "重构体", "id": token,
                                                     "baseId": token, "candidateIds": [token]})
-                # A missing panel and two template misses do not rule out a summon.
-                # Check only this tile on the inspection frame, without temporal fusion.
+                # On leader boards the model can find the owner only among the supplied tiles.
+                # Use this frame alone and accept evidence only at the inspected position.
                 if self.tile in self.summons and self.field_params and (model := recognizer()) is not None:
-                    rows = field_rows(model, argv.image, self.stage, {self.tile: (x, y)}, self.field_params,
+                    rows = field_rows(model, argv.image, self.stage, self.points, self.field_params,
                                       view=self.view, field=self.field, all_points=True)
-                    if rows and confident_identity(rows[0], self.field_params["identity"]):
+                    row = next((r for r in rows if (r["row"], r["col"]) == self.tile), None)
+                    if row and confident_identity(row, self.field_params["identity"]):
                         key = f"board:{self.tile[0]},{self.tile[1]}"
-                        if identity := token_identity(self.reader, rows[0], key):
+                        if identity := token_identity(self.reader, row, key):
                             return self.AnalyzeResult(hit, identity)
             return hit if self.allow_missing else None
         if kind == "occupiedTarget":

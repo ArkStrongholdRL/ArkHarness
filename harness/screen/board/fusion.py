@@ -92,6 +92,8 @@ def merge(rows, params):
     if (current.get("dir_confidence") or 0) < direction:
         best = settle(occupied, lambda row: row.get("dir"), lambda row: row.get("dir_confidence") or 0)
         if best is not None and best is not current:
+            if used == 1:
+                fused["fusedDirectionOnly"] = True
             fused.update(dir=best["dir"], dir_confidence=best["dir_confidence"])
             used = max(used, len(occupied))
     if used > 1:
