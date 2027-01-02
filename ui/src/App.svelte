@@ -115,7 +115,7 @@
 
   function required(name) {
     return (info.components ?? []).filter((item) => item.name === name ||
-      (name === '自动路由' && pick.route.includes(item.key)))
+      (name === '自动路由' && pick.route.includes(item.key === 'alpha040' ? 'alpha' : item.key)))
   }
 
   // What fits the current choices. A condition this version does not know never fits.

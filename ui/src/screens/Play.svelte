@@ -19,7 +19,7 @@
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
   const ROUTES = {
     siracusa: { name: 'Siracusa V23', limit: '叙拉古', level: '规程 20' },
-    alpha: { name: 'AlphaArk', limit: '全盟约', level: '规程 20' },
+    alpha: { name: 'AlphaArk', limit: '全盟约', level: '规程 15–20' },
     solo20: { name: 'Solo20', limit: '七盟约', level: '规程 1–20' },
   }
 

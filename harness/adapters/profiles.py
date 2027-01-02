@@ -66,7 +66,7 @@ PROFILES = {
 # A launcher choice, never a checkpoint. Every opening choice is left to the routed model.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {})
 # What automatic routing can pick from, in its default order. live.route holds the player's own order.
-ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha": (ALPHA_MULTI,), "solo20": tuple(SOLO20)}
+ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha": (alpha_v040.WEIGHT, ALPHA_MULTI), "solo20": tuple(SOLO20)}
 LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 
