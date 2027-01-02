@@ -141,7 +141,15 @@ class HandRecognition(CustomRecognition):
             # The prosthesis has no detail panel and a different scale on the bench.
             x, y = self.center
             if not frame.hit("Hand.MonstrProsthesis", roi=[x - 36, y - 43, 72, 73]):
-                return None
+                # The folded-view template can miss the smaller sprite in the open shop.
+                # Confirm the same target on this frame, never a nearby slot or a different summon.
+                if self.view != "shopExpanded":
+                    return None
+                centers = hand_centers(self.reader, self.view)
+                if not any(centers[row["slot"]] == self.center and row.get("summon_id") == MONSTR_PROSTHESIS
+                           and row["confidence"] >= 0.97 and row["p_empty"] <= 0.01
+                           for row in bench_rows(self.reader, argv.image, self.view)):
+                    return None
         if frame.scene() != "preparation" or not frame.hit("Rest.Text"):
             return None
         expanded = self.view == "shopExpanded"

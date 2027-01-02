@@ -37,6 +37,7 @@ class BoardReadRecognition(CustomRecognition):
         self.saved_ids = {}
         self.saved_facings = {}
         self.field_pieces = {}
+        self.field_params = None
         self.summons = frozenset()
         self.tokens = {}
         self.uncertain_tiles = set()
@@ -126,6 +127,7 @@ class BoardReadRecognition(CustomRecognition):
                 self.scan_reason = f"Field could not reconcile positions for {expected} operators on {self.stage}"
                 return None
             self.facings, self.field_pieces = result
+            self.field_params = params
             self.tokens = {tile: identity for row in rows
                            if (tile := (row["row"], row["col"])) in self.summons and row.get("summon")
                            and confident_identity(row, params["identity"])
@@ -146,6 +148,15 @@ class BoardReadRecognition(CustomRecognition):
                     token = MONSTR_PROSTHESIS
                     return self.AnalyzeResult(hit, {"kind": "token", "name": "重构体", "id": token,
                                                     "baseId": token, "candidateIds": [token]})
+                # A missing panel and two template misses do not rule out a summon.
+                # Check only this tile on the inspection frame, without temporal fusion.
+                if self.tile in self.summons and self.field_params and (model := recognizer()) is not None:
+                    rows = field_rows(model, argv.image, self.stage, {self.tile: (x, y)}, self.field_params,
+                                      view=self.view, field=self.field, all_points=True)
+                    if rows and confident_identity(rows[0], self.field_params["identity"]):
+                        key = f"board:{self.tile[0]},{self.tile[1]}"
+                        if identity := token_identity(self.reader, rows[0], key):
+                            return self.AnalyzeResult(hit, identity)
             return hit if self.allow_missing else None
         if kind == "occupiedTarget":
             if self.tile is None or self.allow_missing or self.tile not in self.facings:
