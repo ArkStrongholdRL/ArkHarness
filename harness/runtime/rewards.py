@@ -32,15 +32,16 @@ class LiveRewardMixin:
             raise Unsupported(f"equipment effect for {name}")
         action = {"op": "equip", "from": position(source), "target": position(target)}
         replace = None
-        if not consumes and operation.get("replaceSlot") is not None:
-            slot = operation["replaceSlot"]
+        if not consumes and len(carrier.items) >= self.gd.equip_slots(carrier.id):
+            slot = operation.get("replaceSlot")
+            if slot is None:
+                slot = 0
+            if type(slot) is not int or not 0 <= slot < min(len(carrier.items), 2):
+                raise Unsupported("Invalid equipment replacement slot")
             replace = carrier.items[slot]
             action["replaceSlot"] = slot
-            if sum(self.name(it.id) == self.name(replace.id) for it in carrier.items) != 1:
-                raise Unsupported("The equipment to replace is not uniquely identified")
-        elif not consumes and len(carrier.items) >= self.gd.equip_slots(carrier.id):
-            # A consumable leaves no attachment. Only a persistent item needs a free slot.
-            replace = carrier.items[0]
+        elif not consumes and operation.get("replaceSlot") is not None:
+            raise Unsupported("Equipment replacement requires a full carrier")
         dirty = execution.dirty
         expected_gain = 0 if (consumes or projection) and not reward_kind and gain_range is None else None
         if gain_range and gain_range[0] == gain_range[1] and gain_range[0] > 0:
@@ -117,7 +118,7 @@ class LiveRewardMixin:
         e = self._equipment
         choose_equipment_dialog(e.tasker, ("替换装备", "装备替换", "请选择要替换的装备"),
                                 {self.name(e.replace.id): e.replace.id}, e.options["expected_round"],
-                                replace_on=e.carrier)
+                                replace_on=e.carrier, replace_slot=e.action["replaceSlot"])
         e.receipt["replaced"] = e.replace.id
         if not e.execution.reward:
             known = e.options["gain_range"] is None and not e.options["expected_gain"]
