@@ -60,7 +60,7 @@
 
 <style>
   ol { list-style: none; border: 1px solid var(--line); background: var(--field); }
-  li { position: relative; display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 6px 0 14px; cursor: grab; touch-action: none; }
+  li { position: relative; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 6px 0 14px; cursor: grab; touch-action: none; }
   li + li { border-top: 1px solid var(--line); }
   li:hover { background: var(--panel); }
   li.dragged { z-index: 1; cursor: grabbing; background: var(--raised); box-shadow: 0 6px 18px #0008; }

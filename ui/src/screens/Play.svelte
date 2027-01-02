@@ -4,6 +4,7 @@
 </script>
 
 <script>
+  import { bridge } from '../bridge.js'
   import Choice from '../components/Choice.svelte'
   import Icon from '../components/Icon.svelte'
   import RouteOrder from '../components/RouteOrder.svelte'
@@ -15,29 +16,25 @@
 
   const AUTO = '自动路由'
   const MCP = 'MCP'
+  const WEB = '网页卫'
   const MODES = [{ key: 'solo', name: '个人模拟' }, { key: 'multi', name: '联合模拟' }]
   const ROOMS = [{ key: 'manual', name: '手动进房' }, { key: 'create', name: '创建同盟' }, { key: 'join', name: '加入同盟' }]
-  const ROUTES = {
-    siracusa: { name: 'Siracusa V23', limit: '叙拉古', level: '规程 20' },
-    alpha: { name: 'AlphaArk', limit: '全盟约', level: '规程 20' },
-    solo20: { name: 'Solo20', limit: '七盟约', level: '规程 1–20' },
-  }
 
   const windows = $derived(info.system === 'windows')
   const profile = $derived(info.profiles.find((p) => p.name === pick.model))
   const automatic = $derived(pick.model === AUTO)
-  const way = $derived(automatic ? 'auto' : pick.model === MCP ? 'mcp' : 'manual')
-  const models = $derived(info.profiles.filter((p) => ![AUTO, MCP].includes(p.name)).map(({ name }) => {
+  const way = $derived(automatic ? 'auto' : pick.model === MCP ? 'mcp' : pick.model === WEB ? 'web' : 'manual')
+  const models = $derived(info.profiles.filter((p) => ![AUTO, MCP, WEB].includes(p.name)).map(({ name }) => {
     const pending = required(name).filter((item) => !item.ready)
     return { key: name, name: name + (pending.length ? ` · ${status(pending[0])}` : '') }
   }))
   const has = (name) => info.profiles.some((p) => p.name === name)
   const ways = $derived([has(AUTO) && { key: 'auto', name: AUTO }, models.length && { key: 'manual', name: '手动选择' },
-    has(MCP) && { key: 'mcp', name: MCP }].filter(Boolean))
+    has(MCP) && { key: 'mcp', name: MCP }, has(WEB) && { key: 'web', name: WEB }].filter(Boolean))
   const routes = $derived(pick.route.map((key) => {
     const item = info.components?.find((c) => c.key === key)
-    const { name, limit, level } = ROUTES[key]
-    return { key, name, limit: pick.multi ? limit : `${limit} · ${level}`, note: item && !item.ready ? status(item) : '' }
+    const { name, limit, levels: [low, high] } = info.routes.find((r) => r.key === key)
+    return { key, name, limit: pick.multi ? limit : `${limit} · 规程 ${low < high ? `${low}–` : ''}${high}`, note: item && !item.ready ? status(item) : '' }
   }))
   // Bond first, then the commanders that can play it.
   const unique = (rows) => [...new Map(rows.map((row) => [row.key, row])).values()]
@@ -45,11 +42,13 @@
   const commanders = $derived(profile.commanders.filter((c) => !pick.bond || c.bonds.some((b) => b.key === pick.bond)))
   const only = (rows) => { const named = rows.filter((row) => row.key); return named.length === 1 ? named[0].name : '' }
 
-  const allLevels = $derived(!!profile.routes || way === 'mcp' || (automatic && pick.route.includes('solo20')))
+  // The lowest regulation that can be played. All of them reach the last one.
+  const lowest = $derived(automatic ? Math.min(...info.routes.map((r) => r.levels[0])) : profile.levels[0])
   const levels = Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), name: `规程 ${i + 1}` }))
-  const regulations = [{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: '当前最高' }, ...levels]
+  // Match after match at the highest level unlocked so far climbs them one by one.
+  const regulations = $derived([{ key: '', name: '沿用游戏选择' }, { key: 'highest', name: pick.loop ? '逐级解锁' : '当前最高' }, ...levels])
   // Every level stays on the list. A model that plays only the last one says so instead.
-  const limited = $derived(!pick.multi && !allLevels && !['', '20'].includes(pick.regulation))
+  const limited = $derived(!pick.multi && lowest > 1 && (pick.regulation === 'highest' || (pick.regulation && +pick.regulation < lowest)))
 
   const status = (item) => (item.installed ? '需更新' : '待下载')
 
@@ -60,7 +59,7 @@
     remembered[way] = { model, commander, bond }
     if (remembered[next]) Object.assign(pick, remembered[next])
     else {
-      pick.model = { auto: AUTO, mcp: MCP }[next] ?? models[0].key
+      pick.model = { auto: AUTO, mcp: MCP, web: WEB }[next] ?? models[0].key
       selectModel(pick.model)
     }
   }
@@ -108,6 +107,8 @@
 {:else}
   {#if way === 'manual'}
     <Select label="决策模型" choices={models} bind:value={pick.model} onchange={selectModel} />
+  {:else if way === 'web'}
+    <button class="solid wide" onclick={() => bridge.open('web')}><Icon name="external" size={16} />打开网页卫</button>
   {:else}
     <button class="solid wide" onclick={copyPrompt}><Icon name="MCP" size={16} />复制 Agent 提示词</button>
     {#if copied}<p class="note" role="status">{copied}</p>{/if}
@@ -123,9 +124,7 @@
     {#if windows}<Toggle label="连续开局" bind:checked={pick.loop} />{/if}
   </div>
   {#if limited}
-    <p class="note">这个模型只打规程 20{#if has(AUTO)}<button class="link" onclick={() => selectWay('auto')}>改用自动路由</button>{/if}</p>
-  {:else if !pick.multi && pick.regulation === 'highest' && pick.loop}
-    <p class="note">通关后自动打下一级</p>
+    <p class="note">{automatic ? '已装的模型' : '这个模型'}只打规程 {lowest}{#if lowest < 20}–20{/if}{#if has(AUTO) && !automatic}<button class="link" onclick={() => selectWay('auto')}>改用自动路由</button>{/if}</p>
   {/if}
 {/if}
 

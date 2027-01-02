@@ -12,6 +12,7 @@
     check: '<path d="m4 12 6 6L21 6"/>',
     refresh: '<path d="M18.5 6A8.8 8.8 0 1 0 20.8 12.8M19 1v6h-6"/>',
     signal: '<path d="M4 20v-4M9 20v-8M14 20V8M19 20V4"/>',
+    copy: '<path d="M8 8h13v13H8zM16 8V3H3v13h5"/>',
     close: '<path d="m5 5 14 14M19 5 5 19"/>',
     chevron: '<path d="m5 9 7 7 7-7"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/>',

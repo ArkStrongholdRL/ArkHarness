@@ -20,6 +20,7 @@
   let decision = $state(null)
   let forecast = $state(null)
   let latency = $state(null)
+  let room = $state(null)
   let lines = $state.raw([])
   let saved = $state(false)
   let tab = $state('play')
@@ -70,6 +71,7 @@
     decision(next) { decision = next },
     forecast(next) { forecast = next },
     latency(next) { latency = next },
+    room(next) { room = next },
   }
 
   // Only the answer to the latest question counts: the model may change while one is on its way.
@@ -189,6 +191,7 @@
     if (flag !== '--probe') [facts, decision, forecast, latency, lines] = [{}, null, null, null, []]
     const selection = { ...pick }
     watching = flag === '--observe'
+    room = pick.model === '网页卫' && !watching ? { status: 'opening' } : null
     if (flag !== '--probe') pick.alliance = ''
     if (flag === '--attach') pick.stage = ''
     return bridge.start(flag, selection).catch((error) => (run = { ...run, status: '无法启动', error: String(error) }))
@@ -259,7 +262,7 @@
   <svelte:boundary onerror={broken}>
   <main>
     {#if playing}
-      <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} stop={() => bridge.stop()} />
+      <Match {watching} {run} {facts} {decision} {forecast} {latency} {lines} {room} stop={() => bridge.stop()} />
     {:else}
       <Home {ready} {info} bind:pick bind:tab {run} {saved} {lines} {update} {checkUpdate}
         defer={() => (update.deferred = true)} {devices} {search} {use} {start} {manage} {required} {hints} {notice} readNotice={() => (reading = true)} {busy} {progress} {componentError} />

@@ -1,8 +1,9 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import Room from '../components/Room.svelte'
   import Timeline from '../components/Timeline.svelte'
 
-  let { watching, run, facts, decision, forecast, latency, lines, stop } = $props()
+  let { watching, run, facts, decision, forecast, latency, lines, room, stop } = $props()
   const percent = (p) => (p == null ? '—' : `${Math.round(p * 100)}%`)
 </script>
 
@@ -26,6 +27,7 @@
 <div class="columns" class:watching>
   {#if !watching}
   <section class="thinking">
+    {#if room}<Room {room} />{/if}
     <h2>当前决策</h2>
     {#if decision}
       <ol>
@@ -37,7 +39,7 @@
         {/each}
       </ol>
     {:else}
-      <p class="empty">轮到模型决策时，这里会显示它的选择和把握。</p>
+      <p class="empty">{room ? '这里会显示你在网页上的选择。' : '轮到模型决策时，这里会显示它的选择和把握。'}</p>
     {/if}
     <dl class="outlook">
       {#if decision?.winProb != null}<div><dt>预计胜率</dt><dd class="num">{percent(decision.winProb)}</dd></div>{/if}

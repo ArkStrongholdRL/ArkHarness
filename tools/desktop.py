@@ -23,7 +23,7 @@ import re
 import sys
 import threading
 from pathlib import Path
-from time import strftime
+from time import sleep, strftime
 
 import yaml
 
@@ -31,6 +31,7 @@ from tools.launcher import ANSI_COLOR, BETA_FILE, ROOT, SETTINGS, TOKEN_FILE, be
 
 MAC = sys.platform == "darwin"
 CAPTURE_FAILED = "ControllerAgent::handle_screencap] controller screencap failed"
+MCP, WEB = AGENTS = "MCP", "网页卫"  # Decisions from outside: an Agent, or the player on the web page.
 ERRORS = ("STOP:", "Traceback", "harness startup:", "运行停止")
 
 
@@ -129,7 +130,7 @@ def profiles():
         found.pop(PROFILES[ALPHA_WEIGHT].label, None)
     if not MAC:
         from harness.adapters.profiles import MCP_PROFILE
-        found["MCP"] = MCP_PROFILE
+        found.update(dict.fromkeys(AGENTS, MCP_PROFILE))
     return found
 
 
@@ -141,6 +142,23 @@ def solo_weights(installed):
     from harness.adapters.solo20.assets import SOLO20
 
     return {SOLO20[key][1]: p for p in installed.values() if (key := Path(p.path or "").name) in SOLO20}
+
+
+def routes(gd, installed):
+    """What automatic routing can use here, for the page to list and sort."""
+    from harness.adapters.profiles import NATIONS, PROFILES, ROUTES, installed_profiles
+
+    present = installed_profiles(ROOT)
+    every = {b for b in NATIONS if gd.bond(b) and b not in gd.mode_inactive_bonds}
+    rows = []
+    for key, weights in ROUTES.items():
+        found = [p for p in map(PROFILES.get, weights) if p.label in (installed if p.rank else present)]
+        if not found:
+            continue
+        bonds = {bond for p in found for row in p.openings(gd).values() for bond in row}
+        limit = "全盟约" if bonds >= every else gd.bond(*bonds)["name"] if len(bonds) == 1 else f"{len(bonds)} 盟约"
+        rows.append(dict(key=key, name=found[0].label.split(" · ")[0], limit=limit, levels=found[0].levels))
+    return rows
 
 
 def selected_profile(selection):
@@ -156,7 +174,7 @@ def selected_profile(selection):
 
 
 def options():
-    from harness.adapters.profiles import AUTO_PROFILE, PROFILES, ROUTES, route_order, routes_for
+    from harness.adapters.profiles import AUTO_PROFILE, route_order, routes_for
     from harness.catalog import load
     from harness.screen.commander import available_portraits
 
@@ -172,7 +190,7 @@ def options():
         if profile in weights.values():
             continue
         targets = {key: routes for key, routes in profile.openings(gd).items() if gd.band(key)["name"] in portraits}
-        rows.append(dict(name=name, commanders=[
+        rows.append(dict(name=name, levels=profile.levels, commanders=[
             dict(key=key or "", name=gd.band(key)["name"] if key else "自动",
                  bonds=[dict(key=b, name=gd.bond(b)["name"]) for b in routes_for(targets, key)])
             for key in (None, *targets)
@@ -187,8 +205,8 @@ def options():
                 name = gd.band(key)["name"]
                 if name in portraits:
                     commanders.setdefault(key, dict(key=key, name=name, bonds=[]))["bonds"].append(route)
-        rows.insert(next((i for i, row in enumerate(rows) if row["name"] == "MCP"), len(rows)),
-                    dict(name="Solo20", commanders=list(commanders.values()), routes=commanders[""]["bonds"]))
+        rows.insert(next((i for i, row in enumerate(rows) if row["name"] in AGENTS), len(rows)),
+                    dict(name="Solo20", levels=next(iter(weights.values())).levels, commanders=list(commanders.values()), routes=commanders[""]["bonds"]))
     # Solo20 and automatic routing are added after model discovery. Preserve their fallback order too.
     optional = {name for name, profile in installed.items() if not profile.bundled}
     rows.sort(key=lambda row: row["name"] in optional)
@@ -201,8 +219,9 @@ def options():
     if not SETTINGS.exists():
         # A first start needs no choice of model.
         chosen = next((p for p in rows if p["name"] == AUTO_PROFILE.label), chosen)
+        live.update(regulation="highest", loop=True)  # Climb: every match is the highest level unlocked so far.
     if not MAC and live.get("backend") == "mcp":
-        chosen = next(p for p in rows if p["name"] == "MCP")
+        chosen = next(p for p in rows if p["name"] == (WEB if live.get("web_room") else MCP))
     commander = next((c for c in chosen["commanders"] if live.get("commander") in (c["key"], c["name"])),
                      chosen["commanders"][0])
     bond = next((b["key"] for b in commander["bonds"] if live.get("bond") in (b["key"], b["name"])), "")
@@ -210,14 +229,15 @@ def options():
         bond = route or chosen["routes"][0]["key"]
         if not any(b["key"] == bond for b in commander["bonds"]):
             commander = chosen["commanders"][0]
+    routable = {row["key"]: row for row in routes(gd, installed)}
     token = TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.is_file() else ""
     selected = dict(model=chosen["name"], commander=commander["key"], bond=bond, **connection(cfg),
-                    route=[key for key in route_order(live.get("route")) if any(PROFILES[w].label in installed for w in ROUTES[key])],
+                    route=[key for key in route_order(live.get("route")) if key in routable],
                     regulation=str(live.get("regulation") or ""),
                     input=cfg["device"].get("win32_input") or "seize")
     from tools.updater import rolled_back
     from tools.hints import local
-    shared = dict(hints=local(local_version()), rolledBack=rolled_back(), version=local_version(), token=token, beta=beta_channel(), profiles=rows, selected=selected,
+    shared = dict(routes=list(routable.values()), hints=local(local_version()), rolledBack=rolled_back(), version=local_version(), token=token, beta=beta_channel(), profiles=rows, selected=selected,
                   connections=[dict(key=key, name=name) for key, name in CONNECTIONS.items()])
     if MAC:
         return dict(system="macos", **shared)
@@ -236,7 +256,7 @@ def saved(model, mode="solo"):
         return any(Path(p.path).name == policy and saved_match(p, mode == "multi")
                    for p in solo_weights(profiles()).values())
     # An Agent takes over whichever match is unfinished, as Live does without a named model.
-    return saved_match(None if model == "MCP" else profiles()[model], mode == "multi")
+    return saved_match(None if model in AGENTS else profiles()[model], mode == "multi")
 
 
 def hints():
@@ -455,7 +475,7 @@ def remember(flag):
             os.environ[ALLIANCE_KEY_ENV] = key
         cfg["live"].update(restart=flag == "--new" and not multi,
                            multi=multi, room=room, search=multi and room != "join" and selection["search"],
-                           backend="mcp" if selection["model"] == "MCP" else "local",
+                           backend="mcp" if selection["model"] in AGENTS else "local", web_room=selection["model"] == WEB,
                            loop=selection["loop"], recognition_overlay=selection["overlay"], observe_record=selection["record"])
         os.environ["ARK_HARNESS_WINDOW"] = selection["window"] if selection["via"] == "win32" else ""
     if "regulation" in selection:
@@ -470,6 +490,31 @@ def remember(flag):
     tmp.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
     tmp.replace(SETTINGS)
     return selection, cfg
+
+
+def serve_web(agent, stream):
+    """Keep a room open on the web page until the match ends. After a lost connection the player pairs again."""
+    import asyncio
+
+    from tools.web_bridge.__main__ import SITE, run as room
+
+    opened = False
+
+    def notify(status, code="", key=""):
+        nonlocal opened
+        opened = True
+        stream.send("room", status=status, code=code, key=key)
+
+    while not agent.ended:
+        try:
+            asyncio.run(room(SITE, agent.session_file, notify=notify))
+        except Exception as error:
+            if agent.ended:
+                return
+            if not opened:
+                return agent.end(f"连不上网页卫的真机房间，请稍后再试。{error}")
+            notify("closed")
+            sleep(2)
 
 
 def run(flag):
@@ -497,6 +542,7 @@ def run(flag):
     if selection["via"] == "macos":
         require_permissions(launch.start != "probe")
     from harness import live
+    from harness.core.errors import Stop
 
     if launch.start == "probe":
         output = io.StringIO()
@@ -509,8 +555,11 @@ def run(flag):
     agent = None
     if launch.start != "observe" and cfg["live"]["backend"] == "mcp":
         from tools.agent_bridge import Bridge, decision_client
-        agent = Bridge(SETTINGS.with_name("agent-session.json"))
-        launch.mcp_handler = decision_client(agent.start())
+        who = "网页玩家" if selection["model"] == WEB else " Agent "
+        agent = Bridge(SETTINGS.with_name("agent-session.json"), who)
+        launch.mcp_handler = decision_client(agent.start(), who)
+        if selection["model"] == WEB:
+            threading.Thread(target=serve_web, args=(agent, stream), daemon=True).start()
 
     def listen():
         sys.stdin.readline()  # A line from the app, or EOF when it is gone.
@@ -531,8 +580,15 @@ def run(flag):
 
     threading.Thread(target=listen, daemon=True).start()
     try:
-        if agent and not launch.mcp_handler({"waitForAgent": True}).get("started"):
-            return
+        if agent:
+            try:
+                started = launch.mcp_handler({"waitForAgent": True}).get("started")
+            except Stop:  # It ended before this question.
+                started = False
+            if not started:
+                if agent.failure:
+                    raise SystemExit(f"STOP: {agent.failure}")
+                return
         if not stopped.is_set():
             live.main(session, launch=launch, stop_event=stopped)
     finally:

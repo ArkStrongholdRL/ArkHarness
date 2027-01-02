@@ -40,6 +40,12 @@ class Profile:
     placement: Callable[[], object] | None = None
     # Optional models are discovered locally but omitted from the standard package.
     bundled: bool = True
+    # The regulations of a solo match it can play.
+    levels: tuple[int, int] = (20, 20)
+    # Automatic routing knows its weights by this name, which is also the key of their component. None keeps them out.
+    route: str | None = None
+    # Place in the default order. A model without one joins at the end, and only once it is installed.
+    rank: int | None = None
 
     def openings(self, gd):
         choices = self.choices
@@ -52,21 +58,27 @@ class Profile:
 
 
 WOLF243 = "wolf6-243.pt"
-MCP_PROFILE = Profile("MCP", None, "mcp", None)
+MCP_PROFILE = Profile("MCP", None, "mcp", None, levels=(1, 20))
 PROFILES = {
     ALPHA_WEIGHT: Profile("AlphaArk", f"models/alpha-ark/{ALPHA_WEIGHT}", "alpha-ark", {BAND: NATIONS}),
-    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in (*ALPHA_BANDS, *CLICK_BANDS)}),
-    alpha_v040.WEIGHT: Profile("AlphaArk v0.4.0", f"{alpha_v040.DIRECTORY}/{alpha_v040.WEIGHT}", "alpha-ark-v040", {BAND: NATIONS}),
+    ALPHA_MULTI: Profile("AlphaArk 多指挥官", MULTI_PATH, "alpha-ark", {k: NATIONS for k in (*ALPHA_BANDS, *CLICK_BANDS)},
+                         route="alpha", rank=2),
+    alpha_v040.WEIGHT: Profile("AlphaArk v0.4.0", f"{alpha_v040.DIRECTORY}/{alpha_v040.WEIGHT}", "alpha-ark-v040", {BAND: NATIONS},
+                               route="alpha040"),
     siracusa.WEIGHT: Profile("Siracusa V23", f"{siracusa.DIRECTORY}/{siracusa.WEIGHT}", "siracusa-ai",
-                             {siracusa.BAND: (siracusa.BOND,)}),
-    **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)))
+                             {siracusa.BAND: (siracusa.BOND,)}, route="siracusa", rank=1),
+    **{name: Profile(f"Solo20 · {label}", f"models/solo20/{name}", Path(name).stem, dict.fromkeys(bands, (bond,)),
+                     levels=(1, 20), route="solo20", rank=3)
        for name, (label, bond, bands, _) in SOLO20.items()},
-    WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}, bundled=False),
+    WOLF243: Profile("Master-Wolf 6-243", f"models/master-wolf/{WOLF243}", "wolf6-243", {BAND: NATIONS}, bundled=False, route="wolf243"),
 }
 # A launcher choice, never a checkpoint. Every opening choice is left to the routed model.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {})
 # What automatic routing can pick from, in its default order. live.route holds the player's own order.
-ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha": (ALPHA_MULTI,), "solo20": tuple(SOLO20)}
+ROUTES = {}
+for _name, _profile in sorted(PROFILES.items(), key=lambda item: item[1].rank or len(PROFILES)):
+    if _profile.route:
+        ROUTES[_profile.route] = (*ROUTES.get(_profile.route, ()), _name)
 LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 

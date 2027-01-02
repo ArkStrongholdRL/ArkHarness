@@ -188,7 +188,7 @@ class McpDecisionBackend(DecisionBackend):
                                              "activeCommand", "commandDraft"), (),
                             SHOP_COMMANDS + ("end", "ready", "move", "equip", "destroy",
                                              "command", "clickCommand", "commandChoice"),
-                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=(1, 20),
+                            commander="mcp-solo", bond_group="mcp-solo", solo_draft=True, regulation=MCP_PROFILE.levels,
                             targets=getattr(self, "targets", None))
 
     def probe_info(self) -> dict:

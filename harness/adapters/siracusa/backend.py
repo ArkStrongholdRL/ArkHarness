@@ -12,6 +12,7 @@ from ...core.opening import group_options
 from ..contract import INPUTS, SHOP_COMMANDS, Capabilities
 from ..economy import EconomyBackend, command_choice, predict
 from ..networks import DecisionNet, read_weight, tensor_offsets
+from ..profiles import PROFILES
 from .assets import BAND, BOND, COMMAND_VOCAB_SHA256, DIGESTS, SPEC, WEIGHT
 
 
@@ -108,7 +109,7 @@ class SiracusaBackend(EconomyBackend):
     capabilities = Capabilities(
         "siracusa-ai", INPUTS + ("deployTiles", "bondChoice", "activeCommand"), ("selectedProbability",),
         SHOP_COMMANDS + ("move", "equip", "command", "end"), commander="fixed", bond_group="fixed",
-        reward_slots=6, supply="model", regulation=(20, 20))
+        reward_slots=6, supply="model", regulation=PROFILES[WEIGHT].levels)
     _wait_turn = None
 
     def choose(self, st, phase, **options):

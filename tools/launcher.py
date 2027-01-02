@@ -163,7 +163,7 @@ def load_config():
             ("device", ("mumu", "modavd", "adb", "address", "controller", "win32_input", "win32_ipc")),
             (
                 "live",
-                ("policy", "commander", "bond", "route", "regulation", "multi", "room", "search", "loop", "backend", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
+                ("policy", "commander", "bond", "route", "regulation", "multi", "room", "search", "loop", "backend", "web_room", "use_mumu", "save_battle_layout", "recognition_overlay", "observe_record"),
             ),
         ):
             for key in keys:

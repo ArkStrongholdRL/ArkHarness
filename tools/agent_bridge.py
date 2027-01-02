@@ -15,15 +15,15 @@ from harness.core.errors import Stop
 from tools.guide_rag.guide_mcp import DECISIONS, PLAYBOOK, TOOLS, call, local_index
 
 
-def decision_client(url):
+def decision_client(url, who=" Agent "):
     """Only the game worker gets the private, per-run producer URL."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def decide(payload):
         if "waitForAgent" in payload:
-            print("等待 Agent 接入，尚未操作游戏…", flush=True)
+            print(f"等待{who}接入，尚未操作游戏…", flush=True)
         elif "lineupReply" not in payload:
-            print("等待 Agent 决策…", flush=True)
+            print(f"等待{who}决策…", flush=True)
         request = urllib.request.Request(
             url, json.dumps(payload, ensure_ascii=False).encode(), {"Content-Type": "application/json"}
         )
@@ -32,7 +32,7 @@ def decision_client(url):
             with opener.open(request, timeout=None) as response:
                 result = json.load(response)
         except (OSError, ValueError) as error:
-            raise Stop("与启动器的 Agent 连接已断开。") from error
+            raise Stop("与启动器的决策连接已断开。") from error
         if "error" in result:
             raise Stop(result["error"])
         return result
@@ -68,7 +68,8 @@ def agent_tools():
 
 
 class Bridge:
-    def __init__(self, session_file=None):
+    def __init__(self, session_file=None, who=" Agent "):
+        self.who = who
         self.first_decision = False
         self.failure = None
         self.session_file = session_file
@@ -192,7 +193,7 @@ Claude Code：claude mcp add --transport stdio --scope user arkharness '--' {com
             answer = self.answer
             self.answer = self.pending = self.lineup = None
             self.changed.notify_all()
-            return answer or {"error": "等待 Agent 决策超时，请确认 Agent 已连接。"}
+            return answer or {"error": f"等待{self.who}决策超时，请确认{self.who}已连接。"}
 
     def invoke(self, name, args):
         if name == "next_decision":

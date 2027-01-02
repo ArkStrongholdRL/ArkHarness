@@ -40,6 +40,7 @@ function play() {
 }
 
 const profile = {
+  levels: [20, 20],
   name: 'AlphaArk 多指挥官',
   commanders: [
     { key: '', name: '自动', bonds: [] },
@@ -64,12 +65,14 @@ export default {
     if (view === 'opening') await new Promise(() => {})
     if (query.has('start')) await new Promise((done) => setTimeout(done, +query.get('start') || 1200))
     if (view === 'broken') throw '找不到程序文件，请重新解压完整的安装包。'
-    const profiles = [profile, { name: 'Siracusa V23', commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
-                      { name: '自动路由', commanders: [{ key: '', name: '自动', bonds: [] }] }, { ...profile, name: 'AlphaArk v0.4.0' }]
-    profiles.push({ ...profile, name: 'Solo20', routes: profile.commanders[1].bonds })
-    if (windows) profiles.push({ ...profile, name: 'MCP' })
-    return { version: 'v0.5.0', hints: hints.map((h) => ({ when: {}, ...h })), system: windows ? 'windows' : 'macos', admin: false, token: '', beta: false, rolledBack: view === 'rollback' ? '0.5.1' : null, profiles, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
-             selected: { route: ['siracusa', 'alpha', 'solo20'], model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
+    const profiles = [profile, { name: 'Siracusa V23', levels: [20, 20], commanders: profile.commanders.filter((c) => c.key !== 'band_bonus') },
+                      { name: '自动路由', levels: [1, 20], commanders: [{ key: '', name: '自动', bonds: [] }] }, { ...profile, name: 'AlphaArk v0.4.0' }]
+    profiles.push({ ...profile, name: 'Solo20', levels: [1, 20], routes: profile.commanders[1].bonds })
+    if (windows) profiles.push(...['MCP', '网页卫'].map((name) => ({ ...profile, name, levels: [1, 20] })))
+    const routes = [['siracusa', 'Siracusa V23', '叙拉古', 20], ['alpha', 'AlphaArk 多指挥官', '全盟约', 20], ['solo20', 'Solo20', '7 盟约', 1], ['alpha040', 'AlphaArk v0.4.0', '全盟约', 20]]
+      .slice(0, query.has('lite') ? 3 : 4).map(([key, name, limit, low]) => ({ key, name, limit, levels: [low, 20] }))
+    return { version: 'v0.5.0', hints: hints.map((h) => ({ when: {}, ...h })), system: windows ? 'windows' : 'macos', admin: false, token: '', beta: false, rolledBack: view === 'rollback' ? '0.5.1' : null, profiles, routes, components: query.has('lite') ? components.map((c) => ({ ...c })) : null, maps: ["M02", "M05"], prompt: '连接本机 MCP……', connections: CONNECTIONS,
+             selected: { route: routes.map((r) => r.key), model: profile.name, commander: 'band_bonus', bond: 'ursusShip', regulation: '', input: 'seize', stage: '', record: false, overlay: false, loop: false, multi: query.has('multi'), room: 'join', search: false, alliance: '',
                          via: query.get('via') ?? (windows ? 'mumu' : 'macos'), window: '', address: '127.0.0.1:16384', adb: '', mumu: '', modavd: '' } }
   },
   listen(f) {
@@ -99,7 +102,14 @@ export default {
     return { hints: [{ at: 'start', text: '游戏刚更新，请等新版', when: {}, important: true }, ...hints], notice: { ...notice, seen: seen === notice.id } }
   },
   async see(id) { seen = id },
-  async start(flag) {
+  async start(flag, selection) {
+    if (flag !== '--probe' && selection.model === '网页卫') {
+      state({ running: true, status: '对局中' })
+      const room = (wait, status, code = 'KQWD', key = 'n3Xq0bV7tYc2mLr8sZ1aGw') => setTimeout(() => send({ kind: 'room', status, code, key }), wait)
+      room(800, 'open')
+      room(8000, 'paired')
+      return setTimeout(play, 8500)
+    }
     if (flag === '--observe') return state({ running: true, status: '观战中' })
     if (flag !== '--probe') return play()
     state({ running: true, probing: true, status: '正在检查连接' })
