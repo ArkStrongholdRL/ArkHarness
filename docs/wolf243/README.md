@@ -4,6 +4,8 @@
 
 ## 安装
 
+如需和 6.4-328 共存或使用 [243 ONNX](https://github.com/yytpkyi/Master-Wolf/releases/tag/wolf6-243-onnx-v1)，请改按 [两版安装说明](../wolf328/README.md) 操作。原有 PyTorch 安装可以继续使用。启用 `WOLF243_ONNX` 需要新版推理脚本。
+
 先按 ArkHarness 的说明安装标准依赖、静态资源和默认阵型资源。以下命令从 ArkHarness 根目录执行，以 Windows PowerShell 为例。需要 Python 3.11、Git、Node.js 22 或 24，以及稳定版 Rust 工具链和本机链接器。建议使用较短的安装路径。首次构建会下载上游依赖并编译。
 
 ```powershell
