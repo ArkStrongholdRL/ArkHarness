@@ -2,6 +2,9 @@
     "configs": {"name": "接管、选人和备战故障现场分流", "controller": "ADB", "resource": "Official_CN", "imageRoot": ""},
     "misses": ["EquipChoice.ReplaceTitle", "Screen.StageM03Expanded"],
     "cases": [
+        {"image": "preparation/board-details-level-one-faint.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon", "Board.SellButtonText"]},
+        {"image": "preparation/holdings-unresolved-after-sale.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Board.SellButtonText"]},
+        {"image": "preparation/holdings-unresolved-after-resume.png", "hits": ["Scene.BoardVisible", "Screen.OperatorDetails", "Screen.OperatorDetailsVisible", "Scene.CloseOperator", "Withdraw.Icon"]},
         {"image": "preparation/m03-covered-pr61.png", "hits": ["Scene.RackVisible", "Screen.StageM03Crates", "Screen.StageM03"]},
         {"image": "preparation/equip-consumable-pr62.png", "hits": ["Scene.RackVisible"]},
         {"image": "match-info/commander-obscured-pr63.png", "hits": ["Screen.MatchInfoPanel", "Screen.MatchInfoCross", "Scene.CloseMatchInfo"]},

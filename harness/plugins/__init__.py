@@ -31,6 +31,10 @@ def attach(events, log_dir, primary_routes=(), *, recognition_overlay=False, hoo
         if hooks is not None:
             from .retry_frames import RetryFrames
             hooks.add_node_sink(RetryFrames(log_dir))
+            from .stop_frames import StopFrames
+            stops = StopFrames(log_dir)
+            hooks.add_node_sink(stops)
+            events.subscribe(stops, "incident", shutdown_timeout=8)
     if getattr(settings("live"), "ledger_samples", False):
         from .ledger_samples import LedgerSamples
         events.subscribe(LedgerSamples(log_dir), "ledger_mismatch", capacity=8)
