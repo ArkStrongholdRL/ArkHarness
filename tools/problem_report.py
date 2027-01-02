@@ -72,6 +72,9 @@ def build(root, *, version, settings, console, since, secrets=()):
                 if detail.is_file():
                     bundle.writestr(detail.relative_to(root).as_posix(),
                                     scrub(detail.read_text(encoding="utf-8"), secrets))
+        for pattern in ("live/*/game*/stops/*", "live/*/retries/*.png"):
+            for path in recent(root, pattern, since)[-DIAGNOSTIC_SHOTS * 4:]:
+                bundle.write(path, path.relative_to(root).as_posix())
         shots = recent(root, "**/on_error/*.png", since)
         # MaaFramework leaves tiny placeholders for nodes that captured nothing.
         shots = [p for p in shots if p.stat().st_size > 1024]

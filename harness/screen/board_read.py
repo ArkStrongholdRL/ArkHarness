@@ -8,6 +8,7 @@ from maa.context import Context
 from maa.custom_recognition import CustomRecognition
 from maa.tasker import Tasker
 
+from ..core.errors import BoardReadMissed
 from ..planning.layout import MONSTR_PROSTHESIS
 from .deploy import deployment_tiles, tile_point
 from .native import Frame, completed_data
@@ -188,7 +189,7 @@ def require_terminal(tasker: Tasker, entry: str, terminal: str, *, allow_empty: 
     job = run_task(tasker, entry, _ALLOW_EMPTY_INSPECTION if allow_empty else None)
     terminals = (terminal, "BoardRead.Empty") if allow_empty else (terminal,)
     if not job.finished(*terminals):
-        raise RuntimeError(f"{entry} did not reach {terminal}")
+        raise BoardReadMissed(f"{entry} did not reach {terminal}")
     return job
 
 

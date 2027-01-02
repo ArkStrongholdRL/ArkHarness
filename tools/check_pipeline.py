@@ -125,6 +125,9 @@ def valid_retry(nodes, parent, guard):
 # Panel.CloseMatchInfo has already sent the initial close.
 MATCH_INFO_RETRY = "Scene.RetryCloseMatchInfo"
 READY_RETRY = "Scene.RetryReady"
+CONFIRM_RETRY = "Scene.RetryConfirmReady"
+CONFIRM_TAP = "__ScenePrivate.Battle.ConfirmReady"
+CONFIRM_TAPS = ("Battle.ConfirmReady", "Battle.ResumeReady")
 BOUNTY_ENTRY = "Scene.EnterBountyConfirmation"
 BOUNTY_PICK = "__ScenePrivate.Bounty.SelectSlot"
 SHOP_REOPEN = "Scene.ReopenPurchase"
@@ -148,12 +151,23 @@ def valid_board_reopen(nodes):
             and "target" not in initial
             and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
             and gate.get("all_of") == [PREP_BOARD, "BoardRead.OccupiedTarget"]
-            and gate.get("box_index") == 1 and gate.get("max_hit") == 1
+            and gate.get("box_index") == 1 and gate.get("max_hit") == 2
             and gate.get("next") == [BOARD_OPEN_DETAILS] and not gate.get("on_error")
             and target.get("recognition") == "Custom" and target.get("custom_recognition") == "ArkBoardRead"
             and not target.get("inverse") and isinstance(params, dict) and params.get("kind") == "occupiedTarget"
-            and type(params.get("occupancy")) in (float, int) and 0.95 <= params["occupancy"] <= 1
+            and type(params.get("occupancy")) in (float, int) and 0.5 <= params["occupancy"] <= 1
             and tap.get("action") == "Click" and tap.get("target") == BOARD_REOPEN
+            and tap.get("post_delay", 0) >= 400 and not tap.get("next") and not tap.get("on_error"))
+
+
+def valid_confirm_retry(nodes, parent):
+    initial, gate, tap = (nodes.get(key, {}) for key in (parent, CONFIRM_RETRY, CONFIRM_TAP))
+    return (initial.get("next") == ["Battle.ReadySubmitted", "[JumpBack]" + CONFIRM_RETRY]
+            and initial.get("action") in ("Click", "LongPress") and initial.get("post_delay", 0) >= 350
+            and gate.get("recognition") == "And" and not gate.get("inverse") and not gate.get("action")
+            and gate.get("all_of") == ["Battle.ReadyPrompt"] and gate.get("max_hit") == 2
+            and gate.get("next") == [CONFIRM_TAP] and not gate.get("on_error")
+            and tap.get("action") in ("Click", "LongPress") and tap.get("target") == CONFIRM_RETRY
             and tap.get("post_delay", 0) >= 400 and not tap.get("next") and not tap.get("on_error"))
 
 
@@ -232,6 +246,10 @@ def check_structure(nodes):
                 errors.append(f"{name}: invalid hand detail navigation")
             if target == READY_RETRY and (name != "Battle.ClickReady" or ref != "[JumpBack]" + target):
                 errors.append(f"{name}: ready input requires JumpBack from Battle.ClickReady")
+            if target == CONFIRM_TAP and name != CONFIRM_RETRY:
+                errors.append(f"{name}: ready confirmation input requires {CONFIRM_RETRY}")
+            if target == CONFIRM_RETRY and (name not in CONFIRM_TAPS or ref != "[JumpBack]" + target):
+                errors.append(f"{name}: ready confirmation retry requires JumpBack from the confirming tap")
             if target == BOUNTY_ENTRY and (name != "Bounty.Select" or ref != "[JumpBack]" + target):
                 errors.append(f"{name}: bounty selection requires JumpBack from Bounty.Select")
             if target == BOUNTY_PICK and name != BOUNTY_ENTRY:
@@ -261,7 +279,7 @@ def check_structure(nodes):
         if name in LIFECYCLE_INPUTS and "max_hit" not in node:
             errors.append(f"{name}: lifecycle input requires explicit max_hit")
         ceiling = 3 if name in LIFECYCLE_INPUTS or name == BOUNTY_ENTRY else 1
-        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY):
+        if name in RETRY_GUARDS or name in (SHOP_REOPEN, MATCH_INFO_RETRY, BOARD_REOPEN, CONFIRM_RETRY):
             ceiling = 2
         if type(limit) is not int or not 1 <= limit <= ceiling:
             errors.append(f"{name}: max_hit must be in 1..{ceiling}")
@@ -298,6 +316,9 @@ def check_structure(nodes):
                                 or (nav.get("action") == "Click" and nav.get("target") != [1185, 114])
                                 or nav.get("next") or nav.get("on_error")):
                             errors.append(f"{name}: unsafe ready retry")
+                    elif target == CONFIRM_RETRY:
+                        if not valid_confirm_retry(nodes, name):
+                            errors.append(f"{name}: unsafe ready confirmation retry")
                     elif target == SHOP_REOPEN:
                         if not valid_shop_reopen(nodes):
                             errors.append(f"{name}: unsafe shop reopening")

@@ -29,7 +29,7 @@
     "pre_delay":0,"post_delay":0,"next":["Session.UnsupportedRegulation","Session.Profile"],"timeout":300
   },
   "Session.UnsupportedRegulation": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"regulation":[1,2,3,4,5,6,7,8,9],"modeSupported":false},
+    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"modeSupported":false},
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["unsupported_mode"],
     "pre_delay":0,"post_delay":0
   },

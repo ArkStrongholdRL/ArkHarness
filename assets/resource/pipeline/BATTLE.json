@@ -104,13 +104,13 @@
   "Battle.ResumeReady": {
     "recognition": "And", "all_of": ["Battle.ReadyPrompt", "Battle.RememberRound"],
     "box_index": 0, "action": "Click", "pre_delay": 0, "post_delay": 350,
-    "next": ["Battle.ReadySubmitted"],
+    "next": ["Battle.ReadySubmitted", "[JumpBack]Scene.RetryConfirmReady"],
     "timeout": 30000, "rate_limit": 250, "on_error": ["Battle.WaitExpired"]
   },
   "Battle.ConfirmReady": {
     "recognition": "And", "all_of": ["Battle.ReadyPrompt"],
     "action": "Click", "pre_delay": 0, "post_delay": 350,
-    "next": ["Battle.ReadySubmitted"],
+    "next": ["Battle.ReadySubmitted", "[JumpBack]Scene.RetryConfirmReady"],
     "timeout": 30000, "rate_limit": 250, "on_error": ["Battle.WaitExpired"]
   },
   "Battle.ReadySubmitted": {

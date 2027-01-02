@@ -31,7 +31,7 @@ from .core.actions import ACT, HAND, TEMP, Ctx
 from .core.execution import PrepCutoff, SceneBoundary, device_action, recover_action, SaleNotSent, SaleOpenFailed
 from .config import CONFIG, settings
 from .paths import ASSETS
-from .core.errors import CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
+from .core.errors import BoardReadMissed, CardNotConfirmed, HoldingsFundsChanged, Stop, SubmittedMoveRejected
 from .core.events import Events
 from .core.modes import MULTI_MODES
 from .runtime.end_turn import DEPLOY_RESERVE_SECONDS, REHEARSAL_SECONDS, LiveEndTurnMixin
@@ -1329,6 +1329,7 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
         from .screen.live_bridge import dispatch
         motion_attempts, sale_recoveries, card_recoveries = {}, {}, {}
         last_funds_change = None
+        last_board_miss = None
         self.stop_event = stop_event
         if stop_event is not None:
             from .screen.device.stopper import stop_on
@@ -1410,6 +1411,19 @@ class Live(LiveHoldingsMixin, LiveEndTurnMixin, LiveOpeningMixin, LiveRewardMixi
                     self.log({"screen": "preparation", "round": self.state.round, "decision": "sale skipped",
                               "error": str(error), "result": {"attempt": attempts + 1}})
                     self.facts.update(previous=None, collected=False)
+                except BoardReadMissed as error:
+                    # Only reads were in flight, as a manual resume would assume. Read the board again once.
+                    state = self.state
+                    key = (state.game, state.round, state.actions)
+                    if (last_board_miss == key or state.pending_action or state.layout_step
+                            or (stop_event is not None and stop_event.is_set())):
+                        raise
+                    last_board_miss = key
+                    self.mark_holdings_dirty("board", why=str(error))
+                    self.reader.preparation_frame = (None, None)
+                    self.log({"screen": "preparation", "round": state.round, "decision": "board reread",
+                              "error": str(error)})
+                    self.facts.update(previous=None, collected=False, fullScan=False)
                 except PrepCutoff as cutoff:
                     if self.facts["previous"] == "PrepCutoff":
                         raise Stop(f"Preparation recovery was interrupted: {cutoff}") from cutoff

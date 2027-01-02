@@ -342,6 +342,10 @@
     "next": ["Entry.PickRegulation", "[JumpBack]Entry.ShowHigher", "[JumpBack]Entry.ShowLower"],
     "timeout": 2500, "rate_limit": 300, "on_error": ["Entry.RegulationUnavailable"]
   },
+  "Entry.CurrentRegulation": {
+    "recognition": "OCR", "roi": [10, 670, 130, 40],
+    "expected": "^规程等级([1-9]|1[0-9]|20)$"
+  },
   "Entry.RegulationRows": {
     "recognition": "OCR", "roi": [982, 160, 283, 370],
     "expected": "^规程等级([1-9]|1[0-9]|20)$"

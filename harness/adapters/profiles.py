@@ -66,7 +66,8 @@ PROFILES = {
 # A launcher choice, never a checkpoint. Every opening choice is left to the routed model.
 AUTO_PROFILE = Profile("自动路由", "auto", "auto", {})
 # What automatic routing can pick from, in its default order. live.route holds the player's own order.
-ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha": (ALPHA_MULTI,), "solo20": tuple(SOLO20)}
+ROUTES = {"siracusa": (siracusa.WEIGHT,), "alpha040": (alpha_v040.WEIGHT,), "alpha": (ALPHA_MULTI,),
+          "solo20": tuple(SOLO20)}
 LOG_DIRS = tuple(dict.fromkeys(p.log_dir for p in (*PROFILES.values(), AUTO_PROFILE)))
 
 
@@ -96,8 +97,12 @@ def installed_profiles(root):
 
 
 def route_order(saved):
-    """The saved order without unknown or repeated names. Routes it does not mention follow in the default order."""
-    return list(dict.fromkeys([key for key in saved or () if key in ROUTES] + list(ROUTES)))
+    """The saved order without unknown or repeated names. A route it does not mention takes its default place."""
+    order = list(dict.fromkeys(key for key in saved or () if key in ROUTES))
+    for place, key in enumerate(ROUTES):
+        if key not in order:
+            order.insert(place, key)
+    return order
 
 
 def routes_for(targets, commander):

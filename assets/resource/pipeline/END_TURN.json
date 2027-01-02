@@ -85,7 +85,7 @@
   },
   "End.Tokens": {
     "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_tokens"],
-    "pre_delay":0,"post_delay":0,"next":["End.Token","End.Temp"],"timeout":300
+    "pre_delay":0,"post_delay":0,"next":["End.Token","End.Ready"],"timeout":300
   },
   "End.Token": {
     "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"hasToken":true},
@@ -126,66 +126,6 @@
     "pre_delay":0,"post_delay":0,"next":["End.Tokens"],"timeout":300
   },
   "End.NextToken": {
-    "pre_delay":0,"post_delay":0
-  },
-  "End.Temp": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_temp"],
-    "pre_delay":0,"post_delay":0,"next":["End.TempHead"],"timeout":300
-  },
-  "End.TempHead": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_head"],
-    "pre_delay":0,"post_delay":0,"next":["End.TempRefill","End.TempRemove","End.TempDone"],"timeout":300
-  },
-  "End.TempRefill": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"endOp":"move"},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_refill"],
-    "pre_delay":0,"post_delay":0,"next":["End.NextTemp"],"timeout":300
-  },
-  "End.TempRemove": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"endOp":["sell","destroy"]},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_remove","temp"],
-    "pre_delay":0,"post_delay":0,"next":["End.Pending","End.NextTemp"],"timeout":300
-  },
-  "End.TempDone": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"endOp":null},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_rebuild","temp",true],
-    "pre_delay":0,"post_delay":0,"next":["End.Tail"],"timeout":300
-  },
-  "End.ResumeTemp": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"End.NextTemp"},
-    "pre_delay":0,"post_delay":0,"next":["End.TempHead"],"timeout":300
-  },
-  "End.NextTemp": {
-    "pre_delay":0,"post_delay":0
-  },
-  "End.Tail": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_tail"],
-    "pre_delay":0,"post_delay":0,"next":["End.TailHead"],"timeout":300
-  },
-  "End.TailHead": {
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_head"],
-    "pre_delay":0,"post_delay":0,"next":["End.TailRefill","End.TailRemove","End.TailDone"],"timeout":300
-  },
-  "End.TailRefill": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"endOp":"move"},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_refill"],
-    "pre_delay":0,"post_delay":0,"next":["End.NextTail"],"timeout":300
-  },
-  "End.TailRemove": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"endOp":["sell","destroy"]},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_remove","tail"],
-    "pre_delay":0,"post_delay":0,"next":["End.Pending","End.NextTail"],"timeout":300
-  },
-  "End.TailDone": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"endOp":null},
-    "action":"Custom","custom_action":"ArkLive","custom_action_param":["end_rebuild","tail",true],
-    "pre_delay":0,"post_delay":0,"next":["End.Ready"],"timeout":300
-  },
-  "End.ResumeTail": {
-    "recognition":"Custom","custom_recognition":"ArkLiveFact","custom_recognition_param":{"previous":"End.NextTail"},
-    "pre_delay":0,"post_delay":0,"next":["End.TailHead"],"timeout":300
-  },
-  "End.NextTail": {
     "pre_delay":0,"post_delay":0
   },
   "End.Ready": {
