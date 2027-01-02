@@ -323,7 +323,7 @@ uv sync --locked
 
 [Release 工作流](../.github/workflows/release.yml) 先核对版本号和 `uv.lock`，再构建公共资源。自 v0.8 开始，暂时提供 Windows x64 的 lite 包、full 包、组件包、热更新包及对应清单。Mac 用户可按 [macOS 说明](macos/README.md) 从源码运行。构建成功后自动创建 GitHub Release 草稿，供维护者验证，不自动公开。
 
-手动发版时，在 Actions → Release → Run workflow 选择 `main`。填写 `patch`（默认）、`minor`、`major` 或更高的目标版本号，如 `v0.9.0rc1`。工作流同步更新 `pyproject.toml`、`uv.lock` 和 `assets/interface.json`，推送 `release/vX.Y.Z` 分支并尝试创建 PR。如果仓库禁止 Actions 创建 PR，点击运行摘要里的「创建版本 PR」即可。
+手动发版时，在 Actions → Release → Run workflow 选择 `main`。填写 `patch`（默认）、`minor`、`major` 或更高的目标版本号，如 `v0.9.0rc1`。工作流先读取 ArkGuardRL-Core 的最新正式版，核对 Windows 和 macOS 安装包的 SHA256，缺包或校验失败时停止。随后同步更新 `pyproject.toml`、`uv.lock` 和 `assets/interface.json`，推送 `release/vX.Y.Z` 分支并尝试创建 PR。如果仓库禁止 Actions 创建 PR，点击运行摘要里的「创建版本 PR」即可。
 
 保留 PR 标题 `release: vX.Y.Z`，检查通过后由维护者合并到 `main`。[Tag merged release](../.github/workflows/release-tag.yml) 核对分支、标题和合并后的项目版本，再给合并提交打标签并触发 Release。仍可手动推送与项目版本一致的 `v*` 标签来构建。
 
