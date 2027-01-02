@@ -315,7 +315,7 @@ uv sync --locked
 
 ### 启动器提示
 
-「开局前」和「设备」页的提示写在 [hints.json](../assets/hints.json)，格式见 [hints.py](../tools/hints.py)。发行包先显示自带的提示，再从 CNB 的 `main` 读取最新版本，失败时改读 GitHub。改动合并到 `main` 后，[Sync hints](../.github/workflows/sync-hints.yml) 会推送到 CNB，已安装的启动器下次打开时生效，不用发版。同一文件的 `notice` 是公告，如 `{"title": "游戏更新", "text": "请等新版。"}`，不用时写 `null`。启动器打开时和之后每 30 分钟检查一次，标题或正文变化就弹出，对局中推迟到结束后。关闭后不再弹出，可在设置页重看。只对部分版本有效的提示或公告要写 `since` 或 `before`。源码运行时只读本地文件。
+「开局前」和「设备」页的提示写在 [hints.json](../assets/hints.json)，格式见 [hints.py](../tools/hints.py)。发行包先显示自带的提示，再从 CNB 的 `main` 读取最新版本，失败时改读 GitHub。改动合并到 `main` 后，[Sync hints](../.github/workflows/sync-hints.yml) 会推送到 CNB，已安装的启动器下次打开时生效，不用发版。同一文件的 `notice` 是公告，如 `{"title": "游戏更新", "text": "请等新版。"}`，不用时写 `null`。仅在打开启动器时检查，标题或正文变化就弹出。关闭后不再弹出，可在设置页重看。只对部分版本有效的提示或公告要写 `since` 或 `before`。源码运行时只读本地文件。
 
 ### GitHub Actions 自动打包
 

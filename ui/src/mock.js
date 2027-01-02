@@ -11,9 +11,7 @@ const listeners = new Set()
 const send = (event) => listeners.forEach((f) => f(event))
 const time = () => new Date().toLocaleTimeString('zh-CN', { hour12: false })
 const line = (text, tag = '') => send({ kind: 'line', time: time(), text, tag })
-// window.publish() in the console plays a changed notice.
-let seen, noticed = 1
-window.publish = () => noticed++
+let seen
 let timer, step = 0, saved = view === 'resume' || view === 'error'
 
 const SCRIPT = [
@@ -96,7 +94,7 @@ export default {
   async saved() { return saved },
   async hints() {
     if (!query.has('notice')) return null
-    const notice = { title: '游戏更新', text: '今天的游戏更新后识别可能出错，请等新版。\n\n已经开始的对局建议手动打完。', id: 'a' + noticed, seen: false }
+    const notice = { title: '游戏更新', text: '今天的游戏更新后识别可能出错，请等新版。\n\n已经开始的对局建议手动打完。', id: 'a' }
     return { hints: [{ at: 'start', text: '游戏刚更新，请等新版', when: {}, important: true }, ...hints], notice: { ...notice, seen: seen === notice.id } }
   },
   async see(id) { seen = id },

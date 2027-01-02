@@ -54,10 +54,7 @@
     progress(event) { progress = event },
     state({ kind, ...next }) {
       run = next
-      if (!next.running) {
-        refresh().catch(() => {})
-        refreshHints()
-      }
+      if (!next.running) refresh().catch(() => {})
     },
     report(event) {
       if (event.name) report = event
@@ -128,12 +125,11 @@
   }
 
   async function refreshHints() {
-    if (!info || run.running) return
     const newest = await bridge.hints().catch(() => null)
     if (!newest || !info) return
     info.hints = newest.hints
     notice = newest.notice
-    reading = !!notice && (reading || !notice.seen)
+    reading = !!notice && !notice.seen && !run.running // Left for the next start when a match has begun.
   }
 
   function closeNotice() {
@@ -239,11 +235,6 @@
     }
   }
 
-  onMount(() => {
-    const timer = setInterval(refreshHints, 30 * 60 * 1000) // The program can stay open for days.
-    return () => clearInterval(timer)
-  })
-
   onMount(async () => {
     try {
       await bridge.listen((event) => on[event.kind]?.(event))
@@ -278,7 +269,7 @@
   </main>
   </svelte:boundary>
   {#if report && !run.running}<ProblemReport {report} dismiss={() => (report = null)} />
-  {:else if reading && !run.running}<Notice {notice} dismiss={closeNotice} />{/if}
+  {:else if reading}<Notice {notice} dismiss={closeNotice} />{/if}
 {/if}
 
 <style>
