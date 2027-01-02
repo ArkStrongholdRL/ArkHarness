@@ -83,6 +83,10 @@ def assemble(out):
         "static/data/catalog-newsim.json",
         "static/data/act3autochess-v3_1_2/*.json",
         "static/commander/*.png",
+        "static/recognition/reward-templates.npz",
+        "static/recognition/shop-templates.npz",
+        "static/recognition/pose-templates.npz",
+        "static/recognition/README.md",
         "data/wave_tables.json",
         "data/stages-act3-hazard.json",
     )

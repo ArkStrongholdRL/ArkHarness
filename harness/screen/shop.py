@@ -182,8 +182,12 @@ class BuyRecognition(CustomRecognition):
     def taken(self, frame: Frame, level: int) -> CustomRecognition.AnalyzeResult | None:
         """The clicked offer left the shop without a visible confirmation."""
         mode = self.reader.read_mode(frame)
-        position = next((row for row in self.reader.shop_positions(mode, level)
-                         if row["engineIndex"] == self.slot), None)
+        # A moving reward row cannot prove that its preceding offer was taken.
+        image = frame.image if self.reward_kind is not None else None
+        positions = self.reader.shop_positions(mode, level, image=image)
+        if not positions:
+            return None
+        position = next((row for row in positions if row["engineIndex"] == self.slot), None)
         if position is None or shop_confirm_box(frame, position) is not None:
             return None
         phase = shop_reward_phase(frame, self.reader)
@@ -192,7 +196,8 @@ class BuyRecognition(CustomRecognition):
             taken = phase is False and roi and frame.confirm_shop_sold(roi)
         elif phase:
             # The next reward group replaced this one. An unreadable card proves nothing.
-            card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind, reward_phase=True)
+            card = self.reader.read_shop_slot(frame, position, reward_kind=self.reward_kind,
+                                               reward_phase=True, positions=positions)
             taken = card and card["id"] and card["id"] != self.expected_id
         else:
             taken = phase is False
